@@ -249,3 +249,50 @@ fn a_write_naming_a_map_the_revision_does_not_run_is_refused() -> Result<(), Box
     sources.validate(Kind::Webhook, &document)?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_header_naming_the_tenant_carries_the_items_tenant() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    mount_client(&server).await;
+    let mut document = document(&format!("{}/t1", server.uri()), 65_536);
+    document["resolve"]["calls"][1]["headers"] = json!({"X-Customer-Code": "{tenant}"});
+    let source = Source::fixed(&Write {
+        name: String::from("ons"),
+        kind: Kind::Webhook,
+        enabled: true,
+        document,
+    })?;
+    Declared::new(running()?)
+        .patient(&source, &source.parsed.tenants()[0], "4711")
+        .await
+        .map_err(|failed| failed.reason)?;
+    let requests = server.received_requests().await.unwrap_or_default();
+    let codes = requests
+        .iter()
+        .map(|request| {
+            request
+                .headers
+                .get("X-Customer-Code")
+                .and_then(|value| value.to_str().ok())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        vec![None, Some("t1")],
+        codes,
+        "only the second call names it"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_header_naming_another_placeholder_is_refused() -> Result<(), Box<dyn Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    let _entered = runtime.enter();
+    let mut document = document("https://api.example/t1", 65_536);
+    document["resolve"]["calls"][1]["headers"] = json!({"X-Customer-Code": "{customer}"});
+    let refused = running()?
+        .validate(Kind::Webhook, &document)
+        .expect_err("only {tenant} is replaced");
+    assert!(refused.0.contains("{tenant}"), "{refused}");
+    Ok(())
+}
