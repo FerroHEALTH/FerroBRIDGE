@@ -1017,9 +1017,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7b77c319abfd5219629c45c34c89ba945ed3c5e49fcde9d16b6c3885f118a730"
 dependencies = [
  "const-oid 0.9.6",
- "der",
- "spki",
- "x509-cert",
+ "der 0.7.10",
+ "spki 0.7.3",
+ "x509-cert 0.2.5",
 ]
 
 [[package]]
@@ -1361,9 +1361,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid 0.9.6",
- "der_derive",
+ "der_derive 0.7.3",
  "flagset",
  "pem-rfc7468",
+ "zeroize",
+]
+
+[[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid 0.10.2",
+ "der_derive 0.8.0",
+ "flagset",
  "zeroize",
 ]
 
@@ -1386,6 +1398,17 @@ name = "der_derive"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8034092389675178f570469e6c3b0465d3d30b4505c294a6550db47f3c17ad18"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "der_derive"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59600e2c2d636fde9b65e99cc6445ac770c63d3628195ff39932b8d6d7409903"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1475,14 +1498,14 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "eehrxf"
-version = "0.50.0"
+version = "0.52.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "ferrobridge-term",
  "ferrobridge-testkit",
  "ferrobridge-validator",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "fhirconnect",
  "flate2",
  "http",
@@ -1504,9 +1527,9 @@ dependencies = [
 
 [[package]]
 name = "ehds-logging"
-version = "0.31.0"
+version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0230033f57c268fde13f1d26ae1bfb45a4898e3a01e24bb6acd46a7af6a9cd24"
+checksum = "a3b87e4481cad3287c1a0d7040c13f24082fa0d0ff332f80a97f8dd2c7daf07f"
 dependencies = [
  "async-trait",
  "ihe-atna",
@@ -1660,7 +1683,7 @@ dependencies = [
  "ferrohealth-smart",
  "ferrohealth-telemetry",
  "ferrohealth-ui",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "fluent-templates",
  "http",
  "jsonwebtoken",
@@ -1681,12 +1704,12 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-fhirpath"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
  "ferrobridge-testkit",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "jiff",
  "logos",
  "quick-xml",
@@ -1700,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.40.0"
+version = "0.41.0"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1708,7 +1731,7 @@ dependencies = [
  "ferrobridge-term",
  "ferrobridge-testkit",
  "ferrobridge-validator",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "fhirconnect",
  "hl7v2-types",
  "insta",
@@ -1765,7 +1788,7 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "fhir-search",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "fhirconnect",
  "futures-core",
  "futures-util",
@@ -1818,14 +1841,14 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.24.1"
+version = "0.25.0"
 dependencies = [
  "async-trait",
  "backon",
  "ferrobridge-testkit",
  "ferrohealth-config",
  "ferrohealth-smart",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "http",
  "rcgen",
  "reqwest",
@@ -1852,7 +1875,7 @@ dependencies = [
  "ferrobridge-operator-api",
  "ferrobridge-server",
  "ferrohealth-ui",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "jiff",
  "jsonwebtoken",
  "omop-cdm",
@@ -1881,12 +1904,12 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.25.1"
+version = "0.26.0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
  "ferrobridge-testkit",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "flate2",
  "http",
  "regex",
@@ -1901,9 +1924,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-config"
-version = "0.4.5"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "092791dbc52e7cfb355ee7250e9fcc44a25d6c8be78cfbd6b290705e5de33a29"
+checksum = "380c54a473a4612b306ae957db843d742680bca0376ed0de7cff434885f87e9e"
 dependencies = [
  "ferrohealth-secret",
  "percent-encoding",
@@ -1937,12 +1960,14 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.12.4"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b70fdd6d5e2c17d72b91fe98d92a66f6c37f9292867b3a3bf3a691084ea5dd4e"
+checksum = "8702ce592f7368e80e1d42a661fb50e84eec53ae35fe969d86c6d13a31a745de"
 dependencies = [
+ "aws-lc-rs",
  "axum",
  "clap",
+ "der 0.8.3",
  "ferrohealth-config",
  "ferrohealth-health",
  "ferrohealth-secret",
@@ -1952,8 +1977,10 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
+ "jiff",
  "opentelemetry",
  "pin-project-lite",
+ "reqwest",
  "rustls",
  "rustls-platform-verifier",
  "secrecy",
@@ -1967,13 +1994,15 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "x509-cert 0.3.1",
+ "x509-ocsp",
 ]
 
 [[package]]
 name = "ferrohealth-session"
-version = "0.33.0"
+version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c67e05732186380e01aabaa49d4f89642d5935e437ad41bea1ce6e9469f1cde"
+checksum = "84d171f8fdadd514e0cf0f12e5fd85f12b9274bcb12584e344de2d8635b03e26"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1996,9 +2025,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.36.0"
+version = "0.38.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c56fa775cd1ef3e47aa7e46453ec47519d9364a01ba9061331d532e0aaeaf4d"
+checksum = "84c042bad90a0d7eab503bc818157d0eb8d6bbb6f9092ff5c683bc5593b42b2d"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -2025,9 +2054,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-telemetry"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "310273c87483166f7ce87517a0df9e2052a40031c0e29bdff99fef280a3284a2"
+checksum = "f9cdb82afb97045f65bdc85d2913b5ab88bd27fea4eda99630b9978486b410e1"
 dependencies = [
  "axum",
  "ferrohealth-config",
@@ -2071,9 +2100,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-usage-report"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3442708eb0aaafc073cab1c05e2908a663fd4b2bddb44863dc3ed880f71c6924"
+checksum = "389e3b793e7568b1a14809018a10631f72a1a042682458c948399fa2c9a55623"
 dependencies = [
  "ferrohealth-telemetry",
  "http",
@@ -2129,9 +2158,9 @@ dependencies = [
 
 [[package]]
 name = "fhir-types"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "780072312884125c474b96982eff506d3531af955091740f683d55afa5795676"
+checksum = "e429b0ef22fa5cf6de35f4832f0e90a383e82a5e7a4785072778ef2d489e3ead"
 dependencies = [
  "quick-xml",
  "regex",
@@ -2151,11 +2180,11 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.15.1"
+version = "0.16.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "insta",
  "jsonschema",
  "openehr-adl",
@@ -3024,15 +3053,15 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.31.0"
+version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c62ee35b57d86783e349ff2090c501587702ad433d5588652117658c2ad55845"
+checksum = "a285d95d746425377d91a814017ff63a7521a7c5b86cb38087c0359d63fe40fa"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "crc32fast",
  "ferrohealth-secret",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "http",
  "jiff",
  "secrecy",
@@ -3045,13 +3074,13 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.28.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07c94f430f2b76c1313c1042dd6a25a8051ce99a0327f5e8de702b53e03d3932"
+checksum = "635094e370aa80038d5dcf76f2e47346a020b461c545061474dfd4e23204b3ec"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",
- "fhir-types 0.4.0",
+ "fhir-types 0.5.0",
  "http",
  "ihe-atna",
  "jiff",
@@ -3862,9 +3891,9 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openehr-adl"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "809018872956d0c99d69cd4960703abecfd76b15fcce1d289667f328d504a28a"
+checksum = "1989bb0218d1385327557f740ec265a868cdcf7d036d988865e5a3be2031f8ed"
 dependencies = [
  "indexmap 2.14.2",
  "jiff",
@@ -3882,9 +3911,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-am"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "138792b75cc6f46a36063b220ce7ca35c3f6e2ac2b890b764fdfafa651fc9053"
+checksum = "a1b863f257a03f6ffca473694ba46ff0f5bdf24b0e32a2dbd4b59fe21be0d553"
 dependencies = [
  "indexmap 2.14.2",
  "openehr-base",
@@ -3895,9 +3924,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-base"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87e0ab607b2cd02194045773ceecf8ad7e01c3f8df36a1ed1eb64d125a7d76dd"
+checksum = "79895e9dafd6aaabe9bf68ce1c1f519fa165fae4aa5b604ab0330bc82fd8fa01"
 dependencies = [
  "serde",
  "serde_json",
@@ -3907,9 +3936,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-its"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0543e2dca717e7484b321f4e57538369169c06d29c4c995b2a796c595c613c3e"
+checksum = "62be35889a3710a3ca05508a05d69c8f57298643472bbe9adde2444fd92b1cc8"
 dependencies = [
  "async-trait",
  "backon",
@@ -3936,9 +3965,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-lang"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a29bb9be71f3fd737aa2e535c848db3f9f65a640d304b182313c7b66a73c432e"
+checksum = "364f7d9acd125073597396b450e14b8a19bc6e9e16fa943091cec6ba333f60c7"
 dependencies = [
  "chumsky",
  "indexmap 2.14.2",
@@ -3951,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "openehr-mapping-core"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "ferrobridge-testkit",
  "insta",
@@ -3971,9 +4000,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-query"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5fd9d76db5f4338bdc121ad4aacb62bc9231c161d9d0e3c712e1477b1c4091f"
+checksum = "b023209d0d649e38c0671a685260972dff4c6cfbd57a46a090f333215666ae5d"
 dependencies = [
  "chumsky",
  "logos",
@@ -3982,9 +4011,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-rm"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "873eca9df1f0b8da55565f3406182ce4c639ce609c338003ba4ed840da3dbef1"
+checksum = "9c07a4330c8ce6700590112eed6e13321cf263c7074fae4f76a3660a2d9071b5"
 dependencies = [
  "openehr-base",
  "openehr-term",
@@ -3999,9 +4028,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-sdt"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "004b1a96d8bad3de956c79dbb8dcb73886dff2ca91ee2603f32301d742739dc5"
+checksum = "323e31a9241482e2cec3d10456f5c6be6511172e03e4270970db9cd2c0e63236"
 dependencies = [
  "fancy-regex",
  "indexmap 2.14.2",
@@ -4019,9 +4048,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-term"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5f8ad1afa7bde6ae6e9383041c4175d7f6f6c1cb71b5dd16df4c638ad96bae1"
+checksum = "c8d0ee7e61f07054d227ff4d5d82debc8a7698191edd3be786b97a1580cbcab6"
 dependencies = [
  "openehr-base",
  "roxmltree",
@@ -4111,7 +4140,7 @@ dependencies = [
  "base64 0.22.1",
  "cbc",
  "cms",
- "der",
+ "der 0.7.10",
  "des",
  "hex",
  "hmac 0.12.1",
@@ -4303,10 +4332,10 @@ checksum = "695b3df3d3cc1015f12d70235e35b6b79befc5fa7a9b95b951eab1dd07c9efc2"
 dependencies = [
  "cms",
  "const-oid 0.9.6",
- "der",
+ "der 0.7.10",
  "digest 0.10.7",
- "spki",
- "x509-cert",
+ "spki 0.7.3",
+ "x509-cert 0.2.5",
  "zeroize",
 ]
 
@@ -4318,11 +4347,11 @@ checksum = "e847e2c91a18bfa887dd028ec33f2fe6f25db77db3619024764914affe8b69a6"
 dependencies = [
  "aes",
  "cbc",
- "der",
+ "der 0.7.10",
  "pbkdf2",
  "scrypt",
  "sha2 0.10.9",
- "spki",
+ "spki 0.7.3",
 ]
 
 [[package]]
@@ -5453,7 +5482,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
- "der",
+ "der 0.7.10",
+]
+
+[[package]]
+name = "spki"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
+dependencies = [
+ "base64ct",
+ "der 0.8.3",
 ]
 
 [[package]]
@@ -6064,7 +6103,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-rustls",
- "x509-cert",
+ "x509-cert 0.2.5",
 ]
 
 [[package]]
@@ -6985,9 +7024,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1301e935010a701ae5f8655edc0ad17c44bad3ac5ce8c39185f75453b720ae94"
 dependencies = [
  "const-oid 0.9.6",
- "der",
- "spki",
+ "der 0.7.10",
+ "spki 0.7.3",
  "tls_codec",
+]
+
+[[package]]
+name = "x509-cert"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9f58ad685a2945c7c063f5d69b5c27105d75bb85c740380d8fc64e79a098417"
+dependencies = [
+ "const-oid 0.10.2",
+ "der 0.8.3",
+ "spki 0.8.1",
+ "tls_codec",
+]
+
+[[package]]
+name = "x509-ocsp"
+version = "0.3.0-rc.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9adad5e5ba07625d8c85ded0fcbc2bc20a7fc4d9f5db6fbde3141065e67befc"
+dependencies = [
+ "const-oid 0.10.2",
+ "der 0.8.3",
+ "spki 0.8.1",
+ "x509-cert 0.3.1",
 ]
 
 [[package]]

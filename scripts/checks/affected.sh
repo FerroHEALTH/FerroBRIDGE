@@ -256,7 +256,7 @@ classify() {
     scripts/vendor/consent.sh) echo "packages ferrobridge-server" ;;
     # The corpora only the eehrxf tests read, and the script that writes them.
     docs/specs/eu-xtehr-models/* | docs/specs/eu-hl7-*/* | docs/specs/fhir-r4/*) echo "only eehrxf" ;;
-    docs/specs/ehdsi-mvc/* | docs/specs/fr-ans/*) echo "only eehrxf" ;;
+    docs/specs/ehdsi-mvc/* | docs/specs/ehdsi-imaging/* | docs/specs/ehdsi-euvac/* | docs/specs/fr-ans/*) echo "only eehrxf" ;;
     docs/specs/ehds-eehrxf-draft/* | docs/specs/ehds-testing-draft/* | docs/specs/xtehr-deliverables/*) echo "only eehrxf" ;;
     scripts/vendor/eehrxf.sh | scripts/vendor/ehds-drafts.sh | scripts/vendor/lib/pinned.sh) echo "only eehrxf" ;;
     crates/* | app/* | tools/*) echo member ;;
@@ -659,9 +659,9 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     "+ferrobridge-fhirpath +ferrobridge-validator +fhir-codegen +ferrobridge-hl7v2 -fhir-types"
   check "hl7v2-types reaches its dependants and its generator" "crates/hl7v2-types/src/lib.rs" false \
     "+ferrobridge-hl7v2 +hl7v2-types +ferrobridge-server +fhir-codegen -fhir-types"
-  # The workspace requires the published fhir-types 0.4.0 while
-  # crates/fhir-types is 0.5.0, so the crate reaches only its generator.
-  # TODO(#2404): expect its dependants again once the workspace takes 0.5.0.
+  # The workspace requires the published fhir-types 0.5.0 while
+  # crates/fhir-types is 0.6.0, so the crate reaches only its generator.
+  # TODO(#2441): expect its dependants again once the workspace takes 0.6.0.
   check "fhir-types reaches its generator while the workspace builds on the published release" \
     "crates/fhir-types/src/lib.rs" false \
     "+fhir-types +fhir-codegen -ferrobridge-testkit -fhirconnect -ferrobridge-validator -ferrobridge-server -omop-cdm-codegen"
@@ -703,7 +703,7 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the stray-literal baseline reaches the console alone" \
     "scripts/checks/stray-literals.baseline" false \
     "+ferrobridge-console -ferrobridge-server -fhir-codegen"
-  # TODO(#2404): expect +ferrobridge-console again once the workspace takes 0.5.0.
+  # TODO(#2441): expect +ferrobridge-console again once the workspace takes 0.6.0.
   check "fhir-types leaves the console on the published release" "crates/fhir-types/src/lib.rs" false \
     "-ferrobridge-console"
   check "the operator contract reaches the server and the console" \
