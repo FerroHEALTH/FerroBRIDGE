@@ -325,11 +325,26 @@ fn notified(body: &str, signature: &str) -> Result<http::Request<axum::body::Bod
         .body(axum::body::Body::from(body.to_owned()))
 }
 
-#[tokio::test]
-async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
--> Result<(), Box<dyn Error>> {
+/// The operator API and the intake over one state store whose secrets
+/// directory holds the Nedap Ons template's secrets, the connector secret
+/// being that of Nedap's Java sample.
+struct Nedap {
+    /// The operator API.
+    case: Case,
+    /// The intake, in the shipped stack.
+    intake: axum::Router,
+    /// The sources both serve.
+    sources: Arc<Sources>,
+    /// The inbox the intake stores into.
+    inbox: InboxStore,
+    /// The container and the secrets directory.
+    _kept: (containers::Postgres, tempfile::TempDir),
+}
+
+/// Returns the case, `None` unless `FERROBRIDGE_E2E=1`.
+async fn nedap() -> Result<Option<Nedap>, Box<dyn Error>> {
     if !containers::e2e_enabled() {
-        return Ok(());
+        return Ok(None);
     }
     let postgres = containers::postgres().await?;
     let store = Store::open(&ferrobridge_server::store::Settings {
@@ -365,6 +380,28 @@ async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
         inbox.clone(),
         1024 * 1024,
     ))));
+    Ok(Some(Nedap {
+        case,
+        intake,
+        sources,
+        inbox,
+        _kept: (postgres, secrets),
+    }))
+}
+
+#[tokio::test]
+async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
+-> Result<(), Box<dyn Error>> {
+    let Some(Nedap {
+        case,
+        intake,
+        sources,
+        inbox,
+        _kept,
+    }) = nedap().await?
+    else {
+        return Ok(());
+    };
     let template = serde_json::to_value(nedap_ons::template()?)?;
     let refused = case
         .send(

@@ -230,7 +230,7 @@ pub(crate) fn set() -> Result<Set, Box<dyn Error>> {
 }
 
 /// Mounts on `server` a terminology server translating through the
-/// template's gender ConceptMap, and returns the translator over it.
+/// template's gender `ConceptMap`, and returns the translator over it.
 async fn gender_translator(server: &MockServer) -> Result<Terminology, Box<dyn Error>> {
     let concept_map: serde_json::Value = serde_json::from_str(&read(
         "terminology/nedap-ons-values/ConceptMap-gender.json",
@@ -238,7 +238,8 @@ async fn gender_translator(server: &MockServer) -> Result<Terminology, Box<dyn E
     let gender_map = concept_map["url"].as_str().ok_or("a ConceptMap URL")?;
     assert_eq!(
         json!([{"code": "female", "equivalence": "equivalent"}]),
-        concept_map["group"][0]["element"][1]["target"]
+        concept_map["group"][0]["element"][1]["target"],
+        "the ConceptMap maps the Ons F to female"
     );
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/r4/ConceptMap/$translate"))
