@@ -200,10 +200,15 @@ absent from `entries`.
 
 ## `GET /operator/mappings`
 
-Every mapping file under the configured directories, as a JSON array. A file
-is named by a path that opens with its root, `fhirconnect/` for the
-`[mappings] directory` tree and `omocl/` for `[mappings] omocl`, so the
-answer never names a host directory.
+Every mapping file, provisioned or of the running revision, as a JSON
+array. A file is named by a path that opens with its root, so the answer
+never names a host directory:
+
+| Root | Files | Extensions | Provisioned from |
+|---|---|---|---|
+| `fhirconnect/` | FHIRconnect models, extensions, contexts and search declarations | `.yml`, `.yaml` | `[mappings] directory` |
+| `omocl/` | OMOCL mappings | `.yml`, `.yaml` | `[mappings] omocl` |
+| `structuremap/` | FHIR Mapping Language maps and the logical models they read ([Logical models](../integrate/inbound-sources.md#logical-models)) | `.map`, `.json` | none: only the running revision holds them |
 
 | Field | Meaning |
 |---|---|
@@ -221,7 +226,7 @@ The file's bytes, verbatim, as `application/yaml`, with the SHA-256 as a
 strong `ETag`. A path is plain names under a root: an empty, `.`, `..` or
 `..`-prefixed segment answers `404`, and so does a file that resolves outside
 its root once every symlink is followed, a path under no root, and a file
-that is not `.yml` or `.yaml`.
+without an extension of its root.
 
 ## Saving mapping files
 
@@ -253,12 +258,12 @@ saves. Without it, the three routes below answer `409`.
   declaration that names no compiled context, or that the facade's search
   checks refuse, answers `422` with an `fb-search-declaration` diagnostic and
   changes nothing.
-- A file that is not `.yml` or `.yaml` answers `400`.
+- A file without an extension of its root answers `400`.
 
 ### `POST /operator/mappings/check?path={path}`
 
-The body is a draft of the file at `path`, under `fhirconnect/` or
-`omocl/`. The bridge compiles it with every other file of the running set,
+The body is a draft of the file at `path`, under `fhirconnect/`, `omocl/`
+or `structuremap/`. The bridge compiles it with every other file of the running set,
 for every lane, and answers `200` with `clean`, `counts` and `diagnostics`,
 the draft's diagnostics named by `path`. Nothing is recorded.
 
@@ -372,8 +377,8 @@ Provisioned files stay out.
 
 The body is a ZIP, sent as it is with `Content-Type: application/zip` and a
 `Ferrobridge-Reason`. The bridge reads at most 4096 entries and 64 MiB of
-content, inside the `[server]` body ceiling, and every entry names a
-`.yml` or `.yaml` file under `fhirconnect/` or `omocl/`. It compiles the
+content, inside the `[server]` body ceiling, and every entry names a file
+under one of the three roots, with an extension of its root. It compiles the
 set with the archive's files standing in for the console's, as a dry run,
 and records them as a revision with `origin` `import` that does not run
 until an apply.
