@@ -72,7 +72,7 @@ you use; the range is the same caret range.
   `ConceptMap/$translate` on a terminology server through `ferrobridge-term`'s
   client, every translation of a message asked in one `batch`: load the guide's package and FerroBRIDGE's value package
   (packed from `terminology/hl7v2-values/` in the repository by
-  `scripts/terminology/pack-hl7v2-values.sh`) into it. The client goes in as
+  `scripts/terminology/pack-values.sh hl7v2-values`) into it. The client goes in as
   a `map::terminology::Terminology`, which holds the answer to each PID-3
   assigning authority's identifier `NamingSystem` search across messages for
   a max age (10 minutes by default, `Terminology::with_max_age`), so a steady

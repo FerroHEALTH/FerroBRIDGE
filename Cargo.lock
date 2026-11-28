@@ -1723,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.41.1"
+version = "0.41.2"
 dependencies = [
  "bytes",
  "chumsky",

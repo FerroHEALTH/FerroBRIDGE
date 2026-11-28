@@ -594,7 +594,7 @@ terminology() {
   local packed="$root/$WORK/hl7v2-values" tarball
   rm -rf "$packed"
   mkdir -p "$packed/unpacked"
-  tarball="$(bash "$root/scripts/terminology/pack-hl7v2-values.sh" "$packed/packed")"
+  tarball="$(bash "$root/scripts/terminology/pack-values.sh" hl7v2-values "$packed/packed")"
   tar -xzf "$tarball" -C "$packed/unpacked"
   "$engine" run --quiet --detach --name "$TERMINOLOGY_NAME" --publish 127.0.0.1:18100:8080 \
     --volume "$root/$THO:/data/hl7.terminology:ro" \

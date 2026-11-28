@@ -524,7 +524,7 @@ jobs:
           set -euo pipefail
           bash scripts/checks/fhir-manifests.sh --self-test
           bash scripts/checks/fhir-manifests.sh
-          bash scripts/terminology/pack-hl7v2-values.sh --self-test
+          bash scripts/terminology/pack-values.sh --self-test
 
   # Every TODO(#N) and every issue a pending subcommand names must still be
   # open on the tracker (#614), and every issue an upstream row names open and
