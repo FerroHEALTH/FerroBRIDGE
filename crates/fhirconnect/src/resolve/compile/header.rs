@@ -129,28 +129,29 @@ impl<'a> Compiler<'a> {
         let declared = &file.context().template;
         let name = file.header().name().value();
         let path = ModelPath::root().field("context").field("template");
-        let id = declared.id.as_ref().map_or_else(
-            || self.template.template_id().to_owned(),
-            |id| {
-                if id.value() != self.template.template_id() {
-                    self.diagnostics.push(diagnostic(
-                        file.file(),
-                        name,
-                        ResolveCode::TemplateIdMismatch,
-                        id.position(),
-                        &path.field("id"),
-                        format!(
-                            "the context names the template `{}` and the program compiles against \
-                             `{}`",
-                            id.value(),
-                            self.template.template_id()
-                        ),
-                    ));
-                }
-                id.value().clone()
-            },
-        );
-        let sem_ver = declared.sem_ver.as_ref();
+        let compiled = self.template.template_id().to_owned();
+        let standing_in = declared
+            .id
+            .as_ref()
+            .is_some_and(|id| Some(id.value().as_str()) == self.specialisation);
+        if let Some(id) = declared.id.as_ref()
+            && id.value() != self.template.template_id()
+            && !standing_in
+        {
+            self.diagnostics.push(diagnostic(
+                file.file(),
+                name,
+                ResolveCode::TemplateIdMismatch,
+                id.position(),
+                &path.field("id"),
+                format!(
+                    "the context names the template `{}` and the program compiles against `{}`",
+                    id.value(),
+                    self.template.template_id()
+                ),
+            ));
+        }
+        let sem_ver = declared.sem_ver.as_ref().filter(|_| !standing_in);
         if let (Some(declared_version), Some(carried)) = (sem_ver, self.template.sem_ver())
             && declared_version.value() != carried
         {
@@ -167,7 +168,7 @@ impl<'a> Compiler<'a> {
             ));
         }
         TemplateBinding::new(
-            TemplateId::new(id),
+            TemplateId::new(compiled),
             Pin::new(sem_ver.map(|version| version.value().as_str())),
             self.template.generation(),
         )

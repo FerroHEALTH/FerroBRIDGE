@@ -79,7 +79,43 @@ pub fn compile(
     table: &dyn Table,
     codes: &dyn MappingCodeRegistry,
 ) -> Result<Arc<Program>, Vec<Diagnostic>> {
-    let mut compiler = Compiler::new(set, template, table, codes);
+    finish(Compiler::new(set, template, table, codes), context)
+}
+
+/// Compiles the context `context` names, which names the template
+/// `specialisation`, against `parent`, a template `specialisation`
+/// specialises, into one program that reads compositions of `parent`.
+///
+/// The program is bound to `parent`, and every path resolves against it, so
+/// a mapping that reads a node only `specialisation` holds is refused. The
+/// template version a context pins belongs to `specialisation` and is not
+/// compared with `parent`'s. A context that names another template is
+/// refused as [`compile`] refuses it.
+///
+/// # Errors
+///
+/// The refusals of [`compile`].
+// NOTE: FHIRconnect v1.0.0 contextual-mapping.schema.json, `context.template` names one template; no
+// specification governs reading its parent's compositions: our own design.
+pub fn compile_for_parent(
+    set: &MappingSet,
+    context: &MappingName,
+    parent: &WebTemplateIndex,
+    specialisation: &str,
+    table: &dyn Table,
+    codes: &dyn MappingCodeRegistry,
+) -> Result<Arc<Program>, Vec<Diagnostic>> {
+    let mut compiler = Compiler::new(set, parent, table, codes);
+    compiler.specialisation = Some(specialisation);
+    finish(compiler, context)
+}
+
+/// Runs `compiler` over `context` and answers its program, or every
+/// diagnostic when one refuses it.
+fn finish(
+    mut compiler: Compiler<'_>,
+    context: &MappingName,
+) -> Result<Arc<Program>, Vec<Diagnostic>> {
     let program = compiler.run(context);
     let refused = compiler
         .diagnostics
@@ -227,6 +263,9 @@ struct Compiler<'a> {
     /// The demographic class the template is rooted at, when the context is a
     /// party context.
     party: Option<PartyClass>,
+    /// The template a context may name in place of `template`, which
+    /// specialises it ([`compile_for_parent`]).
+    specialisation: Option<&'a str>,
 }
 
 impl<'a> Compiler<'a> {
@@ -250,6 +289,7 @@ impl<'a> Compiler<'a> {
             entered: Vec::new(),
             subs: Vec::new(),
             party: PartyClass::from_rm_type(template.root().rm_type()),
+            specialisation: None,
         }
     }
 

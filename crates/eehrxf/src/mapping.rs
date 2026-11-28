@@ -42,6 +42,8 @@ use fhirconnect::operations::programs::ProgramSetError;
 use fhirconnect::operations::run;
 use fhirconnect::operations::run::Settings;
 use fhirconnect::resolve::compile::compile;
+use fhirconnect::resolve::compile::compile_for_parent;
+use fhirconnect::resolve::program::binding::TemplateId;
 use fhirconnect::resolve::select::select_by_template;
 use openehr_mapping_core::diagnostic::Diagnostic;
 use openehr_mapping_core::header::metadata::MappingName;
@@ -64,6 +66,10 @@ pub struct Mapping {
     accounted: &'static [&'static str],
     followed: &'static [&'static str],
     note: Option<Note>,
+    set: MappingSet,
+    contexts: Vec<MappingName>,
+    template: TemplateId,
+    parents: &'static [&'static str],
 }
 
 impl Mapping {
@@ -166,15 +172,19 @@ impl Mapping {
         files: Vec<String>,
     ) -> Result<Self, MappingError> {
         let codes = StaticMappingCodes::default();
-        let mut compiled = Vec::with_capacity(contexts.len());
-        for context in contexts {
-            let name = MappingName::new(*context)
-                .map_err(|source| MappingError::ContextName { source })?;
+        let names = contexts
+            .iter()
+            .map(|context| MappingName::new(*context))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|source| MappingError::ContextName { source })?;
+        let mut compiled = Vec::with_capacity(names.len());
+        for name in &names {
             compiled.push(
-                compile(set, &name, &index, &SCHEMAS, &codes)
+                compile(set, name, &index, &SCHEMAS, &codes)
                     .map_err(|diagnostics| MappingError::Refused { diagnostics })?,
             );
         }
+        let template = TemplateId::new(index.template_id().to_owned());
         let shipped = crate::mappings::shipped_for(contexts);
         let note = shipped.and_then(Project::note);
         if let Some(declared) = note {
@@ -193,7 +203,67 @@ impl Mapping {
             accounted: shipped.map_or(&[], Project::accounted),
             followed: shipped.map_or(&[], Project::followed),
             note,
+            set: set.clone(),
+            contexts: names,
+            template,
+            parents: shipped.map_or(&[], Project::parents),
         })
+    }
+
+    /// Returns this mapping reading, out of openEHR, the compositions of the
+    /// template `parent` as well, one the shipped project's template
+    /// specialises ([`Project::parents`]).
+    ///
+    /// Each context compiles once more against `parent`, so a composition of
+    /// either template maps to the same resources, and a mapping that reads a
+    /// node only the project's template holds is refused. A received document
+    /// is still written under the mapping's own template
+    /// ([`Mapping::to_openehr`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MappingError::Template`] when the index cannot be built over
+    /// `parent`, [`MappingError::NotParent`] when the shipped project does not
+    /// declare it, [`MappingError::Refused`] with every diagnostic when a
+    /// context does not compile against it, and [`MappingError::Program`]
+    /// when a program does not join the mapping.
+    pub fn reading(mut self, parent: &TemplateSource) -> Result<Self, MappingError> {
+        let index = WebTemplateIndex::build(parent).map_err(|source| MappingError::Template {
+            source: Box::new(source),
+        })?;
+        if !self.parents.contains(&index.template_id()) {
+            return Err(MappingError::NotParent {
+                template: index.template_id().to_owned(),
+            });
+        }
+        let codes = StaticMappingCodes::default();
+        let mut compiled = Vec::with_capacity(self.contexts.len());
+        for name in &self.contexts {
+            compiled.push(
+                compile_for_parent(
+                    &self.set,
+                    name,
+                    &index,
+                    self.template.as_str(),
+                    &SCHEMAS,
+                    &codes,
+                )
+                .map_err(|diagnostics| MappingError::Refused { diagnostics })?,
+            );
+        }
+        self.programs.insert_template(index);
+        for program in compiled {
+            self.programs
+                .insert_program(program)
+                .map_err(|source| MappingError::Program { source })?;
+        }
+        Ok(self)
+    }
+
+    /// Returns the template a received document is written under, the one
+    /// the mapping was compiled against.
+    pub(crate) const fn template(&self) -> &TemplateId {
+        &self.template
     }
 
     /// Returns this mapping accounting for the received elements `accounted`
@@ -795,6 +865,13 @@ pub enum MappingError {
         /// The encoding or walk failure.
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    /// The template is none the shipped project's template specialises
+    /// ([`Project::parents`]), so the mapping does not read its compositions.
+    #[error("the project's template specialises no template `{template}`")]
+    NotParent {
+        /// The template's identifier.
+        template: String,
     },
 }
 

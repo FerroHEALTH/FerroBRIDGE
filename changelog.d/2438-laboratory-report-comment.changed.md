@@ -6,5 +6,4 @@
   that Comment, where a clinician reading the record sees them, as well as in
   its feeder audit. The template ships as
   `mappings/laboratory/ferrobridge_laborbericht.opt`. A CDR that stores
-  received laboratory reports needs it uploaded, and compositions under the
-  unmodified `KDS_Laborbericht` are no longer read by this project.
+  received laboratory reports needs it uploaded.
