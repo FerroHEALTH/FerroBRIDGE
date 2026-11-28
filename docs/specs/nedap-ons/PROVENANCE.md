@@ -8,8 +8,8 @@ URL and the sha256 of its bytes. Never edit a file here: change the pins in
 the script and the pin-set digest in docs/VERSIONS.md, and re-run the script.
 
 - Pin-set digest (sha256 over the sorted `mode  file  url  sha256` lines of
-  the pins): `2d9dd4153ee61b77cca437635fa627197ffa6b7d0353bf8a67271b3f9adbeca1`
-- Fetched: 2026-11-26, with the User-Agent `ferrobridge-vendor (scripts/vendor)`
+  the pins): `622728ab6c9d7a3da19874bcbbbf5fa130c1a3009e3a2e257bd0004d861fc856`
+- Fetched: 2026-11-28, with the User-Agent `ferrobridge-vendor (scripts/vendor)`
 - Artefacts: 0 committed, 2 cache only, 0 needing
   manual retrieval
 - Files in this directory: 0 besides this one, each verbatim as the
@@ -30,8 +30,8 @@ the OpenAPI document with `ferrobridge mapping logical-model`.
 ### `openapi.json` (cache only, not redistributed)
 
 - Source: <https://ons-api.nl/assets/openapi.json>
-- Version: OpenAPI 3.0.3, info.version 0.0.0, fetched 2026-11-26
-- sha256: `00fa408a23d22e15714b4990cdd5a27a5297c94e63c0dcf6ebf05a107e0418b2`
+- Version: OpenAPI 3.0.3, info.version 0.0.0, fetched 2026-11-28
+- sha256: `62466832266b2eff464147ace2f0db98689b765826b920c14b0867c9ffdfd8eb`
 - Licence: none stated: ons-api.nl publishes the file with no licence or terms of use, so it is not redistributed
 - Not redistributed: the script fetches it into `.vendor-cache/nedap-ons/`, which git
   ignores; this repository carries none of its content.
