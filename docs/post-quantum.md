@@ -40,7 +40,7 @@ hash. A row whose post-quantum form has no standard yet counts as not safe,
 whatever its `safe` column says.
 
 The README badge counts the safe rows out of the rows whose post-quantum
-form a standard defines (for example `20/21`). The rows with no standard yet are the
+form a standard defines (for example `20/23`). The rows with no standard yet are the
 table's `no standard yet` rows below; they stay out of the fraction and the
 colour, since no change in FerroBRIDGE can move them until a standard
 exists.
