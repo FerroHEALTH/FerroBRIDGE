@@ -1,1 +1,0 @@
-- `fhir-types` 0.6.0: every operation parameter part struct carries an `extension` field, read from and written on the `Parameters.parameter` element that holds the parts, so a `$lookup` designation can carry the `structuredefinition-standards-status` extension the terminology ecosystem IG puts on an inactive designation. A struct literal of a part type now names the field.
