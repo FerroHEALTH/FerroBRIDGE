@@ -251,6 +251,7 @@ report against HL7 Europe 2.1.0. The workspace moves to `fhir-types` 0.6.0.
   ValueSets and ConceptMaps, and replaces `pack-hl7v2-values.sh`. Pack the
   HL7 v2 value maps with `pack-values.sh hl7v2-values` and the Nedap Ons
   gender maps with `pack-values.sh nedap-ons-values` (#2448).
+- The bridge and its crates move to `fhir-types` 0.6.0, built from the workspace again. The crates that expose `fhir-types` take their next minor: `fhirconnect` 0.17.0, `ferrobridge-fhirpath` 0.7.0, `ferrobridge-validator` 0.27.0, `ferrobridge-term` 0.26.0, `ferrobridge-hl7v2` 0.42.0 and `eehrxf` 0.53.0, and the server moves to `ihe-atna` and `ehds-logging` 0.33.0 and `ihe-iti` 0.31.0 (#2441).
 
 ### Removed
 
