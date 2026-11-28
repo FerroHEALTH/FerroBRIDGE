@@ -218,7 +218,8 @@ impl Mapping {
         original: &str,
         settings: &Settings,
     ) -> Result<ReceivedComposition, ReceiveMappingError> {
-        let request = ToOpenehrRequest::new(bundle.clone());
+        let request =
+            ToOpenehrRequest::new(bundle.clone()).with_template_id(self.template().clone());
         let transformed = run::to_openehr_with_warnings(
             self.programs(),
             &SCHEMAS,
