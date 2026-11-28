@@ -8,7 +8,7 @@
 # other projects, one of them malicious (#1797, GHSA-qg8x-2hq5-hwf3). A FHIR
 # package of our own keeps its manifest under another name and gets
 # `package/package.json` only when it is packed
-# (scripts/terminology/pack-hl7v2-values.sh). This guard fails on a tracked
+# (scripts/terminology/pack-values.sh). This guard fails on a tracked
 # `package.json` outside the vendored trees (those `.gitattributes` marks
 # `linguist-vendored`, the verbatim upstream packages) that declares
 # `fhirVersions` or names, among its dependencies of any kind, a package in

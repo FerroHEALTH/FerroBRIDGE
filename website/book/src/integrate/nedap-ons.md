@@ -125,15 +125,13 @@ The template's map translates the client's gender (`M`, `F`, `X`, `U`)
 through the terminology server's `ConceptMap/$translate`. Load the FHIR
 package `terminology/nedap-ons-values/` of the release you run into the
 terminology server. The source tree keeps its manifest as
-`fhir-package.json`, so lay out the package directory first:
+`fhir-package.json`, so pack it first, which writes `package/package.json`
+beside the CodeSystem and the ConceptMap, and the package tarball:
 
 ```sh
-mkdir -p /srv/ferrobridge-nedap-ons-values/package
-cp terminology/nedap-ons-values/CodeSystem-gender.json \
-   terminology/nedap-ons-values/ConceptMap-gender.json \
-   /srv/ferrobridge-nedap-ons-values/package/
-cp terminology/nedap-ons-values/fhir-package.json \
-   /srv/ferrobridge-nedap-ons-values/package/package.json
+scripts/terminology/pack-values.sh nedap-ons-values /srv/ferrobridge-nedap-ons-values
+# /srv/ferrobridge-nedap-ons-values/package/ and
+# /srv/ferrobridge-nedap-ons-values/eu.ferrobridge.nedap-ons.values-0.1.0.tgz
 ```
 
 For FerroTERM, add `/srv/ferrobridge-nedap-ons-values/package` to

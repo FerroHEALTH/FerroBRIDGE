@@ -302,7 +302,7 @@ manifest. Pack it, which writes `package/package.json` beside the maps and
 the FHIR package tarball:
 
 ```sh
-scripts/terminology/pack-hl7v2-values.sh /tmp/hl7v2-values
+scripts/terminology/pack-values.sh hl7v2-values /tmp/hl7v2-values
 # /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.2.0.tgz
 ```
 
