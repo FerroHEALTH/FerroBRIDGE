@@ -66,6 +66,10 @@ vendor_dir="docs/specs/fhir-packages"
 pins="docs/VERSIONS.md"
 ua="ferrobridge-vendor (scripts/vendor/profile-packages.sh)"
 stamp_dir="${PROFILE_PACKAGES_STAMPS:-$vendor_dir/.verified}"
+# One writing run at a time per checkout: a directory made atomically, holding
+# the holder's process id.
+lock_dir="$vendor_dir/.lock"
+lock_wait="${PROFILE_PACKAGES_LOCK_WAIT:-1800}"
 
 # What stamped_state found: the count and digest, and whether the stamp
 # answered.
@@ -79,6 +83,36 @@ kept=""
 # already vendors: `<package>#<version>` and the directory holding its
 # `package/`.
 reused="hl7.fhir.r4.core#4.0.1 tools/fhir-codegen/vendor/hl7.fhir.r4.core"
+
+# Takes the lock at $1, waiting up to $2 seconds while a live run holds it and
+# taking over a lock whose holder is gone. Fails naming the holder when the
+# wait runs out.
+take_lock() {
+  local dir="$1" wait="$2" holder="" waited=0
+  mkdir -p "$(dirname "$dir")"
+  until mkdir "$dir" 2> /dev/null; do
+    holder="$(cat "$dir/pid" 2> /dev/null || true)"
+    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2> /dev/null; then
+      say "taking over the lock of run $holder, which is gone"
+      rm -f "$dir/pid"
+      rmdir "$dir" 2> /dev/null || true
+      continue
+    fi
+    [[ "$waited" -lt "$wait" ]] ||
+      die "run ${holder:-unknown} holds $dir; wait for it or remove the lock if that process is gone"
+    [[ "$waited" -gt 0 ]] || say "waiting for run ${holder:-unknown}, which holds $dir"
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "$$" > "$dir/pid"
+}
+
+# Releases the lock at $1 when this run holds it.
+release_lock() {
+  [[ "$(cat "$1/pid" 2> /dev/null || true)" = "$$" ]] || return 0
+  rm -f "$1/pid"
+  rmdir "$1" 2> /dev/null || true
+}
 
 # The rows of the Profile packages table of the matrix $1, one per line as
 # `<package>#<version> <files> <digest>`. The package is the backticked name
@@ -931,6 +965,21 @@ MATRIX
     || die "self-test: a canonical-site row does not name its tarball and sha256"
   [[ "$(pinned_rows "$work/matrix.md" | tail -n 1)" = "example.site#0.3.0 8 $sum" ]] \
     || die "self-test: a canonical-site row is not read as its version, count and digest"
+
+  # The lock: a live holder makes a second run wait and then fail naming it;
+  # a holder that is gone hands the lock over; the holder releases it.
+  command sleep 30 &
+  local live=$!
+  mkdir "$work/held.lock"
+  echo "$live" > "$work/held.lock/pid"
+  out="$( (take_lock "$work/held.lock" 0) 2>&1)" && die "self-test: a held lock was taken"
+  grep -q "run $live holds" <<< "$out" || die "self-test: a held lock does not name its holder: $out"
+  kill "$live"
+  wait "$live" 2> /dev/null || true
+  take_lock "$work/held.lock" 0 > /dev/null || die "self-test: the lock of a finished run was not taken over"
+  [[ "$(cat "$work/held.lock/pid")" = "$$" ]] || die "self-test: a taken lock does not name this run"
+  release_lock "$work/held.lock"
+  [[ ! -e "$work/held.lock" ]] || die "self-test: a released lock stays"
   say "self-test: OK"
 }
 
@@ -960,6 +1009,8 @@ case "${1:-}" in
   *) die "usage: scripts/vendor/profile-packages.sh [--stamp | --check | --self-test | --cache-key]" ;;
 esac
 
+take_lock "$lock_dir" "$lock_wait"
+trap 'release_lock "$lock_dir"' EXIT
 rows="$(pinned_rows "$pins")"
 [[ -n "$rows" ]] || die "$pins has no Profile packages rows"
 while read -r ref files digest; do
