@@ -25,6 +25,7 @@
   - [Checking the CDM](integrate/omop-quality.md)
 - [The inbound intake](integrate/inbound.md)
   - [Inbound sources](integrate/inbound-sources.md)
+    - [Running the Nedap Ons template](integrate/nedap-ons.md)
 - [The change feed](integrate/change-feed.md)
   - [The events lane](integrate/events.md)
   - [The outbound FHIR lane](integrate/fhir-outbound.md)

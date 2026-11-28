@@ -16,13 +16,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_operator_api::sources::{Source, Sources as Listing, Versions};
+use ferrobridge_server::inbound::intake::{Intake, routes};
+use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Sources;
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
 use http::{Method, StatusCode};
 use serde_json::json;
+use tower::ServiceExt as _;
 
 use super::{Case, OPERATOR, bytes};
+use crate::inbound::nedap_ons;
 
 /// The value of the synthetic HMAC key, which no row or answer may carry.
 const KEY_VALUE: &str = "synthetic-hmac-key-value-7f3a";
@@ -313,8 +317,17 @@ async fn the_sources_need_the_operator_scope() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// `body` posted to the source `nedap-ons`, signed with `signature`.
+fn notified(body: &str, signature: &str) -> Result<http::Request<axum::body::Body>, http::Error> {
+    http::Request::post("/inbound/nedap-ons")
+        .header(http::header::CONTENT_TYPE, "application/json")
+        .header("X-Signature-SHA512", signature)
+        .body(axum::body::Body::from(body.to_owned()))
+}
+
 #[tokio::test]
-async fn the_nedap_ons_template_creates_a_source_once_its_map_runs() -> Result<(), Box<dyn Error>> {
+async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
+-> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -328,9 +341,13 @@ async fn the_nedap_ons_template_creates_a_source_once_its_map_runs() -> Result<(
     })
     .await?;
     let secrets = tempfile::tempdir()?;
+    std::fs::write(
+        secrets.path().join("nedap-ons-connector-secret"),
+        format!("{}\n", nedap_ons::SAMPLE_SECRET),
+    )?;
     for name in [
-        "nedap-ons-connector-secret",
         "nedap-ons-environment-certificate",
+        "nedap-ons-te1000-certificate",
     ] {
         std::fs::write(secrets.path().join(name), "synthetic\n")?;
     }
@@ -341,8 +358,14 @@ async fn the_nedap_ons_template_creates_a_source_once_its_map_runs() -> Result<(
             poll_seconds: ferrohealth_secret::dir::PollSeconds::default(),
         }),
     )?);
+    let inbox = InboxStore::new(store.pool().clone());
     let case = Case::sourcing(Arc::clone(&sources)).await?;
-    let template = serde_json::to_value(crate::inbound::nedap_ons::template()?)?;
+    let intake = crate::inbound::intake::app_with(routes(Arc::new(Intake::new(
+        Arc::clone(&sources),
+        inbox.clone(),
+        1024 * 1024,
+    ))));
+    let template = serde_json::to_value(nedap_ons::template()?)?;
     let refused = case
         .send(
             Method::POST,
@@ -357,9 +380,7 @@ async fn the_nedap_ons_template_creates_a_source_once_its_map_runs() -> Result<(
         refused.status(),
         "no map runs yet"
     );
-    sources
-        .structuremaps()
-        .replace(crate::inbound::nedap_ons::set()?);
+    sources.structuremaps().replace(nedap_ons::set()?);
     let created = case
         .send(
             Method::POST,
@@ -370,7 +391,57 @@ async fn the_nedap_ons_template_creates_a_source_once_its_map_runs() -> Result<(
         )
         .await?;
     assert_eq!(StatusCode::CREATED, created.status());
-    let (_tag, source) = read(created).await?;
+    let (tag, source) = read(created).await?;
     assert!(!source.enabled);
+
+    let mut enabled = template;
+    enabled["enabled"] = json!(true);
+    enabled["document"]["tenants"] = json!([{
+        "tenant": "TE1000",
+        "identifier_system": "urn:oid:2.16.840.1.113883.2.4.3.11.999.1",
+        "base": "https://api-development.ons.io",
+        "credentials": {"secret": "nedap-ons-te1000-certificate"}
+    }]);
+    let changed = case
+        .send(
+            Method::PUT,
+            &format!("/operator/sources/{}", source.id),
+            OPERATOR,
+            Some(&tag),
+            Some(&enabled),
+        )
+        .await?;
+    assert_eq!(StatusCode::OK, changed.status());
+    let (_tag, source) = read(changed).await?;
+    assert!(source.enabled);
+
+    let nop = r#"{"eventType":"NOP"}"#;
+    let good = intake
+        .clone()
+        .oneshot(notified(nop, &nedap_ons::signature(nop))?)
+        .await?;
+    assert_eq!(
+        StatusCode::OK,
+        good.status(),
+        "the good NOP is answered 200"
+    );
+    let bad = intake
+        .clone()
+        .oneshot(notified(nop, &nedap_ons::signature("another body"))?)
+        .await?;
+    assert_eq!(
+        StatusCode::UNAUTHORIZED,
+        bad.status(),
+        "the bad NOP is answered 401"
+    );
+    let id = uuid::Uuid::parse_str(&source.id)?;
+    assert_eq!(0, inbox.pending(id).await?, "a probe stores nothing");
+
+    let sample = intake
+        .clone()
+        .oneshot(notified(nedap_ons::SAMPLE, nedap_ons::SAMPLE_SIGNATURE)?)
+        .await?;
+    assert_eq!(StatusCode::OK, sample.status());
+    assert_eq!(1, inbox.pending(id).await?, "the client CREATE is stored");
     Ok(())
 }
