@@ -51,6 +51,9 @@ ferrobridge-fhirpath.workspace = true
 # resource, and no resource of the releases the terminology client adds.
 # R5 for the `Consent` exchange (`consent::fhir`), beside the R4 the facade speaks.
 fhir-types = { workspace = true, features = ["r4-resources", "r5-resources"] }
+# The Patient the PIXm Patient Identity Source client takes, on its release.
+# TODO(#2441): drop this once ihe-iti takes fhir-types 0.6.
+fhir-types-iti = { workspace = true, features = ["r4-resources"] }
 # The mapping language the facade runs: the loader, the compiler and the
 # bidirectional engine (docs/architecture.md section 4.6).
 fhirconnect = { workspace = true, features = ["mapping"] }

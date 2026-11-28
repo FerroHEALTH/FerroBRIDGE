@@ -307,7 +307,7 @@ impl IdentitySource {
     pub async fn feed(
         &self,
         local: &SourceIdentifier,
-        patient: &fhir_types::r4::patient::Patient,
+        patient: &fhir_types_iti::r4::patient::Patient,
     ) -> Result<(), FeedError> {
         self.feed
             .feed(local, patient, &OnBehalfOf::System, self.timeout)
@@ -324,7 +324,7 @@ impl IdentitySource {
     pub async fn merge(
         &self,
         (subsumed, survivor): (&SourceIdentifier, &SourceIdentifier),
-        patient: &fhir_types::r4::patient::Patient,
+        patient: &fhir_types_iti::r4::patient::Patient,
     ) -> Result<(), FeedError> {
         self.feed
             .resolve_duplicate(
