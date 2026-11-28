@@ -26,6 +26,283 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.31] - 2026-11-28
+
+Nedap Ons as a complete source, post-quantum signatures and the MyHealth@EU
+bindings. The Nedap Ons template sends the customer code, so a connector or
+global certificate serves it, and the book carries the guide someone with an
+Ons tenant follows to run it. The bridge signs and verifies ML-DSA JWS and
+DPoP proofs, caches ITI-83 pseudonyms, and records the PMIR feed it receives.
+The `eehrxf` crate holds the MyHealth@EU Laboratory and Imaging bindings,
+names every element a received document leaves out, and writes the laboratory
+report against HL7 Europe 2.1.0. The workspace moves to `fhir-types` 0.6.0.
+
+### Added
+
+- The book's "Running the Nedap Ons template" guide takes the shipped
+  `inbound-templates/nedap-ons.json` to a running source on a Nedap Ons
+  customer environment: the environment certificate per customer, the
+  connector secret, the gender value maps, the map and its logical models,
+  the webhook URL and subscriptions, the checks to watch with each parked
+  reason, and the redelivery and reconciliation calls after an outage (#2065).
+- `fhir-types` 0.4.0 carries three more parameters of the terminology
+  ecosystem overlay for R4, R4B, R5 and R6. `ConceptMap/$translate` gains the
+  `match.normalized-concept` part (tx-ecosystem IG, `$translate`, The result,
+  §207): the target concept as a `Coding` in its code system's normal form
+  when the map states it in another form. `CodeSystem/$lookup` gains the
+  `used-supplement` output (`0..*`, `canonical`; requirements, CodeSystem
+  supplements), which reports a global language pack that contributed a
+  display or a designation. R4 and R4B `$translate` gain the lowercase
+  `targetcode` input (`0..1`, `code`; requirements, Reverse translation), the
+  R4 spelling of the reverse direction beside `reverse`. The new public
+  fields break a struct literal of these contracts, so a consumer that builds
+  one adds the new fields (#2251).
+- The book opens with a tutorial, "Your first mapping", whose files and requests a test runs against the server in CI, and a command-line reference generated from the `clap` definition, which a test holds to the code (#2294).
+- The `eehrxf` `euvac` project declares every element of the template's
+  medication action it carries into no `vaccination-myhealtheu-euvac`
+  element, as `Project::left_out`, and a written vaccination history names
+  each one a composition holds in its immunisation section's narrative, by
+  its openEHR path and never by its value: `eehrxf::mapping::left_out`
+  reads the paths from a run's warnings, and `Section::with_left_out` adds a
+  paragraph for each. The history stays valid against MyHealth@EU
+  Vaccination 10.0.0-preview `bundle-euvac-myhealtheu` (#2306).
+- The bridge can cache the pseudonyms the identity source answers over ITI-83. The new `[identity_source.cache]` table turns it on. The cache serves only while the deployment's PMIR subscription to the identity source's feed is active, and drops what it held when the subscription stops being active. Each ITI-93 message received at `POST /pmir/feed` forgets, on every replica, the identifiers of the patients it updated, and every pseudonym when it carries a merge or a delete. The receiver admits only the access tokens of the clients `feed_clients` lists, so the cache needs `[auth]` and `[state]`. Under `[audit]`, the subscription's ITI-94 exchanges are recorded as the Subscriber's audit profiles fix them (#2388) (#2320).
+- An ML-DSA private key in `dpop_key_file` (PKCS #8, RFC 9881 §6) signs the
+  bridge's DPoP proofs with `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`
+  (RFC 9964), each proof carrying its `AKP` public key, through
+  `ferrohealth-smart` 0.36. The DPoP row of the post-quantum inventory moves
+  to safe (#2323).
+- The bridge verifies and signs ML-DSA JWS (RFC 9964): the facade and the
+  operator API take an access token signed with `ML-DSA-44`, `ML-DSA-65` or
+  `ML-DSA-87` from an issuer whose `algorithms` list names it and whose key
+  set publishes an `AKP` key, a `private_key_jwt` client signs its
+  assertions with an ML-DSA key from its PEM file, and the operator console
+  accepts an ID Token signed with any of the three. Three rows of the
+  post-quantum inventory move to safe (#2323).
+- The imaging report carries the exposure information of draft EEHRxF Annex
+  VII Table 1 (initiative 17512, 2026-11-23), which the Xt-EHR models lack:
+  `Document::with_exposure` writes `eehrxf::document::exposure::ExposureInformation`
+  into the procedure section of `CompositionEuImaging`, the summary as its
+  HL7 Europe Imaging `RadiationDose` extension and each structured dose as an
+  `ObservationRadiationDoseEuImaging` part of the study, with its body site,
+  dose quantity, modality and number of series. `eehrxf` moves to 0.47.0 (#2328).
+- The `eehrxf` HDR and imaging projects list in `Project::left_out` every
+  element of their entries in FerroBRIDGE's templates that no profile
+  element carries, as the `euvac` project does: 52 elements of the
+  problem or diagnosis, the procedure and the medication order, and 28 of
+  the imaging examination result. Each list is held to a run over a
+  composition generated from the template with one occurrence of every
+  node. `Project::slice_of` names the form section whose entry holds a
+  left-out element, and `eehrxf::mapping::left_out_in` reads a run's
+  left-out elements for one section, so a written discharge report names
+  each one in the narrative of the section its entry fills, by openEHR path
+  and never by value (#2337).
+- The imaging report's `Composition.type` carries LOINC `18748-4`
+  "Diagnostic imaging study" beside the report's own code, so the document
+  meets the `required` binding of the MyHealth@EU imaging guide to
+  `eHDSIDocumentTypes` as well as the HL7 Europe Imaging one. `Kind::Report`
+  takes the codes a form's type carries beside the report's (`beside`), and
+  `eehrxf::document::imaging::MYHEALTHEU_IMAGING_TYPE` names this one (#2343).
+- A received document's composition names each element of the received
+  resources its mapping project accounts for and the run did not carry, by
+  its FHIRPath and never by its value, in the `other_details` of
+  `FEEDER_AUDIT.feeder_system_audit`, beside the original content that keeps
+  it, so a later reader of the record is told what the composition lacks.
+  `ReceivedComposition::not_carried` returns the same paths, and
+  `ReceiveMappingError::DeclarationTaken` refuses a mapping that already
+  wrote those details (#2347).
+- `[audit.regulatory]` declares the regulatory metadata every access record
+  carries (Xt-EHR D5.2 §7.2.7): the legal basis as `legal_basis.lawfulness`
+  (GDPR Art 6(1)) and `legal_basis.condition` (Art 9(2)), and the
+  `controllers` and `processors` by an identifier the deployment chooses.
+  Left empty, a record names none. The server moves to `ihe-atna` and
+  `ehds-logging` 0.30.0 and `ihe-iti` 0.27.0, which carry it (#2352).
+- `eehrxf`: `Translator::with_designations` gives each coding a translation
+  adds the terminology server's designation in a requested BCP 47 language,
+  through `CodeSystem/$lookup`, as its `display` or in the R4 `translation`
+  extension of its display; a refused lookup fails the translation (#2383).
+- `eehrxf`: `MYHEALTH_EU_LABORATORY` holds the MyHealth@EU Laboratory 9.2.0
+  required bindings a translation must meet, `Observation.code` and
+  `ServiceRequest.code` to the LOINC members of `eHDSILabCodeWithExceptions`,
+  so a laboratory result recorded in NPU gains its LOINC code through the
+  terminology server; the guide's other bindings on written elements, and
+  those of the Hospital Discharge Report and Vaccination guides, take the
+  systems a source records and are left out with their reasons (#2393).
+- A received discharge, imaging or medical test report's composition names
+  the elements it does not carry in its composition-level `Comment`
+  (`context/other_context`), where the record's reader sees them, as well as
+  in its feeder audit: one comment opening with `COMMENT_LEAD` lists their
+  FHIRPaths, never their values. FerroBRIDGE's discharge report template
+  gains that `Comment`; the imaging and medical test report templates use the
+  one their report result archetype carries. `Project::note` declares the
+  comment, and compiling a shipped project against a template without it is
+  refused with `MappingError::NoNote` or `MappingError::NoteNotText`.
+  When a discharge report holding that comment is sent, the run leaves the
+  comment unread and `Project::slice_of` places it in the hospital course
+  section, whose narrative the document assembly writes.
+  `eehrxf` moves to 0.50.0, since a shipped project no longer compiles
+  against a template without the comment (#2398).
+- `ferrobridge-term`: `Client::lookup_in` sends `CodeSystem/$lookup` with the
+  `displayLanguage` input. The facade asks for a coding's designation in a
+  requested language through it, so a server that returns designations only
+  on request answers in that language (#2402).
+- `eehrxf`: the MyHealth@EU Imaging 9.1.1 CI build is vendored under
+  `docs/specs/ehdsi-imaging/`, outside the profile validator's package set
+  because its dependency `hl7.fhir.eu.imaging` 1.0.0-alpha is published
+  nowhere. The binding tests read its required bindings: the one on an
+  element the component writes, `ImagingStudy.series.bodySite`
+  (`eHDSIBodySiteWithExceptions`), takes SNOMED CT and needs no translation,
+  and every MyHealth@EU value set the guide requires resolves (#2403).
+- `fhir-types` 0.5.0 carries two more parameters of the terminology
+  ecosystem overlay for R4, R4B, R5 and R6, both defined by the ecosystem
+  IG's ICD-11 page (`icd-11.md`). `CodeSystem/$lookup` gains the
+  `post-coordination-metadata` input (`0..1`, `boolean`; Properties): with it
+  true, each `postcoordination` property lists every axis the code declares,
+  valued or not. `CodeSystem/$validate-code` and `ValueSet/$validate-code`
+  gain the `classificationCode` output (`0..1`, `code`): the short
+  classification code of the normal form, when the code was given with
+  entity ids. The new public fields break a struct literal of these
+  contracts, so a consumer that builds one adds the new fields. The
+  workspace builds on the published `fhir-types` 0.4.0 until `ihe-atna` and
+  `ihe-iti` move to 0.5 (#2404).
+- The HL7 v2 face holds the answer to each PID-3 assigning authority's identifier `NamingSystem` search across messages for `[hl7v2] authority_max_age`, 10 minutes by default, so a steady feed searches the terminology server once per authority in that period; a refused or unreachable search is never held. In `ferrobridge-hl7v2` 0.40.0, `map::map`, `map::single::segment` and `map::inverse::segment` take a `map::terminology::Terminology` (the client with the cache, bounded by a max age and a capacity) in place of the bare terminology client (#2411).
+- Under `[audit]`, the bridge records each ITI-93 message its PMIR feed receiver takes, as the Patient Identity Consumer's feed audit profile fixes it (PMIR 1.6.0 §2:3.93.5.1), and refuses with `503` a message whose receipt it cannot record, so the identity source sends it again (#2423).
+- `fhir-types` 0.6.0 declares a nested `subproperty` part inside `CodeSystem/$lookup` `property.subproperty` for R4, R4B, R5 and R6, with the same `code`, `value` and `description` parts as its parent. The terminology ecosystem IG's ICD-11 page (`icd-11.md`, Properties) carries a cluster member's own `postcoordination` subproperties there, one level down. The new public field breaks a struct literal of `CodeSystemLookupResponsePropertySubproperty`, so a consumer that builds one adds it. The workspace builds on the published `fhir-types` 0.5.0 until `ihe-atna` and `ihe-iti` take 0.6 (#2430).
+- `fhir-types` 0.6.0: every operation parameter part struct carries an `extension` field, read from and written on the `Parameters.parameter` element that holds the parts, so a `$lookup` designation can carry the `structuredefinition-standards-status` extension the terminology ecosystem IG puts on an inactive designation. A struct literal of a part type now names the field (#2437).
+- `eehrxf` 0.52.1: `Mapping::reading` lets a mapping also read compositions
+  of a template that its project's template specialises
+  (`Project::parents`). With it, the laboratory project sends laboratory
+  reports that a CDR holds under the unmodified `KDS_Laborbericht`, as it
+  sends reports of `ferrobridge_laborbericht.v1.0.0`. A received report is
+  still written under the project's own template (#2442).
+- `fhirconnect` 0.16.1: `resolve::compile::compile_for_parent` compiles a
+  context against a template that the template the context names
+  specialises. The program is bound to that parent template (#2442).
+- `ferrobridge-hl7v2` 0.41.1 requires `fhirconnect` 0.16.1 (#2442).
+- A webhook source's resolution call header value may name `{tenant}`,
+  which the call replaces by the item's tenant. The Nedap Ons template sends
+  the customer code in `X-Customer-Code` on both calls, so its tenants can
+  present a connector or global certificate as well as an environment
+  certificate (#2449).
+
+### Changed
+
+- The bridge and its crates move to `fhir-types` 0.4.0. `ferrobridge-term`
+  0.24.0 reads the terminology ecosystem's `match.normalized-concept` of a
+  `ConceptMap/$translate` answer into `Match::normalized_concept`: the target
+  concept in its code system's normal form when the map states it in another
+  form, with `concept` still the target as the map states it (tx-ecosystem IG,
+  `$translate`, The result, §207). `Match` gains the public field, so a
+  consumer that builds one by its fields adds it. The crates that expose
+  `fhir-types` or `ferrohealth-smart` take their next minor: `fhirconnect`
+  0.15.0, `ferrobridge-fhirpath` 0.5.0, `ferrobridge-validator` 0.25.0,
+  `ferrobridge-hl7v2` 0.39.0 and `eehrxf` 0.48.0, and the server moves to
+  `ferrohealth-smart` 0.36.0, `ferrohealth-session` 0.33.0, `ihe-atna` and
+  `ehds-logging` 0.31.0 and `ihe-iti` 0.28.0 (#2251).
+- The book is organised as tutorials, how-to guides, reference, explanation and compliance, with a landing page that sends integrators, mapping authors, operators and compliance readers to their first pages; the FHIR facade and OMOP ETL pages are split by task, and every published address stays (#2291).
+- The book's operator pages describe the current release: an upgrade page (the configuration and mapping checks, the state store migrations at start and how to roll back), the stores the bridge keeps on the deployment page, and the IPS and MyHealth@EU Core patient summary compositions in the EHDS readiness matrix (#2293).
+- The bridge now takes the `openehr-*` crates at 0.5.2, which no longer turn on `serde_json`'s `preserve_order` feature. The server, the console and the libraries are built with `serde_json`'s sorted map again, instead of an `IndexMap` with a randomly seeded hasher. `openehr-mapping-core` 0.9.3, `fhirconnect` 0.15.2 and `ferrobridge-hl7v2` 0.40.1 require it. Test builds still turn the feature on through the browser-journey driver (`thirtyfour`), which always enables it (#2308).
+- The HL7 Europe Hospital Discharge Report form takes the record's authors,
+  a `Practitioner`, `PractitionerRole` or `Organization`, and refuses the
+  gateway `Device` as `Composition.author`, which MyHealth@EU HDR 9.2.0
+  `composition-hdr-myhealtheu` does not admit, so the HL7 Europe report is
+  also the MyHealth@EU one where the two profiles agree. `eehrxf` moves to
+  0.48.0 (#2360).
+- The imaging and laboratory report sections whose HL7 Europe code the
+  MyHealth@EU `eHDSISection` value set lacks carry the `eHDSISection`
+  concept that applies beside it, as FHIR R4 terminologies §4.1.5.3 requires
+  at an `extensible` binding: LOINC `30954-2` for the imaging study and every
+  laboratory study-type section, and LOINC `29554-3` for the imaging
+  procedure section. `Slot` gains the `ehdsi` field and `Slot::with_ehdsi`;
+  `eehrxf` moves to 0.49.0 (#2361).
+- `eehrxf`: `Terminology::designation` answers the designation of a code in
+  any requested language and replaces `Terminology::english`, which is
+  removed (#2383).
+- `eehrxf` writes and validates the laboratory report against HL7 Europe
+  Laboratory Report 2.1.0 in place of 2.0.0, whose `DiagnosticReport-eu-lab`
+  named a subject profile no package of its closure defines; the HL7 FHIR
+  Validator lane no longer admits that defect (#2384).
+- The bridge and its crates move to `fhir-types` 0.5.0, built from the workspace again. The crates that expose `fhir-types` or `ferrohealth-smart` take their next minor: `fhirconnect` 0.16.0, `ferrobridge-fhirpath` 0.6.0, `ferrobridge-validator` 0.26.0, `ferrobridge-term` 0.25.0, `ferrobridge-hl7v2` 0.41.0 and `eehrxf` 0.52.0, and the server moves to `ihe-atna` and `ehds-logging` 0.32.0 and `ihe-iti` 0.30.0 (#2404).
+- `eehrxf`: `Translator::unmapped` answers each concept no translation covered
+  as an `Untranslated`, with its element location and its original codings,
+  in place of the bare codings, so a consumer finds the concept again
+  without walking the resource itself (#2409).
+- The bridge moves to `ferrohealth-server` 0.14, `ferrohealth-config` 0.5, `ferrohealth-telemetry` 0.6, `ferrohealth-usage-report` 0.6, `ferrohealth-smart` 0.38 and `ferrohealth-session` 0.35, which verify every outbound TLS connection by its root. A chain to a root of `trust_roots_file` is verified by webpki on every operating system, ML-DSA certificates included, and a connection opens only once a revocation check cleared it: the check runs at the start and every 4 minutes, and it fails closed when no CRL or OCSP source answers. A chain to a root of the new `trust_roots_without_revocation_file` is trusted with no revocation check, for a private PKI that publishes no revocation service, and the start names those roots. Any other chain goes to the platform's verifier. A table that names a test or private CA in `trust_roots_file` with no CRL or OCSP responder now refuses the connection; name it in `trust_roots_without_revocation_file` (#2419).
+- The operator console moves to `ferrohealth-session` 0.36, whose `[oidc]` table takes an `algorithms` list of the signature algorithms an ID Token may be signed with, ML-DSA among them (RFC 9964) (#2419).
+- FerroBRIDGE's discharge report template is now
+  `openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.1.0`. The
+  `Comment` element added for #2398 is a new optional node, a minor step of
+  the template's version, so the template could not keep v1.0.0. The HDR
+  project's context names v1.1.0. A system that vendors the template takes
+  `tools/ferrobridge-testkit/fixtures/adl2/ferrobridge_discharge_report.adlt`
+  from a FerroBRIDGE commit that holds v1.1.0, as it took v1.0.0, and moves
+  to `eehrxf` 0.51 (#2431).
+- `eehrxf` 0.52.0: the laboratory project maps over
+  `ferrobridge_laborbericht.v1.0.0`, the published `KDS_Laborbericht`
+  template with the Comment (`at0007`) of `COMPOSITION.report-result.v1`
+  revision 1.1.0 added to the composition's `other_context`. A received
+  laboratory report's composition now names the elements it does not carry in
+  that Comment, where a clinician reading the record sees them, as well as in
+  its feeder audit. The template ships as
+  `mappings/laboratory/ferrobridge_laborbericht.opt`. A CDR that stores
+  received laboratory reports needs it uploaded (#2438).
+- `scripts/terminology/pack-values.sh <package> <out>` packs any value
+  package under `terminology/` into a FHIR package, with its CodeSystems,
+  ValueSets and ConceptMaps, and replaces `pack-hl7v2-values.sh`. Pack the
+  HL7 v2 value maps with `pack-values.sh hl7v2-values` and the Nedap Ons
+  gender maps with `pack-values.sh nedap-ons-values` (#2448).
+- The bridge and its crates move to `fhir-types` 0.6.0, built from the workspace again. The crates that expose `fhir-types` take their next minor: `fhirconnect` 0.17.0, `ferrobridge-fhirpath` 0.7.0, `ferrobridge-validator` 0.27.0, `ferrobridge-term` 0.26.0, `ferrobridge-hl7v2` 0.42.0 and `eehrxf` 0.53.0, and the server moves to `ihe-atna` and `ehds-logging` 0.33.0 and `ihe-iti` 0.31.0 (#2441).
+
+### Removed
+
+- The book no longer repeats the Nedap Ons source template on two pages or the state store's identity map on the container page, and drops the `ferrobridge-viewer` rename notes, the migration from FerroEHR 5.5's own AMQP publisher and the release history inside pages; the changelog holds history (#2292).
+- The operator console moves to `ferrohealth-session` 0.32, which removes the
+  sealed session store: `[session] store = "sealed"` and the `key` and
+  `key_file` keys are now unknown and refused when the configuration loads.
+  Sessions stay in the console's memory, so run one console instance, or
+  route each session to one replica at the ingress (sticky sessions) (#2352).
+
+### Fixed
+
+- A `fhirconnect` run out of openEHR declares an element of more than one
+  data value type as `Loss::Unread` when no mapping reads it, as it does any
+  other element. Such an element, the medication action's order identifier
+  among them, was dropped with no declaration (#2306).
+- The facade no longer pays a state-store round trip for every identity lookup since the identity map moved into PostgreSQL. One written entry records its internal id, binding, identifiers and consumed source in one statement. Rows that are never changed (a person's EHR, an EHR's person, an internal id and its binding) are read through a bounded in-memory copy that serves only while the replica's `LISTEN` session is connected. The new `[state] identity_copy_entries` key (default `10000`, `0` keeps none) sets the copy's size (#2319).
+- The `eehrxf` HDR project maps a procedure only at the commenced,
+  completed and aborted careflow steps, through a FHIRconnect preprocessor
+  gate, and receives a `Procedure` only with the matching status. A
+  discharge report that holds a planned procedure, or one at any other
+  step, now maps with that procedure declared skipped and its elements
+  declared left out. Before, the run failed whole on the `Procedure` it
+  wrote with no `status` (#2349).
+- `eehrxf`: each MyHealth@EU binding names every system its value set draws
+  on (`Binding::systems`) apart from the systems a translation is asked for
+  (`Binding::targets`). A bound concept that already carries a code in a
+  member system is asked of `ValueSet/$validate-code` whether it is in the
+  value set. A SNOMED CT non-drug allergen, or an Orphacode rare disease the
+  value set holds, is no longer asked for an ATC or ICD-10 code nor reported
+  unbound; a SNOMED CT drug allergen still gains its ATC coding (#2401).
+- `eehrxf` writes each coding of a mapped resource whose system is an openEHR
+  terminology id (`SNOMED-CT`, `LOINC`, `ICD10`) with the FHIR system URI that
+  id names, in every form the shipped mappings write. A diagnosis recorded in
+  SNOMED CT no longer leaves with `system` `SNOMED-CT` (#2408).
+- A sent imaging or medical test report whose composition holds the
+  report-result `Comment` (at0007) declared nothing about it, because no
+  mapping reads the composition's context and the comment reached no FHIR
+  element. That comment is where a received report names the elements it
+  lost. Now the run declares the comment left unread, in its warnings and in
+  the Bundle's `OperationOutcome`, whenever a project declares a comment
+  (`Project::note`) and no mapping carries it (#2415).
+- A replica that loses the PMIR subscription's lease after creating a subscription and before recording it now deletes that subscription at the identity source, so the identity source does not keep feeding a subscription no replica can find (#2424).
+- `GET /operator/mappings/{path}` serves each file under the media type of
+  its root and extension. A FHIR Mapping Language map is
+  `text/fhir-mapping; charset=utf-8` (FHIR R5 mapping-language.html), a
+  logical model is `application/json`, and a FHIRconnect or OMOCL file stays
+  `application/yaml`; before this, every file was served as
+  `application/yaml`. The operator console asks for and sends the same type
+  for each file (#2462).
+
 ## [0.0.30] - 2026-11-27
 
 High availability, inbound patient events and the draft EEHRxF implementing
@@ -7519,7 +7796,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.30...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.31...HEAD
+[0.0.31]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.30...v0.0.31
 [0.0.30]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.29...v0.0.30
 [0.0.29]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.28...v0.0.29
 [0.0.28]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.27...v0.0.28
