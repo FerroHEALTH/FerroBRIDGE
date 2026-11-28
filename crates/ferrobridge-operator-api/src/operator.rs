@@ -130,6 +130,31 @@ pub enum Language {
     Structuremap,
 }
 
+/// The media type of a FHIRconnect or OMOCL file, `.yml` or `.yaml`.
+pub const YAML: &str = "application/yaml";
+
+/// The media type of a FHIR Mapping Language map, `.map`, with the charset
+/// RFC 6657 asks for (FHIR R5 mapping-language.html, §Syntax).
+pub const FHIR_MAPPING: &str = "text/fhir-mapping; charset=utf-8";
+
+/// The media type of a logical model, a JSON `StructureDefinition`.
+pub const JSON: &str = "application/json";
+
+/// Returns the media type `GET /operator/mappings/{path}` serves the file at
+/// the wire path `path` with, by its root and extension, `None` for a path
+/// under no root or without an extension of its root.
+#[must_use]
+pub fn media_type(path: &str) -> Option<&'static str> {
+    let (root, name) = path.split_once('/')?;
+    let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    match (root, extension.as_str()) {
+        ("fhirconnect" | "omocl", "yml" | "yaml") => Some(YAML),
+        ("structuremap", "map") => Some(FHIR_MAPPING),
+        ("structuremap", "json") => Some(JSON),
+        _ => None,
+    }
+}
+
 /// Who owns a mapping file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -177,7 +202,27 @@ pub struct LoadReport {
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineState, LoadReport, Template};
+    use super::{EngineState, FHIR_MAPPING, JSON, LoadReport, Template, YAML, media_type};
+
+    #[test]
+    fn each_mapping_file_has_the_media_type_of_its_root_and_extension() {
+        assert_eq!(Some(YAML), media_type("fhirconnect/condition.context.yml"));
+        assert_eq!(Some(YAML), media_type("omocl/a/b.YAML"));
+        assert_eq!(
+            Some(FHIR_MAPPING),
+            media_type("structuremap/client-patient.map")
+        );
+        assert_eq!(Some(JSON), media_type("structuremap/client.json"));
+        for path in [
+            "fhirconnect/a.map",
+            "structuremap/a.yml",
+            "other/a.yml",
+            "structuremap/map",
+            "a.yml",
+        ] {
+            assert_eq!(None, media_type(path), "{path}");
+        }
+    }
 
     #[test]
     fn a_template_is_tagged_by_its_source() {

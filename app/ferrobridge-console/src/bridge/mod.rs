@@ -21,7 +21,7 @@ use ferrobridge_operator_api::etl::{Run, Runs};
 use ferrobridge_operator_api::events::Events;
 use ferrobridge_operator_api::health::Info;
 use ferrobridge_operator_api::hl7v2::ConceptMaps;
-use ferrobridge_operator_api::operator::{EngineState, Listed};
+use ferrobridge_operator_api::operator::{EngineState, Listed, media_type};
 use ferrohealth_health::document::Readiness;
 use fhir_types::codec::{Json as _, Path, Value};
 use fhir_types::r4::capability_statement::CapabilityStatement;
@@ -39,9 +39,6 @@ pub const FHIR_JSON: &str = "application/fhir+json";
 
 /// The JSON media type of the bridge's own documents (RFC 8259 §11).
 pub const JSON: &str = "application/json";
-
-/// The YAML media type a mapping file is served with (RFC 9512).
-pub const YAML: &str = "application/yaml";
 
 /// One mapping file as the operator API serves it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,7 +114,8 @@ pub enum BridgeError {
         #[source]
         source: serde_json::Error,
     },
-    /// A mapping file path that is not plain segments below a root.
+    /// A mapping file path that is not plain segments below a root, with an
+    /// extension of that root.
     #[error("the mapping file path is not plain names below a root")]
     Path,
     /// A resource type name that is not ASCII letters.
@@ -551,11 +549,12 @@ impl Bridge {
     /// names.
     ///
     /// `path` is a wire path of plain segments (`fhirconnect/models/a.yml`);
-    /// each segment is percent-encoded onto the URL on its own.
+    /// each segment is percent-encoded onto the URL on its own, and the
+    /// request accepts the media type of the path's root and extension.
     ///
     /// # Errors
     /// Returns [`BridgeError::Path`] for a path with an empty, `.` or `..`
-    /// segment, before anything is sent; [`BridgeError::Refused`] for any
+    /// segment or without an extension of its root, before anything is sent; [`BridgeError::Refused`] for any
     /// status but `200`; and the transport and size errors of
     /// [`Self::capability_statement`].
     pub async fn mapping_file(
@@ -574,7 +573,8 @@ impl Bridge {
             .map_err(|()| BridgeError::Path)?
             .pop_if_empty()
             .extend(path.split('/'));
-        let (_status, headers, bytes) = self.fetch(url, YAML, token, &[StatusCode::OK]).await?;
+        let accept = media_type(path).ok_or(BridgeError::Path)?;
+        let (_status, headers, bytes) = self.fetch(url, accept, token, &[StatusCode::OK]).await?;
         let etag = headers
             .get(http::header::ETAG)
             .and_then(|value| value.to_str().ok())

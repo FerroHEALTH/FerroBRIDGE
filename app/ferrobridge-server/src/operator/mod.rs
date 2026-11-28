@@ -69,9 +69,6 @@ use crate::problem::Kind;
 use lane::Lane;
 use refused::Refused;
 
-/// The media type a mapping file is served with.
-const YAML: &str = "application/yaml";
-
 /// What the operator routes read and write.
 #[derive(Debug)]
 pub struct Operator {
@@ -438,6 +435,9 @@ async fn mapping(State(operator): State<Arc<Operator>>, Path(path): Path<String>
 /// provisioned file from disk, otherwise a console file of the running
 /// revision.
 fn read_mapping(operator: &Operator, path: &str) -> Response {
+    let Some(media_type) = ferrobridge_operator_api::operator::media_type(path) else {
+        return NO_MAPPING_FILE.into_response();
+    };
     let located = match files::resolve(&operator.roots, path) {
         Ok(located) => located,
         Err(files::PathError::Read { path, source }) => {
@@ -445,14 +445,14 @@ fn read_mapping(operator: &Operator, path: &str) -> Response {
         }
         Err(files::PathError::UnknownRoot | files::PathError::Absent) => {
             return match operator.snapshot().console().files().get(path) {
-                Some(bytes) => served(bytes.to_vec()),
+                Some(bytes) => served(bytes.to_vec(), media_type),
                 None => NO_MAPPING_FILE.into_response(),
             };
         }
         Err(files::PathError::Step) => return NO_MAPPING_FILE.into_response(),
     };
     match std::fs::read(located.path()) {
-        Ok(bytes) => served(bytes),
+        Ok(bytes) => served(bytes, media_type),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             NO_MAPPING_FILE.into_response()
         }
@@ -463,14 +463,14 @@ fn read_mapping(operator: &Operator, path: &str) -> Response {
     }
 }
 
-/// Returns the answer that serves one mapping file's `bytes`, its digest as
-/// the `ETag`.
-fn served(bytes: Vec<u8>) -> Response {
+/// Returns the answer that serves one mapping file's `bytes` as
+/// `media_type`, its digest as the `ETag`.
+fn served(bytes: Vec<u8>, media_type: &'static str) -> Response {
     let etag = format!("\"{}\"", files::sha256(&bytes));
     (
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, YAML.to_owned()),
+            (header::CONTENT_TYPE, media_type.to_owned()),
             (header::ETAG, etag),
         ],
         bytes,

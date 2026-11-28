@@ -204,11 +204,11 @@ Every mapping file, provisioned or of the running revision, as a JSON
 array. A file is named by a path that opens with its root, so the answer
 never names a host directory:
 
-| Root | Files | Extensions | Provisioned from |
+| Root | Files | Extensions and media types | Provisioned from |
 |---|---|---|---|
-| `fhirconnect/` | FHIRconnect models, extensions, contexts and search declarations | `.yml`, `.yaml` | `[mappings] directory` |
-| `omocl/` | OMOCL mappings | `.yml`, `.yaml` | `[mappings] omocl` |
-| `structuremap/` | FHIR Mapping Language maps and the logical models they read ([Logical models](../integrate/inbound-sources.md#logical-models)) | `.map`, `.json` | none: only the running revision holds them |
+| `fhirconnect/` | FHIRconnect models, extensions, contexts and search declarations | `.yml`, `.yaml`: `application/yaml` | `[mappings] directory` |
+| `omocl/` | OMOCL mappings | `.yml`, `.yaml`: `application/yaml` | `[mappings] omocl` |
+| `structuremap/` | FHIR Mapping Language maps and the logical models they read ([Logical models](../integrate/inbound-sources.md#logical-models)) | `.map`: `text/fhir-mapping; charset=utf-8` (FHIR R5 mapping-language.html, §Syntax); `.json`: `application/json` | none: only the running revision holds them |
 
 | Field | Meaning |
 |---|---|
@@ -222,7 +222,8 @@ never names a host directory:
 
 ## `GET /operator/mappings/{path}`
 
-The file's bytes, verbatim, as `application/yaml`, with the SHA-256 as a
+The file's bytes, verbatim, under the media type of its root and extension
+(the table above), with the SHA-256 as a
 strong `ETag`. A path is plain names under a root: an empty, `.`, `..` or
 `..`-prefixed segment answers `404`, and so does a file that resolves outside
 its root once every symlink is followed, a path under no root, and a file

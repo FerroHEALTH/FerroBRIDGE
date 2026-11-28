@@ -101,3 +101,40 @@ async fn a_reload_takes_the_maps_another_replica_recorded() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_map_and_a_logical_model_are_served_under_their_own_media_types()
+-> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::new().await? else {
+        return Ok(());
+    };
+    let model = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../inbound-templates/nedap-ons/bsn.json"
+    ))?;
+    for (wire, body, media_type) in [
+        (
+            "structuremap/tutorial.map",
+            MAP,
+            "text/fhir-mapping; charset=utf-8",
+        ),
+        ("structuremap/bsn.json", model.as_str(), "application/json"),
+    ] {
+        let saved = case.create_at(wire, body).await?;
+        assert_eq!(StatusCode::OK, saved.status(), "{wire}");
+        let response = case
+            .send(Request::get(format!("/operator/mappings/{wire}")).body(Body::empty())?)
+            .await?;
+        assert_eq!(StatusCode::OK, response.status(), "{wire}");
+        assert_eq!(
+            Some(media_type),
+            response
+                .headers()
+                .get(http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            "{wire}"
+        );
+        assert_eq!(body.as_bytes(), bytes(response).await?.as_slice(), "{wire}");
+    }
+    Ok(())
+}

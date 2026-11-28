@@ -8,10 +8,10 @@
 //! no line here logs them. No specification governs the operator surface:
 //! our own design.
 
-use ferrobridge_operator_api::operator::LoadReport;
+use ferrobridge_operator_api::operator::{LoadReport, media_type};
 use http::{HeaderValue, StatusCode};
 
-use crate::bridge::{AccessToken, Bridge, BridgeError, JSON, YAML};
+use crate::bridge::{AccessToken, Bridge, BridgeError, JSON};
 use crate::model::Answered;
 
 /// The header a save names its reason in.
@@ -34,7 +34,8 @@ impl Bridge {
     /// set, `POST {base}operator/mappings/check?path=…`; nothing is written.
     ///
     /// # Errors
-    /// Returns [`BridgeError::Path`] for a path that is not plain segments,
+    /// Returns [`BridgeError::Path`] for a path that is not plain segments
+    /// with an extension of its root,
     /// [`BridgeError::Refused`] for any status but `200`, and the transport
     /// and body errors of [`Self::capability_statement`].
     pub async fn check_mapping(
@@ -43,13 +44,13 @@ impl Bridge {
         draft: Vec<u8>,
         token: &AccessToken,
     ) -> Result<Answered, BridgeError> {
-        plain(path)?;
+        let content_type = plain(path)?;
         let mut url = self.url("operator/mappings/check")?;
         url.query_pairs_mut().append_pair("path", path);
         let request = self
             .client
             .post(url)
-            .header(http::header::CONTENT_TYPE, YAML)
+            .header(http::header::CONTENT_TYPE, content_type)
             .body(draft);
         let (status, _headers, body) = self
             .exchange(request, JSON, token, &[StatusCode::OK])
@@ -70,7 +71,8 @@ impl Bridge {
     /// `400` is a refusal.
     ///
     /// # Errors
-    /// Returns [`BridgeError::Path`] for a path that is not plain segments,
+    /// Returns [`BridgeError::Path`] for a path that is not plain segments
+    /// with an extension of its root,
     /// [`BridgeError::Reason`] for a reason that is empty, over
     /// [`MAX_REASON`] characters or not printable ASCII on one line,
     /// [`BridgeError::Refused`] for any other status, and the transport and
@@ -83,7 +85,7 @@ impl Bridge {
         reason: &str,
         token: &AccessToken,
     ) -> Result<Answered, BridgeError> {
-        plain(path)?;
+        let content_type = plain(path)?;
         let reason = reason_header(reason)?;
         let mut url = self.url("operator/mappings/")?;
         url.path_segments_mut()
@@ -93,7 +95,7 @@ impl Bridge {
         let mut request = self
             .client
             .put(url)
-            .header(http::header::CONTENT_TYPE, YAML)
+            .header(http::header::CONTENT_TYPE, content_type)
             .header(REASON, reason);
         request = match precondition {
             Precondition::Match(digest) => {
@@ -178,16 +180,17 @@ pub(super) fn reason_header(reason: &str) -> Result<HeaderValue, BridgeError> {
     HeaderValue::from_str(reason).map_err(|_invalid| BridgeError::Reason)
 }
 
-/// Refuses a wire path with an empty, `.` or `..` segment.
-fn plain(path: &str) -> Result<(), BridgeError> {
+/// Returns the media type of the file at the wire path `path`, refusing a
+/// path with an empty, `.` or `..` segment or under no root with an
+/// extension of that root.
+fn plain(path: &str) -> Result<&'static str, BridgeError> {
     if path
         .split('/')
         .any(|segment| segment.is_empty() || segment == "." || segment == "..")
     {
-        Err(BridgeError::Path)
-    } else {
-        Ok(())
+        return Err(BridgeError::Path);
     }
+    media_type(path).ok_or(BridgeError::Path)
 }
 
 /// The report `body` holds, read into its `ferrobridge_operator_api`
