@@ -539,6 +539,14 @@ async fn a_file_is_served_verbatim_with_its_digest_as_the_etag() -> Result<(), B
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
         assert_eq!(Some(format!("\"{}\"", digest(&expected))), etag, "{route}");
+        assert_eq!(
+            Some("application/yaml"),
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            "{route}"
+        );
         assert_eq!(expected, bytes(response).await?, "{route}");
     }
     Ok(())
