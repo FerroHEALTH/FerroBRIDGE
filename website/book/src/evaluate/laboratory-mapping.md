@@ -46,9 +46,18 @@ it records the source and the change.
 A CDR that stores received laboratory reports needs
 `ferrobridge_laborbericht.opt` uploaded, through the openEHR ITS-REST
 template upload or the CDR's own tool, before the first report is
-committed. Both directions of the project read this template.
-Compositions a CDR holds under the unmodified `KDS_Laborbericht` are not
-read by this project.
+committed. A received report is always written under this template.
+
+A CDR can also hold laboratory reports under the unmodified
+`KDS_Laborbericht`, written by systems other than FerroBRIDGE.
+`LABORATORY.parents()` names that template, and `Mapping::reading` takes
+it: each context compiles once more against `KDS_Laborbericht`, so a
+composition of either template maps out of openEHR to the same resources.
+The run's `Provenance` names the template of the composition it read. A
+template the project does not declare is refused with
+`MappingError::NotParent`. FHIRconnect 1.0.0 names one template per context,
+so the context files stay as they are. Reading the parent template's
+compositions is FerroBRIDGE's own design.
 
 ## Mapping out of openEHR
 

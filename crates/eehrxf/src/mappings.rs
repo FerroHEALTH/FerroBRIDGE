@@ -34,6 +34,7 @@ pub struct Project {
     followed: &'static [&'static str],
     left_out: &'static [LeftOut],
     slices: &'static [(&'static str, &'static str)],
+    parents: &'static [&'static str],
     note: Option<Note>,
 }
 
@@ -167,6 +168,15 @@ impl Project {
     #[must_use]
     pub const fn note(&self) -> Option<Note> {
         self.note
+    }
+
+    /// Returns the templates the project's template specialises, each one
+    /// whose compositions a mapping of the project also reads out of openEHR
+    /// once given it ([`crate::mapping::Mapping::reading`]). A received
+    /// document is always written under the project's own template.
+    #[must_use]
+    pub const fn parents(&self) -> &'static [&'static str] {
+        self.parents
     }
 
     /// Returns the project's files, in loading order.
@@ -314,6 +324,7 @@ pub const MPD: Project = Project {
     followed: &[],
     left_out: &[],
     slices: &[],
+    parents: &[],
     note: None,
 };
 
@@ -402,6 +413,7 @@ pub const IMAGING: Project = Project {
     followed: &["DiagnosticReport.performer"],
     left_out: left_out::IMAGING_LEFT_OUT,
     slices: &[],
+    parents: &[],
     note: Some(REPORT_RESULT_COMMENT),
 };
 
@@ -452,6 +464,9 @@ pub const LABORATORY: Project = Project {
     followed: &[],
     left_out: &[],
     slices: &[],
+    // NOTE: no specification governs this: our own design; a CDR keeps a laboratory report other
+    // systems wrote under KDS_Laborbericht, which the template the project maps over specialises.
+    parents: &["KDS_Laborbericht"],
     note: Some(REPORT_RESULT_COMMENT),
 };
 
@@ -522,6 +537,7 @@ pub const EPS: Project = Project {
     followed: &[],
     left_out: &[],
     slices: &[],
+    parents: &[],
     note: None,
 };
 
@@ -639,6 +655,7 @@ pub const HDR: Project = Project {
         (left_out::HDR_PROCEDURE, "sectionSignificantProcedures"),
         (left_out::HDR_ORDER, "sectionDischargeMedications"),
     ],
+    parents: &[],
     note: Some(Note {
         tree: "at0001",
         tree_name: "Tree",
@@ -674,6 +691,7 @@ pub const TEST_REPORT: Project = Project {
     followed: &[],
     left_out: &[],
     slices: &[],
+    parents: &[],
     note: Some(REPORT_RESULT_COMMENT),
 };
 
@@ -854,6 +872,7 @@ pub const ANNEX_X: Project = Project {
     followed: &[],
     left_out: &[],
     slices: &[],
+    parents: &[],
     note: None,
 };
 
@@ -899,6 +918,7 @@ pub const EUVAC: Project = Project {
     followed: &[],
     left_out: left_out::EUVAC_LEFT_OUT,
     slices: &[(left_out::VACCINATION_ENTRY, "immunisations")],
+    parents: &[],
     note: None,
 };
 

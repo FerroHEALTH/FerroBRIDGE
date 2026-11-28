@@ -28,6 +28,7 @@ use fhirconnect::model::load::load_set;
 use fhirconnect::model::load::load_set_from_text;
 use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::resolve::compile::compile;
+use fhirconnect::resolve::compile::compile_for_parent;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -110,6 +111,47 @@ fn the_eu_laboratory_context_compiles_against_its_template() -> Result<(), Box<d
     assert_eq!(program.resource().as_str(), "DiagnosticReport");
     insta::assert_snapshot!("eu_laboratory_program", program.to_string());
     Ok(())
+}
+
+/// Compiles the context, which names the shipped template, against the
+/// published `KDS_Laborbericht` standing in for `specialisation`.
+fn program_for_parent(specialisation: &str) -> Result<Arc<Program>, Vec<String>> {
+    let index = kds_laborbericht_template().map_err(|error| vec![error.to_string()])?;
+    let files: Vec<String> = SHIPPED_LABORATORY
+        .iter()
+        .map(|file| format!("{SHIPPED}/laboratory/{file}"))
+        .collect();
+    let set = load_set(files, &StaticMappingCodes::default())
+        .map_err(|diagnostics| vec![render(&diagnostics)])?;
+    let name = MappingName::new(CONTEXT).map_err(|error| vec![error.to_string()])?;
+    compile_for_parent(
+        &set,
+        &name,
+        &index,
+        specialisation,
+        &SCHEMAS,
+        &StaticMappingCodes::default(),
+    )
+    .map_err(|diagnostics| {
+        diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code().to_string())
+            .collect()
+    })
+}
+
+#[test]
+fn the_context_compiles_against_the_template_its_template_specialises() -> Result<(), Vec<String>> {
+    let program = program_for_parent("ferrobridge_laborbericht.v1.0.0")?;
+    assert_eq!(program.template().id().as_str(), "KDS_Laborbericht");
+    assert_eq!(program.resource().as_str(), "DiagnosticReport");
+    Ok(())
+}
+
+#[test]
+fn a_parent_standing_in_for_a_template_the_context_does_not_name_is_refused() {
+    let refused = program_for_parent("another_template.v1").err();
+    assert_eq!(refused, Some(vec![String::from("fc-template-id-mismatch")]));
 }
 
 /// An extension of the analyte that names `tail` below the polymorphic

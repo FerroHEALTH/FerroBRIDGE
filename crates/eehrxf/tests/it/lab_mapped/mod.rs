@@ -47,6 +47,7 @@ use serde_json::Value;
 use super::support::{annex_iii, emit, lab};
 
 mod accounted;
+mod parent;
 mod template;
 
 /// The template the shipped project maps over, beside its files.

@@ -134,20 +134,7 @@ as data: no source has code of its own in the bridge.
   (<https://ons-api.nl/assets/openapi.json>), and the gender ConceptMap maps
   the four values of `components/schemas/ons_administration.Gender`.
 
-Before you create a source from it:
-
-1. Put the connector secret and each certificate in the `[secrets]`
-   directory under the names the template uses
-   (`nedap-ons-connector-secret`, `nedap-ons-environment-certificate`) and
-   one per tenant for its `credentials`.
-2. Load the FHIR package `terminology/nedap-ons-values/` into the
-   terminology server: the map translates the client's gender through its
-   ConceptMap.
-3. Save the map `inbound-templates/nedap-ons/client-patient.map` and the
-   logical models `client.json` and `bsn.json` under the `structuremap` root
-   of the mapping revision.
-4. Add each customer as a tenant with its `identifier_system`, `base`
-   (`https://api.ons.io` for production, `https://api-staging.ons.io` for a
-   customer's test environment) and `credentials`, set `enabled`, and create
-   the source.
-
+[Running the Nedap Ons template](nedap-ons.md) takes it to a running source
+against a customer environment: the certificates, the connector secret, the
+value maps, the map, the webhook subscription, the checks to watch and the
+recovery calls.
