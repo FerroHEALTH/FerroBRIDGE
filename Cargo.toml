@@ -71,10 +71,6 @@ socket2 = "0.6.5"
 # Published from this workspace, so the requirement carries both a path and a
 # version: cargo resolves the path locally and the version on crates.io.
 fhir-types = { path = "crates/fhir-types", version = "=0.6.0", default-features = false }
-# The release `ihe-iti` and `ihe-atna` build on, which the server names where
-# it hands them a resource or reads one back.
-# TODO(#2441): drop this once ihe-iti and the ihe-atna it requires take 0.6.
-fhir-types-iti = { package = "fhir-types", version = "=0.5.0", default-features = false }
 hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.129" }
 openehr-mapping-core = { path = "crates/openehr-mapping-core", version = "=0.9.3" }
 # The health and operator documents the server writes and the console reads.
@@ -186,12 +182,12 @@ ferrohealth-usage-report = { version = "=0.6.0", default-features = false }
 # Feed (`feed`) through a `FeedClient` the server writes over its own
 # ferrohealth-smart `OutboundClient`, so the two requirements move apart. Pinned exactly, as a product pins every shared crate;
 # only the server links them.
-ehds-logging = { version = "=0.32.0", default-features = false }
-ihe-atna = { version = "=0.32.0", default-features = false }
+ehds-logging = { version = "=0.33.0", default-features = false }
+ihe-atna = { version = "=0.33.0", default-features = false }
 # The IHE ITI identity profiles (FerroPIX): the PIXm Consumer that asks the
 # identity source for a patient's pseudonym (ITI-83) and the Patient Identity
 # Source that feeds it (ITI-104). Pinned exactly.
-ihe-iti = { version = "=0.30.0", default-features = false }
+ihe-iti = { version = "=0.31.0", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.
@@ -430,13 +426,12 @@ deref_by_slicing = "warn"
 # A clean 500 relies on catch_unwind, which only catches unwinding panics, and
 # tests ignore the panic setting, so abort would be untestable
 # (https://doc.rust-lang.org/cargo/reference/profiles.html#panic).
-# `ihe-atna` and `ihe-iti` build on the published `fhir-search`, which this
-# workspace builds from source: one copy, so their searches and the facade's
-# read one grammar.
-# TODO(#2441): patch fhir-types to crates/fhir-types again once ihe-iti and the
-# ihe-atna it requires take fhir-types 0.6.
+# `ihe-atna` and `ihe-iti` build on the published `fhir-types` and
+# `fhir-search`, which this workspace builds from source: one copy of each, so
+# the spool's record check and the facade's resources are one model.
 [patch.crates-io]
 fhir-search = { path = "crates/fhir-search" }
+fhir-types = { path = "crates/fhir-types" }
 
 [profile.release]
 panic = "unwind"

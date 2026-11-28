@@ -143,26 +143,25 @@ fn bridge_config(
 }
 
 /// A synthetic patient known in [`SUBJECTS`] by `value`.
-// TODO(#2441): build it with the bridge's own fhir-types once ihe-iti takes 0.6.
 fn patient(
     value: &str,
     given: &str,
     born: &str,
-) -> Result<fhir_types_iti::r4::patient::Patient, Box<dyn Error>> {
-    use fhir_types_iti::codec::Json as _;
-    let read = fhir_types_iti::codec::Value::from_serde_json(serde_json::json!({
+) -> Result<fhir_types::r4::patient::Patient, Box<dyn Error>> {
+    use fhir_types::codec::Json as _;
+    let read = fhir_types::codec::Value::from_serde_json(serde_json::json!({
         "resourceType": "Patient",
         "identifier": [{ "system": SUBJECTS, "value": value }],
         "name": [{ "family": "Cachetest", "given": [given] }],
         "birthDate": born,
         "gender": "unknown",
     }));
-    let fhir_types_iti::codec::Value::Object(object) = read else {
+    let fhir_types::codec::Value::Object(object) = read else {
         return Err("a patient is an object".into());
     };
-    Ok(fhir_types_iti::r4::patient::Patient::from_json(
+    Ok(fhir_types::r4::patient::Patient::from_json(
         &object,
-        &mut fhir_types_iti::codec::Path::root("Patient"),
+        &mut fhir_types::codec::Path::root("Patient"),
     )?)
 }
 

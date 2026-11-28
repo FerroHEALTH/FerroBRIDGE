@@ -206,14 +206,14 @@ impl Apply {
         entity: &str,
     ) -> Result<(), Failed> {
         let local = local_of(tenant, entity)?;
-        let patient = fhir_types_iti::r4::patient::Patient {
-            identifier: vec![fhir_types_iti::r4::identifier::Identifier {
+        let patient = fhir_types::r4::patient::Patient {
+            identifier: vec![fhir_types::r4::identifier::Identifier {
                 system: Some(tenant.identifier_system.as_str().into()),
                 value: Some(entity.into()),
-                ..fhir_types_iti::r4::identifier::Identifier::default()
+                ..fhir_types::r4::identifier::Identifier::default()
             }],
             active: Some(false.into()),
-            ..fhir_types_iti::r4::patient::Patient::default()
+            ..fhir_types::r4::patient::Patient::default()
         };
         let place = self.reserve().await?;
         self.identity
@@ -353,19 +353,14 @@ fn local_of(tenant: &Tenant, entity: &str) -> Result<SourceIdentifier, Failed> {
 }
 
 /// Returns `patient` as an R4 `Patient`.
-// TODO(#2441): read it into the bridge's own fhir-types once ihe-iti takes 0.6.
-fn typed(patient: &Value) -> Result<fhir_types_iti::r4::patient::Patient, Failed> {
-    use fhir_types_iti::codec::Json as _;
-    let written =
-        serde_json::to_vec(patient).map_err(|_unwritten| refused("patient-unreadable"))?;
-    let carried: fhir_types_iti::codec::Value =
-        serde_json::from_slice(&written).map_err(|_unread| refused("patient-unreadable"))?;
-    let fhir_types_iti::codec::Value::Object(object) = carried else {
+fn typed(patient: &Value) -> Result<fhir_types::r4::patient::Patient, Failed> {
+    use fhir_types::codec::Json as _;
+    let Value::Object(object) = patient else {
         return Err(refused("patient-unreadable"));
     };
-    fhir_types_iti::r4::patient::Patient::from_json(
-        &object,
-        &mut fhir_types_iti::codec::Path::root("Patient"),
+    fhir_types::r4::patient::Patient::from_json(
+        object,
+        &mut fhir_types::codec::Path::root("Patient"),
     )
     .map_err(|_unread| refused("patient-unreadable"))
 }
