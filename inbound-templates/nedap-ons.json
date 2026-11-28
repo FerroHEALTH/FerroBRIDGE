@@ -45,11 +45,11 @@
       "calls": [
         {
           "path": "/v0/administration/clients/{entity}",
-          "headers": {"X-Field-Whitelist": "id,firstName,lastName,dateOfBirth,gender,deathDate"}
+          "headers": {"X-Customer-Code": "{tenant}", "X-Field-Whitelist": "id,firstName,lastName,dateOfBirth,gender,deathDate"}
         },
         {
           "path": "/v0/administration/clients/{entity}/bsn",
-          "headers": {"X-Field-Whitelist": "number,idVerified"}
+          "headers": {"X-Customer-Code": "{tenant}", "X-Field-Whitelist": "number,idVerified"}
         }
       ],
       "removed_on": 404,
