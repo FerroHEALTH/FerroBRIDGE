@@ -35,7 +35,8 @@
 # through cargo hack and catch a feature one package forgets. Cargo picks
 # the job count. A member whose name the lock holds twice, as while
 # crates/fhir-types moves ahead of the release the workspace builds on, is
-# named `name@version`, since cargo refuses a bare `-p` for it.
+# named `name@version`, since cargo refuses a bare `-p` for it; `cargo fmt`
+# refuses that spelling and reads only workspace members, so it takes the name.
 # Exit 0 when every step passed, 1 when one failed, 2 on a usage error.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -63,6 +64,12 @@ spec() {
   printf '%s\n' "${named:-$1}"
 }
 
+# The `-p` value of package $1 for step $2: `cargo fmt` takes the bare name,
+# every other step its entry in $specs.
+step_spec() {
+  if [[ "$2" = fmt ]]; then printf '%s\n' "$1"; else spec "$1"; fi
+}
+
 self_test() {
   local metadata got
   metadata='{"workspace_members":["path+file:///w/crates/fhir-types#0.5.0","path+file:///w/crates/fhirconnect#0.15.1"],
@@ -75,6 +82,9 @@ self_test() {
   got="$(spec fhir-types) $(spec fhirconnect) $(spec serde)"
   [[ "$got" = "fhir-types@0.5.0 fhirconnect serde" ]] ||
     die "self-test: expected 'fhir-types@0.5.0 fhirconnect serde', got '$got'"
+  got="$(step_spec fhir-types fmt) $(step_spec fhir-types clippy)"
+  [[ "$got" = "fhir-types fhir-types@0.5.0" ]] ||
+    die "self-test: expected 'fhir-types fhir-types@0.5.0' for fmt and clippy, got '$got'"
   specs="$(printf '%s' '{"workspace_members":[],"packages":[]}' | duplicated_members)"
   [[ "$(spec fhir-types)" = fhir-types ]] ||
     die "self-test: an empty workspace should leave every name bare"
@@ -194,13 +204,17 @@ fi
 
 specs="$(cargo metadata --format-version 1 --locked | duplicated_members)"
 args=()
-for package in $packages; do args+=(-p "$(spec "$package")"); done
+fmt_args=()
+for package in $packages; do
+  args+=(-p "$(step_spec "$package" cargo)")
+  fmt_args+=(-p "$(step_spec "$package" fmt)")
+done
 # A package with a feature its default set leaves off is linted and tested
 # with every feature on as well, as the CI lanes do, so a file only those
 # features compile is never skipped.
 # shellcheck disable=SC2086 # the package list splits on whitespace by design
 featured="$(scripts/checks/featured.sh $packages)"
-run cargo fmt --check "${args[@]}"
+run cargo fmt --check "${fmt_args[@]}"
 run cargo clippy --locked "${args[@]}" --all-targets -- -D warnings
 for package in $featured; do
   run cargo clippy --locked -p "$(spec "$package")" --all-features --all-targets -- -D warnings
