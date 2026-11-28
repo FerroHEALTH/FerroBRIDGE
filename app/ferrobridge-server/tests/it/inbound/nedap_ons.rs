@@ -370,28 +370,37 @@ async fn the_template_resolution_reads_a_client_and_its_bsn_below_the_tenant_bas
         .into_iter()
         .filter(|request| request.url.path().starts_with("/v0/administration/"))
         .map(|request| {
-            let whitelist = request
-                .headers
-                .get("X-Field-Whitelist")
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned);
-            (request.url.path().to_owned(), whitelist)
+            let header = |name: &str| {
+                request
+                    .headers
+                    .get(name)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned)
+            };
+            (
+                request.url.path().to_owned(),
+                header("X-Customer-Code"),
+                header("X-Field-Whitelist"),
+            )
         })
         .collect::<Vec<_>>();
     assert_eq!(
         vec![
             (
                 String::from("/v0/administration/clients/4711"),
+                Some(String::from("TE1002")),
                 Some(String::from(
                     "id,firstName,lastName,dateOfBirth,gender,deathDate"
                 ))
             ),
             (
                 String::from("/v0/administration/clients/4711/bsn"),
+                Some(String::from("TE1002")),
                 Some(String::from("number,idVerified"))
             )
         ],
-        calls
+        calls,
+        "each call names the customer environment and the identity fields"
     );
     Ok(())
 }

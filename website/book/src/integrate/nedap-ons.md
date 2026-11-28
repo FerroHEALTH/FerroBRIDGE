@@ -21,7 +21,7 @@ sequenceDiagram
     participant C as CDR
     O->>B: POST /inbound/nedap-ons (X-Signature-SHA512)
     B-->>O: 200 once the event is stored
-    B->>A: GET /v0/administration/clients/{id} and /bsn (environment certificate)
+    B->>A: GET /v0/administration/clients/{id} and /bsn (the tenant's certificate, X-Customer-Code)
     B->>P: ITI-104 feed of the rendered Patient
     B->>P: ITI-83 pseudonym
     B->>C: ensure the one EHR
@@ -52,12 +52,24 @@ Ons runs three stages, each with its own API host:
 A certificate works only on the host of its own stage. Run one source per
 stage, each named for it, since the webhook URL carries the source's name.
 
-## 1. Request an environment certificate per customer
+## 1. Request the certificates
 
-The template's calls send no `X-Customer-Code` header, so each tenant
-presents an environment certificate, whose common name carries the customer
-code. Ons also accepts only an environment certificate for the redelivery
-call.
+The template's calls send the tenant's customer code in `X-Customer-Code`,
+so a tenant can present any of Ons' three certificate scopes:
+
+| Scope | Covers | What the tenants' `credentials` name |
+|---|---|---|
+| Environment | One customer environment | One secret per tenant |
+| Connector | Every environment of the connector with approved consent in one stage | One secret every tenant of the stage names |
+| Global | Every connector of the supplier in one stage | One secret, and add `"X-Connector-Technical-Name": "<technical name>"` to the headers of both calls |
+
+Ons accepts only an environment certificate for the redelivery call, so a
+source needs at least one environment certificate whatever its tenants
+present. The steps below request an environment certificate; for a connector
+or global certificate, the common name is
+`{connector_technical_name}-{STAGE}-{identifier}` or
+`{supplier_code}-{STAGE}-{identifier}`, and you upload the CSR on the
+connector's or the global certificate card.
 
 1. Generate a key and a CSR with an RSA key of at least 4096 bits. The common
    name is `{connector_technical_name}-{customer_code}-{identifier}`:
@@ -101,7 +113,7 @@ source document uses:
 | File | Holds |
 |---|---|
 | `nedap-ons-connector-secret` | The connector secret, one line |
-| `nedap-ons-te1002-certificate` | The PEM certificate, chain and key of step 1, one file per tenant, named as you like |
+| `nedap-ons-te1002-certificate` | The PEM certificate, chain and key of step 1: one file per tenant for environment certificates, or one file the tenants share for a connector or global certificate, named as you like |
 | `nedap-ons-environment-certificate` | One of the stage's environment certificates, for the redelivery call |
 
 Every replica reads the directory again at its poll interval. A source
@@ -113,15 +125,13 @@ The template's map translates the client's gender (`M`, `F`, `X`, `U`)
 through the terminology server's `ConceptMap/$translate`. Load the FHIR
 package `terminology/nedap-ons-values/` of the release you run into the
 terminology server. The source tree keeps its manifest as
-`fhir-package.json`, so lay out the package directory first:
+`fhir-package.json`, so pack it first, which writes `package/package.json`
+beside the CodeSystem and the ConceptMap, and the package tarball:
 
 ```sh
-mkdir -p /srv/ferrobridge-nedap-ons-values/package
-cp terminology/nedap-ons-values/CodeSystem-gender.json \
-   terminology/nedap-ons-values/ConceptMap-gender.json \
-   /srv/ferrobridge-nedap-ons-values/package/
-cp terminology/nedap-ons-values/fhir-package.json \
-   /srv/ferrobridge-nedap-ons-values/package/package.json
+scripts/terminology/pack-values.sh nedap-ons-values /srv/ferrobridge-nedap-ons-values
+# /srv/ferrobridge-nedap-ons-values/package/ and
+# /srv/ferrobridge-nedap-ons-values/eu.ferrobridge.nedap-ons.values-0.1.0.tgz
 ```
 
 For FerroTERM, add `/srv/ferrobridge-nedap-ons-values/package` to

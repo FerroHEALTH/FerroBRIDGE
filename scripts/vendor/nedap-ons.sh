@@ -39,8 +39,8 @@ read_by="FerroHEALTH/FerroBRIDGE#2065 (inbound-templates/nedap-ons/ and tests/it
 assets=https://ons-api.nl/assets
 unstated='none stated: ons-api.nl publishes the file with no licence or terms of use, so it is not redistributed'
 
-pin cache openapi.json "OpenAPI 3.0.3, info.version 0.0.0, fetched 2026-11-26" "$assets/openapi.json" \
-  00fa408a23d22e15714b4990cdd5a27a5297c94e63c0dcf6ebf05a107e0418b2 "$unstated"
+pin cache openapi.json "OpenAPI 3.0.3, info.version 0.0.0, fetched 2026-11-28" "$assets/openapi.json" \
+  62466832266b2eff464147ace2f0db98689b765826b920c14b0867c9ffdfd8eb "$unstated"
 pin cache webhooks-spec.yml "OpenAPI 3.1.0, info.version latest, fetched 2026-11-26" "$assets/webhooks-spec.yml" \
   6baa611897ea7420747c9ca29ba91199398b351d28f5006315c622ca94654e2e "$unstated"
 pinned_corpus nedap-ons "Nedap Ons API" \

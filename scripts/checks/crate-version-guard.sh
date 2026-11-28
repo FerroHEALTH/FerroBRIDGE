@@ -180,6 +180,18 @@ self_test() {
   printf '\n[patch.crates-io]\nserde = { path = "vendor/serde" }\n' >> "$tmp/repo/Cargo.toml"
   t_git commit -qam 'a patch entry'
   expect 0 "a patch entry naming a workspace dependency" patched HEAD
+  # The #2452 cases: a path beside the same version renders the same packaged
+  # requirement, and a feature or default-features change does not.
+  with_serde() {
+    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nserde = %s\n\n[patch.crates-io]\nserde = { path = "vendor/serde" }\n' "$1" > "$tmp/repo/Cargo.toml"
+    t_git commit -qam "$2"
+  }
+  with_serde '{ path = "vendor/serde", version = "1" }' 'a path beside the version'
+  expect 0 "a path added beside an unchanged version" patched HEAD
+  with_serde '{ version = "1", path = "vendor/serde", default-features = false }' 'default features off'
+  expect 1 "a workspace dependency whose default-features moved without a bump" patched HEAD
+  with_serde '{ version = "1", features = ["derive"] }' 'a feature on'
+  expect 1 "a workspace dependency whose features moved without a bump" patched HEAD
   printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nserde = "2"\n' > "$tmp/repo/Cargo.toml"
   t_git commit -qam 'the requirement moves'
   expect 1 "a moved workspace dependency without a bump" patched HEAD
@@ -405,14 +417,28 @@ workspace_entries() {
   awk '/^\[workspace\.dependencies\]/{p=1; next} /^\[/{p=0} p && /^[A-Za-z0-9_-]+[[:space:]]*=/{print}'
 }
 
+# Each entry as `cargo package` renders it: the `path` key is dropped and the
+# version, features, default-features and every other key are kept (The Cargo
+# Book, "Specifying Dependencies", Multiple locations), so a flip between a
+# path and a registry requirement on one version touches nothing. An inline
+# table left with `version` alone is the same requirement as the bare string.
+rendered_entries() {
+  workspace_entries | sed -E \
+    -e 's/[[:space:]]+/ /g' \
+    -e 's/(\{ ?|, ?)path ?= ?"[^"]*" ?(, ?)?/\1/' \
+    -e 's/\{ ?, ?/{ /' \
+    -e 's/ ?, ?\}/ }/' \
+    -e 's/= ?\{ ?version ?= ?("[^"]*") ?\}$/= \1/'
+}
+
 # The workspace dependency names this change touched: an entry of the table
-# added, removed or rewritten. A line of another table that names the same
+# added, removed or rendered differently. A line of another table that names the same
 # crate, such as a `[patch]` entry, renders into no packaged manifest.
 touched_dependencies=""
 if grep -qx 'Cargo.toml' <<<"$changed"; then
   touched_dependencies="$(comm -3 \
-    <(git show "$base:Cargo.toml" | workspace_entries | sort) \
-    <(head_file Cargo.toml | workspace_entries | sort) |
+    <(git show "$base:Cargo.toml" | rendered_entries | sort) \
+    <(head_file Cargo.toml | rendered_entries | sort) |
     sed -E 's/^[[:space:]]+//; s/[[:space:]]*=.*//' | sort -u | tr '\n' ' ')"
 fi
 
