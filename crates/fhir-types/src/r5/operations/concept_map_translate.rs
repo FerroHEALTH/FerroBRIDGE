@@ -105,6 +105,9 @@ pub struct ConceptMapTranslateRequest {
 /// The parts of the `dependency` parameter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConceptMapTranslateRequestDependency {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// The attribute for this dependency
     pub attribute: Option<super::super::primitives::Uri>,
     /// The data value for this dependency
@@ -148,6 +151,9 @@ pub struct ConceptMapTranslateResponse {
 /// The parts of the `match` parameter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConceptMapTranslateResponseMatch {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// A code indicating the relationship (e.g., equivalent) of the
     /// translation, using values from
     /// \[ConceptMapRelationship\](valueset-concept-map-relationship.html)
@@ -203,6 +209,9 @@ pub struct ConceptMapTranslateResponseMatch {
 /// The parts of the `property` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConceptMapTranslateResponseMatchProperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// The uri that identifies the property
     pub uri: super::super::primitives::Uri,
     /// The value of the property
@@ -212,6 +221,9 @@ pub struct ConceptMapTranslateResponseMatchProperty {
 /// The parts of the `product` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConceptMapTranslateResponseMatchProduct {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// The attribute for this product
     pub attribute: super::super::primitives::Uri,
     /// The value for this product
@@ -221,6 +233,9 @@ pub struct ConceptMapTranslateResponseMatchProduct {
 /// The parts of the `dependsOn` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConceptMapTranslateResponseMatchDependsOn {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// The attribute for this product
     pub attribute: super::super::primitives::Uri,
     /// The value for this product
@@ -910,9 +925,13 @@ impl ConceptMapTranslateRequest {
                     });
                 }
                 "dependency" => {
-                    field_dependency.push(
-                        ConceptMapTranslateRequestDependency::from_parameter_list(&parameter.part)?,
-                    );
+                    field_dependency.push({
+                        let mut parts = ConceptMapTranslateRequestDependency::from_parameter_list(
+                            &parameter.part,
+                        )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "sourceSystem" => {
                     if field_source_system.is_some() {
@@ -1188,10 +1207,15 @@ impl ConceptMapTranslateRequest {
             });
         }
         for value in self.dependency {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "dependency".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "dependency".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         if let Some(value) = self.source_system {
@@ -1223,6 +1247,8 @@ impl ConceptMapTranslateRequest {
 
 impl ConceptMapTranslateRequestDependency {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1324,11 +1350,14 @@ impl ConceptMapTranslateRequestDependency {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             attribute: field_attribute,
             value: field_value,
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(2);
@@ -1486,9 +1515,12 @@ impl ConceptMapTranslateResponse {
                     });
                 }
                 "match" => {
-                    field_match.push(ConceptMapTranslateResponseMatch::from_parameter_list(
-                        &parameter.part,
-                    )?);
+                    field_match.push({
+                        let mut parts =
+                            ConceptMapTranslateResponseMatch::from_parameter_list(&parameter.part)?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "used-conceptmap" => {
                     field_used_conceptmap.push(match &parameter.value {
@@ -1687,10 +1719,15 @@ impl ConceptMapTranslateResponse {
             });
         }
         for value in self.r#match {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "match".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "match".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         for value in self.used_conceptmap {
@@ -1731,6 +1768,8 @@ impl ConceptMapTranslateResponse {
 
 impl ConceptMapTranslateResponseMatch {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1827,25 +1866,34 @@ impl ConceptMapTranslateResponseMatch {
                     });
                 }
                 "property" => {
-                    field_property.push(
-                        ConceptMapTranslateResponseMatchProperty::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_property.push({
+                        let mut parts =
+                            ConceptMapTranslateResponseMatchProperty::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "product" => {
-                    field_product.push(
-                        ConceptMapTranslateResponseMatchProduct::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_product.push({
+                        let mut parts =
+                            ConceptMapTranslateResponseMatchProduct::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "dependsOn" => {
-                    field_depends_on.push(
-                        ConceptMapTranslateResponseMatchDependsOn::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_depends_on.push({
+                        let mut parts =
+                            ConceptMapTranslateResponseMatchDependsOn::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "originMap" => {
                     if field_origin_map.is_some() {
@@ -2138,6 +2186,7 @@ impl ConceptMapTranslateResponseMatch {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             relationship: field_relationship,
             concept: field_concept,
             property: field_property,
@@ -2153,6 +2202,8 @@ impl ConceptMapTranslateResponseMatch {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(12);
@@ -2175,24 +2226,39 @@ impl ConceptMapTranslateResponseMatch {
             });
         }
         for value in self.property {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "property".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "property".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         for value in self.product {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "product".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "product".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         for value in self.depends_on {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "dependsOn".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "dependsOn".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         if let Some(value) = self.origin_map {
@@ -2267,6 +2333,8 @@ impl ConceptMapTranslateResponseMatch {
 
 impl ConceptMapTranslateResponseMatchProperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -2368,6 +2436,7 @@ impl ConceptMapTranslateResponseMatchProperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             uri: field_uri.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "match.property.uri",
@@ -2379,6 +2448,8 @@ impl ConceptMapTranslateResponseMatchProperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(2);
@@ -2411,6 +2482,8 @@ impl ConceptMapTranslateResponseMatchProperty {
 
 impl ConceptMapTranslateResponseMatchProduct {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -2512,6 +2585,7 @@ impl ConceptMapTranslateResponseMatchProduct {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             attribute: field_attribute.ok_or(
                 super::super::super::operation::ParametersError::Missing {
                     operation: OPERATION,
@@ -2525,6 +2599,8 @@ impl ConceptMapTranslateResponseMatchProduct {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(2);
@@ -2557,6 +2633,8 @@ impl ConceptMapTranslateResponseMatchProduct {
 
 impl ConceptMapTranslateResponseMatchDependsOn {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -2658,6 +2736,7 @@ impl ConceptMapTranslateResponseMatchDependsOn {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             attribute: field_attribute.ok_or(
                 super::super::super::operation::ParametersError::Missing {
                     operation: OPERATION,
@@ -2671,6 +2750,8 @@ impl ConceptMapTranslateResponseMatchDependsOn {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(2);

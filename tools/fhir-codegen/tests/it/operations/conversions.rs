@@ -26,6 +26,7 @@ fn a_lookup_response_round_trips_through_parameters() {
         version: Some("http://snomed.info/sct/900000000000207008/version/20260101".into()),
         display: "Heart".into(),
         designation: vec![CodeSystemLookupResponseDesignation {
+            extension: Vec::new(),
             language: Some("nl".into()),
             r#use: Some(Coding {
                 system: Some("http://snomed.info/sct".into()),
@@ -35,6 +36,7 @@ fn a_lookup_response_round_trips_through_parameters() {
             value: "Hart".into(),
         }],
         property: vec![CodeSystemLookupResponseProperty {
+            extension: Vec::new(),
             code: "inactive".into(),
             value: Some(ParametersParameterValue::Boolean(false.into())),
             description: None,
@@ -183,3 +185,60 @@ fn a_part_error_names_the_dotted_path() {
         })
     );
 }
+
+/// A `$lookup` answer whose designation carries the
+/// `structuredefinition-standards-status` extension on its parameter, the
+/// marker the terminology ecosystem IG puts on an inactive designation.
+fn withdrawn_designation() -> serde_json::Value {
+    serde_json::json!({
+        "resourceType": "Parameters",
+        "parameter": [
+            { "name": "name", "valueString": "SNOMED CT" },
+            { "name": "display", "valueString": "Heart" },
+            {
+                "name": "designation",
+                "extension": [{
+                    "url": "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+                    "valueCode": "withdrawn"
+                }],
+                "part": [
+                    { "name": "language", "valueCode": "nl" },
+                    { "name": "value", "valueString": "Hart" }
+                ]
+            }
+        ]
+    })
+}
+
+macro_rules! designation_extension_round_trips {
+    ($test:ident, $version:ident) => {
+        #[test]
+        fn $test() {
+            use fhir_types::$version::extension::ExtensionValue;
+            use fhir_types::$version::operations::code_system_lookup::CodeSystemLookupResponse;
+            use fhir_types::$version::parameters::Parameters;
+
+            let wire = withdrawn_designation();
+            let parameters: Parameters = serde_json::from_value(wire.clone()).expect("decodes");
+            let response = CodeSystemLookupResponse::from_parameters(&parameters).expect("reads");
+            let designation = &response.designation[0];
+            assert_eq!(designation.extension.len(), 1);
+            assert_eq!(
+                designation.extension[0].url,
+                "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status"
+            );
+            assert!(matches!(
+                &designation.extension[0].value,
+                Some(ExtensionValue::Code(code)) if code.value.as_deref() == Some("withdrawn")
+            ));
+            assert_eq!(designation.value.value.as_deref(), Some("Hart"));
+
+            let written = serde_json::to_value(response.into_parameters()).expect("encodes");
+            assert_eq!(written, wire);
+        }
+    };
+}
+
+designation_extension_round_trips!(a_designation_extension_round_trips_on_r4, r4);
+designation_extension_round_trips!(a_designation_extension_round_trips_on_r4b, r4b);
+designation_extension_round_trips!(a_designation_extension_round_trips_on_r5, r5);
