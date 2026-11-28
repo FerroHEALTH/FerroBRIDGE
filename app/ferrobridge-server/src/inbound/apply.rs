@@ -356,7 +356,8 @@ fn local_of(tenant: &Tenant, entity: &str) -> Result<SourceIdentifier, Failed> {
 // TODO(#2441): read it into the bridge's own fhir-types once ihe-iti takes 0.6.
 fn typed(patient: &Value) -> Result<fhir_types_iti::r4::patient::Patient, Failed> {
     use fhir_types_iti::codec::Json as _;
-    let written = serde_json::to_vec(patient).map_err(|_unwritten| refused("patient-unreadable"))?;
+    let written =
+        serde_json::to_vec(patient).map_err(|_unwritten| refused("patient-unreadable"))?;
     let carried: fhir_types_iti::codec::Value =
         serde_json::from_slice(&written).map_err(|_unread| refused("patient-unreadable"))?;
     let fhir_types_iti::codec::Value::Object(object) = carried else {
