@@ -49,17 +49,17 @@ proven before the tag.
 
 ## What runs
 
-The `perf` workflow builds the release binary of the base and then of the
-head, both in one tree under `target/perf-build` with its own toolchain pin
-and one target directory. The tree starts as `git archive` of the base's
-commit; after the base is built, only the files the head changes are
-rewritten, so cargo rebuilds for the head only the crates the change reaches
-and the generated crates the two arms share build once. It installs
-`ferrohealth-perf` at its pin in `docs/VERSIONS.md` and packs both binaries,
-the base's commit and the tool into the artifact `perf-arms`. Each attempt
-job downloads it on its own runner, extracts the base's tree again from its
-commit, and runs `scripts/perf/gate.sh run`, so a retry measures the same
-binaries and builds nothing:
+The `perf` workflow builds the release binary of the base and of the head in
+two jobs on two runners at once, so the release lane, which restores no build
+cache, waits for the slower arm's build alone. The base's job builds it in
+`target/perf-build` from `git archive` of its commit, with that tree's own
+toolchain pin (`gate.sh build-base`), and packs the binary, the commit and
+why it is the base into the artifact `perf-arm-base`. The head's job installs
+`ferrohealth-perf` at its pin in `docs/VERSIONS.md`, builds the checkout
+(`gate.sh build-head`) and packs the binary and the tool into
+`perf-arm-head`. Each attempt job downloads both on its own runner, extracts
+the base's tree again from its commit, and runs `scripts/perf/gate.sh run`,
+so a retry measures the same binaries and builds nothing:
 
 1. starts two FerroEHR CDRs, each with its own PostgreSQL, one RabbitMQ and
    one FerroTERM over the v2-to-FHIR guide's table ConceptMaps on loopback,
@@ -203,6 +203,11 @@ cargo install ferrohealth-perf --version =0.20.0 --locked
 bash scripts/perf/gate.sh build origin/main
 bash scripts/perf/gate.sh run
 ```
+
+On one machine `build` builds both arms in one tree under
+`target/perf-build`: first the base, then the same tree brought to the
+checkout by rewriting only the files the head changes, so cargo rebuilds for
+the head only the crates the change reaches.
 
 `bash scripts/perf/gate.sh --self-test` checks the pin reader, the plan's
 placeholders, the seeded Condition, the base resolution and the two plans'
