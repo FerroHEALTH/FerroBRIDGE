@@ -161,6 +161,37 @@ then peaked at 15 GB with swap in use and lost the runner, so the job builds
 two at a time. Nothing is measured on the build runner: each attempt runs on a fresh
 one and logs its memory before the gate measures anything.
 
+## Latest numbers
+
+These numbers come from the gate's first run on `ferrohealth-perf` 0.20.0, in the
+pull request that moved it there (#2465, commit `baacba91`). The runner was a
+4-vCPU hosted runner, an Intel Xeon 6975P-C with 15 GiB of memory. The first
+attempt judged its four pairs with no retry. Each figure is the head's median
+over the four pairs, with the base beside it. Both builds are the same code,
+so the two columns show how close two arms on one runner come. Latencies are
+in milliseconds and include each arm's round trips to its CDR.
+
+| Group | p50 | p95 | p99 | Base p50 / p95 / p99 |
+|---|---|---|---|---|
+| `metadata` | 0.53 | 0.71 | 0.80 | 0.52 / 0.72 / 0.81 |
+| `create` | 6.41 | 7.31 | 8.09 | 6.34 / 7.20 / 8.01 |
+| `read` | 3.53 | 4.24 | 4.92 | 3.48 / 4.29 / 5.03 |
+| `search` | 5.09 | 5.74 | 6.15 | 5.05 / 5.71 / 6.17 |
+| `oru` (MLLP over TLS) | 11.58 | 12.59 | 14.23 | 11.62 / 12.68 / 14.83 |
+
+| Metric | Head | Base |
+|---|---|---|
+| Throughput | 20.0 per second | 20.0 per second |
+| CPU per request | 2.25 ms | 2.25 ms |
+| CDR transactions per request | 6.37 | 6.37 |
+| Peak memory | 112.4 MiB | 112.8 MiB |
+
+At idle the head bridge used 0.07 % of one core against the 2 % limit and
+held 98 MiB. Its CDR's database ran 4.6 transactions a second against the
+limit of five. With the self-test's poller planted beside it, the database
+ran 20,818 transactions a second, and the gate failed the idle phase as it
+should.
+
 ## Running it yourself
 
 The gate reads the bridges' CPU and memory from `/proc`, so it judges them
