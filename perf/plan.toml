@@ -28,9 +28,10 @@ rate = 20.0
 warmup_secs = 10
 duration_secs = 60
 # The PERFLAB sender's certificate and key, and the CA of the face's
-# certificate, both written by the gate.
+# certificate, both written by the gate. The CA publishes no CRL or OCSP, so
+# its chains are trusted with no revocation check.
 client_identity_file = "target/perf-run/tls/perflab.pem"
-trust_roots_file = "target/perf-run/tls/ca.pem"
+trust_roots_without_revocation_file = "target/perf-run/tls/ca.pem"
 
 # The CapabilityStatement built from the loaded programs (R4 http.html
 # "capabilities").
