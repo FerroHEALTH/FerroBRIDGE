@@ -67,11 +67,16 @@ const V2_PACKAGES: [(&str, &str); 2] = [
     ),
 ];
 
-/// The script that packs FerroBRIDGE's value package into a FHIR package.
+/// The script that packs one of FerroBRIDGE's value packages into a FHIR
+/// package.
 const VALUES_PACKER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../scripts/terminology/pack-hl7v2-values.sh"
+    "/../../scripts/terminology/pack-values.sh"
 );
+
+/// The value package the HL7 v2 face translates through, under
+/// `terminology/`.
+const V2_VALUES: &str = "hl7v2-values";
 
 /// Where the unpacked value package is mounted in the container.
 const VALUES_MOUNT: &str = "/data/hl7v2-values";
@@ -392,7 +397,7 @@ impl Terminology {
 ///
 /// It holds HL7 Terminology, the v2-to-FHIR guide `hl7.fhir.uv.v2mappings`
 /// and FerroBRIDGE's value package in its packed form: the tarball
-/// `scripts/terminology/pack-hl7v2-values.sh` writes, unpacked, as an
+/// `scripts/terminology/pack-values.sh hl7v2-values` writes, unpacked, as an
 /// operator loads it. It is returned once its readiness endpoint answers.
 ///
 /// # Errors
@@ -409,6 +414,7 @@ pub async fn v2_terminology() -> Result<Terminology, HarnessError> {
         "pack the value package",
         tokio::process::Command::new("bash")
             .arg(VALUES_PACKER)
+            .arg(V2_VALUES)
             .arg(packed.path().join("packed")),
     )
     .await?;
