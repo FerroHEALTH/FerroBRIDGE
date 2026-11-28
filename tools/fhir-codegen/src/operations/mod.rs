@@ -520,6 +520,7 @@ pub fn render_operation(banner: &str, contract: &OperationContract) -> Result<St
             contract.resource, contract.code
         ),
         &contract.inputs,
+        false,
     )?;
     render_struct(
         &mut out,
@@ -529,6 +530,7 @@ pub fn render_operation(banner: &str, contract: &OperationContract) -> Result<St
             contract.resource, contract.code
         ),
         &contract.outputs,
+        false,
     )?;
     let operation = format!("{}/${}", contract.resource, contract.code);
     render_conversions(

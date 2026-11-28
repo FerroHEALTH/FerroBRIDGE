@@ -101,6 +101,9 @@ pub struct CodeSystemLookupResponse {
 /// The parts of the `designation` parameter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeSystemLookupResponseDesignation {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// The language this designation is defined for
     pub language: Option<super::super::primitives::Code>,
     /// A code that details how this designation would be used
@@ -112,6 +115,9 @@ pub struct CodeSystemLookupResponseDesignation {
 /// The parts of the `property` parameter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeSystemLookupResponseProperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the property returned
     pub code: super::super::primitives::Code,
     /// The value of the property returned
@@ -127,6 +133,9 @@ pub struct CodeSystemLookupResponseProperty {
 /// The parts of the `subproperty` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeSystemLookupResponsePropertySubproperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the sub-property returned
     pub code: super::super::primitives::Code,
     /// The value of the sub-property returned
@@ -146,6 +155,9 @@ pub struct CodeSystemLookupResponsePropertySubproperty {
 /// The parts of the `subproperty` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeSystemLookupResponsePropertySubpropertySubproperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the sub-property returned
     pub code: super::super::primitives::Code,
     /// The value of the sub-property returned
@@ -856,14 +868,21 @@ impl CodeSystemLookupResponse {
                     });
                 }
                 "designation" => {
-                    field_designation.push(
-                        CodeSystemLookupResponseDesignation::from_parameter_list(&parameter.part)?,
-                    );
+                    field_designation.push({
+                        let mut parts = CodeSystemLookupResponseDesignation::from_parameter_list(
+                            &parameter.part,
+                        )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "property" => {
-                    field_property.push(CodeSystemLookupResponseProperty::from_parameter_list(
-                        &parameter.part,
-                    )?);
+                    field_property.push({
+                        let mut parts =
+                            CodeSystemLookupResponseProperty::from_parameter_list(&parameter.part)?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "code" => {
                     if field_code.is_some() {
@@ -1085,17 +1104,27 @@ impl CodeSystemLookupResponse {
             });
         }
         for value in self.designation {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "designation".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "designation".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         for value in self.property {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "property".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "property".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         if let Some(value) = self.code {
@@ -1143,6 +1172,8 @@ impl CodeSystemLookupResponse {
 
 impl CodeSystemLookupResponseDesignation {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1291,6 +1322,7 @@ impl CodeSystemLookupResponseDesignation {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             language: field_language,
             r#use: field_use,
             value: field_value.ok_or(super::super::super::operation::ParametersError::Missing {
@@ -1300,6 +1332,8 @@ impl CodeSystemLookupResponseDesignation {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(3);
@@ -1342,6 +1376,8 @@ impl CodeSystemLookupResponseDesignation {
 
 impl CodeSystemLookupResponseProperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1465,11 +1501,14 @@ impl CodeSystemLookupResponseProperty {
                     });
                 }
                 "subproperty" => {
-                    field_subproperty.push(
-                        CodeSystemLookupResponsePropertySubproperty::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_subproperty.push({
+                        let mut parts =
+                            CodeSystemLookupResponsePropertySubproperty::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 other => {
                     return Err(
@@ -1482,6 +1521,7 @@ impl CodeSystemLookupResponseProperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "property.code",
@@ -1492,6 +1532,8 @@ impl CodeSystemLookupResponseProperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(4);
@@ -1522,10 +1564,15 @@ impl CodeSystemLookupResponseProperty {
             });
         }
         for value in self.subproperty {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "subproperty".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "subproperty".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         out
@@ -1539,6 +1586,8 @@ impl CodeSystemLookupResponseProperty {
 
 impl CodeSystemLookupResponsePropertySubproperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1663,7 +1712,7 @@ impl CodeSystemLookupResponsePropertySubproperty {
                     });
                 }
                 "subproperty" => {
-                    field_subproperty.push(CodeSystemLookupResponsePropertySubpropertySubproperty::from_parameter_list(&parameter.part)?);
+                    field_subproperty.push({ let mut parts = CodeSystemLookupResponsePropertySubpropertySubproperty::from_parameter_list(&parameter.part)?; parts.extension.clone_from(&parameter.extension); parts });
                 }
                 other => {
                     return Err(
@@ -1676,6 +1725,7 @@ impl CodeSystemLookupResponsePropertySubproperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "property.subproperty.code",
@@ -1689,6 +1739,8 @@ impl CodeSystemLookupResponsePropertySubproperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(4);
@@ -1720,10 +1772,15 @@ impl CodeSystemLookupResponsePropertySubproperty {
             });
         }
         for value in self.subproperty {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "subproperty".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "subproperty".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         out
@@ -1737,6 +1794,8 @@ impl CodeSystemLookupResponsePropertySubproperty {
 
 impl CodeSystemLookupResponsePropertySubpropertySubproperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1869,6 +1928,7 @@ impl CodeSystemLookupResponsePropertySubpropertySubproperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "property.subproperty.subproperty.code",
@@ -1881,6 +1941,8 @@ impl CodeSystemLookupResponsePropertySubpropertySubproperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(3);

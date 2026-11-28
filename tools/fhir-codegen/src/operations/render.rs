@@ -74,7 +74,7 @@ pub(super) fn render_conversions(
         writeln!(out, "    }}")?;
     }
     render_from_list(out, operation, fields, prefix)?;
-    render_to_list(out, fields)?;
+    render_to_list(out, fields, !prefix.is_empty())?;
     writeln!(out, "}}\n")?;
     for field in fields {
         if let Some(nested) = &field.part_struct {
@@ -105,6 +105,13 @@ fn render_from_list(
     prefix: &str,
 ) -> fmt::Result {
     writeln!(out, "    /// Reads the fields from a parameter list.")?;
+    if !prefix.is_empty() {
+        writeln!(out, "    ///")?;
+        writeln!(
+            out,
+            "    /// The `extension` stays empty: it is read from the parameter that holds the list."
+        )?;
+    }
     writeln!(out, "    ///")?;
     writeln!(out, "    /// # Errors")?;
     writeln!(out, "    ///")?;
@@ -171,6 +178,9 @@ fn render_from_list(
     writeln!(out, "            }}")?;
     writeln!(out, "        }}")?;
     writeln!(out, "        Ok(Self {{")?;
+    if !prefix.is_empty() {
+        writeln!(out, "            extension: Vec::new(),")?;
+    }
     for field in fields {
         let path = format!("{prefix}{}", field.fhir_name);
         if cardinality(field.min, field.max) == Cardinality::One {
@@ -195,11 +205,18 @@ fn local(field: &ContractField) -> String {
 }
 
 /// `to_parameter_list`: one `ParametersParameter` per present value.
-fn render_to_list(out: &mut String, fields: &[ContractField]) -> fmt::Result {
+fn render_to_list(out: &mut String, fields: &[ContractField], part: bool) -> fmt::Result {
     writeln!(
         out,
         "    /// Writes the fields as a parameter list, by move."
     )?;
+    if part {
+        writeln!(out, "    ///")?;
+        writeln!(
+            out,
+            "    /// The `extension` is not in the list: it is written on the parameter that holds it."
+        )?;
+    }
     writeln!(out, "    #[must_use]")?;
     writeln!(
         out,
@@ -286,7 +303,10 @@ fn render_extract(field: &ContractField, path: &str) -> String {
         FieldKind::AnyResource => format!(
             "parameter.resource.clone().ok_or({e}::MissingValue {{ operation: OPERATION, name: {path:?} }})?"
         ),
-        FieldKind::Parts => format!("{}::from_parameter_list(&parameter.part)?", field.rust_type),
+        FieldKind::Parts => format!(
+            "{{ let mut parts = {}::from_parameter_list(&parameter.part)?; parts.extension.clone_from(&parameter.extension); parts }}",
+            field.rust_type
+        ),
     }
 }
 
@@ -316,16 +336,23 @@ fn render_build(field: &ContractField, value: &str) -> String {
             "{p}::ParametersParameter {{ name: {name}, resource: Some({value}), ..Default::default() }}"
         ),
         FieldKind::Parts => format!(
-            "{p}::ParametersParameter {{ name: {name}, part: {value}.into_parameter_list(), ..Default::default() }}"
+            "{{ let mut parts = {value}; let extension = std::mem::take(&mut parts.extension); {p}::ParametersParameter {{ name: {name}, extension, part: parts.into_parameter_list(), ..Default::default() }} }}"
         ),
     }
 }
 
+/// A request or response struct and, below it, the struct of every parameter
+/// that carries parts.
+///
+/// A part struct is the content of one `Parameters.parameter`, a
+/// BackboneElement, so it carries that element's extension
+/// (`Parameters.parameter.extension`, <https://hl7.org/fhir/R4/parameters.html>).
 pub(super) fn render_struct(
     out: &mut String,
     name: &str,
     doc: &str,
     fields: &[ContractField],
+    part: bool,
 ) -> fmt::Result {
     writeln!(out, "/// {doc}")?;
     if derives_default(fields) {
@@ -334,6 +361,17 @@ pub(super) fn render_struct(
         out.push_str("#[derive(Debug, Clone, PartialEq, Eq)]\n");
     }
     writeln!(out, "pub struct {name} {{")?;
+    if part {
+        writeln!(
+            out,
+            "    /// The extensions on the `Parameters.parameter` element that holds these"
+        )?;
+        writeln!(out, "    /// parts.")?;
+        writeln!(
+            out,
+            "    pub extension: Vec<super::super::extension::Extension>,"
+        )?;
+    }
     for field in fields {
         let doc = field.documentation.as_deref().map_or_else(
             || format!("The `{}` parameter.", field.fhir_name),
@@ -357,6 +395,7 @@ pub(super) fn render_struct(
                 nested,
                 &format!("The parts of the `{}` parameter.", field.fhir_name),
                 &field.parts,
+                true,
             )?;
         }
     }
