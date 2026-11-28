@@ -7,7 +7,8 @@
 //!
 //! Each call is a path below the tenant's configured base in which only
 //! `{entity}` is replaced, percent-encoded, so no call leaves the base's
-//! scheme, host and path. A call presents the tenant's client certificate
+//! scheme, host and path. A header value may name `{tenant}`, replaced by
+//! the item's tenant, for a source that takes the tenant in a header. A call presents the tenant's client certificate
 //! through the source's client in `inbound::clients`, and an answer is read
 //! as JSON up to the declared size. The answers are the map's sources, in
 //! call order (FHIR R4 §7.7, mapping-language.html). No specification
@@ -32,6 +33,9 @@ use crate::structuremap::syntax::InputMode;
 
 /// The one placeholder a call's path may carry.
 const ENTITY: &str = "{entity}";
+
+/// The one placeholder a call's header value may carry.
+const TENANT: &str = "{tenant}";
 
 /// The headers a call may not carry: a credential is the tenant's client
 /// certificate, never a value in the document.
@@ -66,7 +70,8 @@ pub struct Call {
     /// The path and query below the tenant's base, `{entity}` standing for
     /// the entity's id.
     pub path: String,
-    /// The headers the call sends beside `Accept: application/json`.
+    /// The headers the call sends beside `Accept: application/json`, each
+    /// value's `{tenant}` standing for the item's tenant.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
 }
@@ -126,6 +131,14 @@ impl Resolution {
                         call.path, tenant.name
                     )));
                 }
+                for (name, value) in call.headers(&tenant.name) {
+                    if http::HeaderValue::from_str(&value).is_err() {
+                        return Err(Invalid(format!(
+                            "the header {name} of the call {} does not read for the tenant {}",
+                            call.path, tenant.name
+                        )));
+                    }
+                }
             }
         }
         Ok(())
@@ -164,6 +177,13 @@ impl Resolution {
 }
 
 impl Call {
+    /// Returns the headers this call sends for `tenant`, `{tenant}` replaced.
+    fn headers<'a>(&'a self, tenant: &'a str) -> impl Iterator<Item = (&'a str, String)> {
+        self.headers
+            .iter()
+            .map(move |(name, value)| (name.as_str(), value.replace(TENANT, tenant)))
+    }
+
     /// Refuses a path that is not below the base or carries another
     /// placeholder, and a header that does not read or carries a credential.
     fn check(&self) -> Result<(), Invalid> {
@@ -187,7 +207,12 @@ impl Call {
                     "the header {name} carries a credential; a call presents the tenant's certificate"
                 )));
             }
-            if http::HeaderValue::from_str(value).is_err() {
+            if value.replace(TENANT, "").contains(['{', '}']) {
+                return Err(Invalid(format!(
+                    "the value of the header {name} carries a placeholder other than {TENANT}"
+                )));
+            }
+            if http::HeaderValue::from_str(&value.replace(TENANT, "t")).is_err() {
                 return Err(Invalid(format!(
                     "the value of the header {name} does not read"
                 )));
@@ -303,8 +328,8 @@ impl Declared {
             let answer = client
                 .send(&http::Method::GET, &url, |mut request| {
                     request = request.header(http::header::ACCEPT, "application/json");
-                    for (name, value) in &call.headers {
-                        request = request.header(name.as_str(), value.as_str());
+                    for (name, value) in call.headers(&tenant.name) {
+                        request = request.header(name, value);
                     }
                     request
                 })

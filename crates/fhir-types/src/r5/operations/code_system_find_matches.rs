@@ -53,6 +53,9 @@ pub struct CodeSystemFindMatchesRequest {
 /// The parts of the `property` parameter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeSystemFindMatchesRequestProperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the property provided
     pub code: super::super::primitives::Code,
     /// The value of the property provided
@@ -65,6 +68,9 @@ pub struct CodeSystemFindMatchesRequestProperty {
 /// The parts of the `subproperty` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeSystemFindMatchesRequestPropertySubproperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the sub-property provided
     pub code: super::super::primitives::Code,
     /// The value of the sub-property provided
@@ -81,6 +87,9 @@ pub struct CodeSystemFindMatchesResponse {
 /// The parts of the `match` parameter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeSystemFindMatchesResponseMatch {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// A code that matches the properties provided
     pub code: super::super::coding::Coding,
     /// One or more properties that contain properties that could not be matched
@@ -93,6 +102,9 @@ pub struct CodeSystemFindMatchesResponseMatch {
 /// The parts of the `unmatched` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeSystemFindMatchesResponseMatchUnmatched {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the property provided
     pub code: super::super::primitives::Code,
     /// The value of the property provided
@@ -105,6 +117,9 @@ pub struct CodeSystemFindMatchesResponseMatchUnmatched {
 /// The parts of the `property` parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeSystemFindMatchesResponseMatchUnmatchedProperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
     /// Identifies the sub-property provided
     pub code: super::super::primitives::Code,
     /// The value of the sub-property provided
@@ -267,9 +282,13 @@ impl CodeSystemFindMatchesRequest {
                     });
                 }
                 "property" => {
-                    field_property.push(CodeSystemFindMatchesRequestProperty::from_parameter_list(
-                        &parameter.part,
-                    )?);
+                    field_property.push({
+                        let mut parts = CodeSystemFindMatchesRequestProperty::from_parameter_list(
+                            &parameter.part,
+                        )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "exact" => {
                     if field_exact.is_some() {
@@ -375,10 +394,15 @@ impl CodeSystemFindMatchesRequest {
             });
         }
         for value in self.property {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "property".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "property".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         {
@@ -411,6 +435,8 @@ impl CodeSystemFindMatchesRequest {
 
 impl CodeSystemFindMatchesRequestProperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -483,11 +509,14 @@ impl CodeSystemFindMatchesRequestProperty {
                     )?);
                 }
                 "subproperty" => {
-                    field_subproperty.push(
-                        CodeSystemFindMatchesRequestPropertySubproperty::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_subproperty.push({
+                        let mut parts =
+                            CodeSystemFindMatchesRequestPropertySubproperty::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 other => {
                     return Err(
@@ -500,6 +529,7 @@ impl CodeSystemFindMatchesRequestProperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "property.code",
@@ -509,6 +539,8 @@ impl CodeSystemFindMatchesRequestProperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(3);
@@ -530,10 +562,15 @@ impl CodeSystemFindMatchesRequestProperty {
             });
         }
         for value in self.subproperty {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "subproperty".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "subproperty".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         out
@@ -547,6 +584,8 @@ impl CodeSystemFindMatchesRequestProperty {
 
 impl CodeSystemFindMatchesRequestPropertySubproperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -627,6 +666,7 @@ impl CodeSystemFindMatchesRequestPropertySubproperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "property.subproperty.code",
@@ -638,6 +678,8 @@ impl CodeSystemFindMatchesRequestPropertySubproperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(2);
@@ -711,9 +753,13 @@ impl CodeSystemFindMatchesResponse {
             )?;
             match parameter_name {
                 "match" => {
-                    field_match.push(CodeSystemFindMatchesResponseMatch::from_parameter_list(
-                        &parameter.part,
-                    )?);
+                    field_match.push({
+                        let mut parts = CodeSystemFindMatchesResponseMatch::from_parameter_list(
+                            &parameter.part,
+                        )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 other => {
                     return Err(
@@ -734,10 +780,15 @@ impl CodeSystemFindMatchesResponse {
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(1);
         for value in self.r#match {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "match".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "match".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         out
@@ -751,6 +802,8 @@ impl CodeSystemFindMatchesResponse {
 
 impl CodeSystemFindMatchesResponseMatch {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -801,11 +854,14 @@ impl CodeSystemFindMatchesResponseMatch {
                     });
                 }
                 "unmatched" => {
-                    field_unmatched.push(
-                        CodeSystemFindMatchesResponseMatchUnmatched::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_unmatched.push({
+                        let mut parts =
+                            CodeSystemFindMatchesResponseMatchUnmatched::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
                 }
                 "comment" => {
                     if field_comment.is_some() {
@@ -869,6 +925,7 @@ impl CodeSystemFindMatchesResponseMatch {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "match.code",
@@ -878,6 +935,8 @@ impl CodeSystemFindMatchesResponseMatch {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(3);
@@ -892,10 +951,15 @@ impl CodeSystemFindMatchesResponseMatch {
             });
         }
         for value in self.unmatched {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "unmatched".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "unmatched".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         if let Some(value) = self.comment {
@@ -918,6 +982,8 @@ impl CodeSystemFindMatchesResponseMatch {
 
 impl CodeSystemFindMatchesResponseMatchUnmatched {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -990,11 +1056,7 @@ impl CodeSystemFindMatchesResponseMatchUnmatched {
                     )?);
                 }
                 "property" => {
-                    field_property.push(
-                        CodeSystemFindMatchesResponseMatchUnmatchedProperty::from_parameter_list(
-                            &parameter.part,
-                        )?,
-                    );
+                    field_property.push({ let mut parts = CodeSystemFindMatchesResponseMatchUnmatchedProperty::from_parameter_list(&parameter.part)?; parts.extension.clone_from(&parameter.extension); parts });
                 }
                 other => {
                     return Err(
@@ -1007,6 +1069,7 @@ impl CodeSystemFindMatchesResponseMatchUnmatched {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "match.unmatched.code",
@@ -1019,6 +1082,8 @@ impl CodeSystemFindMatchesResponseMatchUnmatched {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(3);
@@ -1041,10 +1106,15 @@ impl CodeSystemFindMatchesResponseMatchUnmatched {
             });
         }
         for value in self.property {
-            out.push(super::super::parameters::ParametersParameter {
-                name: "property".into(),
-                part: value.into_parameter_list(),
-                ..Default::default()
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "property".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
             });
         }
         out
@@ -1058,6 +1128,8 @@ impl CodeSystemFindMatchesResponseMatchUnmatched {
 
 impl CodeSystemFindMatchesResponseMatchUnmatchedProperty {
     /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
     ///
     /// # Errors
     ///
@@ -1138,6 +1210,7 @@ impl CodeSystemFindMatchesResponseMatchUnmatchedProperty {
             }
         }
         Ok(Self {
+            extension: Vec::new(),
             code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
                 name: "match.unmatched.property.code",
@@ -1149,6 +1222,8 @@ impl CodeSystemFindMatchesResponseMatchUnmatchedProperty {
         })
     }
     /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
         let mut out = Vec::with_capacity(2);

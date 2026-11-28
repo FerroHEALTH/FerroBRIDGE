@@ -63,6 +63,10 @@ FerroBRIDGE's own design.
   `{entity}` is replaced, percent-encoded (RFC 3986 §2.1), so a write whose
   call would leave the base's scheme, host or path is refused. A `base`
   carries no credentials, query or fragment.
+- A header value may name `{tenant}`, which the call replaces by the item's
+  tenant, for a source that takes the customer in a header; a value naming
+  any other placeholder, or one that is no header value for some tenant, is
+  refused at write.
 - A call presents the tenant's client certificate, the PEM certificate and
   key in the secret `credentials` names. A credential is never written in
   the document: a call that names an `Authorization`, `Proxy-Authorization`,
@@ -122,8 +126,9 @@ as data: no source has code of its own in the bridge.
   the de-duplication key covers `customerCode`, `modelType`, `eventType`,
   `id` and `timestamp`.
 - The resolution reads `/v0/administration/clients/{id}` and its `/bsn` below
-  the tenant's `base` with an `X-Field-Whitelist` of the identity fields, and
-  a `404` reads as removed. Ons allows 4 parallel requests per certificate,
+  the tenant's `base` with an `X-Field-Whitelist` of the identity fields and
+  the customer code in `X-Customer-Code`, so an environment, connector or
+  global certificate serves it, and a `404` reads as removed. Ons allows 4 parallel requests per certificate,
   the template's `limits.concurrency`.
 - `recovery.redeliver` is `PUT https://api.ons.io/webhooks/redeliver` with
   the environment certificate, and `recovery.reconcile` polls
