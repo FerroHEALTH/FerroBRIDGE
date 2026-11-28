@@ -345,7 +345,7 @@ fn render_build(field: &ContractField, value: &str) -> String {
 /// that carries parts.
 ///
 /// A part struct is the content of one `Parameters.parameter`, a
-/// BackboneElement, so it carries that element's extension
+/// `BackboneElement`, so it carries that element's extension
 /// (`Parameters.parameter.extension`, <https://hl7.org/fhir/R4/parameters.html>).
 pub(super) fn render_struct(
     out: &mut String,
