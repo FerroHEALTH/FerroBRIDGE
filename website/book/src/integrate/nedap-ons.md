@@ -73,9 +73,9 @@ call.
    wait for the organisation's consent. Download the signed PEM file from the
    same place.
 3. Write the secret file, `nedap-ons-te1002-certificate` in this guide: the
-   signed certificate first, then the CA chain of
-   the stage from Nedap's Certificate requirements page if your platform asks
-   for the full chain, then the private key.
+   signed certificate first, then the stage's CA chain from Nedap's
+   Certificate requirements page, then the private key. The bridge presents
+   the certificates in that order.
 4. Test the certificate on the stage's host before you go on. A `200` means it
    works; a `403` means the certificate does not fit that host.
 
