@@ -106,9 +106,13 @@ jobs:
           persist-credentials: false
           # The base is built from history, so every commit is fetched.
           fetch-depth: 0
+      # One cache serves both arms (#2471): the base is the merge base with
+      # main, which main's head build compiled, so only build-head saves it.
       - uses: ./.github/actions/setup-rust
         with:
           cache: ${{ inputs.cache && 'true' || 'false' }}
+          cache-shared-key: perf-build
+          cache-save-if: "false"
       - name: Build the base
         id: arm
         env:
@@ -148,6 +152,8 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: ${{ inputs.cache && 'true' || 'false' }}
+          cache-shared-key: perf-build
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install ferrohealth-perf
         env:
           VERSION: ${{ env.FERROHEALTH_PERF_VERSION }}
