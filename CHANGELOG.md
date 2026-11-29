@@ -26,6 +26,20 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.32] - 2026-11-29
+
+v0.0.31 was tagged and never published: the release lane's performance gate
+built both arms cold in one job and ran past the 60-minute limit, so every
+later leg was skipped. The gate now builds the two arms on two runners at once
+(#2468). v0.0.32 carries everything the changelog's 0.0.31 section lists
+(Nedap Ons as a complete source, post-quantum signatures, the MyHealth@EU
+bindings and the move to `fhir-types` 0.6.0), which reaches users with this
+release, and that fix.
+
+### Fixed
+
+- The release lane's performance gate builds the base and the head on two runners at once, so the release no longer waits for both cold builds in one job. v0.0.31's run lost that job to the 60-minute limit, and v0.0.31 was never published (#2468).
+
 ## [0.0.31] - 2026-11-28
 
 Nedap Ons as a complete source, post-quantum signatures and the MyHealth@EU
@@ -7796,7 +7810,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.31...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.32...HEAD
+[0.0.32]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.31...v0.0.32
 [0.0.31]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.30...v0.0.31
 [0.0.30]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.29...v0.0.30
 [0.0.29]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.28...v0.0.29
