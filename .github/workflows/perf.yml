@@ -4,7 +4,7 @@
 # The performance gate (#1656), called by ci.yml on a change that reaches the
 # bridge and by release.yml on the release commit. Two build jobs build the
 # release binary of the base and of the commit once, on two runners at once
-# (#2468); the head's job also installs ferrohealth-perf
+# (#2468); the base's job also installs ferrohealth-perf
 # (FerroHEALTH/FerroSYS#249) at its docs/VERSIONS.md pin, and both hand
 # their arm to the attempt jobs as an artifact (#1778). Each
 # attempt job measures them on its own runner with scripts/perf/gate.sh
@@ -113,6 +113,12 @@ jobs:
           cache: ${{ inputs.cache && 'true' || 'false' }}
           cache-shared-key: perf-build
           cache-save-if: "false"
+      # The base's build finishes before the head's, so the tool is installed
+      # here, off the slower arm (#2474).
+      - name: Install ferrohealth-perf
+        env:
+          VERSION: ${{ env.FERROHEALTH_PERF_VERSION }}
+        run: cargo install ferrohealth-perf --version "=${VERSION}" --locked
       - name: Build the base
         id: arm
         env:
@@ -154,10 +160,6 @@ jobs:
           cache: ${{ inputs.cache && 'true' || 'false' }}
           cache-shared-key: perf-build
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install ferrohealth-perf
-        env:
-          VERSION: ${{ env.FERROHEALTH_PERF_VERSION }}
-        run: cargo install ferrohealth-perf --version "=${VERSION}" --locked
       - name: Build the head
         run: |
           set -euo pipefail

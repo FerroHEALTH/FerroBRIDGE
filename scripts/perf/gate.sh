@@ -34,7 +34,7 @@
 #       arms can build on two runners at once.
 #   scripts/perf/gate.sh pack base|head FILE
 #       Writes FILE, a tar of one built arm: the base's binary, commit and
-#       reason, or the head's binary with the ferrohealth-perf on PATH, so a
+#       reason with the ferrohealth-perf on PATH, or the head's binary, so a
 #       later job on another runner measures the same binaries without
 #       building them again.
 #   scripts/perf/gate.sh unpack FILE...
@@ -407,7 +407,7 @@ base_source() {
 }
 
 # pack ARM FILE: one built arm in a tar that keeps its modes: the base's
-# binary, commit and reason, or the head's binary with ferrohealth-perf.
+# binary, commit and reason with ferrohealth-perf, or the head's binary.
 pack() {
   [[ $# -eq 2 ]] || die "usage: gate.sh pack base|head FILE"
   local arm="$1" file="$2" tool
@@ -416,14 +416,14 @@ pack() {
     base)
       [[ -x "$BASE_TREE/ferrobridge" && -s "$BASE_TREE/rev" && -s "$BASE_TREE/why" ]] ||
         die "the base is not built: run gate.sh build-base first"
-      tar -cf "$file" "$BASE_TREE/ferrobridge" "$BASE_TREE/rev" "$BASE_TREE/why"
-      ;;
-    head)
-      [[ -x target/release/ferrobridge ]] || die "the head is not built: run gate.sh build-head first"
       tool="$(command -v ferrohealth-perf)" || die "ferrohealth-perf is not on PATH"
       mkdir -p "$TOOLS"
       [[ "$tool" -ef "$TOOLS/ferrohealth-perf" ]] || cp "$tool" "$TOOLS/ferrohealth-perf"
-      tar -cf "$file" target/release/ferrobridge "$TOOLS/ferrohealth-perf"
+      tar -cf "$file" "$BASE_TREE/ferrobridge" "$BASE_TREE/rev" "$BASE_TREE/why" "$TOOLS/ferrohealth-perf"
+      ;;
+    head)
+      [[ -x target/release/ferrobridge ]] || die "the head is not built: run gate.sh build-head first"
+      tar -cf "$file" target/release/ferrobridge
       ;;
     *) die "usage: gate.sh pack base|head FILE" ;;
   esac
@@ -439,8 +439,8 @@ unpack() {
     (cd "$root" && tar -xf "$file")
   done
   cd "$root"
-  [[ -x target/release/ferrobridge && -x "$TOOLS/ferrohealth-perf" ]] || die "no packed head among $*"
-  [[ -x "$BASE_TREE/ferrobridge" && -s "$BASE_TREE/rev" ]] || die "no packed base among $*"
+  [[ -x target/release/ferrobridge ]] || die "no packed head among $*"
+  [[ -x "$BASE_TREE/ferrobridge" && -s "$BASE_TREE/rev" && -x "$TOOLS/ferrohealth-perf" ]] || die "no packed base among $*"
   rev="$(< "$BASE_TREE/rev")"
   git cat-file -e "$rev^{commit}" 2> /dev/null || die "the base $rev is not in this checkout's history"
   base_source "$rev"
@@ -1214,8 +1214,8 @@ GATE
   chmod 0755 "$repo/target/release/ferrobridge" "$repo/$BASE_TREE/ferrobridge" "$work/bin/ferrohealth-perf"
   printf '%s\n' "$from" > "$repo/$BASE_TREE/rev"
   printf 'the test base\n' > "$repo/$BASE_TREE/why"
-  check "the base is packed" 0 "$( (pack base "$work/base.tar") > /dev/null 2>&1; echo $?)"
-  check "the head is packed" 0 "$( (PATH="$work/bin:$PATH" pack head "$work/head.tar") > /dev/null 2>&1; echo $?)"
+  check "the base is packed" 0 "$( (PATH="$work/bin:$PATH" pack base "$work/base.tar") > /dev/null 2>&1; echo $?)"
+  check "the head is packed" 0 "$( (pack head "$work/head.tar") > /dev/null 2>&1; echo $?)"
   rm -rf "$repo/target"
   check "the head alone does not unpack" 2 "$( (unpack "$work/head.tar") > /dev/null 2>&1; echo $?)"
   rm -rf "$repo/target"
@@ -1228,7 +1228,7 @@ GATE
   check "the base's tree is extracted from its commit" b "$(cat "$repo/$BASE_TREE/src/changed" 2> /dev/null)"
   check "the base's tree holds what its commit removed later" c "$(cat "$repo/$BASE_TREE/src/gone" 2> /dev/null)"
   printf '%s\n' 0123456789012345678901234567890123456789 > "$repo/$BASE_TREE/rev"
-  (cd "$repo" && tar -cf "$work/stranger.tar" "$BASE_TREE/ferrobridge" "$BASE_TREE/rev")
+  (cd "$repo" && tar -cf "$work/stranger.tar" "$BASE_TREE/ferrobridge" "$BASE_TREE/rev" "$TOOLS/ferrohealth-perf")
   check "a base outside the history is refused" 2 "$( (unpack "$work/stranger.tar" "$work/head.tar") > /dev/null 2>&1; echo $?)"
   root="$saved_root"
   [[ "$failed" -eq 0 ]] || exit 1
