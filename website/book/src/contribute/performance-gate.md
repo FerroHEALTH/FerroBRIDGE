@@ -174,34 +174,41 @@ one and logs its memory before the gate measures anything.
 
 ## Latest numbers
 
-These numbers come from the gate's first run on `ferrohealth-perf` 0.20.0, in the
-pull request that moved it there (#2465, commit `baacba91`). The runner was a
-4-vCPU hosted runner, an Intel Xeon 6975P-C with 15 GiB of memory. The first
-attempt judged its four pairs with no retry. Each figure is the head's median
-over the four pairs, with the base beside it. Both builds are the same code,
-so the two columns show how close two arms on one runner come. Latencies are
-in milliseconds and include each arm's round trips to its CDR.
+These numbers come from the gate's first run on two instances per arm and
+`ferrohealth-perf` 0.22.0, in the pull request that moved it there (#2476,
+commit `b2b48f54`). The first attempt landed on a stall-prone AMD EPYC 9V74
+and measured nothing. The second ran on a 4-vCPU hosted runner, an Intel
+Xeon 6975P-C with 15 GiB of memory, and judged its four pairs, two on each
+arm's first instance and two on its second. Each figure is the head's
+median over the four pairs, with the base beside it. Both builds are the
+same code, so the two columns show how close two arms on one runner come.
+Latencies are in milliseconds and include each instance's round trips to
+its CDR.
 
 | Group | p50 | p95 | p99 | Base p50 / p95 / p99 |
 |---|---|---|---|---|
-| `metadata` | 0.53 | 0.71 | 0.80 | 0.52 / 0.72 / 0.81 |
-| `create` | 6.41 | 7.31 | 8.09 | 6.34 / 7.20 / 8.01 |
-| `read` | 3.53 | 4.24 | 4.92 | 3.48 / 4.29 / 5.03 |
-| `search` | 5.09 | 5.74 | 6.15 | 5.05 / 5.71 / 6.17 |
-| `oru` (MLLP over TLS) | 11.58 | 12.59 | 14.23 | 11.62 / 12.68 / 14.83 |
+| `metadata` | 0.64 | 0.80 | 0.89 | 0.63 / 0.82 / 0.89 |
+| `create` | 7.11 | 7.94 | 8.64 | 6.99 / 7.78 / 8.47 |
+| `read` | 3.94 | 4.53 | 5.20 | 3.97 / 4.60 / 5.15 |
+| `search` | 5.57 | 6.26 | 6.53 | 5.59 / 6.13 / 6.52 |
+| `oru` (MLLP over TLS) | 12.29 | 13.26 | 14.70 | 12.17 / 13.23 / 14.77 |
 
 | Metric | Head | Base |
 |---|---|---|
 | Throughput | 20.0 per second | 20.0 per second |
-| CPU per request | 2.25 ms | 2.25 ms |
-| CDR transactions per request | 6.37 | 6.37 |
-| Peak memory | 112.4 MiB | 112.8 MiB |
+| CPU per request | 2.47 ms | 2.47 ms |
+| CDR transactions per request | 6.39 | 6.39 |
+| Peak memory | 112.1 MiB | 112.5 MiB |
 
-At idle the head bridge used 0.07 % of one core against the 2 % limit and
-held 98 MiB. Its CDR's database ran 4.6 transactions a second against the
-limit of five. With the self-test's poller planted beside it, the database
-ran 20,818 transactions a second, and the gate failed the idle phase as it
-should.
+The two instances of one arm stayed close on this runner: `metadata` p50
+was 11 % apart between the head's two instances and 7 % between the
+base's, and every other group less. The widest noise floor was 1.26. At
+idle the head bridge used 0.08 % of one core against the 2 % limit and
+held 99 MiB. Its CDR's database ran 4.5 transactions a second against the
+limit of five. The arms sent FerroPIX 8 ITI-83 queries while measured,
+under the ceiling of 100. With the self-test's poller planted beside it,
+the database ran 21,164 transactions a second, and the gate failed the
+idle phase as it should.
 
 ## Running it yourself
 
