@@ -77,7 +77,7 @@ env:
   # of swap and lost the runner (#2261); a job count changes neither binary
   # (#1758).
   CARGO_BUILD_JOBS: "2"
-  FERROHEALTH_PERF_VERSION: 0.20.0
+  FERROHEALTH_PERF_VERSION: 0.21.0
   FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
   # The CPU models whose runners stall every route for 100 to 300 ms for a
   # whole job (FerroHEALTH/FerroPIX#511), one per line. A breach is retried
