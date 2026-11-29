@@ -43,16 +43,20 @@
 #       base's tree from its commit with `git archive`, which needs that
 #       commit in the checkout's history.
 #   scripts/perf/gate.sh run
-#       Starts both CDRs, their databases, RabbitMQ and FerroTERM over the
-#       v2-to-FHIR guide's table ConceptMaps on loopback, loads the
-#       two synthetic templates into each CDR, starts each arm's ferrobridge
-#       in its own tree under that tree's configuration contract (its
+#       Starts two instances of each arm (head and head-2, base and base-2),
+#       each a CDR with its database and a state store of its own, with
+#       RabbitMQ and FerroTERM over the v2-to-FHIR guide's table ConceptMaps
+#       on loopback, loads the two synthetic templates into each CDR, starts
+#       each instance's ferrobridge in its arm's tree under that tree's configuration contract (its
 #       perf/ferrobridge.toml and perf/arm.env, or for a tree from before
 #       that file the overrides its own gate set), over its tree's facade and
 #       HL7 v2 mapping fixtures, seeds a Condition through each facade, and runs `ferrohealth-perf ab` over
-#       perf/plan.toml with each arm's values: the head's idle phase held to
-#       absolute limits, then pairs of load phases, the facade's requests and
-#       an ORU^R01 over MLLP with TLS. Then it plants a poller of the head's
+#       perf/plan.toml with both instances of each arm and each instance's
+#       values, which the pairs take in turn, so the spread between two
+#       instances of one build reaches the noise floor
+#       (FerroHEALTH/FerroSYS#489): the head's idle phase held to absolute
+#       limits, then pairs of load phases, the facade's requests and an
+#       ORU^R01 over MLLP with TLS. Then it plants a poller of the head's
 #       CDR database that never waits and runs the idle phase of
 #       perf/busy-loop.toml beside it, which must fail on idle transactions.
 #       Exit 0 when both hold, 1 when the gate fails or the planted poller
@@ -136,6 +140,9 @@ readonly READER=ferrobridge-perf-events
 readonly SENDER_SUBJECT=perflab.example.org
 # A poll of a table of the CDR's database with no wait between two reads.
 readonly POLL='SELECT count(*) FROM public.perf_busy_loop;'
+# The instances of the two arms, each with its own CDR, CDR database, state
+# store and bridge: the pairs take head and base, then head-2 and base-2.
+readonly INSTANCES=(head base head-2 base-2)
 engine="${PERF_ENGINE:-docker}"
 
 die() {
@@ -143,20 +150,30 @@ die() {
   exit 2
 }
 
-# The loopback ports of each arm: the facade, the MLLP listener, the CDR, its
-# database and the bridge's state store.
+# The loopback ports of each instance: the facade, the MLLP listener, the
+# CDR, its database and the bridge's state store.
 port() {
   case "$1:$2" in
     head:facade) echo 18080 ;;
     base:facade) echo 18081 ;;
+    head-2:facade) echo 18082 ;;
+    base-2:facade) echo 18083 ;;
     head:mllp) echo 12575 ;;
     base:mllp) echo 12576 ;;
+    head-2:mllp) echo 12577 ;;
+    base-2:mllp) echo 12578 ;;
     head:cdr) echo 18090 ;;
     base:cdr) echo 18091 ;;
+    head-2:cdr) echo 18092 ;;
+    base-2:cdr) echo 18093 ;;
     head:db) echo 15432 ;;
     base:db) echo 15433 ;;
+    head-2:db) echo 15434 ;;
+    base-2:db) echo 15435 ;;
     head:state) echo 15442 ;;
     base:state) echo 15443 ;;
+    head-2:state) echo 15444 ;;
+    base-2:state) echo 15445 ;;
     *) die "no port $2 for $1" ;;
   esac
 }
@@ -448,15 +465,17 @@ unpack() {
 
 head_pid=""
 base_pid=""
+head_pid_2=""
+base_pid_2=""
 poller_pid=""
 cleanup() {
   [[ -n "$poller_pid" ]] && kill "$poller_pid" 2> /dev/null || true
   local pid arm
-  for pid in "$head_pid" "$base_pid"; do
+  for pid in "$head_pid" "$base_pid" "$head_pid_2" "$base_pid_2"; do
     [[ -n "$pid" ]] && kill "$pid" 2> /dev/null || true
     [[ -n "$pid" ]] && wait "$pid" 2> /dev/null || true
   done
-  for arm in head base; do
+  for arm in "${INSTANCES[@]}"; do
     "$engine" rm --force "ferrobridge-perf-$arm-cdr" "ferrobridge-perf-$arm-db" \
       "ferrobridge-perf-$arm-state" > /dev/null 2>&1 || true
   done
@@ -653,7 +672,7 @@ identity() {
   # shellcheck disable=SC2016 # ${clientId} and ${scope} are the issuer's own template
   "$engine" run --quiet --detach --name "$ISSUER_NAME" --publish 127.0.0.1:18180:8080 \
     --env SERVER_PORT=8080 \
-    --env 'JSON_CONFIG={"tokenCallbacks":[{"issuerId":"perf","requestMappings":[{"requestParam":"grant_type","match":"client_credentials","typeHeader":"at+jwt","claims":{"sub":"${clientId}","client_id":"${clientId}","aud":["'"$PIX"'/fhir","'"$(facade head)"'/fhir","'"$(facade base)"'/fhir"],"scope":"${scope}"}}]}]}' \
+    --env 'JSON_CONFIG={"tokenCallbacks":[{"issuerId":"perf","requestMappings":[{"requestParam":"grant_type","match":"client_credentials","typeHeader":"at+jwt","claims":{"sub":"${clientId}","client_id":"${clientId}","aud":["'"$PIX"'/fhir","'"$(facade head)"'/fhir","'"$(facade base)"'/fhir","'"$(facade head-2)"'/fhir","'"$(facade base-2)"'/fhir"],"scope":"${scope}"}}]}]}' \
     "$issuer_image" > /dev/null
   "$engine" run --quiet --detach --name "$PIX_DB_NAME" --publish "127.0.0.1:$PIX_DB_PORT:5432" \
     --env POSTGRES_PASSWORD=postgres "$state_image" > /dev/null
@@ -683,6 +702,15 @@ enabled = true
 
 [[pmir.feed.consumers]]
 url = "$(facade head)/pmir/feed"
+
+[pmir.feed.consumers.credentials.oauth]
+issuer = "$ISSUER"
+client_id = "$FEED_CLIENT"
+client_secret_file = "/run/ferropix/feed-secret"
+scope = "system/Patient.rs"
+
+[[pmir.feed.consumers]]
+url = "$(facade head-2)/pmir/feed"
 
 [pmir.feed.consumers.credentials.oauth]
 issuer = "$ISSUER"
@@ -802,7 +830,9 @@ start() {
   [[ -x target/release/ferrobridge ]] || die "target/release/ferrobridge is not built"
   [[ -x "$BASE_TREE/ferrobridge" ]] || die "$BASE_TREE/ferrobridge is not built: run gate.sh build first"
   rm -rf "$WORK"
-  mkdir -p "$WORK/head" "$WORK/base"
+  for arm in "${INSTANCES[@]}"; do
+    mkdir -p "$WORK/$arm"
+  done
   chmod 0700 "$WORK"
   tls
 
@@ -810,22 +840,26 @@ start() {
   "$engine" run --quiet --detach --name "$BROKER_NAME" --publish 127.0.0.1:15672:5672 \
     "$broker_image" > /dev/null
   terminology "$terminology_image"
-  for arm in head base; do
+  for arm in "${INSTANCES[@]}"; do
     cdr "$arm" "$db_image" "$cdr_image"
     state "$arm" "$state_image"
   done
-  for arm in head base; do
+  for arm in "${INSTANCES[@]}"; do
     wait_for "the $arm CDR" 120 curl --fail --silent "$(cdr_origin "$arm")/health/readiness"
   done
   wait_for "RabbitMQ" 120 broker_up
   wait_for "FerroTERM" 300 curl --fail --silent "$TERMINOLOGY/health"
   templates head "$root"
   templates base "$root/$BASE_TREE/src"
+  templates head-2 "$root"
+  templates base-2 "$root/$BASE_TREE/src"
   identity "$issuer_image" "$pix_image" "$state_image"
 
   head_pid="$(serve head "$root/target/release/ferrobridge" "$root")"
   base_pid="$(serve base "$root/$BASE_TREE/ferrobridge" "$root/$BASE_TREE/src")"
-  for arm in head base; do
+  head_pid_2="$(serve head-2 "$root/target/release/ferrobridge" "$root")"
+  base_pid_2="$(serve base-2 "$root/$BASE_TREE/ferrobridge" "$root/$BASE_TREE/src")"
+  for arm in "${INSTANCES[@]}"; do
     wait_for "the $arm bridge" 120 curl --fail --silent "$(facade "$arm")/health/readiness" ||
       die "the $arm bridge did not come up: $(tail -n 20 "$WORK/$arm/server.log")"
     route "$arm"
@@ -918,12 +952,14 @@ run() {
   command -v ferrohealth-perf > /dev/null || die "ferrohealth-perf is not on PATH"
   trap cleanup EXIT
   start
-  local head_id base_id body search head_search base_search code=0 arm load_token
+  local head_id base_id head_id_2 base_id_2 body search head_search base_search code=0 arm load_token
   # An arm without [auth] ignores the token.
   load_token="$(token "$LOAD_CLIENT" "system/Condition.cruds system/Observation.cruds")" ||
     die "the stub issuer signed no load token"
   head_id="$(seed head)" || exit 2
   base_id="$(seed base)" || exit 2
+  head_id_2="$(seed head-2)" || exit 2
+  base_id_2="$(seed base-2)" || exit 2
   body="$(condition synthetic-subject-perf-write)"
   search="subject:identifier=$(jq --raw-input --raw-output '@uri' <<< "$SUBJECTS|synthetic-subject-perf-read")"
   # NOTE: R4 search.html §3.1.1.4.12; the head renders its subject as a pseudonym reference with no identifier, so its search names that reference.
@@ -945,12 +981,16 @@ run() {
   ferrohealth-perf ab --plan "$PLAN" \
     --base-url "$(facade base)" --base-pid "$base_pid" \
     --base-mllp-address "127.0.0.1:$(port base mllp)" --base-database-url "$(admin_url base)" \
-    --base-var "READ_ID=$base_id" --base-var "CREATE_BODY=$body" --base-var "SEARCH=$base_search" \
-    --base-var "TOKEN=$load_token" \
+    --base-url "$(facade base-2)" --base-pid "$base_pid_2" \
+    --base-mllp-address "127.0.0.1:$(port base-2 mllp)" --base-database-url "$(admin_url base-2)" \
+    --base-var "1:READ_ID=$base_id" --base-var "2:READ_ID=$base_id_2" \
+    --base-var "CREATE_BODY=$body" --base-var "SEARCH=$base_search" --base-var "TOKEN=$load_token" \
     --head-url "$(facade head)" --head-pid "$head_pid" \
     --head-mllp-address "127.0.0.1:$(port head mllp)" --head-database-url "$(admin_url head)" \
-    --head-var "READ_ID=$head_id" --head-var "CREATE_BODY=$body" --head-var "SEARCH=$head_search" \
-    --head-var "TOKEN=$load_token" \
+    --head-url "$(facade head-2)" --head-pid "$head_pid_2" \
+    --head-mllp-address "127.0.0.1:$(port head-2 mllp)" --head-database-url "$(admin_url head-2)" \
+    --head-var "1:READ_ID=$head_id" --head-var "2:READ_ID=$head_id_2" \
+    --head-var "CREATE_BODY=$body" --head-var "SEARCH=$head_search" --head-var "TOKEN=$load_token" \
     --out-dir target/perf || code=$?
   asked=$(($("$engine" logs "$PIX_NAME" 2>&1 | iti83_asked) - asked))
   echo "perf-gate: the arms sent FerroPIX $asked ITI-83 queries while measured"
@@ -962,7 +1002,7 @@ run() {
   fi
   busy_loop || { [[ "$code" -ne 0 ]] || code=1; }
   if [[ "$code" -ne 0 ]]; then
-    for arm in head base; do
+    for arm in "${INSTANCES[@]}"; do
       echo "perf-gate: the $arm bridge's log follows" >&2
       tail -n 50 "$WORK/$arm/server.log" >&2
     done
@@ -1017,6 +1057,15 @@ self_test() {
   check "an empty log counts none" 0 "$(iti83_asked < /dev/null)"
   check "the arms listen apart" "18080 18081 12575 12576" \
     "$(port head facade) $(port base facade) $(port head mllp) $(port base mllp)"
+  local kind ports=()
+  for arm in "${INSTANCES[@]}"; do
+    for kind in facade mllp cdr db state; do
+      ports+=("$(port "$arm" "$kind")")
+    done
+  done
+  check "each arm runs two instances" "head base head-2 base-2" "${INSTANCES[*]}"
+  check "no two listeners of the instances share a port" 20 \
+    "$(printf '%s\n' "${ports[@]}" 15452 15672 18100 18110 18180 | sort -u | grep -c -v -x -E '15452|15672|18100|18110|18180')"
   local file
   for file in "${TEMPLATES[@]}" "$CONDITION" perf/messages/oru-r01.hl7; do
     check "$file exists" 1 "$([[ -f "$root/$file" ]] && echo 1 || echo 0)"
