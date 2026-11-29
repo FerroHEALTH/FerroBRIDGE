@@ -53,11 +53,11 @@ The `perf` workflow builds the release binary of the base and of the head in
 two jobs on two runners at once, so the release lane, which restores no build
 cache, waits for the slower arm's build alone. The base's job builds it in
 `target/perf-build` from `git archive` of its commit, with that tree's own
-toolchain pin (`gate.sh build-base`), and packs the binary, the commit and
-why it is the base into the artifact `perf-arm-base`. The head's job installs
-`ferrohealth-perf` at its pin in `docs/VERSIONS.md`, builds the checkout
-(`gate.sh build-head`) and packs the binary and the tool into
-`perf-arm-head`. Each attempt job downloads both on its own runner, extracts
+toolchain pin (`gate.sh build-base`), installs `ferrohealth-perf` at its pin
+in `docs/VERSIONS.md`, and packs the binary, the commit, why it is the base
+and the tool into the artifact `perf-arm-base`; that build finishes first, so
+the install stays off the slower arm. The head's job builds the checkout
+(`gate.sh build-head`) and packs the binary into `perf-arm-head`. Each attempt job downloads both on its own runner, extracts
 the base's tree again from its commit, and runs `scripts/perf/gate.sh run`,
 so a retry measures the same binaries and builds nothing:
 
