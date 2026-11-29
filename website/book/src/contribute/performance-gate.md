@@ -61,11 +61,13 @@ the install stays off the slower arm. The head's job builds the checkout
 the base's tree again from its commit, and runs `scripts/perf/gate.sh run`,
 so a retry measures the same binaries and builds nothing:
 
-1. starts two FerroEHR CDRs, each with its own PostgreSQL, one RabbitMQ and
-   one FerroTERM over the v2-to-FHIR guide's table ConceptMaps on loopback,
-   each at its pin in `docs/VERSIONS.md`, and loads the
-   testkit's synthetic `ferrobridge.diagnoses.v1` and
-   `ferrobridge.diagnose.v1` templates into each CDR;
+1. starts two instances of each arm, `head` and `head-2`, `base` and
+   `base-2`, each with a FerroEHR CDR over its own PostgreSQL and a state
+   store of its own, with one RabbitMQ and one FerroTERM over the v2-to-FHIR
+   guide's table ConceptMaps on loopback, each at its pin in
+   `docs/VERSIONS.md`, and loads the testkit's synthetic
+   `ferrobridge.diagnoses.v1` and `ferrobridge.diagnose.v1` templates into
+   each CDR;
    then starts the identity source: a FerroPIX over its own PostgreSQL,
    its tokens signed by a stub OpenID Provider, both at their pins, and
    feeds it the plan's subjects over ITI-104: the facade's two and the
@@ -78,21 +80,22 @@ so a retry measures the same binaries and builds nothing:
    by the subject's identifier, so a head-over-base rise in the facade
    groups then includes the ITI-83 round trip, and the gate's summary says
    so;
-2. starts each arm's `ferrobridge` in its own tree under that tree's
+2. starts each instance's `ferrobridge` in its arm's tree under that tree's
    configuration contract: its `perf/ferrobridge.toml` and the
    `FERROBRIDGE__` overrides of its `perf/arm.env`, or, in a tree from
    before that file, the overrides its own copy of the gate set. A pull
    request that renames a configuration key changes both files for the head
    alone, and the base boots on the keys its binary reads; a base that still
-   cannot start ends the run with exit 2, quoting its log. Each arm runs the
+   cannot start ends the run with exit 2, quoting its log. Each instance runs the
    FHIR facade over the facade tests' mapping set, the HL7 v2 face over TLS
    through the face tests' Observation context, and the change feed with its
    events lane following its CDR's outbox;
 3. creates one Condition through each facade, the record the read and the
-   search keep to; each CDR assigns its own composition uid, so each arm's
-   Condition has its own id, which the gate hands to that arm as `READ_ID`;
-4. runs `ferrohealth-perf ab` with `perf/plan.toml`, counting the
-   transactions of each arm's CDR database;
+   search keep to; each CDR assigns its own composition uid, so each
+   instance's Condition has its own id, which the gate hands to that
+   instance as `READ_ID`;
+4. runs `ferrohealth-perf ab` with `perf/plan.toml` over both instances of
+   each arm, counting the transactions of each instance's CDR database;
 5. plants a poller of the head's CDR database that never waits, and runs
    the idle phase of `perf/busy-loop.toml` beside it, which must fail on
    idle transactions.
@@ -105,7 +108,9 @@ Then four pairs of load phases run, each arm sending 20 arrivals a second for
 a read and a search, and an ORU^R01 laboratory result over MLLP with TLS as
 the `PERFLAB` sender, which the face must acknowledge `AA`. The two phases
 of a pair run at once, the arrivals of one arm half an interval after the
-other's, so both arms meet the same runner at every moment. The bridges run
+other's, so both arms meet the same runner at every moment. The first two
+pairs take each arm's first instance and the next two its second, so each
+instance meets both arms leading. The bridges run
 with `[auth] enabled = false` on the runner, so the requests carry no token.
 
 ## Reading the report
@@ -113,14 +118,20 @@ with `[auth] enabled = false` on the runner, so the requests carry no token.
 The job's summary names each breach by its metric, such as
 `idle.transactions_per_second` or `read.p95_ms`, with the base, the head,
 their ratio, the tolerance, the noise floor and in how many pairs the head
-breached. A load metric fails when the head's median over its phases is
-worse than the base's by more than the larger of the tolerance and the noise
-floor, and the head breaches in most of the pairs. The tolerances are the
+breached. A load metric is judged on the median over the pairs of the head's
+value over the base's in that pair, and its noise floor is the widest of the
+two arms' spread and the spread of those pair ratios. Two instances of one
+build on one runner can differ for a whole run. With two instances an arm,
+that difference reaches only the pairs on one instance, so it widens the
+floor and does not fail the head; a regression reaches both head instances,
+so every pair. A metric fails when that median ratio is worse than the
+larger of the tolerance and the noise floor, and the head breaches in most
+of the pairs. The tolerances are the
 tool's defaults: latency and CPU 25 %, throughput 20 %, memory 20 % and
 transactions 10 %; a raise is a hand edit of `perf/plan.toml` in a pull
 request that says why. The artifact `perf-report-attempt-<n>` holds the JSON
-reports, every phase and each arm's plan values included, and both bridges'
-logs. Exit 1 is a breach. Exit 2 means the run cannot be judged: a generator
+reports, every phase and each instance's plan values included, and the four
+bridges' logs. Exit 1 is a breach. Exit 2 means the run cannot be judged: a generator
 that lagged, a window that was not steady, a base that fell behind its
 schedule, or a runner that stalled (every route's p99 over ten times its p50
 at once).
@@ -199,7 +210,7 @@ on Linux. It needs Docker, `curl`, `git`, `jq` and `openssl`, or Podman with
 `PERF_ENGINE=podman`:
 
 ```sh
-cargo install ferrohealth-perf --version =0.21.0 --locked
+cargo install ferrohealth-perf --version =0.22.0 --locked
 bash scripts/perf/gate.sh build origin/main
 bash scripts/perf/gate.sh run
 ```
