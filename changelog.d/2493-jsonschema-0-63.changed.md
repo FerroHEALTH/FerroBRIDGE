@@ -1,0 +1,1 @@
+- The mapping crates move to `jsonschema` 0.63, which their public APIs name, and take their next minor: `openehr-mapping-core` 0.10.0 and `fhirconnect` 0.18.0, with `ferrobridge-hl7v2` 0.44.0 and `eehrxf` 0.55.0 on them.
