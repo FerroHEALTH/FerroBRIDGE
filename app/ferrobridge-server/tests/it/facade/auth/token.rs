@@ -217,7 +217,7 @@ async fn a_symmetric_token_is_refused() -> Result<(), Box<dyn Error>> {
     let token = jsonwebtoken::encode(
         &header,
         &issuer.claims("system/Condition.r"),
-        &EncodingKey::from_secret(b"synthetic-shared-secret"),
+        &EncodingKey::from_secret(b"synthetic-shared-secret")?,
     )?;
     assert_refused(&read_with(app, Some(&token)).await?, "algorithm-refused");
     Ok(())
