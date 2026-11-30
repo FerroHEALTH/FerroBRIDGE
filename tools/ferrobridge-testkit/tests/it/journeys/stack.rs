@@ -123,7 +123,7 @@ pub(crate) const RUN_ID: &str = "0b6c5a3e-1d3f-4c7e-9a43-000000000001";
 
 /// The composition query of a [`Lanes::WithEtl`] stack's `[etl]`.
 const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, \
-    c AS composition FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
+    c AS composition, c/context/start_time/value AS started FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
     ORDER BY c/context/start_time/value, v/uid/value";
 
 /// Initialises the CDM of a [`Lanes::WithEtl`] stack in `postgres`, creates

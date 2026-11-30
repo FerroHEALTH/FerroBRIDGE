@@ -42,7 +42,7 @@ const LABORATORY_FILES: [&str; 3] = [
 
 /// The composition query: each composition's latest version, whole.
 const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, \
-    v/uid/value AS version_uid, c AS composition \
+    v/uid/value AS version_uid, c AS composition, c/context/start_time/value AS started \
     FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
     ORDER BY c/context/start_time/value, v/uid/value";
 
@@ -51,7 +51,7 @@ const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, \
 /// superseded or deleted version shapes no visit.
 const VISITS: &str = "SELECT e/ehr_id/value AS ehr_id, \
     c/context/health_care_facility/name AS visit_source, \
-    c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end \
+    c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end, v/uid/value AS visit_version \
     FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
     ORDER BY c/context/start_time/value, v/uid/value";
 

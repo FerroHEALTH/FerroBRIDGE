@@ -8,15 +8,25 @@
 //! not parse as AQL 1.1.0 (the `openehr-query` grammar), lacks a projection
 //! the runner reads, has no `ORDER BY` ending in the version uid, or carries
 //! a `LIMIT` of its own is refused before any call to the CDR. The runner
-//! pages with the `offset` and `fetch` members of ITS-REST 1.1.0
-//! (`query-codegen.openapi.yaml`, `components.parameters.offset`), which name
-//! row numbers, and row numbers only stay put across pages under a total
-//! order. Every version of one contribution carries the contribution's
+//! reads the first page with the `fetch` member of ITS-REST 1.1.0
+//! (`query-codegen.openapi.yaml`, `components.parameters.fetch`) and each
+//! later page after the last row it read (keyset paging): the query's `WHERE`
+//! gains a comparison of the `ORDER BY` keys with that row's values, bound as
+//! query parameters, so a row deleted before the boundary shifts no later row
+//! out of the next page. That needs every `ORDER BY` key selected under an
+//! alias and a total order. Every version of one contribution carries the contribution's
 //! `time_committed` (openEHR RM Common 1.1.0 §6, Contributions), so a commit
 //! instant alone leaves ties, and the last key is the `uid/value` of the
 //! `VERSION [LATEST_VERSION]` variable, one version per versioned object and
 //! so one per row. No specification governs the aliases or the ordering
 //! rule: our own design.
+//!
+//! The boundary comparison uses the operators of QUERY AQL 1.1.0 §3.8.1
+//! (Comparison operators), whose `ORDER BY` "assumes that data identified by
+//! the path … are comparable" (§3.13.5.1), so `>` and `<` order the key values
+//! as the `ORDER BY` does, its `$` parameters (§3.5) carrying the boundary. A
+//! row with no value in an `ORDER BY` key has no place in that order: the
+//! runner refuses it rather than page past it.
 //!
 //! Every `COMPOSITION` a query reads sits below `VERSION [LATEST_VERSION]`.
 //! AQL 1.1.0 names `LATEST_VERSION` and `ALL_VERSIONS` (the `versionPredicate`
@@ -25,10 +35,14 @@
 //! RM Common 1.1.0 §6.2.5); under that scope neither a deleted composition
 //! nor a superseded version reaches a mapping or a visit.
 
+mod keyset;
+
 use openehr_query::ast::{ClassExprOperand, ContainsExpr, IdentifiedPath, VersionPredicate};
 use openehr_query::lexer::{self, Token};
 use openehr_query::parser::{self, ParseError};
 use std::collections::BTreeMap;
+
+use crate::cdr::query::Keyset;
 
 /// The projections the composition query must alias, in no particular order.
 pub const COMPOSITION_PROJECTIONS: [&str; 3] = ["ehr_id", "version_uid", "composition"];
@@ -46,6 +60,10 @@ pub const VISIT_PROJECTIONS: [&str; 4] = ["ehr_id", "visit_source", "visit_start
 
 /// The query parameter `etl run --since` binds.
 pub const SINCE_PARAMETER: &str = "since";
+
+/// The prefix of the parameters the keyset paging binds, which a configured
+/// query may not name.
+pub const KEYSET_PARAMETER_PREFIX: &str = "keyset_";
 
 /// A configured query the runner refuses to send.
 #[derive(Debug, thiserror::Error)]
@@ -114,6 +132,25 @@ pub enum AqlError {
         /// Which query.
         query: &'static str,
     },
+    /// An `ORDER BY` key is not a column of the `SELECT` list with an alias,
+    /// so the runner cannot read the value a later page starts after.
+    #[error(
+        "the {query} orders by `{key}`, which it does not select AS an alias; the runner starts each page after the last row's ORDER BY values"
+    )]
+    UnselectedKey {
+        /// Which query.
+        query: &'static str,
+        /// The `ORDER BY` key, as written.
+        key: String,
+    },
+    /// The query names a parameter the keyset paging binds.
+    #[error("the {query} names ${name}; parameters starting `keyset_` are the runner's own")]
+    ReservedParameter {
+        /// Which query.
+        query: &'static str,
+        /// The parameter, without its `$`.
+        name: String,
+    },
 }
 
 /// A query that parsed and carries every projection its reader needs.
@@ -122,6 +159,7 @@ pub struct CheckedQuery {
     text: String,
     columns: BTreeMap<&'static str, usize>,
     parameters: Vec<String>,
+    keyset: Keyset,
 }
 
 /// Which of the two queries of `[etl]` a text is checked as.
@@ -216,7 +254,7 @@ impl CheckedQuery {
         if !keyed {
             return Err(AqlError::Unkeyed { query });
         }
-        let parameters = lexer::lex(text)
+        let parameters: Vec<String> = lexer::lex(text)
             .map_err(|source| AqlError::Parse {
                 query,
                 source: ParseError::Lex(source),
@@ -227,11 +265,29 @@ impl CheckedQuery {
                 _ => None,
             })
             .collect();
+        if let Some(name) = parameters
+            .iter()
+            .find(|name| name.starts_with(KEYSET_PARAMETER_PREFIX))
+        {
+            return Err(AqlError::ReservedParameter {
+                query,
+                name: name.clone(),
+            });
+        }
+        let keyset = keyset::keyset(query, parsed)?;
         Ok(Self {
             text: text.to_owned(),
             columns,
             parameters,
+            keyset,
         })
+    }
+
+    /// Returns how a page after the first is read: the query with its
+    /// boundary predicate, and where each `ORDER BY` key sits in a row.
+    #[must_use]
+    pub const fn keyset(&self) -> &Keyset {
+        &self.keyset
     }
 
     /// Returns the query text.
@@ -332,10 +388,12 @@ fn both(left: Option<bool>, right: Option<bool>) -> Option<bool> {
 mod tests {
     use super::{AqlError, CheckedQuery, Query, SINCE_PARAMETER};
 
-    /// A composition query with the four projections.
+    /// A composition query with the four projections, and its commit time
+    /// selected as the first `ORDER BY` key.
     const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, \
         v/uid/value AS version_uid, c AS composition, \
-        vo/uid/value AS versioned_object_uid \
+        vo/uid/value AS versioned_object_uid, \
+        v/commit_audit/time_committed/value AS committed \
         FROM EHR e CONTAINS VERSIONED_OBJECT vo CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
         ORDER BY v/commit_audit/time_committed/value, v/uid/value";
 
@@ -417,7 +475,8 @@ mod tests {
     /// v[LATEST_VERSION] CONTAINS COMPOSITION c`, ordered by `order`.
     fn ordered(order: &str) -> String {
         format!(
-            "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, c AS composition \
+            "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, c AS composition, \
+             v/commit_audit/time_committed/value AS committed \
              FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c ORDER BY {order}"
         )
     }
@@ -484,7 +543,8 @@ mod tests {
     fn visits_where(filter: &str) -> String {
         format!(
             "SELECT e/ehr_id/value AS ehr_id, c/name/value AS visit_source, \
-             c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end \
+             c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end, \
+             v/uid/value AS visit_version \
              FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
              {filter} ORDER BY c/context/start_time/value, v/uid/value"
         )
