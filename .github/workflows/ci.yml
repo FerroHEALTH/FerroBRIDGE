@@ -692,11 +692,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # One check-mode cache serves the clippy shards, clippy-fhir-types and
+      # the feature check; the shard that lints ferrobridge-server, whose
+      # dependencies are the widest, saves it on main (#2484).
       - uses: ./.github/actions/setup-rust
         with:
           components: clippy
-          cache-shared-key: clippy-${{ matrix.shard }}
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: check
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-hack
@@ -771,7 +774,8 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           components: clippy
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: check
+          cache-save-if: "false"
       # One version with every resource is what a consumer builds; each is one
       # crate compile and fits the runner. `<version>-resources` and
       # `<version>,resources` select the same items.
@@ -795,10 +799,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # One dev-profile cache serves the test shards, conformance, e2e and the
+      # journeys; the shard that tests ferrobridge-server, whose dependencies
+      # are the widest, saves it on main (#2484).
       - uses: ./.github/actions/setup-rust
         with:
-          cache-shared-key: test-${{ matrix.shard }}
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: dev
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest,cargo-hack
@@ -1126,7 +1133,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: dev
+          cache-save-if: "false"
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest
@@ -1142,6 +1150,10 @@ jobs:
             crates/ferrobridge-hl7v2/vendor/nist/ss-r2
             crates/ferrobridge-hl7v2/vendor/aira-mqe/examples
           key: hl7v2-samples-${{ steps.hl7v2-samples.outputs.key }}
+      # A miss, when the cache evicted the entry, fetches what is missing and
+      # the entry is saved again (#2484).
+      - name: Fetch and verify the HL7 v2 sample sets
+        run: bash scripts/vendor/hl7v2-samples.sh --build-time
       - name: Read the pinned FHIR examples packages
         id: fhir-examples
         run: echo "key=$(bash scripts/vendor/fhir-packages.sh --cache-key)" >> "$GITHUB_OUTPUT"
@@ -1155,6 +1167,8 @@ jobs:
             tools/ferrobridge-testkit/vendor/hl7.fhir.r5.examples/package
             tools/ferrobridge-testkit/vendor/hl7.fhir.r6.examples/package
           key: fhir-examples-${{ steps.fhir-examples.outputs.key }}
+      - name: Fetch and verify the FHIR examples packages
+        run: bash scripts/vendor/fhir-packages.sh --build-time
       - name: Read the pinned profile packages
         id: profile-packages
         run: echo "key=$(bash scripts/vendor/profile-packages.sh --cache-key)" >> "$GITHUB_OUTPUT"
@@ -1193,7 +1207,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: dev
+          cache-save-if: "false"
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest
@@ -1329,7 +1344,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: dev
+          cache-save-if: "false"
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest
@@ -1529,10 +1545,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # One cache serves the msrv shards; the shard that checks
+      # ferrobridge-server saves it on main (#2484).
       - uses: ./.github/actions/setup-rust
         with:
-          cache-shared-key: msrv-${{ matrix.shard }}
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: msrv
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-hack
@@ -1564,7 +1582,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: check
+          cache-save-if: "false"
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-hack
