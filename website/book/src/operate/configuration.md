@@ -1531,12 +1531,13 @@ it answers.
 | `idle_timeout` | `"5min"` | How long a connection may sit between messages; `"0s"` keeps it open |
 | `frame_timeout` | `"30s"` | How long one frame may take to arrive whole; `"0s"` waits |
 | `frame_limit` | `"1MiB"` | The largest message one frame may carry |
+| `max_connections` | `256` | How many MLLP connections may be open at once, across the TLS and the plain listener. A connection holds its place from before its TLS handshake, and one accepted past the limit is closed at once, unanswered |
 | `authority_max_age` | `"10min"` | How long the answer to a PID-3 assigning authority's identifier `NamingSystem` search is held across messages before the next message naming it searches again; `"0s"` searches on every message |
 | `tls.certificate_file`, `tls.key_file`, `tls.client_ca_file` | none | The PEM chain and key the TLS listener serves, and the authorities a sender's client certificate must chain to; the TLS listener runs when they are set. The authorities file is read again when its modification time changes, so a rotated file is in force for the next handshake without a restart |
 | `plain.bind` | none | The socket address of a second listener with no TLS, for the devices that cannot speak it; never the TLS listener's port |
 
 A table that names some TLS files and not others, a `frame_limit` of
-`"0B"`, and a plain listener on the TLS listener's port are each a boot
+`"0B"`, a `max_connections` of `0`, and a plain listener on the TLS listener's port are each a boot
 error naming the key.
 
 ### `[change_feed]`

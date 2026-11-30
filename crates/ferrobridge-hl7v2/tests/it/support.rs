@@ -259,3 +259,10 @@ pub(crate) fn no_match(message: &str) -> serde_json::Value {
         serde_json::json!({"name": "message", "valueString": message}),
     ])
 }
+
+/// A connection limit the tests never reach.
+pub(crate) fn unbounded() -> Arc<tokio::sync::Semaphore> {
+    Arc::new(tokio::sync::Semaphore::new(
+        tokio::sync::Semaphore::MAX_PERMITS,
+    ))
+}

@@ -73,8 +73,7 @@ async fn a_message_sent_to_the_listener_comes_back_acknowledged_aa() {
     tokio::time::timeout(Duration::from_secs(5), task)
         .await
         .expect("the listener stops")
-        .expect("the task joins")
-        .expect("the listener ends cleanly");
+        .expect("the task joins");
 }
 
 #[tokio::test]

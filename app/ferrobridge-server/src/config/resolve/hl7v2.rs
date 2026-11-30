@@ -8,6 +8,7 @@
 //! and the frame ceiling. No specification governs this configuration: our
 //! own design.
 
+use core::num::NonZeroUsize;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -98,6 +99,9 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings
             key: String::from("hl7v2.frame_limit"),
         });
     }
+    let max_connections = NonZeroUsize::new(hl7v2.max_connections).ok_or_else(|| Error::Zero {
+        key: String::from("hl7v2.max_connections"),
+    })?;
     let tls = tls_of(&hl7v2.tls)?;
     let plain = hl7v2
         .plain
@@ -134,6 +138,7 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings
             frame: timeout_of(hl7v2.frame_timeout),
         },
         frame_limit,
+        max_connections,
         authority_max_age: hl7v2.authority_max_age.get(),
         tls,
         plain,

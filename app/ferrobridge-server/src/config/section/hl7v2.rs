@@ -32,6 +32,9 @@ pub struct Hl7v2 {
     pub frame_timeout: Duration,
     /// The largest message one frame may carry, in bytes.
     pub frame_limit: ByteSize,
+    /// How many MLLP connections may be open at once, across the TLS and
+    /// the plain listener; one accepted past it is closed at once.
+    pub max_connections: usize,
     /// How long the answer to a PID-3 assigning authority's identifier
     /// `NamingSystem` search is held across messages before the next message
     /// naming it searches again; `0` searches on every message.
@@ -78,6 +81,7 @@ impl Default for Hl7v2 {
             idle_timeout: Duration::from_secs(300),
             frame_timeout: Duration::from_secs(30),
             frame_limit: ByteSize::from_mib(1),
+            max_connections: 256,
             authority_max_age: Duration::from_secs(600),
             tls: Hl7v2Tls::default(),
             plain: None,

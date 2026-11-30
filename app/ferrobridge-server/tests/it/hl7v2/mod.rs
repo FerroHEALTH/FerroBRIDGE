@@ -319,6 +319,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         listen: "127.0.0.1:0".parse().expect("a socket address"),
         timeouts: Timeouts::default(),
         frame_limit: 1024 * 1024,
+        max_connections: core::num::NonZeroUsize::new(16).expect("a positive limit"),
         authority_max_age: Duration::from_secs(600),
         tls: Some(Tls {
             acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(

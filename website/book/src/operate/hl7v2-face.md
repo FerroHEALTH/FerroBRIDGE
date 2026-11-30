@@ -159,7 +159,8 @@ networks it connects from. The exception is FerroBRIDGE's own design.
 - The device identifier in OBX-18 is written under the source's
   `device_identifier_issuer`, as for a device on TLS.
 - The plain listener runs under the same `idle_timeout`, `frame_timeout`,
-  `frame_limit` and drain as the TLS listener.
+  `frame_limit` and drain as the TLS listener, and shares its
+  `max_connections`.
 - A lab whose senders are all plain devices sets no `[hl7v2.tls]` and gets
   no TLS listener; `listen` then binds nothing.
 
@@ -182,6 +183,11 @@ analyser, a certificate per proxy and someone to run both. Choose it when you
 can run it, and the plain listener when you cannot.
 
 ## What happens to one message
+
+A connection accepted while `max_connections` are open is closed before any
+byte is read from it. A failed accept, such as the process reaching its
+file-descriptor limit, is logged, and the listener pauses for one second and
+accepts again; it never stops the bridge.
 
 1. The listener reads one MLLP Release 1 frame. A frame that is malformed,
    larger than `frame_limit`, or not complete within `frame_timeout`
