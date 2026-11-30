@@ -699,7 +699,7 @@ jobs:
         with:
           components: clippy
           cache-shared-key: check
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
+          cache-save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'ci/shared-rust-caches') && contains(matrix.packages, 'ferrobridge-server') }}
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-hack
@@ -805,7 +805,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-shared-key: dev
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
+          cache-save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'ci/shared-rust-caches') && contains(matrix.packages, 'ferrobridge-server') }}
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest,cargo-hack
@@ -1550,7 +1550,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-shared-key: msrv
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
+          cache-save-if: ${{ (github.ref == 'refs/heads/main' || github.head_ref == 'ci/shared-rust-caches') && contains(matrix.packages, 'ferrobridge-server') }}
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-hack
