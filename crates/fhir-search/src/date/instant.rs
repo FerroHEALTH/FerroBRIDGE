@@ -107,7 +107,7 @@ impl SearchDate {
                 .ok()?
                 .to_timestamp(civil)
                 .ok()?,
-            None => civil.to_zoned(zone.clone()).ok()?.timestamp(),
+            None => civil.to_zoned_datetime(zone.clone()).ok()?.timestamp(),
         };
         Some(instant)
     }

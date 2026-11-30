@@ -4,7 +4,7 @@
 name = "fhir-search"
 description = "The FHIR R4 search value grammar: the escaped value list, tokens, string matching and dates with their prefixes and ranges"
 # The crate line is the fhir-types line (docs/VERSIONS.md).
-version = "0.1.131"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -32,13 +32,14 @@ default = ["jiff"]
 jiff = ["dep:jiff"]
 
 [dependencies]
-jiff = { workspace = true, optional = true }
+# TODO(#2481): back to the workspace's jiff once the server moves to jiff 1.0.
+jiff = { version = "1.0.3", default-features = false, features = ["std"], optional = true }
 thiserror.workspace = true
 # The combining characters the default string match ignores.
 unicode-normalization.workspace = true
 
 [dev-dependencies]
-jiff.workspace = true
+jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 proptest.workspace = true
 
 [lints]
