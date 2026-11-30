@@ -1,0 +1,1 @@
+- The bridge and its crates take the `openehr-*` crates at 0.5.3, whose `openehr-adl` is on jiff 1.0, so the workspace resolves one jiff. `openehr-mapping-core` 0.9.4, `fhirconnect` 0.17.1, `eehrxf` 0.54.1 and `ferrobridge-hl7v2` 0.43.1 follow.
