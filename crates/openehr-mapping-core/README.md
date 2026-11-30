@@ -46,10 +46,10 @@ uses it:
 
 ```toml
 [dependencies]
-openehr-mapping-core = "0.9"
+openehr-mapping-core = "0.10"
 ```
 
-Name a patch (`"0.9.N"`) when you need the first release that carries what
+Name a patch (`"0.10.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## Licence
