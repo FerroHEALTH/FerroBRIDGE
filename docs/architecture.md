@@ -2637,7 +2637,7 @@ maintained serde YAML with anchors, aliases, merge keys and spans;
 `serde_yaml` is archived, `serde-yaml-ng` and `serde_yml` unmaintained);
 `jsonschema` 0.61.0 with `default-features = false`; `axum` 0.8.9, `tower-http`
 0.7.1, `reqwest` 0.13.5 with rustls, `backon` 1.6.0; `sqlx` 0.9.0 for checked
-queries and the state store, `tokio-postgres` 0.7.18 for binary `COPY`; `jiff` 0.2.37 for the bridge's own timestamps (openEHR partial
+queries and the state store, `tokio-postgres` 0.7.18 for binary `COPY`; `jiff` 1.0.3 for the bridge's own timestamps (openEHR partial
 dates stay in their lexical form in `openehr-base`; FHIR primitives keep theirs
 in `fhir-types`); `sha2` 0.11.0; `insta`, `proptest`, `wiremock`,
 `testcontainers` 0.28.0 for tests. Consuming `openehr-its` with

@@ -45,8 +45,7 @@ eehrxf = { workspace = true, features = ["openehr", "patient-summary"] }
 # served.
 ferrobridge-validator.workspace = true
 # The FHIR R4 search value grammar the facade reads its search values with.
-# TODO(#2481): the path crate once ehds-logging and ihe-atna publish on jiff 1.0.
-fhir-search = "=0.1.131"
+fhir-search.workspace = true
 ferrobridge-fhirpath.workspace = true
 # The generated FHIR R4 model the facade authors its wire bodies with: every R4
 # resource, and no resource of the releases the terminology client adds.

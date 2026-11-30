@@ -55,11 +55,7 @@ pub(super) fn call<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>
         }
         "now" | "today" | "timeOfDay" => {
             call.arity(0, 0, "no")?;
-            let civil = call
-                .engine
-                .now()
-                .to_zoned(jiff::tz::TimeZone::UTC)
-                .datetime();
+            let civil = jiff::tz::TimeZone::UTC.to_datetime(call.engine.now());
             let date = format!(
                 "{:04}-{:02}-{:02}",
                 civil.year(),
