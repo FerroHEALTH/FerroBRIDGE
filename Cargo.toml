@@ -191,7 +191,7 @@ ihe-iti = { version = "=0.32.0", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.
-jsonwebtoken = { version = "11.1.0", default-features = false, features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
 # The AES-256-GCM seal and the random source of the SMART Health Links, and
 # the key pairs the inbound token tests sign with; in the lock through rustls.
 aws-lc-rs = { version = "1.18.1", default-features = false, features = ["aws-lc-sys"] }
