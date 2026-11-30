@@ -41,6 +41,9 @@ pub struct Facade {
     /// The largest page one search answers; a larger `_count` is answered
     /// with this many.
     pub search_count_max: u32,
+    /// The most CDR rows a count reads for `Bundle.total`; a count that
+    /// would read more leaves the total out.
+    pub search_total_rows_max: u32,
     /// How a reference the request does not carry is resolved.
     pub references: FacadeReferences,
     /// How a chained `patient.identifier` finds its patient.
@@ -98,6 +101,7 @@ impl Default for Facade {
             composition_territory: String::new(),
             search_count: crate::facade::search::Limits::default().default_count,
             search_count_max: crate::facade::search::Limits::default().max_count,
+            search_total_rows_max: crate::facade::search::Limits::default().max_total_rows,
             references: FacadeReferences::default(),
             identifier_search: FacadeIdentifierSearch::default(),
             party_search: FacadePartySearch::default(),

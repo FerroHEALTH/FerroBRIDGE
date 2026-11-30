@@ -401,6 +401,42 @@ impl Ingest<'_> {
             .await
     }
 
+    /// Returns the resource id and the binding of one entry of a committed
+    /// composition as the map holds them, or as [`Ingest::bind_entry`] would
+    /// record them, writing nothing.
+    pub(crate) async fn entry_identity(
+        &self,
+        program: &Loaded,
+        resource_type: &str,
+        ehr_id: &EhrId,
+        version: &ObjectVersionId,
+        composition: &CanonicalComposition,
+        entry: &engine::entry::Entry,
+    ) -> Result<(FhirResourceId, CompositionBinding), Refused> {
+        let bound = Bound::of(
+            program,
+            resource_type,
+            (ehr_id, version),
+            composition,
+            entry,
+        );
+        // NOTE: no specification governs this: our own design; an entry the map does
+        // not hold yet is not defective, it is recorded under exactly these values.
+        let id = self
+            .store
+            .internal_of(resource_type, &bound.key)
+            .await
+            .map_err(|error| store_refusal(&error))?
+            .unwrap_or(bound.derived);
+        let binding = self
+            .store
+            .binding_of(resource_type, &id)
+            .await
+            .map_err(|error| store_refusal(&error))?
+            .unwrap_or(bound.binding);
+        Ok((id, binding))
+    }
+
     /// Records the identity binding of one entry of a committed composition,
     /// and returns the resource id and the binding that stand.
     ///

@@ -509,7 +509,7 @@ impl Facade {
         Arc::clone(&self.mappings().search)
     }
 
-    /// Returns the page sizes a search answers with.
+    /// Returns the page sizes a search answers with and its count budget.
     #[must_use]
     pub const fn search_limits(&self) -> search::Limits {
         self.limits

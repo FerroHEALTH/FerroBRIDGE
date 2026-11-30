@@ -242,7 +242,11 @@ async fn answer(
     // treated the same as _summary=count", a Bundle.total and no entries or links.
     if criteria.summary_count || page_size == 0 {
         let counted = count_all(facade, client, plans, Accuracy::of(criteria)).await?;
-        return Ok((Vec::new(), None, Some(counted.saturating_add(lead_count))));
+        return Ok((
+            Vec::new(),
+            None,
+            counted.map(|counted| counted.saturating_add(lead_count)),
+        ));
     }
     let (matches, next) = match lead {
         None => page(facade, client, plans, start, page_size).await?,
@@ -817,33 +821,18 @@ async fn render_entry(
     read: &Row,
     entry: &Entry,
 ) -> Result<Vec<Match>, Refusal> {
-    let Row {
-        ehr_id,
-        version,
-        composition,
-    } = read;
-    let program = &plan.program;
     let (id, _binding) = facade
         .ingest(client.clone())
         .bind_entry(
-            program,
+            &plan.program,
             plan.declared.resource_type(),
-            ehr_id,
-            version,
-            composition,
+            &read.ehr_id,
+            &read.version,
+            &read.composition,
             entry,
         )
         .await?;
-    let source = render::composition_url(client.base_url(), ehr_id, version)?;
-    let subject = render::subject_of(facade, ehr_id).await?;
-    let units = render::render_units(
-        program.program(),
-        program.index(),
-        &entry.isolate(composition),
-        render::Origin::new(facade, &id, version, &source, subject.as_ref()),
-        plan.session,
-    )
-    .await?;
+    let units = entry_units(facade, client, plan, (read, entry), &id, None).await?;
     let mut matches = Vec::with_capacity(units.own.len());
     for (unit, rendered) in units.own {
         render::log_outcome(&rendered);
@@ -857,6 +846,39 @@ async fn render_entry(
         }
     }
     Ok(matches)
+}
+
+/// Maps `entry` of the row `read` under the logical id `id`, recording every
+/// resource the mapping creates, or nothing when the entry stands bound by
+/// `standing` and the run only counts.
+async fn entry_units(
+    facade: &Facade,
+    client: &CdrClient,
+    plan: &Plan<'_>,
+    (read, entry): (&Row, &Entry),
+    id: &FhirResourceId,
+    standing: Option<&CompositionBinding>,
+) -> Result<render::Units, Refusal> {
+    let Row {
+        ehr_id,
+        version,
+        composition,
+    } = read;
+    let source = render::composition_url(client.base_url(), ehr_id, version)?;
+    let subject = render::subject_of(facade, ehr_id).await?;
+    let origin = render::Origin::new(facade, id, version, &source, subject.as_ref());
+    let origin = match standing {
+        Some(binding) => origin.counting(binding),
+        None => origin,
+    };
+    Ok(render::render_units(
+        plan.program.program(),
+        plan.program.index(),
+        &entry.isolate(composition),
+        origin,
+        plan.session,
+    )
+    .await?)
 }
 
 /// Returns, for each `_id` occurrence of `criteria`, the logical ids it

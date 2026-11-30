@@ -40,6 +40,7 @@ async fn a_count_above_the_cap_is_answered_with_the_cap() -> Result<(), Box<dyn 
     let harness = searching_with(Limits {
         default_count: 1,
         max_count: 2,
+        ..Limits::default()
     })
     .await;
     mount_rows(&harness.cdr, &[]).await;
@@ -280,6 +281,58 @@ async fn total_estimate_never_reads_a_composition_to_count() -> Result<(), Box<d
         2,
         sent.len(),
         "the page and the count are the only queries: {sent:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_count_past_the_row_budget_reads_no_further_and_leaves_the_total_out()
+-> Result<(), Box<dyn Error>> {
+    // R4 search.html §3.1.1.5.2: "The Bundle.total element is still optional,
+    // and the servers can ignore the _total parameter".
+    let harness = searching_with(Limits {
+        max_total_rows: 5,
+        ..Limits::default()
+    })
+    .await;
+    let composition = harness.composition();
+    let node = super::diagnosis(&composition);
+    // A CDR that holds a match on every row it is asked for, without end.
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(AQL))
+        .respond_with(move |request: &wiremock::Request| {
+            let fetch = serde_json::from_slice::<serde_json::Value>(&request.body)
+                .ok()
+                .and_then(|body| body["fetch"].as_u64())
+                .unwrap_or(0);
+            let rows: Vec<serde_json::Value> = (0..fetch)
+                .map(|n| {
+                    let version = format!("a1d0c6e8-0000-4000-8000-{n:012x}::ferrobridge.test::1");
+                    super::node_row(&version, &composition, &node)
+                })
+                .collect();
+            ResponseTemplate::new(200).set_body_json(result_set(&rows))
+        })
+        .mount(&harness.cdr)
+        .await;
+    for query in [
+        "Condition?code=SYN-001&_summary=count",
+        "Condition?code=SYN-001&_count=1&_total=accurate",
+    ] {
+        let (status, body) = get(&harness, query).await?;
+        assert_eq!(StatusCode::OK, status, "{query}: {body}");
+        assert_eq!(None, body.get("total"), "{query}: {body}");
+    }
+    let sent = queries(&harness).await;
+    assert_eq!(
+        3,
+        sent.len(),
+        "one count read for each request and the second request's page: {sent:?}"
+    );
+    assert!(
+        sent.iter()
+            .all(|query| query["fetch"].as_i64().is_some_and(|fetch| fetch <= 6)),
+        "no read asks for more than one row past the budget: {sent:?}"
     );
     Ok(())
 }

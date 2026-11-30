@@ -82,6 +82,27 @@ impl<'a> CreatedIdentities<'a> {
         })
     }
 
+    /// Returns the sink of a run that maps the entry `binding` places, for
+    /// `parent_type/parent`, reading nothing from the map.
+    ///
+    /// A run that only counts its resources is given this sink and never
+    /// calls [`CreatedIdentities::persist`], so it records nothing.
+    #[must_use]
+    pub fn standing(
+        store: &'a dyn Store,
+        parent_type: &'a str,
+        parent: &'a FhirResourceId,
+        binding: CompositionBinding,
+    ) -> Self {
+        Self {
+            store,
+            parent_type,
+            parent,
+            binding: Some(binding),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
     /// Records every id the run derived and its binding, the first time.
     ///
     /// # Errors

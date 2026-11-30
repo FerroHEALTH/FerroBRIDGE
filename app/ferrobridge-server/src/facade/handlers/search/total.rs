@@ -5,18 +5,24 @@
 //!
 //! A count reads no composition wherever one AQL count agrees with the
 //! entries the search answers, and reads the rows only where it cannot
-//! (<https://hl7.org/fhir/R4/search.html>, §3.1.1.5.2). No specification
-//! governs how the count is made: our own design.
+//! (<https://hl7.org/fhir/R4/search.html>, §3.1.1.5.2). A count that reads
+//! rows reads at most `[facade] search_total_rows_max` of them and records
+//! no identity; past that budget it leaves the total out, since "the
+//! `Bundle.total` element is still optional, and the servers can ignore the
+//! `_total` parameter" (§3.1.1.5.2). No specification governs how the count
+//! is made: our own design.
 
 use std::collections::BTreeSet;
 
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
+use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::search::Plan;
+use crate::facade::handlers::search::Row;
+use crate::facade::handlers::search::entry_units;
 use crate::facade::handlers::search::malformed_answer;
 use crate::facade::handlers::search::matched;
 use crate::facade::handlers::search::read_row;
-use crate::facade::handlers::search::render_entry;
 use crate::facade::handlers::search::rows_of;
 use crate::facade::reply::Refusal;
 use crate::facade::search::aql;
@@ -37,7 +43,8 @@ use fhirconnect::resolve::program::hierarchy::Split;
 /// A first page that leaves no next page holds every match, so its size is
 /// the exact total at no cost. Otherwise the matches are counted only when
 /// the client asked for a total (<https://hl7.org/fhir/R4/search.html>,
-/// §3.1.1.5.2), and `_total=none` never gets one.
+/// §3.1.1.5.2), and `_total=none` never gets one, nor does a count past the
+/// budget ([`count_all`]).
 pub(super) async fn total_of(
     facade: &Facade,
     client: &CdrClient,
@@ -52,11 +59,11 @@ pub(super) async fn total_of(
         _ if span == (Position::START, None) => {
             Ok(Some(u64::try_from(answered).unwrap_or(u64::MAX)))
         }
-        Some(Total::Accurate | Total::Estimate) => Ok(Some(
-            count_all(facade, client, plans, Accuracy::of(criteria))
+        Some(Total::Accurate | Total::Estimate) => {
+            Ok(count_all(facade, client, plans, Accuracy::of(criteria))
                 .await?
-                .saturating_add(lead_count),
-        )),
+                .map(|counted| counted.saturating_add(lead_count)))
+        }
         None => Ok(None),
     }
 }
@@ -83,18 +90,21 @@ impl Accuracy {
     }
 }
 
-/// Returns the number of matches across every declaration.
+/// Returns the number of matches across every declaration, or `None` when
+/// counting them would read more rows than the budget allows.
 ///
 /// A declaration whose matches one AQL count gives exactly, and every
 /// declaration under [`Accuracy::Estimate`], costs one count query that reads
 /// no composition. Any other declaration reads its rows and counts the
-/// resources each entry [`matched`] answers once.
+/// resources each entry [`matched`] answers once, and every declaration of
+/// the search shares one budget of `max_total_rows` rows.
 pub(super) async fn count_all(
     facade: &Facade,
     client: &CdrClient,
     plans: &[Plan<'_>],
     accuracy: Accuracy,
-) -> Result<u64, Refusal> {
+) -> Result<Option<u64>, Refusal> {
+    let mut budget = u64::from(facade.search_limits().max_total_rows);
     let mut total: u64 = 0;
     for plan in plans {
         let Some(conditions) = plan.conditions.as_ref() else {
@@ -104,12 +114,20 @@ pub(super) async fn count_all(
             let entry = plan.declared.placement().map(|placement| &placement.entry);
             count_query(client, conditions, entry).await?
         } else {
-            let entries = count_entries(facade, client, plan, conditions).await?;
+            let Some(entries) =
+                count_entries(facade, client, plan, conditions, &mut budget).await?
+            else {
+                tracing::info!(
+                    budget = facade.search_limits().max_total_rows,
+                    "the count would read more rows than facade.search_total_rows_max; the total is left out"
+                );
+                return Ok(None);
+            };
             u64::try_from(entries).unwrap_or(u64::MAX)
         };
         total = total.saturating_add(counted);
     }
-    Ok(total)
+    Ok(Some(total))
 }
 
 /// Whether one AQL count gives the exact number of entries one declaration
@@ -163,46 +181,87 @@ fn splits_into_resources(plan: &Plan<'_>) -> bool {
         == Some(Create::Resource)
 }
 
-/// Returns the number of resources the rows of one declaration answer.
+/// Returns the number of resources the rows of one declaration answer, or
+/// `None` when they run past what is left of `budget`.
 ///
 /// Each entry answers one resource, unless its context splits it into more
 /// or an `_id` names the resources it keeps; then the entry is mapped and
-/// the resources [`render_entry`] keeps are counted.
+/// the resources [`count_units`] keeps are counted. Each page asks for one
+/// row past the budget, which tells a declaration that fits it from one that
+/// does not, and a page past it is refused before any of its rows is mapped.
 async fn count_entries(
     facade: &Facade,
     client: &CdrClient,
     plan: &Plan<'_>,
     conditions: &Conditions,
-) -> Result<usize, Refusal> {
-    let fetch = i64::from(facade.search_limits().max_count.max(1));
+    budget: &mut u64,
+) -> Result<Option<usize>, Refusal> {
+    let page = i64::from(facade.search_limits().max_count.max(1));
     let mut counted: BTreeSet<(String, usize)> = BTreeSet::new();
     let by_resource = splits_into_resources(plan) || !plan.named.is_empty();
     let mut resources: usize = 0;
     let mut offset: i64 = 0;
     loop {
+        let fetch = i64::try_from(budget.saturating_add(1))
+            .unwrap_or(i64::MAX)
+            .min(page);
         let request = aql::rows_request(conditions, &plan.order, offset, fetch);
         let rows = rows_of(client, &request, status::of_query_refusal).await?;
+        let read_rows = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+        let Some(left) = budget.checked_sub(read_rows) else {
+            return Ok(None);
+        };
+        *budget = left;
         for (position, row) in rows.iter().enumerate() {
             let read = read_row(facade, plan, row, position)?;
             for entry in matched(plan, &read, row, position)? {
                 let fresh = counted.insert((read.version.value().to_owned(), entry.ordinal()));
                 if fresh && by_resource {
-                    resources = resources.saturating_add(
-                        render_entry(facade, client, plan, &read, &entry)
-                            .await?
-                            .len(),
-                    );
+                    resources = resources
+                        .saturating_add(count_units(facade, client, plan, &read, &entry).await?);
                 }
             }
         }
         let fetched = i64::try_from(rows.len()).unwrap_or(i64::MAX);
         if fetched < fetch {
-            return Ok(if by_resource {
+            return Ok(Some(if by_resource {
                 resources
             } else {
                 counted.len()
-            });
+            }));
         }
         offset = offset.saturating_add(fetched);
     }
+}
+
+/// Returns how many resources of the searched type one entry answers that
+/// carry an id every `_id` occurrence names.
+///
+/// The entry is mapped as a page maps it, under the id the identity map holds
+/// for it or would record, and nothing is recorded: a count only reads
+/// (<https://hl7.org/fhir/R4/search.html>, §3.1.1.5.8).
+async fn count_units(
+    facade: &Facade,
+    client: &CdrClient,
+    plan: &Plan<'_>,
+    read: &Row,
+    entry: &Entry,
+) -> Result<usize, Refusal> {
+    let (id, binding) = facade
+        .ingest(client.clone())
+        .entry_identity(
+            &plan.program,
+            plan.declared.resource_type(),
+            &read.ehr_id,
+            &read.version,
+            &read.composition,
+            entry,
+        )
+        .await?;
+    let units = entry_units(facade, client, plan, (read, entry), &id, Some(&binding)).await?;
+    Ok(units
+        .own
+        .iter()
+        .filter(|(unit, _)| plan.named.iter().all(|named| named.contains(unit.as_str())))
+        .count())
 }

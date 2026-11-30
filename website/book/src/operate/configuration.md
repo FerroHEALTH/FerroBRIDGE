@@ -905,6 +905,7 @@ This lane reaches identifiable data, and the server says so once at start-up.
 | `composition_territory` | none, required | The `COMPOSITION.territory` every commit carries, an ISO 3166-1 code |
 | `search_count` | `20` | The page size of a search that names no `_count` |
 | `search_count_max` | `100` | The largest page one search answers; a larger `_count` is answered with this many |
+| `search_total_rows_max` | `1000` | The most CDR rows a count reads for `Bundle.total`; a count that would read more leaves the total out |
 | `binding_identifier_issuers` | none | The `DV_IDENTIFIER.issuer` of each binding key the CDR binds a login to (the `identifier_issuer` of its issuers' party tables); the facade refuses with `403` to create, update or delete a party resource whose party carries an identifier of one of them |
 | `custodian.name` | none, required | The name of the healthcare provider that holds the records behind the CDR, the custodian every document the bridge writes names |
 | `custodian.identifier_system` | none, required | The system of that provider's identifier |

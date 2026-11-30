@@ -45,18 +45,23 @@ use crate::facade::search::template::Placement;
 use openehr_query::ast::IdentifiedPath;
 use openehr_query::lexer::CompOp;
 
-/// The page sizes a deployment configured.
+/// The page sizes and the count budget a deployment configured.
 ///
 /// "Servers SHALL NOT return more resources than requested … but may return
 /// less than the client requested" (<https://hl7.org/fhir/R4/search.html>,
 /// §3.1.1.5.3), so a `_count` above `max` is answered with `max` and the page
-/// links name the size used.
+/// links name the size used. "The `Bundle.total` element is still optional,
+/// and the servers can ignore the `_total` parameter" (§3.1.1.5.2), so a
+/// count that would read more than `max_total_rows` rows leaves it out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// The page size of a search that names no `_count`.
     pub default_count: u32,
     /// The largest page one search answers.
     pub max_count: u32,
+    /// The most CDR rows one count reads before it leaves `Bundle.total`
+    /// out.
+    pub max_total_rows: u32,
 }
 
 impl Default for Limits {
@@ -64,6 +69,7 @@ impl Default for Limits {
         Self {
             default_count: 20,
             max_count: 100,
+            max_total_rows: 1000,
         }
     }
 }
