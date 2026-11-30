@@ -40,6 +40,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
@@ -65,6 +66,7 @@ use crate::facade::references::literal::target;
 use crate::facade::references::literal::trimmed;
 use crate::facade::references::literal::type_of;
 use crate::identity::FhirResourceId;
+use crate::outcome_excerpt::OutcomeExcerpt;
 
 /// How many levels of references are followed when the configuration names
 /// none.
@@ -237,12 +239,13 @@ impl ReferenceSource for Resolved {
 /// "either all data should be mapped, or the mapping should fail". An absent
 /// resource is the first case; a sending site or CDR that failed to answer is
 /// an upstream failure, which never becomes an absence.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("the referenced resource {reference} could not be fetched: {reason}")]
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("the referenced resource {reference} could not be fetched")]
 pub struct Unfetched {
     /// The literal reference.
     reference: String,
     /// Why the fetch failed.
+    #[source]
     reason: Reason,
 }
 
@@ -274,7 +277,7 @@ pub fn unfetched<'e>(error: &'e (dyn core::error::Error + 'static)) -> Option<&'
 }
 
 /// One reference that was tried and not resolved.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Unresolved {
     /// The literal reference.
     reference: String,
@@ -297,7 +300,7 @@ impl Unresolved {
 }
 
 /// Why a reference was not resolved.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum Reason {
     /// The reference names a base that is not on the allow-list.
     #[error("its base is not on the [facade.references] fetch_bases allow-list")]
@@ -310,13 +313,15 @@ pub enum Reason {
     Status {
         /// The status the server answered.
         status: StatusCode,
+        /// The excerpt of the `OperationOutcome` the server answered, when it
+        /// answered one.
+        #[source]
+        outcome: Option<OutcomeExcerpt>,
     },
-    /// The server answered no response in time, or none at all.
-    #[error("the server gave no answer: {detail}")]
-    NoAnswer {
-        /// What the HTTP client reported.
-        detail: String,
-    },
+    /// The request was not sent, got no answer in time, or its answer broke
+    /// off; the cause is the client's, with no URL.
+    #[error("the server gave no answer")]
+    NoAnswer(#[source] Arc<SendError>),
     /// The server answered a body that is no resource of the referenced type
     /// and id.
     #[error("the server answered something other than the referenced resource")]
@@ -337,10 +342,10 @@ impl Reason {
     pub fn is_absence(&self) -> bool {
         match *self {
             Self::NotAllowed | Self::Unreadable | Self::Absent => true,
-            Self::Status { status } => {
+            Self::Status { status, .. } => {
                 status == StatusCode::NOT_FOUND || status == StatusCode::GONE
             }
-            Self::NoAnswer { .. } | Self::Mismatch => false,
+            Self::NoAnswer(_) | Self::Mismatch => false,
         }
     }
 }
@@ -483,7 +488,7 @@ async fn resolve_from(
 /// base is configuration, so the line carries no clinical content.
 fn skip(resolved: &mut Resolved, literal: String, reason: Reason, base: &str) {
     let status = match reason {
-        Reason::Status { status } => Some(status.as_u16()),
+        Reason::Status { status, .. } => Some(status.as_u16()),
         _ => None,
     };
     if !reason.is_absence() {
@@ -522,12 +527,16 @@ async fn fetch(
             ref resource_type,
             ref id,
         } => {
-            let found = read::current(facade, client, resource_type, id)
-                .await
-                .map_err(|refusal| Reason::Status {
-                    status: refusal.into_response().status(),
-                })?
-                .ok_or(Reason::Absent)?;
+            let found = match read::current(facade, client, resource_type, id).await {
+                Ok(found) => found.ok_or(Reason::Absent)?,
+                Err(refusal) => {
+                    let response = refusal.into_response();
+                    return Err(Reason::Status {
+                        status: response.status(),
+                        outcome: OutcomeExcerpt::of_response(response).await,
+                    });
+                }
+            };
             tracing::info!(
                 resource_type = resource_type.as_str(),
                 id = id.as_str(),
@@ -548,11 +557,11 @@ async fn fetch(
                     request.header(http::header::ACCEPT, FHIR_JSON)
                 })
                 .await
-                .map_err(|error| Reason::NoAnswer {
-                    detail: match error {
-                        SendError::Transport(source) => source.to_string(),
-                        other => other.to_string(),
-                    },
+                .map_err(|error| {
+                    Reason::NoAnswer(Arc::new(match error {
+                        SendError::Transport(source) => SendError::Transport(source.without_url()),
+                        other => other,
+                    }))
                 })?;
             let status = answered.status();
             tracing::info!(
@@ -563,10 +572,13 @@ async fn fetch(
                 "the facade fetched a referenced resource"
             );
             if status != StatusCode::OK {
-                return Err(Reason::Status { status });
+                return Err(Reason::Status {
+                    status,
+                    outcome: OutcomeExcerpt::of_answer(answered).await,
+                });
             }
-            let bytes = answered.bytes().await.map_err(|error| Reason::NoAnswer {
-                detail: error.to_string(),
+            let bytes = answered.bytes().await.map_err(|error| {
+                Reason::NoAnswer(Arc::new(SendError::Transport(error.without_url())))
             })?;
             let found: Value =
                 serde_json::from_slice(&bytes).map_err(|_unread| Reason::Mismatch)?;

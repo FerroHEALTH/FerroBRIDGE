@@ -194,7 +194,7 @@ mod tests {
             OWN,
         )
         .expect_err("no base is allowed by default");
-        assert_eq!(Reason::NotAllowed, refused);
+        assert!(matches!(refused, Reason::NotAllowed), "{refused:?}");
     }
 
     #[test]
@@ -219,10 +219,10 @@ mod tests {
             "urn:uuid:9c2b",
             "https://sender.invalid/fhir/Observation/obs-1?x=1",
         ] {
-            assert_eq!(
-                Err(Reason::Unreadable),
-                target(literal, &allowing("https://sender.invalid/fhir"), OWN).map(|_| ()),
-                "{literal}"
+            let read = target(literal, &allowing("https://sender.invalid/fhir"), OWN).map(|_| ());
+            assert!(
+                matches!(read, Err(Reason::Unreadable)),
+                "{literal}: {read:?}"
             );
         }
     }

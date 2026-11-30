@@ -46,6 +46,7 @@ use crate::change_feed::follow::Consumer;
 use crate::change_feed::follow::ConsumerError;
 use crate::change_feed::health::Following;
 use crate::facade::Facade;
+use crate::outcome_excerpt::OutcomeExcerpt;
 use delivered::Delivered;
 use delivered::DeliveredError;
 use sink::Sink;
@@ -95,6 +96,9 @@ pub enum OutboundError {
     Mapping {
         /// The status a facade read of it answers.
         status: StatusCode,
+        /// The excerpt of the refusal's `OperationOutcome`.
+        #[source]
+        outcome: Option<OutcomeExcerpt>,
     },
     /// A clinical resource names no subject, so it is never emitted.
     #[error("{what} names no subject, so it is not emitted")]
@@ -123,7 +127,7 @@ fn failure(error: OutboundError) -> ConsumerError {
     let transient = match &error {
         OutboundError::Cdr(_) | OutboundError::Delivered(_) | OutboundError::Identity(_) => true,
         OutboundError::Sink(sink) => sink.is_transient(),
-        OutboundError::Mapping { status } => {
+        OutboundError::Mapping { status, .. } => {
             status.is_server_error() && *status != StatusCode::INTERNAL_SERVER_ERROR
         }
         OutboundError::Encode(_)
@@ -249,6 +253,7 @@ impl Outbound {
                 .await
                 .map_err(|refused| OutboundError::Mapping {
                     status: refused.status(),
+                    outcome: OutcomeExcerpt::of(&crate::facade::outcome::outcome(refused.issues())),
                 })?;
         let mut standing = BTreeSet::new();
         for resource in resources {
