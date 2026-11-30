@@ -14,7 +14,7 @@ use bytes::BytesMut;
 use rustls::pki_types::CertificateDer;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_rustls::TlsAcceptor;
@@ -142,49 +142,66 @@ pub struct Timeouts {
 }
 
 /// Accepts connections on `listener` until `shutdown` completes, answering
-/// every frame through `handler`, with no timeout on a connection.
+/// every frame through `handler`, with no timeout on a connection and no
+/// limit on how many are open.
 ///
-/// [`serve_with`] states the timeouts.
-///
-/// # Errors
-///
-/// Returns the I/O error of a failed `accept`.
+/// [`serve_with`] states the timeouts and the limit.
 pub async fn serve<H: Handler>(
     listener: TcpListener,
     handler: Arc<H>,
     codec: Codec,
     shutdown: impl Future<Output = ()> + Send,
-) -> std::io::Result<()> {
-    serve_with(listener, handler, codec, Timeouts::default(), shutdown).await
+) {
+    let unbounded = Arc::new(Semaphore::new(Semaphore::MAX_PERMITS));
+    serve_with(
+        listener,
+        handler,
+        codec,
+        Timeouts::default(),
+        unbounded,
+        shutdown,
+    )
+    .await;
 }
 
 /// Accepts connections on `listener` until `shutdown` completes, answering
-/// every frame through `handler` under `timeouts`.
+/// every frame through `handler` under `timeouts`, with at most as many
+/// connections open as `connections` has permits.
+///
+/// Each accepted connection holds one permit of `connections` until it
+/// closes; a connection accepted while none is free is closed at once and
+/// logged, before any byte is read from it. A failed `accept` is logged and
+/// the listener goes on accepting: at once after an error of the one
+/// connection (aborted, refused or reset), after a pause of one second after
+/// any other (a file-descriptor limit reached, say). One semaphore shared by
+/// several listeners bounds their connections together.
 ///
 /// On shutdown the listener stops accepting, each connection finishes the
 /// frame it is answering and closes, and the call returns once every
 /// connection has closed. Each connection runs in its own `mllp_connection`
 /// span naming the peer.
-///
-/// # Errors
-///
-/// Returns the I/O error of a failed `accept`.
 pub async fn serve_with<H: Handler>(
     listener: TcpListener,
     handler: Arc<H>,
     codec: Codec,
     timeouts: Timeouts,
+    connections: Arc<Semaphore>,
     shutdown: impl Future<Output = ()> + Send,
-) -> std::io::Result<()> {
+) {
+    let policy = Policy {
+        timeouts,
+        connections,
+        backoff: ACCEPT_BACKOFF,
+    };
     accept(
-        listener,
+        &listener,
         handler,
         codec,
-        timeouts,
+        policy,
         shutdown,
         |stream| async move { Ok((stream, None)) },
     )
-    .await
+    .await;
 }
 
 /// Accepts connections on `listener` as [`serve_with`] does, each over TLS
@@ -194,85 +211,142 @@ pub async fn serve_with<H: Handler>(
 /// The handshake must finish within the frame timeout, or ten seconds when
 /// none is set; a connection whose handshake fails or stalls is closed and
 /// logged, and the handler sees its peer's end-entity certificate on the
-/// [`Connection`]. MLLP Release 1 rides on any stream, so TLS beneath it
-/// changes no frame (no specification governs the handshake limit: our own
-/// design).
-///
-/// # Errors
-///
-/// Returns the I/O error of a failed `accept`.
+/// [`Connection`]. A connection holds its permit of `connections` from
+/// before its handshake, so peers that never finish one are bounded too.
+/// MLLP Release 1 rides on any stream, so TLS beneath it changes no frame
+/// (no specification governs the handshake limit: our own design).
 pub async fn serve_tls<H: Handler>(
     listener: TcpListener,
     acceptor: TlsAcceptor,
     handler: Arc<H>,
     codec: Codec,
     timeouts: Timeouts,
+    connections: Arc<Semaphore>,
     shutdown: impl Future<Output = ()> + Send,
-) -> std::io::Result<()> {
+) {
     let limit = timeouts.frame.unwrap_or(HANDSHAKE);
-    accept(
-        listener,
-        handler,
-        codec,
+    let policy = Policy {
         timeouts,
-        shutdown,
-        move |stream| {
-            let acceptor = acceptor.clone();
-            async move {
-                let tls = tokio::time::timeout(limit, acceptor.accept(stream))
-                    .await
-                    .map_err(|_elapsed| {
-                        std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "the TLS handshake stalled",
-                        )
-                    })??;
-                let certificate = tls
-                    .get_ref()
-                    .1
-                    .peer_certificates()
-                    .and_then(<[CertificateDer<'static>]>::first)
-                    .cloned();
-                Ok((tls, certificate))
-            }
-        },
-    )
-    .await
+        connections,
+        backoff: ACCEPT_BACKOFF,
+    };
+    accept(&listener, handler, codec, policy, shutdown, move |stream| {
+        let acceptor = acceptor.clone();
+        async move {
+            let tls = tokio::time::timeout(limit, acceptor.accept(stream))
+                .await
+                .map_err(|_elapsed| {
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "the TLS handshake stalled")
+                })??;
+            let certificate = tls
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(<[CertificateDer<'static>]>::first)
+                .cloned();
+            Ok((tls, certificate))
+        }
+    })
+    .await;
 }
 
 /// How long a TLS handshake may take when no frame timeout is set.
 const HANDSHAKE: Duration = Duration::from_secs(10);
 
-/// Accepts connections on `listener` until `shutdown` completes, turning each
-/// through `upgrade` into the stream its frames are read from and the
+/// How long the listener pauses after a failed `accept` that is not the
+/// failure of the one connection (no specification governs this: our own
+/// design).
+const ACCEPT_BACKOFF: Duration = Duration::from_secs(1);
+
+/// What bounds the accept loop: the connection timeouts, the permits a
+/// connection holds, and the pause after a failed `accept`.
+struct Policy {
+    timeouts: Timeouts,
+    connections: Arc<Semaphore>,
+    backoff: Duration,
+}
+
+/// Where the accept loop takes its connections from: a [`TcpListener`], or
+/// in the unit tests one that fails on demand.
+trait Incoming: Sync {
+    /// Accepts the next connection.
+    fn next(&self) -> impl Future<Output = std::io::Result<(TcpStream, SocketAddr)>> + Send;
+}
+
+impl Incoming for TcpListener {
+    fn next(&self) -> impl Future<Output = std::io::Result<(TcpStream, SocketAddr)>> + Send {
+        self.accept()
+    }
+}
+
+/// Returns whether a failed `accept` is the failure of the one connection it
+/// was accepting, after which the next `accept` may run at once.
+fn per_connection(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionRefused
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::ConnectionReset
+    )
+}
+
+/// Accepts connections from `incoming` until `shutdown` completes, turning
+/// each through `upgrade` into the stream its frames are read from and the
 /// certificate its peer authenticated with.
-async fn accept<H, U, F, S>(
-    listener: TcpListener,
+async fn accept<I, H, U, F, S>(
+    incoming: &I,
     handler: Arc<H>,
     codec: Codec,
-    timeouts: Timeouts,
+    policy: Policy,
     shutdown: impl Future<Output = ()> + Send,
     upgrade: U,
-) -> std::io::Result<()>
-where
+) where
+    I: Incoming,
     H: Handler,
     U: Fn(TcpStream) -> F,
     F: Future<Output = std::io::Result<(S, Option<CertificateDer<'static>>)>> + Send + 'static,
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let Policy {
+        timeouts,
+        connections: permits,
+        backoff,
+    } = policy;
     let (stop, stopped) = watch::channel(false);
     let mut connections = JoinSet::new();
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
             () = &mut shutdown => break,
-            accepted = listener.accept() => {
-                let (stream, peer) = accepted?;
+            accepted = incoming.next() => {
+                let (stream, peer) = match accepted {
+                    Ok(accepted) => accepted,
+                    Err(error) if per_connection(&error) => {
+                        tracing::debug!(error = %error, "an MLLP connection failed while it was accepted");
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error,
+                            backoff_ms = backoff.as_millis(),
+                            "MLLP accept failed; the listener pauses and accepts again"
+                        );
+                        tokio::select! {
+                            () = &mut shutdown => break,
+                            () = tokio::time::sleep(backoff) => continue,
+                        }
+                    }
+                };
                 if !handler.admits(peer) {
                     tracing::warn!(peer = %peer, "MLLP connection refused: the peer address is not admitted");
                     drop(stream);
                     continue;
                 }
+                let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+                    tracing::warn!(peer = %peer, "MLLP connection refused: the connection limit is reached");
+                    drop(stream);
+                    continue;
+                };
                 tracing::debug!(peer = %peer, "MLLP connection accepted");
                 let upgraded = upgrade(stream);
                 let handler = Arc::clone(&handler);
@@ -285,6 +359,7 @@ where
                 );
                 connections.spawn(
                     async move {
+                        let _permit = permit;
                         let (stream, certificate) = match upgraded.await {
                             Ok(upgraded) => upgraded,
                             Err(error) => {
@@ -315,7 +390,6 @@ where
             tracing::warn!(error = %error, "an MLLP connection task failed");
         }
     }
-    Ok(())
 }
 
 /// Answers the frames of one connection until the peer closes it, a frame is
@@ -434,4 +508,195 @@ async fn refuse<H: Handler, S: AsyncWrite + Unpin>(
     }
     stream.shutdown().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::{Semaphore, oneshot};
+
+    use super::{Connection, Handler, Incoming, Policy, Timeouts, accept};
+    use crate::mllp::Codec;
+
+    /// A handler that answers each message with its own bytes.
+    struct Echo;
+
+    impl Handler for Echo {
+        fn handle(
+            &self,
+            message: Vec<u8>,
+            _connection: &Connection,
+        ) -> impl Future<Output = Option<Vec<u8>>> + Send {
+            core::future::ready(Some(message))
+        }
+    }
+
+    /// A listener whose first `failures` accepts fail with `error`.
+    struct Failing {
+        listener: TcpListener,
+        failures: AtomicUsize,
+        error: fn() -> std::io::Error,
+    }
+
+    impl Incoming for Failing {
+        async fn next(&self) -> std::io::Result<(TcpStream, SocketAddr)> {
+            let left = self.failures.load(Ordering::Acquire);
+            if left > 0 {
+                self.failures.store(left - 1, Ordering::Release);
+                return Err((self.error)());
+            }
+            self.listener.accept().await
+        }
+    }
+
+    /// `EMFILE`, the process's file-descriptor limit, which is 24 on Linux
+    /// and macOS alike.
+    fn emfile() -> std::io::Error {
+        std::io::Error::from_raw_os_error(24)
+    }
+
+    /// Sends one frame on `stream` and returns the framed answer.
+    async fn round_trip(stream: &mut TcpStream) -> Vec<u8> {
+        stream
+            .write_all(b"\x0bMSH|^~\\&|A\r\x1c\x0d")
+            .await
+            .expect("the frame is written");
+        let mut answer = vec![0u8; 64];
+        let read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut answer))
+            .await
+            .expect("the answer comes in time")
+            .expect("the answer is read");
+        answer.truncate(read);
+        answer
+    }
+
+    /// Serves `Echo` from `incoming` until the returned sender fires.
+    fn start(
+        incoming: Arc<impl Incoming + Send + 'static>,
+        connections: Arc<Semaphore>,
+    ) -> (oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
+        let (stop, stopped) = oneshot::channel::<()>();
+        let policy = Policy {
+            timeouts: Timeouts::default(),
+            connections,
+            backoff: Duration::from_millis(10),
+        };
+        let task = tokio::spawn(async move {
+            accept(
+                incoming.as_ref(),
+                Arc::new(Echo),
+                Codec::new(1024),
+                policy,
+                async {
+                    let _signal = stopped.await;
+                },
+                |stream| async move { Ok((stream, None)) },
+            )
+            .await;
+        });
+        (stop, task)
+    }
+
+    #[tokio::test]
+    async fn the_listener_accepts_again_after_a_failed_accept() {
+        let too_many_files: fn() -> std::io::Error = emfile;
+        let aborted: fn() -> std::io::Error =
+            || std::io::Error::from(std::io::ErrorKind::ConnectionAborted);
+        for error in [too_many_files, aborted] {
+            let listener = TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("a local port");
+            let address = listener.local_addr().expect("an address");
+            let incoming = Arc::new(Failing {
+                listener,
+                failures: AtomicUsize::new(3),
+                error,
+            });
+            let (stop, task) = start(Arc::clone(&incoming), Arc::new(Semaphore::new(4)));
+            let mut stream = TcpStream::connect(address)
+                .await
+                .expect("the listener accepts");
+            let answer = round_trip(&mut stream).await;
+            assert_eq!(b"\x0bMSH|^~\\&|A\r\x1c\x0d".as_slice(), answer.as_slice());
+            assert_eq!(
+                0,
+                incoming.failures.load(Ordering::Acquire),
+                "every failure was met"
+            );
+            drop(stream);
+            stop.send(()).expect("the listener is running");
+            tokio::time::timeout(Duration::from_secs(5), task)
+                .await
+                .expect("the listener stops")
+                .expect("the task joins");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_past_the_limit_is_closed_unanswered() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a local port");
+        let address = listener.local_addr().expect("an address");
+        let incoming = Arc::new(Failing {
+            listener,
+            failures: AtomicUsize::new(0),
+            error: emfile,
+        });
+        let permits = Arc::new(Semaphore::new(1));
+        let (stop, task) = start(incoming, Arc::clone(&permits));
+        let mut first = TcpStream::connect(address)
+            .await
+            .expect("the listener accepts");
+        assert!(
+            !round_trip(&mut first).await.is_empty(),
+            "the first is served"
+        );
+        assert_eq!(
+            0,
+            permits.available_permits(),
+            "the first holds the one permit"
+        );
+
+        let mut second = TcpStream::connect(address)
+            .await
+            .expect("the socket connects");
+        // NOTE: no specification governs this: our own design; a refused peer may see
+        // its write reset, which is the closed connection the case asserts.
+        let _sent = second.write_all(b"\x0bMSH|^~\\&|A\r\x1c\x0d").await;
+        let mut received = Vec::new();
+        let read = tokio::time::timeout(Duration::from_secs(5), second.read_to_end(&mut received))
+            .await
+            .expect("the listener closes the connection in time");
+        if let Err(error) = read {
+            assert_eq!(std::io::ErrorKind::ConnectionReset, error.kind());
+        }
+        assert!(received.is_empty(), "nothing is written past the limit");
+
+        drop(first);
+        let mut third = loop {
+            tokio::task::yield_now().await;
+            if permits.available_permits() == 1 {
+                break TcpStream::connect(address)
+                    .await
+                    .expect("the listener accepts");
+            }
+        };
+        assert!(
+            !round_trip(&mut third).await.is_empty(),
+            "a freed permit serves again"
+        );
+        drop(third);
+        stop.send(()).expect("the listener is running");
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("the listener stops")
+            .expect("the task joins");
+    }
 }

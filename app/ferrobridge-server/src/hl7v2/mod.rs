@@ -700,6 +700,10 @@ pub struct Listener {
     pub tls: Option<crate::config::hl7v2::Tls>,
     /// How long a connection and a frame may wait on the peer.
     pub timeouts: Timeouts,
+    /// The permits an open connection holds, one semaphore that every clone
+    /// of this listener shares, so the TLS and the plain listener are
+    /// bounded together.
+    pub connections: Arc<tokio::sync::Semaphore>,
     /// How long the drain may take after the stop signal.
     pub drain: Duration,
 }
@@ -712,6 +716,7 @@ impl Listener {
             codec: Codec::new(settings.frame_limit),
             tls: settings.tls.clone(),
             timeouts: settings.timeouts,
+            connections: Arc::new(tokio::sync::Semaphore::new(settings.max_connections.get())),
             drain,
         }
     }
@@ -729,8 +734,8 @@ impl Listener {
 ///
 /// # Errors
 ///
-/// Returns the I/O error of a failed `accept`, and an `InvalidInput` error
-/// for a face on the TLS lane whose listener has no TLS.
+/// Returns an `InvalidInput` error for a face on the TLS lane whose
+/// listener has no TLS.
 pub async fn serve_until<F>(
     socket: TcpListener,
     face: Arc<Face>,
@@ -765,14 +770,14 @@ where
         flag.set(false);
         inner.notify_one();
     };
-    let server: std::pin::Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>> = match acceptor
-    {
+    let server: std::pin::Pin<Box<dyn Future<Output = ()> + Send>> = match acceptor {
         Some(acceptor) => Box::pin(listener::serve_tls(
             socket,
             acceptor,
             face,
             listener.codec,
             listener.timeouts,
+            listener.connections,
             stopping,
         )),
         None => Box::pin(listener::serve_with(
@@ -780,20 +785,21 @@ where
             face,
             listener.codec,
             listener.timeouts,
+            listener.connections,
             stopping,
         )),
     };
     let mut server = std::pin::pin!(server);
-    let result = tokio::select! {
-        result = &mut server => Some(result),
-        () = signalled.notified() => None,
+    let ended = tokio::select! {
+        () = &mut server => true,
+        () = signalled.notified() => false,
     };
-    if let Some(result) = result {
+    if ended {
         listening.set(false);
-        return result;
+        return Ok(());
     }
-    if let Ok(result) = tokio::time::timeout(listener.drain, server).await {
-        return result;
+    if tokio::time::timeout(listener.drain, server).await.is_ok() {
+        return Ok(());
     }
     tracing::warn!(
         drain_ms = listener.drain.as_millis(),

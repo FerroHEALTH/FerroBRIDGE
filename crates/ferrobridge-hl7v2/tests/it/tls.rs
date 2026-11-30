@@ -19,6 +19,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
+use crate::support::unbounded;
+
 /// The DNS name the case's sender certificate is issued for.
 const SENDER: &str = "lab.example.org";
 
@@ -69,6 +71,7 @@ async fn start(pki: &Pki) -> (std::net::SocketAddr, oneshot::Sender<()>) {
         Arc::new(Named),
         Codec::new(1024),
         Timeouts::default(),
+        unbounded(),
         async {
             let _signal = stopped.await;
         },

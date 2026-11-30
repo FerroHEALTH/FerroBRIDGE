@@ -16,13 +16,13 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::fixtures;
-use crate::support::Face;
+use crate::support::{Face, unbounded};
 
 /// A running listener with its address and the switch that stops it.
 struct Listener {
     address: std::net::SocketAddr,
     stop: Option<oneshot::Sender<()>>,
-    task: JoinHandle<std::io::Result<()>>,
+    task: JoinHandle<()>,
 }
 
 impl Listener {
@@ -36,9 +36,16 @@ impl Listener {
             .expect("a local port");
         let address = socket.local_addr().expect("an address");
         let (stop, stopped) = oneshot::channel::<()>();
-        let task = tokio::spawn(serve_with(socket, Arc::new(Face), codec, timeouts, async {
-            let _signal = stopped.await;
-        }));
+        let task = tokio::spawn(serve_with(
+            socket,
+            Arc::new(Face),
+            codec,
+            timeouts,
+            unbounded(),
+            async {
+                let _signal = stopped.await;
+            },
+        ));
         Self {
             address,
             stop: Some(stop),
@@ -53,9 +60,7 @@ impl Listener {
         let result = tokio::time::timeout(Duration::from_secs(5), self.task)
             .await
             .expect("the listener stops");
-        result
-            .expect("the task joins")
-            .expect("the listener ends cleanly");
+        result.expect("the task joins");
     }
 }
 
@@ -440,6 +445,7 @@ async fn a_handler_reads_the_address_of_its_connections_peer() {
         Arc::new(PeerEcho),
         Codec::default(),
         Timeouts::default(),
+        unbounded(),
         async {
             let _signal = stopped.await;
         },
@@ -456,6 +462,5 @@ async fn a_handler_reads_the_address_of_its_connections_peer() {
     tokio::time::timeout(Duration::from_secs(5), task)
         .await
         .expect("the listener stops")
-        .expect("the task joins")
-        .expect("the listener ends cleanly");
+        .expect("the task joins");
 }

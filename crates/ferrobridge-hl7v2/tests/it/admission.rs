@@ -17,7 +17,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
 use crate::fixtures;
-use crate::support::Face;
+use crate::support::{Face, unbounded};
 
 /// A handler that admits no peer.
 #[derive(Debug, Default)]
@@ -64,6 +64,7 @@ async fn exchange<H: Handler>(handler: H) -> Vec<u8> {
         Arc::new(handler),
         Codec::new(1024 * 1024),
         Timeouts::default(),
+        unbounded(),
         async {
             let _signal = stopped.await;
         },
@@ -92,8 +93,7 @@ async fn exchange<H: Handler>(handler: H) -> Vec<u8> {
     tokio::time::timeout(Duration::from_secs(5), task)
         .await
         .expect("the listener stops")
-        .expect("the task joins")
-        .expect("the listener ends cleanly");
+        .expect("the task joins");
     received
 }
 

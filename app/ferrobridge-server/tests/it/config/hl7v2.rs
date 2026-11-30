@@ -69,6 +69,7 @@ fn an_enabled_hl7v2_face_resolves_its_listeners() -> Result<(), Box<dyn std::err
         "idle_timeout = \"0s\"\n",
         "frame_timeout = \"5s\"\n",
         "frame_limit = \"64KiB\"\n",
+        "max_connections = 8\n",
         "authority_max_age = \"1min\"\n",
     ));
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
@@ -78,6 +79,7 @@ fn an_enabled_hl7v2_face_resolves_its_listeners() -> Result<(), Box<dyn std::err
     assert_eq!(None, face.timeouts.idle);
     assert_eq!(Some(Duration::from_secs(5)), face.timeouts.frame);
     assert_eq!(64 * 1024, face.frame_limit);
+    assert_eq!(8, face.max_connections.get());
     assert!(face.tls.is_some());
     assert_eq!(None, face.plain);
     Ok(())
@@ -155,6 +157,10 @@ fn every_bad_hl7v2_value_refuses_to_boot_naming_its_key() -> Result<(), Box<dyn 
     match &refusal(&with_face("frame_limit = \"0B\"\n"))? {
         Error::FrameLimit { key } => assert_eq!("hl7v2.frame_limit", key),
         other => return Err(format!("expected a frame-limit refusal, got {other:?}").into()),
+    }
+    match &refusal(&with_face("max_connections = 0\n"))? {
+        Error::Zero { key } => assert_eq!("hl7v2.max_connections", key),
+        other => return Err(format!("expected a zero refusal, got {other:?}").into()),
     }
     Ok(())
 }
