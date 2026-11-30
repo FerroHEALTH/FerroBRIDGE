@@ -243,6 +243,14 @@ self_test() {
     ratchet "$tree" "$count_file" "$baseline" "$mode" >"$work/answer" 2>&1 || status=$?
     printf '%s\n' "$status"
   }
+  # expect MODE WANT CASE: the ratchet in MODE answers WANT for CASE, or the
+  # self-test fails naming the code it got, so a tool that stops is never read
+  # as a verdict.
+  expect() {
+    local got
+    got="$(run "$1")"
+    [[ "$got" == "$2" ]] || fail "$3: $1 answered $got, expected $2: $(cat "$work/answer")"
+  }
 
   # The one forwarder the scan counts, beside every exception the rule names.
   cat >"$tree/app/demo/src/lib.rs" <<'EOF'
@@ -292,13 +300,13 @@ EOF
   printf 'fn it(x: u32) -> u32 {\n    other(x)\n}\n' >"$tree/app/demo/tests/it.rs"
   printf 'fn main() {\n    demo::run()\n}\n' >"$tree/tools/demo/src/main.rs"
 
-  [[ "$(run check)" == 1 ]] || fail "a tree with no committed count passed: $(cat "$work/answer")"
-  [[ "$(run update)" == 0 ]] || fail "--update refused the first count: $(cat "$work/answer")"
+  expect check 1 "a tree with no committed count"
+  expect update 0 "--update on the first count"
   [[ "$(committed_count "$count_file")" == 1 ]] ||
     fail "the exceptions were counted: $(committed_count "$count_file") forwarders, not 1: $(cat "$baseline")"
   grep -Fxq 'app/demo/src/lib.rs: load -> store::load(id)' "$baseline" ||
     fail "the one forwarder was not keyed by path, owner and target: $(cat "$baseline")"
-  [[ "$(run check)" == 0 ]] || fail "an unchanged count was refused: $(cat "$work/answer")"
+  expect check 0 "an unchanged count"
   grep -q 'every one in' "$work/answer" || fail "the one forwarder was not found in the baseline: $(cat "$work/answer")"
 
   # A move inside the file keeps the key.
@@ -307,16 +315,16 @@ EOF
     cat "$tree/app/demo/src/lib.rs"
   } >"$work/lib.rs"
   mv "$work/lib.rs" "$tree/app/demo/src/lib.rs"
-  [[ "$(run check)" == 0 ]] || fail "a line moved above the forwarder was refused: $(cat "$work/answer")"
+  expect check 0 "a line moved above the forwarder"
   grep -q 'every one in' "$work/answer" || fail "a forwarder that moved down got a new key: $(cat "$work/answer")"
 
   # A rise fails and names the new forwarder with its target and place.
   printf 'impl Store {\n    pub async fn get(&self, id: u32) -> Result<u32, E> {\n        Ok(self.read(id).await?)\n    }\n}\n' \
     >"$tree/app/demo/src/store.rs"
-  [[ "$(run check)" == 1 ]] || fail "a rise passed"
+  expect check 1 "a rise"
   grep -Fq 'app/demo/src/store.rs: Store::get -> self.read(id) (app/demo/src/store.rs:2)' "$work/answer" ||
     fail "a rise did not name the new forwarder, its target and its place: $(cat "$work/answer")"
-  [[ "$(run update)" == 1 ]] || fail "--update raised the count"
+  expect update 1 "--update on a rise"
   [[ "$(committed_count "$count_file")" == 1 ]] || fail "--update wrote a higher count"
 
   # --files: a named file with a new forwarder fails, one the baseline carries passes.
@@ -336,20 +344,20 @@ EOF
   rm "$tree/app/demo/src/store.rs"
   awk -F'\t' '/^app\// { print $0 "\tthe crate root names it" ; next } { print }' "$baseline" >"$work/reasoned"
   mv "$work/reasoned" "$baseline"
-  [[ "$(run update)" == 0 ]] || fail "--update refused an unchanged count: $(cat "$work/answer")"
+  expect update 0 "--update on an unchanged count"
   grep -Fxq "$(printf 'app/demo/src/lib.rs: load -> store::load(id)\tthe crate root names it')" "$baseline" ||
     fail "--update dropped the reason of a key that stands: $(cat "$baseline")"
-  [[ "$(run check)" == 0 ]] || fail "a baseline with a reason was refused: $(cat "$work/answer")"
+  expect check 0 "a baseline with a reason"
 
   # A fall passes with a note, and --update lowers the count, which then holds.
   rm "$tree/app/demo/src/helpers.rs"
   printf 'pub fn load(id: u32) -> u32 {\n    store::load(id) + 1\n}\n' >"$tree/app/demo/src/lib.rs"
-  [[ "$(run check)" == 0 ]] || fail "a fall was refused: $(cat "$work/answer")"
+  expect check 0 "a fall"
   grep -q 'fell from 1 to 0' "$work/answer" || fail "a fall was not reported as one: $(cat "$work/answer")"
   [[ "$(committed_count "$count_file")" == 1 ]] || fail "a check wrote the count file"
-  [[ "$(run update)" == 0 ]] || fail "--update refused a fall: $(cat "$work/answer")"
+  expect update 0 "--update on a fall"
   [[ "$(committed_count "$count_file")" == 0 ]] || fail "--update did not record the lower count"
-  [[ "$(run check)" == 0 ]] || fail "the lowered count was refused: $(cat "$work/answer")"
+  expect check 0 "the lowered count"
 
   echo "forwarders: self-test OK (the exceptions, a move, a rise, --files, a kept reason, a fall)."
 }
