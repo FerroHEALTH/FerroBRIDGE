@@ -14,6 +14,7 @@
 //! search never answers an empty Bundle for a failed call
 //! (no specification governs this: our own design).
 
+mod entry;
 pub(crate) mod form;
 pub(crate) mod identifier;
 mod include;
@@ -42,12 +43,11 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::read;
-use crate::facade::handlers::render;
+use crate::facade::handlers::search::entry::render_entry;
 use crate::facade::handlers::search::total::Accuracy;
 use crate::facade::handlers::search::total::count_all;
 use crate::facade::handlers::search::total::total_of;
 use crate::facade::handlers::write;
-use crate::facade::ingest::EntrySite;
 use crate::facade::ingest::Refused;
 use crate::facade::media;
 use crate::facade::outcome::Issue;
@@ -809,83 +809,6 @@ pub(crate) async fn every_row(
             }
             QueryPageError::Call(error) => write::refuse(&status::of_client_error(&error)),
         })
-}
-
-/// Maps one entry of a row back to the resources it answers, with the ids
-/// the identity map holds: the entry's own resource and every resource of
-/// the searched type its mapping creates ([`render::render_units`]), each
-/// kept when it carries an id every `_id` occurrence names.
-async fn render_entry(
-    facade: &Facade,
-    client: &CdrClient,
-    plan: &Plan<'_>,
-    read: &Row,
-    entry: &Entry,
-) -> Result<Vec<Match>, Refusal> {
-    let (id, _binding) = facade
-        .ingest(client.clone())
-        .bind_entry(site_of(plan, read, entry))
-        .await?;
-    let units = entry_units(facade, client, plan, (read, entry), &id, None).await?;
-    let mut matches = Vec::with_capacity(units.own.len());
-    for (unit, rendered) in units.own {
-        render::log_outcome(&rendered);
-        if plan.named.iter().all(|named| named.contains(unit.as_str())) {
-            let included = include::follow(plan.includes, &rendered.body, &units.others)?;
-            matches.push(Match {
-                id: unit,
-                resource: rendered.body,
-                included,
-            });
-        }
-    }
-    Ok(matches)
-}
-
-/// Returns where `entry` of the row `read` stands, served as the searched
-/// type of `plan`.
-fn site_of<'a>(plan: &'a Plan<'_>, read: &'a Row, entry: &'a Entry) -> EntrySite<'a> {
-    EntrySite {
-        program: &plan.program,
-        resource_type: plan.declared.resource_type(),
-        ehr_id: &read.ehr_id,
-        version: &read.version,
-        composition: &read.composition,
-        entry,
-    }
-}
-
-/// Maps `entry` of the row `read` under the logical id `id`, recording every
-/// resource the mapping creates, or nothing when the entry stands bound by
-/// `standing` and the run only counts.
-async fn entry_units(
-    facade: &Facade,
-    client: &CdrClient,
-    plan: &Plan<'_>,
-    (read, entry): (&Row, &Entry),
-    id: &FhirResourceId,
-    standing: Option<&CompositionBinding>,
-) -> Result<render::Units, Refusal> {
-    let Row {
-        ehr_id,
-        version,
-        composition,
-    } = read;
-    let source = render::composition_url(client.base_url(), ehr_id, version)?;
-    let subject = render::subject_of(facade, ehr_id).await?;
-    let origin = render::Origin::new(facade, id, version, &source, subject.as_ref());
-    let origin = match standing {
-        Some(binding) => origin.counting(binding),
-        None => origin,
-    };
-    Ok(render::render_units(
-        plan.program.program(),
-        plan.program.index(),
-        &entry.isolate(composition),
-        origin,
-        plan.session,
-    )
-    .await?)
 }
 
 /// Returns, for each `_id` occurrence of `criteria`, the logical ids it

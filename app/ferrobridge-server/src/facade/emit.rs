@@ -23,8 +23,8 @@ use crate::facade::engine;
 use crate::facade::handlers::complete;
 use crate::facade::handlers::read;
 use crate::facade::handlers::render;
-use crate::facade::ingest::EntrySite;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::binding::EntrySite;
 
 /// One resource a composition version maps to.
 #[derive(Debug, Clone)]

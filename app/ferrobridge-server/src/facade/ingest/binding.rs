@@ -36,7 +36,6 @@ use crate::terminology::Direction;
 use ferrohealth_server::run::chain;
 
 use super::Delivery;
-use super::EntrySite;
 use super::Ingest;
 use super::Mapped;
 use super::Placed;
@@ -525,6 +524,24 @@ fn only_entry(
             ),
         )
     })
+}
+
+/// One entry of a committed composition, served as `resource_type` under
+/// `program`: what the identity map keys a resource by.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EntrySite<'a> {
+    /// The program the entry is mapped by.
+    pub(crate) program: &'a Loaded,
+    /// The resource type the entry is served as.
+    pub(crate) resource_type: &'a str,
+    /// The EHR the composition lives in.
+    pub(crate) ehr_id: &'a EhrId,
+    /// The committed version of the composition.
+    pub(crate) version: &'a ObjectVersionId,
+    /// The composition.
+    pub(crate) composition: &'a CanonicalComposition,
+    /// The entry.
+    pub(crate) entry: &'a engine::entry::Entry,
 }
 
 /// The key, the derived id and the binding one committed entry is recorded
