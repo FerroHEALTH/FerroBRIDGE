@@ -1533,7 +1533,7 @@ checksum = "52df9dab3d6e4f86e5e89e514b3b777386ed097452d0c5e6c6770b5cf0e385a9"
 dependencies = [
  "async-trait",
  "ihe-atna",
- "jiff",
+ "jiff 0.2.46",
  "secrecy",
  "serde",
  "thiserror",
@@ -1710,7 +1710,7 @@ dependencies = [
  "chumsky",
  "ferrobridge-testkit",
  "fhir-types",
- "jiff",
+ "jiff 0.2.46",
  "logos",
  "quick-xml",
  "regex",
@@ -1787,7 +1787,7 @@ dependencies = [
  "ferrohealth-smart",
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
- "fhir-search",
+ "fhir-search 0.1.131",
  "fhir-types",
  "fhirconnect",
  "futures-core",
@@ -1797,7 +1797,7 @@ dependencies = [
  "ihe-iti",
  "insta",
  "ipnet",
- "jiff",
+ "jiff 0.2.46",
  "jsonschema",
  "jsonwebtoken",
  "lapin",
@@ -1876,7 +1876,7 @@ dependencies = [
  "ferrobridge-server",
  "ferrohealth-ui",
  "fhir-types",
- "jiff",
+ "jiff 0.2.46",
  "jsonwebtoken",
  "omop-cdm",
  "png",
@@ -1977,7 +1977,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
- "jiff",
+ "jiff 0.2.46",
  "opentelemetry",
  "pin-project-lite",
  "reqwest",
@@ -2013,7 +2013,7 @@ dependencies = [
  "ferrohealth-smart",
  "ferrohealth-ui",
  "http",
- "jiff",
+ "jiff 0.2.46",
  "secrecy",
  "serde",
  "serde_json",
@@ -2037,7 +2037,7 @@ dependencies = [
  "ferrohealth-secret",
  "ferrohealth-server",
  "http",
- "jiff",
+ "jiff 0.2.46",
  "reqwest",
  "rustls",
  "secrecy",
@@ -2106,7 +2106,7 @@ checksum = "389e3b793e7568b1a14809018a10631f72a1a042682458c948399fa2c9a55623"
 dependencies = [
  "ferrohealth-telemetry",
  "http",
- "jiff",
+ "jiff 0.2.46",
  "reqwest",
  "serde",
  "serde_json",
@@ -2149,8 +2149,19 @@ dependencies = [
 [[package]]
 name = "fhir-search"
 version = "0.1.131"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be5dab1500c0cd3a318de1277ce59697fb4428bd253130a08cc823fa25b71a36"
 dependencies = [
- "jiff",
+ "jiff 0.2.46",
+ "thiserror",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "fhir-search"
+version = "0.2.0"
+dependencies = [
+ "jiff 1.0.3",
  "proptest",
  "thiserror",
  "unicode-normalization",
@@ -3051,7 +3062,7 @@ dependencies = [
  "ferrohealth-secret",
  "fhir-types",
  "http",
- "jiff",
+ "jiff 0.2.46",
  "secrecy",
  "serde_json",
  "thiserror",
@@ -3067,11 +3078,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a18c2e59bd2eeb80aa4cc266edfecfcfa0471461b3223fff5af2052fe0a2eb21"
 dependencies = [
  "ferrohealth-smart",
- "fhir-search",
+ "fhir-search 0.1.131",
  "fhir-types",
  "http",
  "ihe-atna",
- "jiff",
+ "jiff 0.2.46",
  "reqwest",
  "secrecy",
  "serde_json",
@@ -3194,14 +3205,28 @@ version = "0.2.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
- "jiff-core",
- "jiff-static",
+ "jiff-core 0.1.8",
+ "jiff-static 0.2.46",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
  "windows-link",
+]
+
+[[package]]
+name = "jiff"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+dependencies = [
+ "jiff-core 1.0.2",
+ "jiff-static 1.0.3",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
 ]
 
 [[package]]
@@ -3214,15 +3239,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "jiff-core"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "jiff-static"
 version = "0.2.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c7b1af7547d47354bc438d797e3854601bde8f8d185780c5ba4ab27afa54f1ba"
 dependencies = [
- "jiff-core",
+ "jiff-core 0.1.8",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+dependencies = [
+ "jiff-core 1.0.2",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3884,7 +3930,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1989bb0218d1385327557f740ec265a868cdcf7d036d988865e5a3be2031f8ed"
 dependencies = [
  "indexmap 2.14.2",
- "jiff",
+ "jiff 0.2.46",
  "openehr-am",
  "openehr-base",
  "openehr-its",
@@ -5281,7 +5327,7 @@ dependencies = [
  "hex",
  "indexmap 1.9.3",
  "indexmap 2.14.2",
- "jiff",
+ "jiff 0.2.46",
  "schemars 0.9.0",
  "schemars 1.2.2",
  "serde_core",
