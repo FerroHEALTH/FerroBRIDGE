@@ -446,7 +446,7 @@ async fn an_id_token_not_signed_by_a_published_key_is_refused() -> Result<(), Bo
     let shared = jsonwebtoken::encode(
         &header,
         &serde_json::to_value(&claims)?,
-        &jsonwebtoken::EncodingKey::from_secret(b"synthetic-shared-secret"),
+        &jsonwebtoken::EncodingKey::from_secret(b"synthetic-shared-secret")?,
     )?;
     provider.reset().await?;
     provider
