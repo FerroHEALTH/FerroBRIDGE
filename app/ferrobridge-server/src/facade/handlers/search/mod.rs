@@ -47,6 +47,7 @@ use crate::facade::handlers::search::total::Accuracy;
 use crate::facade::handlers::search::total::count_all;
 use crate::facade::handlers::search::total::total_of;
 use crate::facade::handlers::write;
+use crate::facade::ingest::EntrySite;
 use crate::facade::ingest::Refused;
 use crate::facade::media;
 use crate::facade::outcome::Issue;
@@ -823,14 +824,7 @@ async fn render_entry(
 ) -> Result<Vec<Match>, Refusal> {
     let (id, _binding) = facade
         .ingest(client.clone())
-        .bind_entry(
-            &plan.program,
-            plan.declared.resource_type(),
-            &read.ehr_id,
-            &read.version,
-            &read.composition,
-            entry,
-        )
+        .bind_entry(site_of(plan, read, entry))
         .await?;
     let units = entry_units(facade, client, plan, (read, entry), &id, None).await?;
     let mut matches = Vec::with_capacity(units.own.len());
@@ -846,6 +840,19 @@ async fn render_entry(
         }
     }
     Ok(matches)
+}
+
+/// Returns where `entry` of the row `read` stands, served as the searched
+/// type of `plan`.
+fn site_of<'a>(plan: &'a Plan<'_>, read: &'a Row, entry: &'a Entry) -> EntrySite<'a> {
+    EntrySite {
+        program: &plan.program,
+        resource_type: plan.declared.resource_type(),
+        ehr_id: &read.ehr_id,
+        version: &read.version,
+        composition: &read.composition,
+        entry,
+    }
 }
 
 /// Maps `entry` of the row `read` under the logical id `id`, recording every

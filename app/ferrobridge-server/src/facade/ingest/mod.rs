@@ -54,6 +54,7 @@ use crate::facade::Settings;
 use crate::facade::commit;
 use crate::facade::commit::Committer;
 use crate::facade::engine::Composer;
+use crate::facade::engine::entry::Entry;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -428,6 +429,24 @@ impl Ingested {
             EntryOutcome::Committed(_) | EntryOutcome::Skipped(_) => None,
         })
     }
+}
+
+/// One entry of a committed composition, served as `resource_type` under
+/// `program`: what the identity map keys a resource by.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EntrySite<'a> {
+    /// The program the entry is mapped by.
+    pub(crate) program: &'a Loaded,
+    /// The resource type the entry is served as.
+    pub(crate) resource_type: &'a str,
+    /// The EHR the composition lives in.
+    pub(crate) ehr_id: &'a EhrId,
+    /// The committed version of the composition.
+    pub(crate) version: &'a ObjectVersionId,
+    /// The composition.
+    pub(crate) composition: &'a CanonicalComposition,
+    /// The entry.
+    pub(crate) entry: &'a Entry,
 }
 
 /// The ingest pipeline over one deployment's programs, store, CDR and

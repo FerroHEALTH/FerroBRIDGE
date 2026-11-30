@@ -23,6 +23,7 @@ use crate::facade::engine;
 use crate::facade::handlers::complete;
 use crate::facade::handlers::read;
 use crate::facade::handlers::render;
+use crate::facade::ingest::EntrySite;
 use crate::facade::ingest::Refused;
 
 /// One resource a composition version maps to.
@@ -95,7 +96,14 @@ pub(crate) async fn resources_of(
         for entry in entries {
             let (id, _binding) = facade
                 .ingest(client.clone())
-                .bind_entry(loaded, resource_type, ehr_id, version, &canonical, &entry)
+                .bind_entry(EntrySite {
+                    program: loaded,
+                    resource_type,
+                    ehr_id,
+                    version,
+                    composition: &canonical,
+                    entry: &entry,
+                })
                 .await?;
             let (own, created) = render::render_document(
                 program,

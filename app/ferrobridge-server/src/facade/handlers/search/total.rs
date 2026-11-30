@@ -24,6 +24,7 @@ use crate::facade::handlers::search::malformed_answer;
 use crate::facade::handlers::search::matched;
 use crate::facade::handlers::search::read_row;
 use crate::facade::handlers::search::rows_of;
+use crate::facade::handlers::search::site_of;
 use crate::facade::reply::Refusal;
 use crate::facade::search::aql;
 use crate::facade::search::aql::Conditions;
@@ -249,14 +250,7 @@ async fn count_units(
 ) -> Result<usize, Refusal> {
     let (id, binding) = facade
         .ingest(client.clone())
-        .entry_identity(
-            &plan.program,
-            plan.declared.resource_type(),
-            &read.ehr_id,
-            &read.version,
-            &read.composition,
-            entry,
-        )
+        .entry_identity(site_of(plan, read, entry))
         .await?;
     let units = entry_units(facade, client, plan, (read, entry), &id, Some(&binding)).await?;
     Ok(units
