@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 /// request, so they are served whenever `[mappings] directory` is set and its
 /// templates load, from `[mappings] templates` or, at boot, from the `[cdr]`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Operations {
     /// Whether the two operations are served.

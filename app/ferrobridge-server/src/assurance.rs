@@ -62,6 +62,7 @@ impl RouteClass {
 ///
 /// Off by default: a class with no minimum refuses no caller for its level.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Minimums {
     /// The minimum of the FHIR routes.

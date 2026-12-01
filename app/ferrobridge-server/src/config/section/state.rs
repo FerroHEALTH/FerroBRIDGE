@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 /// The state store.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct State {
     /// The PostgreSQL connection URL; it must name its `sslmode`.
@@ -78,6 +79,7 @@ impl Default for State {
 /// The sealing keys, the first sealing and every one opening what it
 /// sealed, and the lookup key identifier values are digested under.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct StateSeal {
     /// The keys, newest first.
@@ -90,6 +92,7 @@ pub struct StateSeal {
 
 /// One sealing key and the id a sealed row names it by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct SealKey {
     /// The id, 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`.

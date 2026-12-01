@@ -30,6 +30,10 @@ quick-xml = "0.42.0"
 csv = "1.4.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["raw_value"] }
+# The JSON Schema of the bridge's configuration tree, which the book's
+# configuration reference is generated from (#2316), the version the
+# FerroHEALTH family crates derive theirs with.
+schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
 # The maintained serde YAML: anchors, aliases, merge keys and source spans.
 serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize"] }
 # draft-07 JSON Schema validation for the FHIRconnect mapping schemas. Both

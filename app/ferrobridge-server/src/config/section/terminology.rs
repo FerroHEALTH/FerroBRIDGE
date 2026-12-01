@@ -12,6 +12,7 @@ use ferrohealth_smart::config::endpoint::EndpointSection;
 
 /// The FHIR terminology lane.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Terminology {
     /// The terminology server: its FHIR service base as `url`, the timeouts,
@@ -29,6 +30,7 @@ pub struct Terminology {
 /// The `[terminology.cache]` table: the answers of the terminology server
 /// kept across requests, each no longer than the server states.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct TerminologyCache {
     /// The most answers kept; the least recently used one makes room.
