@@ -274,3 +274,175 @@ impl Era {
 pub async fn era(writer: &mut CdmWriter, era: Era, scope: Scope) -> Result<u64, WriteError> {
     rebuild(writer, era.table(), era.script(), None, scope).await
 }
+
+/// The rows one scoped derivation wrote, by derived table.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Derived {
+    /// `OBSERVATION_PERIOD` rows of the persons.
+    pub observation_period: u64,
+    /// `CONDITION_ERA` rows of the persons.
+    pub condition_era: u64,
+    /// `DRUG_ERA` rows of the persons.
+    pub drug_era: u64,
+}
+
+/// The tables a scoped derivation writes, in the order it writes them.
+const DERIVED: [&str; 3] = ["observation_period", "condition_era", "drug_era"];
+
+/// Rebuilds `OBSERVATION_PERIOD`, `CONDITION_ERA` and `DRUG_ERA` for
+/// `persons` alone, and returns the rows written for them.
+///
+/// The three statements a full rebuild runs, unchanged, run in one
+/// transaction over a schema of its own, named for the transaction and
+/// dropped before it commits: each CDM and vocabulary table appears there as
+/// a view, a table with a `person_id` filtered to `persons`, and the three
+/// derived tables as empty copies the statements fill. The rows of `persons`
+/// are then replaced in the CDM schema under ids past the table's highest, so
+/// the derived rows of every other person stay as they are. A refusal rolls
+/// the whole transaction back, schema included. An empty `persons` derives
+/// nothing. No specification governs the scoping: our own design.
+///
+/// # Errors
+///
+/// Returns [`WriteError::Database`] naming the step PostgreSQL refused, and
+/// [`WriteError::PassSchema`] when the schema name it builds is refused.
+pub async fn persons(
+    writer: &mut CdmWriter,
+    period_type_concept_id: i32,
+    persons: &[i32],
+) -> Result<Derived, WriteError> {
+    if persons.is_empty() {
+        return Ok(Derived::default());
+    }
+    let (client, cdm) = writer.parts();
+    let cdm = cdm.clone();
+    let transaction = client
+        .transaction()
+        .await
+        .map_err(|source| WriteError::Database {
+            step: Step::Begin,
+            source,
+        })?;
+    let refused = |table: &'static str| {
+        move |source| WriteError::Database {
+            step: Step::Derive(table),
+            source,
+        }
+    };
+    // NOTE: no specification governs this: our own design; the transaction id names the
+    // schema, so two passes running at once never share one.
+    let xid: i64 = transaction
+        .query_one("SELECT txid_current()", &[])
+        .await
+        .and_then(|row| row.try_get(0))
+        .map_err(refused("observation_period"))?;
+    let name = format!("ferrobridge_pass_{xid}");
+    let pass =
+        SchemaName::new(name.clone()).map_err(|source| WriteError::PassSchema { name, source })?;
+    transaction
+        .batch_execute(&scoped_schema(&cdm, &pass, persons))
+        .await
+        .map_err(refused("observation_period"))?;
+    transaction
+        .execute(
+            &ddl::in_schema(&observation_period_sql(), &pass),
+            &[&period_type_concept_id],
+        )
+        .await
+        .map_err(refused("observation_period"))?;
+    transaction
+        .batch_execute(&ddl::in_schema(CONDITION_ERA_SQL, &pass))
+        .await
+        .map_err(refused("condition_era"))?;
+    transaction
+        .batch_execute(&ddl::in_schema(DRUG_ERA_SQL, &pass))
+        .await
+        .map_err(refused("drug_era"))?;
+    let mut written = [0_u64; 3];
+    for (slot, table) in written.iter_mut().zip(DERIVED) {
+        transaction
+            .execute(
+                &format!("DELETE FROM {cdm}.{table} WHERE person_id = ANY($1)"),
+                &[&persons],
+            )
+            .await
+            .map_err(refused(table))?;
+        let rows = transaction
+            .execute(&replace_sql(&cdm, &pass, table), &[])
+            .await
+            .map_err(refused(table))?;
+        *slot = rows;
+    }
+    transaction
+        .batch_execute(&format!("DROP SCHEMA {pass} CASCADE"))
+        .await
+        .map_err(refused("drug_era"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|source| WriteError::Database {
+            step: Step::Commit,
+            source,
+        })?;
+    let [observation_period, condition_era, drug_era] = written;
+    Ok(Derived {
+        observation_period,
+        condition_era,
+        drug_era,
+    })
+}
+
+/// Returns the statements that build the schema `pass` over `cdm` for
+/// `persons`: a view of every CDM and vocabulary table, filtered to
+/// `persons` where the table has a `person_id`, and an empty copy of each
+/// derived table.
+fn scoped_schema(cdm: &SchemaName, pass: &SchemaName, persons: &[i32]) -> String {
+    let list = persons
+        .iter()
+        .map(i32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut statements = vec![format!("CREATE SCHEMA {pass}")];
+    for table in &crate::generated::TABLES {
+        if table.cdm_schema == crate::meta::CdmSchema::Results {
+            continue;
+        }
+        let name = table.name;
+        if DERIVED.contains(&name) {
+            statements.push(format!(
+                "CREATE TABLE {pass}.{name} (LIKE {cdm}.{name} INCLUDING DEFAULTS)"
+            ));
+        } else if table.column("person_id").is_some() {
+            statements.push(format!(
+                "CREATE VIEW {pass}.{name} AS SELECT * FROM {cdm}.{name}
+                 WHERE person_id = ANY(ARRAY[{list}]::integer[])"
+            ));
+        } else {
+            statements.push(format!(
+                "CREATE VIEW {pass}.{name} AS SELECT * FROM {cdm}.{name}"
+            ));
+        }
+    }
+    statements.join(";\n")
+}
+
+/// Returns the statement that copies the rows `pass` derived for `table`
+/// into `cdm`, each under an id past the highest the table holds.
+fn replace_sql(cdm: &SchemaName, pass: &SchemaName, table: &'static str) -> String {
+    let key = format!("{table}_id");
+    let columns: Vec<&str> = crate::meta::table(table)
+        .map(|meta| meta.columns.iter().map(|column| column.name).collect())
+        .unwrap_or_default();
+    let rest: Vec<&str> = columns
+        .iter()
+        .copied()
+        .filter(|column| *column != key)
+        .collect();
+    format!(
+        "INSERT INTO {cdm}.{table} ({key}, {rest})
+         SELECT (SELECT COALESCE(max({key}), 0) FROM {cdm}.{table})
+                    + row_number() OVER (ORDER BY {key}), {rest}
+         FROM {pass}.{table}",
+        rest = rest.join(", ")
+    )
+}

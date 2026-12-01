@@ -180,4 +180,13 @@ pub enum WriteError {
         /// The value found.
         value: String,
     },
+    /// The name of the schema one scoped derivation reads through was refused.
+    #[error("the scoped derivation's schema name `{name}` is refused")]
+    PassSchema {
+        /// The name.
+        name: String,
+        /// Why.
+        #[source]
+        source: crate::ddl::SchemaNameError,
+    },
 }

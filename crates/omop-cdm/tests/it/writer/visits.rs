@@ -13,6 +13,7 @@ use omop_cdm::graph::{
 use omop_cdm::value::CdmDate;
 use omop_cdm::writer::{
     input::PersonPolicy, input::RunId, input::VisitConcepts, removal::VisitRetirement,
+    removal::VisitScope,
 };
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use std::error::Error;
@@ -63,7 +64,7 @@ async fn an_unanswered_visit_no_row_names_is_removed_and_a_named_one_kept()
 
     let retired = database
         .writer
-        .retire_visits(std::slice::from_ref(answered.key()))
+        .retire_visits(std::slice::from_ref(answered.key()), VisitScope::All)
         .await?;
     assert_eq!(
         VisitRetirement {
@@ -100,7 +101,7 @@ async fn an_unanswered_visit_no_row_names_is_removed_and_a_named_one_kept()
         },
         database
             .writer
-            .retire_visits(std::slice::from_ref(answered.key()))
+            .retire_visits(std::slice::from_ref(answered.key()), VisitScope::All)
             .await?,
         "a second retirement removes nothing more and still keeps the named visit"
     );
@@ -129,12 +130,48 @@ async fn a_visit_gives_its_person_the_placeholder_row_and_takes_it_when_retired(
         "the visit names a PERSON row"
     );
 
-    database.writer.retire_visits(&[]).await?;
+    database.writer.retire_visits(&[], VisitScope::All).await?;
     assert_eq!(0, count(&client, "cdm.visit_occurrence").await?);
     assert_eq!(
         0,
         count(&client, "cdm.person").await?,
         "no row of the person remains"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_retirement_scoped_to_ehrs_leaves_the_visits_of_every_other_ehr()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = database(PersonPolicy::CreateOnFirstSight).await?;
+    let other = "5f1d7c2a-0c8b-4b0e-9d1e-6a4e2f8b9c31";
+    let elsewhere = Visit::new(
+        VisitKey::new(HierObjectId::new(other)?, VisitSource::new("ward-z")?),
+        (CdmDate::new("2026-06-14")?, None),
+        (CdmDate::new("2026-06-16")?, None),
+    )?;
+    database
+        .writer
+        .write_visits(&[visit("ward-a")?, elsewhere], CONCEPTS)
+        .await?;
+    let retired = database
+        .writer
+        .retire_visits(&[], VisitScope::Ehrs(&[EHR]))
+        .await?;
+    assert_eq!(
+        1, retired.removed,
+        "the unanswered visit of the scoped EHR goes"
+    );
+    let client = reader(&database.postgres).await?;
+    let sources: Vec<String> = client
+        .query("SELECT visit_source_value FROM cdm.visit_occurrence", &[])
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(vec!["ward-z"], sources, "the other EHR's visit stays");
     Ok(())
 }

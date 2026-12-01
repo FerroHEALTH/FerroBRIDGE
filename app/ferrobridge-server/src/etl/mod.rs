@@ -43,6 +43,7 @@ use ferrobridge_operator_api::etl::SweepMode;
 use futures_util::StreamExt;
 use omop_cdm::derived;
 use omop_cdm::graph::{RecordGraph, key::Source, key::VisitKey, report::Refusal};
+use omop_cdm::writer::removal::VisitScope;
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -128,6 +129,9 @@ pub enum RunError {
     /// The CDR refused or failed a page of the visit query.
     #[error("the CDR did not answer the visit query")]
     Visits(#[source] Box<KeysetError>),
+    /// The visit query could not be narrowed to the EHRs a pass touched.
+    #[error("the visit query could not be narrowed to the EHRs a pass touched")]
+    Narrowed(#[source] Box<crate::aql::AqlError>),
     /// The CDR did not answer a template fetch.
     #[error("the CDR did not serve a template the compositions name")]
     Template(#[source] Box<crate::mappings::Error>),
@@ -265,9 +269,14 @@ async fn template_of(
 async fn rows(
     cdr: &CdrClient,
     query: &CheckedQuery,
+    parameters: BTreeMap<String, serde_json::Value>,
     page: PageSize,
 ) -> Result<Vec<Vec<serde_json::Value>>, Box<KeysetError>> {
-    let stream = cdr.query_aql_keyset_rows(request(query, None), query.keyset(), page);
+    let mut first = request(query, None);
+    if !parameters.is_empty() {
+        first.query_parameters = Some(parameters);
+    }
+    let stream = cdr.query_aql_keyset_rows(first, query.keyset(), page);
     let mut stream = std::pin::pin!(stream);
     let mut rows = Vec::new();
     while let Some(row) = stream.next().await {
@@ -319,7 +328,7 @@ pub async fn run<M: Mapper>(
         _ => {}
     }
     let mut report = RunReport::new(run_id.as_str());
-    let visited = read_visits(settings, cdr, writer, &mut report).await?;
+    let visited = read_visits(settings, cdr, writer, &mut report, VisitScope::All).await?;
     let windows = visited.as_ref().map(|visited| &visited.windows);
 
     let context = MappingContext {
@@ -403,22 +412,50 @@ pub(crate) struct Visited {
     pub(crate) answered: Option<Vec<VisitKey>>,
 }
 
-/// Reads the visit query, when configured, and writes the visits it derives.
+/// Reads the visit query for `scope`, when configured, and writes the visits
+/// it derives.
+///
+/// Under [`VisitScope::Ehrs`] the query is narrowed to those EHRs
+/// ([`CheckedQuery::narrowed`]); an empty list reads nothing and answers no
+/// visit.
 pub(crate) async fn read_visits(
     settings: &EtlSettings,
     cdr: &CdrClient,
     writer: &mut CdmWriter,
     report: &mut RunReport,
+    scope: VisitScope<'_>,
 ) -> Result<Option<Visited>, RunError> {
     let Some(visits) = settings.visits.as_ref() else {
         return Ok(None);
     };
+    let narrowed = match scope {
+        VisitScope::All => None,
+        VisitScope::Ehrs(ehrs) => {
+            match visits
+                .query
+                .narrowed(ehrs)
+                .map_err(|error| RunError::Narrowed(Box::new(error)))?
+            {
+                Some(narrowed) => Some(narrowed),
+                None => {
+                    return Ok(Some(Visited {
+                        windows: Windows::default(),
+                        answered: Some(Vec::new()),
+                    }));
+                }
+            }
+        }
+    };
+    let (query, parameters) = match narrowed.as_ref() {
+        Some(narrowed) => (&narrowed.query, narrowed.parameters.clone()),
+        None => (&visits.query, BTreeMap::new()),
+    };
     // NOTE: no specification governs this: our own design; the visit query is never
-    // bound to `--since`, so its answer holds every visit the deployment derives.
-    let rows = rows(cdr, &visits.query, settings.page_size)
+    // bound to `--since`, so its answer holds every visit of its scope.
+    let rows = rows(cdr, query, parameters, settings.page_size)
         .await
         .map_err(RunError::Visits)?;
-    let grouped = visits::group(&visits.query, &rows);
+    let grouped = visits::group(query, &rows);
     for refusal in &grouped.refusals {
         report.refusal(None, refusal);
     }
@@ -450,7 +487,7 @@ pub(crate) async fn derive(
 ) -> Result<(), RunError> {
     if let Some(answered) = answered {
         let retired = writer
-            .retire_visits(answered)
+            .retire_visits(answered, VisitScope::All)
             .await
             .map_err(RunError::Database)?;
         report.derived.visit_occurrence_removed = retired.removed;

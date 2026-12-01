@@ -130,7 +130,7 @@ async fn a_batch_run_after_the_incremental_load_leaves_the_cdm_as_it_was()
     load.settle().await?;
     assert_eq!("4", measurements(&postgres).await?, "the deletion retracts");
     assert_eq!(0, crate::etl::orphans(&postgres).await?);
-    let retracted = crate::etl::dump(&postgres).await?;
+    let retracted = crate::etl::dump_without_derived_ids(&postgres).await?;
     let after = etl_run(&config).await?;
     assert_eq!(
         2, after.compositions.committed,
@@ -143,8 +143,109 @@ async fn a_batch_run_after_the_incremental_load_leaves_the_cdm_as_it_was()
     );
     assert_eq!(
         retracted,
+        crate::etl::dump_without_derived_ids(&postgres).await?,
+        "a batch run after the retraction writes the same rows, derived ids aside"
+    );
+    Ok(())
+}
+
+/// Returns the derived and visit rows of the person of `ehr`, ids included,
+/// each table's rows in id order.
+async fn person_rows(
+    postgres: &containers::Postgres,
+    ehr: &EhrId,
+) -> Result<Vec<Vec<String>>, Box<dyn Error>> {
+    let person = format!(
+        "(SELECT person_id FROM ferrobridge.person_map WHERE ehr_id = '{}')",
+        ehr.as_str()
+    );
+    let mut all = Vec::new();
+    for table in [
+        "observation_period",
+        "condition_era",
+        "drug_era",
+        "visit_occurrence",
+    ] {
+        all.extend(
+            rows(
+                postgres,
+                &format!("SELECT * FROM cdm.{table} WHERE person_id = {person} ORDER BY 1"),
+            )
+            .await?,
+        );
+    }
+    Ok(all)
+}
+
+#[tokio::test]
+async fn a_one_composition_pass_derives_again_only_for_its_person() -> Result<(), Box<dyn Error>> {
+    // No specification governs this: our own design; a pass derives the derived
+    // tables and reads the visits again only for the persons and EHRs it touched.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let postgres = containers::postgres().await?;
+    build_cdm(&postgres).await?;
+    upload_template(&cdr).await?;
+    let client = CdrClient::new(&CdrConfig::new(format!("{}/", cdr.base_url()).parse()?))?;
+    let ehrs = [create_ehr(&client).await?, create_ehr(&client).await?];
+    let index = WebTemplateIndex::build(&TemplateSource::opt14(LABORATORY_REPORT_OPT)?)?;
+    let [first, second, third] = LABORATORIES;
+    let (ehr_a, ehr_b) = (ehrs.first().ok_or("an EHR")?, ehrs.get(1).ok_or("an EHR")?);
+    let lab_1 = create(&client, ehr_a, &canonical(&index, &first)?).await?;
+    let lab_3 = create(&client, ehr_b, &canonical(&index, &third)?).await?;
+    let scratch = tempfile::tempdir()?;
+    let mappings = tempfile::tempdir()?;
+    copy_mappings(mappings.path())?;
+    let config = configuration(scratch.path(), &cdr, &postgres, mappings.path())?;
+    let settings = ferrobridge_server::config::Config::from_loaded(
+        ferrobridge_server::config::Config::load(Some(&config), &[])?,
+    )
+    .resolve(Process::Server)?;
+    let load = Incremental::start(&settings, None, client.clone()).await?;
+    load.process(&event(1, ehr_a, &lab_1, "249")?).await?;
+    load.process(&event(2, ehr_b, &lab_3, "249")?).await?;
+    load.settle().await?;
+    let untouched = person_rows(&postgres, ehr_b).await?;
+    let before = person_rows(&postgres, ehr_a).await?;
+    assert!(
+        !untouched.is_empty() && !before.is_empty(),
+        "both persons derived"
+    );
+
+    let lab_2 = create(&client, ehr_a, &canonical(&index, &second)?).await?;
+    load.process(&event(3, ehr_a, &lab_2, "249")?).await?;
+    load.settle().await?;
+    assert_eq!(
+        untouched,
+        person_rows(&postgres, ehr_b).await?,
+        "the untouched person's derived and visit rows stay byte for byte"
+    );
+    let period = rows(
+        &postgres,
+        &format!(
+            "SELECT observation_period_end_date::text FROM cdm.observation_period
+             WHERE person_id = (SELECT person_id FROM ferrobridge.person_map WHERE ehr_id = '{}')",
+            ehr_a.as_str()
+        ),
+    )
+    .await?;
+    assert_eq!(
+        vec![vec![String::from("2026-09-21")]],
+        period,
+        "the touched person's period reaches its new composition"
+    );
+    assert_ne!(before, person_rows(&postgres, ehr_a).await?);
+
+    let quiet = crate::etl::dump(&postgres).await?;
+    let nobody = create_ehr(&client).await?;
+    load.process(&event(4, &nobody, &lab_2, "249")?).await?;
+    load.settle().await?;
+    assert_eq!(
+        quiet,
         crate::etl::dump(&postgres).await?,
-        "a batch run after the retraction writes the same rows"
+        "a pass that touches no person derives nothing"
     );
     Ok(())
 }

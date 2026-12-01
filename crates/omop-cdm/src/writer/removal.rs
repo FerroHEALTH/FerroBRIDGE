@@ -234,12 +234,23 @@ pub struct VisitRetirement {
 /// The column every row names its visit by.
 const VISIT_OCCURRENCE_ID: &str = "visit_occurrence_id";
 
+/// Which visits of the side table a retirement weighs against the answer.
+#[derive(Debug, Clone, Copy)]
+pub enum VisitScope<'a> {
+    /// Every visit: the answer is the visit query's whole answer.
+    All,
+    /// The visits of these EHRs: the answer is the visit query's answer for
+    /// them alone.
+    Ehrs(&'a [&'a str]),
+}
+
 impl CdmWriter {
-    /// Removes every visit the side table holds that `answered` does not
-    /// name and no CDM row names any more, and returns what it did.
+    /// Removes every visit in `scope` that `answered` does not name and no
+    /// CDM row names any more, and returns what it did.
     ///
-    /// `answered` is the whole answer of the visit query, so a visit missing
-    /// from it is one the query no longer derives. A visit some row still
+    /// `answered` is the visit query's whole answer for `scope`, so a visit
+    /// of `scope` missing from it is one the query no longer derives; a visit
+    /// outside `scope` is never touched. A visit some row still
     /// names through `visit_occurrence_id` stays, counted as referenced. The
     /// person of a removed visit loses its `PERSON` row when no other row of
     /// the person remains. One transaction.
@@ -251,6 +262,7 @@ impl CdmWriter {
     pub async fn retire_visits(
         &mut self,
         answered: &[VisitKey],
+        scope: VisitScope<'_>,
     ) -> Result<VisitRetirement, WriteError> {
         let Self {
             client,
@@ -261,9 +273,15 @@ impl CdmWriter {
         let ehrs: Vec<&str> = answered.iter().map(|key| key.ehr_id().value()).collect();
         let sources: Vec<&str> = answered.iter().map(|key| key.source().as_str()).collect();
         let transaction = client.transaction().await.map_err(database(Step::Begin))?;
+        let within: Vec<&str> = match scope {
+            VisitScope::All => Vec::new(),
+            VisitScope::Ehrs(ehrs) => ehrs.to_vec(),
+        };
+        let all = matches!(scope, VisitScope::All);
         let unanswered =
             "NOT EXISTS (SELECT 1 FROM UNNEST($1::text[], $2::text[]) AS a (ehr_id, visit_source)
-                WHERE a.ehr_id = v.ehr_id AND a.visit_source = v.visit_source)";
+                WHERE a.ehr_id = v.ehr_id AND a.visit_source = v.visit_source)
+             AND ($3 OR v.ehr_id = ANY($4::text[]))";
         let mut referenced = Vec::new();
         for table in &crate::generated::TABLES {
             if table.cdm_schema == CdmSchema::Cdm
@@ -283,7 +301,7 @@ impl CdmWriter {
                 &format!(
                     "SELECT count(*) FROM {bridge}.visit AS v WHERE {unanswered} AND ({referenced})"
                 ),
-                &[&ehrs, &sources],
+                &[&ehrs, &sources, &all, &within],
             )
             .await
             .map_err(database(Step::Read))?;
@@ -294,7 +312,7 @@ impl CdmWriter {
                     "DELETE FROM {bridge}.visit AS v WHERE {unanswered} AND NOT ({referenced})
                      RETURNING v.visit_occurrence_id"
                 ),
-                &[&ehrs, &sources],
+                &[&ehrs, &sources, &all, &within],
             )
             .await
             .map_err(database(Step::Record))?;

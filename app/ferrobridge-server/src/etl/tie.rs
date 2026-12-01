@@ -178,6 +178,16 @@ fn bound(date: &str, datetime: Option<&str>) -> Option<Wall> {
 }
 
 impl Windows {
+    /// Replaces the windows of each of `ehr_ids` with those `read` holds for
+    /// it, read again by a narrowed visit query; every other EHR keeps its
+    /// windows.
+    pub fn replace(&mut self, ehr_ids: &[&str], read: Self) {
+        for ehr_id in ehr_ids {
+            self.by_ehr.remove(*ehr_id);
+        }
+        self.by_ehr.extend(read.by_ehr);
+    }
+
     /// Indexes `visits` by EHR.
     #[must_use]
     pub fn new(visits: &[Visit]) -> Self {
