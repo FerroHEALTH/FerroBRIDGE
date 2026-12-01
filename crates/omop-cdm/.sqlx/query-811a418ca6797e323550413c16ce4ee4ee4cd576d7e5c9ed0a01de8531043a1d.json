@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT concept_id, concept_name, domain_id, vocabulary_id, concept_class_id,\n                      standard_concept, concept_code,\n                      to_char(valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      invalid_reason\n               FROM concept\n               WHERE vocabulary_id = $1 AND concept_code = $2\n                 AND invalid_reason IS NULL\n                 AND valid_start_date <= $3::text::date AND $3::text::date <= valid_end_date\n               ORDER BY concept_id",
+  "query": "SELECT concept_id, concept_name, domain_id, vocabulary_id, concept_class_id,\n                      standard_concept, concept_code,\n                      to_char(valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      invalid_reason\n               FROM concept\n               WHERE vocabulary_id = $1 AND concept_code = $2\n                 AND invalid_reason IS NULL\n               ORDER BY concept_id",
   "describe": {
     "columns": [
       {
@@ -107,7 +107,6 @@
     "parameters": {
       "Left": [
         "Text",
-        "Text",
         "Text"
       ]
     },
@@ -124,5 +123,5 @@
       true
     ]
   },
-  "hash": "891ee269ee7f9c58422f1aef62ca756fb29fba9556b82aab8260a04342be2fc9"
+  "hash": "811a418ca6797e323550413c16ce4ee4ee4cd576d7e5c9ed0a01de8531043a1d"
 }

@@ -1,10 +1,33 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,\n                      c.concept_class_id, c.standard_concept, c.concept_code,\n                      to_char(c.valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(c.valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      c.invalid_reason\n               FROM concept_relationship AS r\n               JOIN concept AS c ON c.concept_id = r.concept_id_2\n               WHERE r.concept_id_1 = $1 AND r.relationship_id = 'Maps to'\n                 AND r.invalid_reason IS NULL\n                 AND r.valid_start_date <= $2::text::date AND $2::text::date <= r.valid_end_date\n                 AND c.standard_concept = 'S'\n                 AND c.invalid_reason IS NULL\n                 AND c.valid_start_date <= $2::text::date AND $2::text::date <= c.valid_end_date\n               ORDER BY c.concept_id",
+  "query": "SELECT r.concept_id_1 AS \"from_concept_id!\",\n                      to_char(r.valid_start_date, 'YYYY-MM-DD') AS \"relationship_start!\",\n                      to_char(r.valid_end_date, 'YYYY-MM-DD') AS \"relationship_end!\",\n                      c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,\n                      c.concept_class_id, c.standard_concept, c.concept_code,\n                      to_char(c.valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(c.valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      c.invalid_reason\n               FROM concept_relationship AS r\n               JOIN concept AS c ON c.concept_id = r.concept_id_2\n               WHERE r.concept_id_1 = ANY($1) AND r.relationship_id = 'Maps to'\n                 AND r.invalid_reason IS NULL\n                 AND c.standard_concept = 'S'\n                 AND c.invalid_reason IS NULL\n               ORDER BY r.concept_id_1, c.concept_id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "from_concept_id!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "concept_relationship",
+            "name": "concept_id_1"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "relationship_start!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "relationship_end!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
         "name": "concept_id",
         "type_info": "Int4",
         "origin": {
@@ -15,7 +38,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 4,
         "name": "concept_name",
         "type_info": "Varchar",
         "origin": {
@@ -26,7 +49,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 5,
         "name": "domain_id",
         "type_info": "Varchar",
         "origin": {
@@ -37,7 +60,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 6,
         "name": "vocabulary_id",
         "type_info": "Varchar",
         "origin": {
@@ -48,7 +71,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 7,
         "name": "concept_class_id",
         "type_info": "Varchar",
         "origin": {
@@ -59,7 +82,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "standard_concept",
         "type_info": "Varchar",
         "origin": {
@@ -70,7 +93,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 9,
         "name": "concept_code",
         "type_info": "Varchar",
         "origin": {
@@ -81,19 +104,19 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 10,
         "name": "valid_start_date!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 11,
         "name": "valid_end_date!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 12,
         "name": "invalid_reason",
         "type_info": "Varchar",
         "origin": {
@@ -106,11 +129,13 @@
     ],
     "parameters": {
       "Left": [
-        "Int4",
-        "Text"
+        "Int4Array"
       ]
     },
     "nullable": [
+      false,
+      null,
+      null,
       false,
       false,
       false,
@@ -123,5 +148,5 @@
       true
     ]
   },
-  "hash": "dc92096eb59baa67caae91fb418e93d8ca9b504c3daf49daf77ea6eb40904b6a"
+  "hash": "d52d29771ccc5bf563448e954af6e0337763f82932be5ae7bb57629017a28cd2"
 }

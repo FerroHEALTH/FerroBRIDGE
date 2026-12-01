@@ -458,6 +458,93 @@ async fn an_unreachable_database_is_a_typed_error() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+/// A repeated key is answered from the rows its first lookup read: a
+/// hundred lookups of a mapped, a standard and an unknown key send the
+/// queries of one lookup each (two, one and one).
+#[tokio::test]
+async fn a_repeated_key_sends_no_further_query() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let loaded = loaded().await?;
+    let date = CdmDate::new(RECORD_DATE)?;
+    let keys = [
+        key("FB-SOURCE", "SRC-FAN")?,
+        key("FB-STANDARD", "STD-MEAS")?,
+        key("FB-SOURCE", "NO-SUCH-CODE")?,
+    ];
+    let mut first = Vec::new();
+    for key in &keys {
+        first.push(loaded.resolver.resolve(key, &date).await?);
+    }
+    let clone = loaded.resolver.clone();
+    for _ in 0..99 {
+        for (key, expected) in keys.iter().zip(&first) {
+            assert_eq!(
+                expected,
+                &clone.resolve(key, &date).await?,
+                "a remembered key resolved differently"
+            );
+        }
+    }
+    assert_eq!(
+        4,
+        loaded.resolver.resolve_queries(),
+        "a remembered key went back to the database"
+    );
+    Ok(())
+}
+
+/// The rows a key's first lookup read answer every later record date, with
+/// the validity of each row checked on that date.
+#[tokio::test]
+async fn a_remembered_key_honours_every_record_date() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let loaded = loaded().await?;
+    let later = key("FB-SOURCE", "SRC-LATER")?;
+    let before = loaded
+        .resolver
+        .resolve(&later, &CdmDate::new(RECORD_DATE)?)
+        .await?;
+    let after = loaded
+        .resolver
+        .resolve(&later, &CdmDate::new("2031-01-01")?)
+        .await?;
+    assert_eq!(
+        (Some(2005), vec![]),
+        shape(&before),
+        "a relationship valid from 2030 was followed"
+    );
+    assert_eq!(
+        (Some(2005), vec![1009]),
+        shape(&after),
+        "a relationship inside its validity was not followed"
+    );
+    let past = key("FB-STANDARD", "STD-FUTURE")?;
+    let inside = loaded
+        .resolver
+        .resolve(&past, &CdmDate::new("2031-01-01")?)
+        .await?;
+    let outside = loaded
+        .resolver
+        .resolve(&past, &CdmDate::new(RECORD_DATE)?)
+        .await?;
+    assert_eq!(
+        (Some(1008), vec![1008]),
+        shape(&inside),
+        "inside its validity"
+    );
+    assert_eq!((None, vec![]), shape(&outside), "before its validity");
+    assert_eq!(
+        3,
+        loaded.resolver.resolve_queries(),
+        "a second record date went back to the database"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_key_longer_than_its_column_is_refused() {
     assert!(
