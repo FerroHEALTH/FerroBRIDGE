@@ -28,7 +28,7 @@ use crate::identity::record::CompositionBinding;
 /// The latest version of every composition of one template in one EHR.
 // NOTE: AQL 1.1.0 §6 `versionPredicate`: under `VERSION [LATEST_VERSION]` no superseded or deleted
 // version is read.
-const BY_EHR: &str = "SELECT e/ehr_id/value, v/uid/value, v/contribution/id/value, \
+const BY_EHR: &str = "SELECT e/ehr_id/value, v/uid/value AS version_uid, v/contribution/id/value, \
 v/commit_audit/time_committed/value, v/commit_audit/system_id, c \
 FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE e/ehr_id/value = $ehr_id AND c/archetype_details/template_id/value = $template_id \
@@ -36,7 +36,7 @@ ORDER BY v/uid/value";
 
 /// The latest version of every composition of one template one CONTRIBUTION
 /// committed, in whichever EHR.
-const BY_CONTRIBUTION: &str = "SELECT e/ehr_id/value, v/uid/value, v/contribution/id/value, \
+const BY_CONTRIBUTION: &str = "SELECT e/ehr_id/value, v/uid/value AS version_uid, v/contribution/id/value, \
 v/commit_audit/time_committed/value, v/commit_audit/system_id, c \
 FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE v/contribution/id/value = $contribution AND c/archetype_details/template_id/value = $template_id \
@@ -111,7 +111,7 @@ pub(super) async fn listed(
         };
         let request = AdhocQueryExecute {
             q: query.to_owned(),
-            offset: Some(0),
+            offset: None,
             fetch: None,
             query_parameters: Some(BTreeMap::from([
                 (
@@ -126,7 +126,10 @@ pub(super) async fn listed(
             additional_properties: BTreeMap::new(),
         };
         let page = PageSize::new(PAGE).map_err(|error| super::internal(error.to_string()))?;
-        let rows = crate::facade::handlers::search::every_row(client, request, page).await?;
+        let keyset = crate::aql::keyset_of("MHD listing query", query)
+            .map_err(|error| super::internal(error.to_string()))?;
+        let rows =
+            crate::facade::handlers::search::every_row(client, request, &keyset, page).await?;
         for (position, row) in rows.iter().enumerate() {
             listed.push(read_row(facade, client, &program, row, position).await?);
         }
@@ -191,4 +194,22 @@ fn malformed(position: usize, column: &str) -> Refusal {
             "the CDR answered row {position} of the document listing with no readable {column}"
         ),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BY_CONTRIBUTION, BY_EHR};
+
+    #[test]
+    fn both_listing_queries_page_past_the_last_version_uid() {
+        for query in [BY_EHR, BY_CONTRIBUTION] {
+            let keyset = crate::aql::keyset_of("MHD listing query", query).expect(query);
+            let keys: Vec<(&str, usize)> = keyset
+                .keys
+                .iter()
+                .map(|key| (key.alias.as_str(), key.column))
+                .collect();
+            assert_eq!(vec![("version_uid", 1)], keys, "{query}");
+        }
+    }
 }

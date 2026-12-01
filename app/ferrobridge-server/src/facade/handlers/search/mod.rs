@@ -36,6 +36,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
+use crate::cdr::query::KeysetError;
 use crate::cdr::query::QueryPageError;
 use crate::facade::Facade;
 use crate::facade::context::Context;
@@ -794,20 +795,30 @@ async fn rows_of(
         })
 }
 
-/// Runs `request` and returns every row of every page of `page` rows, or
-/// the refusal the status table gives its failure.
+/// Runs `request` and returns every row of every page of `page` rows, each
+/// page after the first read past the last row by `keyset`, or the refusal
+/// the status table gives its failure.
+///
+/// A row with no value in an `ORDER BY` key is an answer the bridge cannot
+/// page past, so it answers the `502` of a malformed answer.
 pub(crate) async fn every_row(
     client: &CdrClient,
     request: openehr_its::rest::generated::query::AdhocQueryExecute,
+    keyset: &crate::cdr::query::Keyset,
     page: crate::cdr::query::PageSize,
 ) -> Result<Vec<ResultSetRow>, Refusal> {
-    futures_util::TryStreamExt::try_collect(client.query_aql_rows(request, page))
+    futures_util::TryStreamExt::try_collect(client.query_aql_keyset_rows(request, keyset, page))
         .await
         .map_err(|error| match error {
-            QueryPageError::Refused(upstream) => {
+            KeysetError::Page(QueryPageError::Refused(upstream)) => {
                 write::refuse(&status::of_query_refusal(&upstream))
             }
-            QueryPageError::Call(error) => write::refuse(&status::of_client_error(&error)),
+            KeysetError::Page(QueryPageError::Call(error)) => {
+                write::refuse(&status::of_client_error(&error))
+            }
+            unpageable @ KeysetError::Unpageable { .. } => {
+                malformed_answer(&unpageable.to_string())
+            }
         })
 }
 

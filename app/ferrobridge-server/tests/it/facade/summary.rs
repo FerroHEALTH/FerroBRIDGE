@@ -290,7 +290,10 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
         .await;
     let rows: Vec<serde_json::Value> = compositions
         .iter()
-        .map(|composition| serde_json::json!([composition]))
+        .enumerate()
+        .map(|(position, composition)| {
+            serde_json::json!([composition, format!("summary-{position}::synthetic.cdr::1")])
+        })
         .collect();
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
@@ -300,7 +303,7 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "q": "synthetic",
-            "columns": [{ "name": "c", "path": "c" }],
+            "columns": [{ "name": "c", "path": "c" }, { "name": "version_uid", "path": "/uid/value" }],
             "rows": rows
         })))
         .mount(cdr)
