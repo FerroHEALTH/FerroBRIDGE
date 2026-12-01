@@ -9,4 +9,5 @@
 - `ferrobridge-term` 0.28.0 reads the freshness of each answer from its
   caching headers: `Client::translate_fresh`, `Client::lookup_fresh` and
   `Client::batch_fresh` return the answer with a `freshness::Freshness`, and
-  `Freshness::read` reads one from a status and headers.
+  `Freshness::read` reads one from a status and headers. `eehrxf` 0.56.0
+  and `ferrobridge-validator` 0.29.0 move to it.

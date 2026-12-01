@@ -44,10 +44,7 @@ type Cached = (Translator, Arc<Cache>, Arc<Window>);
 
 /// The translator over `server` with a cache of `max_ttl`, counted in the
 /// returned window.
-fn translator(
-    server: &MockServer,
-    max_ttl: Duration,
-) -> Result<Cached, Box<dyn Error>> {
+fn translator(server: &MockServer, max_ttl: Duration) -> Result<Cached, Box<dyn Error>> {
     let usage = Arc::new(ferrobridge_server::usage_report::window());
     let cache = Arc::new(
         Cache::new(
@@ -191,5 +188,23 @@ async fn an_answer_is_asked_again_once_its_freshness_ends() -> Result<(), Box<dy
             .all(|outcome| matches!(outcome, Ok(true)))
     );
     assert_eq!((0, 2), (cache.hits(), cache.misses()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_the_cache_every_request_asks_the_server() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        translated().insert_header("cache-control", "max-age=60"),
+        10,
+    )
+    .await;
+    let translator = crate::support::translator(&server)?;
+    let outcomes = requests(&translator, "SRC-1", 10).await;
+    assert!(
+        outcomes.iter().all(|outcome| matches!(outcome, Ok(true))),
+        "{outcomes:?}"
+    );
     Ok(())
 }
