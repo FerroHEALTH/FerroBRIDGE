@@ -31,6 +31,8 @@ aws-lc-rs.workspace = true
 # The Basic credential of an Audit Record Repository (RFC 7617 §2).
 base64.workspace = true
 axum.workspace = true
+# A CDR answer's body, kept once and shared by every copy of the answer.
+bytes.workspace = true
 clap.workspace = true
 # The three releases `[terminology] wire_version` accepts; R5 and R6 stay out,
 # so the build never compiles their resources (#1737).

@@ -173,13 +173,14 @@ impl CdrClient {
             StatusCode::OK,
             upstream.header(ETAG).as_deref(),
         )?;
-        let access = openehr_its::json::from_canonical_json(upstream.body()).map_err(|source| {
-            AccessError::Body {
-                operation: OPERATION,
-                class: "EHR_ACCESS",
-                source,
-            }
-        })?;
+        let access =
+            openehr_its::json::from_canonical_json(&upstream.body()).map_err(|source| {
+                AccessError::Body {
+                    operation: OPERATION,
+                    class: "EHR_ACCESS",
+                    source,
+                }
+            })?;
         Ok(CurrentAccess { version, access })
     }
 
@@ -276,7 +277,7 @@ impl CdrClient {
                 upstream: Box::new(upstream),
             });
         }
-        openehr_its::json::from_canonical_json(upstream.body())
+        openehr_its::json::from_canonical_json(&upstream.body())
             .map(Some)
             .map_err(|source| AccessError::Body {
                 operation: "admin_access_policy_read",
