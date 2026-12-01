@@ -92,8 +92,10 @@ pub fn document(
             })
             .collect(),
         deletions: Deletions {
+            mode: deletions.mode,
             checked: deletions.checked,
             extant: deletions.extant,
+            extant_unqueried: deletions.extant_unqueried.clone(),
             removed: deletions.removed.clone(),
             kept: deletions.kept.clone(),
             unknown: deletions.unknown.clone(),

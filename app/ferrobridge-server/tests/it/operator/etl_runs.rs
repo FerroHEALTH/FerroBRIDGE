@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
 
-use ferrobridge_operator_api::etl::{Run, RunKind, Runs};
+use ferrobridge_operator_api::etl::{Run, RunKind, Runs, SweepMode};
 use ferrobridge_server::config::Process;
 use ferrobridge_server::etl::history::{self, Store};
 use ferrobridge_server::etl::report::{RefusalEntry, RunReport};
@@ -71,6 +71,29 @@ fn a_report_becomes_its_run_document_and_summary() -> Result<(), Box<dyn Error>>
     );
     let summary = history::summary(&run);
     assert_eq!((4, 1, 1), (summary.rows, summary.refusals, summary.removed));
+    Ok(())
+}
+
+#[test]
+fn the_run_document_carries_the_sweep_mode_and_the_unqueried_compositions()
+-> Result<(), Box<dyn Error>> {
+    let mut report = report("0b6c5a3e-1d3f-4c7e-9a43-000000000002");
+    report.deletions.mode = SweepMode::SkippedIncremental;
+    report
+        .deletions
+        .extant_unqueried
+        .push(String::from("5a11c9de-6b0e-4c2f-9d3a-2f6e8b1c0a77"));
+    let run = history::document(
+        &report,
+        RunKind::Compositions,
+        "2026-11-03T09:00:00Z".parse()?,
+        "2026-11-03T09:01:30Z".parse()?,
+    );
+    assert_eq!(SweepMode::SkippedIncremental, run.deletions.mode);
+    assert_eq!(
+        vec![String::from("5a11c9de-6b0e-4c2f-9d3a-2f6e8b1c0a77")],
+        run.deletions.extant_unqueried
+    );
     Ok(())
 }
 

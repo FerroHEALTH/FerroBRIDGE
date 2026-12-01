@@ -12,6 +12,7 @@
 //! own design.
 
 use crate::etl::tie::Tie;
+use ferrobridge_operator_api::etl::SweepMode;
 use omop_cdm::graph::{key::Source, report::Refusal, report::Report};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -140,27 +141,6 @@ pub struct Deletions {
     pub superseded: u64,
     /// Rows removed, by table.
     pub rows: BTreeMap<String, u64>,
-}
-
-/// Whether a run swept for deletions.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SweepMode {
-    /// A full run checked every watermark its query did not answer.
-    #[default]
-    Swept,
-    /// An incremental run (`--since`) reads only the changed compositions,
-    /// so it checked none.
-    SkippedIncremental,
-}
-
-impl core::fmt::Display for SweepMode {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::Swept => "swept",
-            Self::SkippedIncremental => "skipped, an incremental run",
-        })
-    }
 }
 
 /// What one ETL run did.
@@ -384,37 +364,7 @@ impl fmt::Display for RunReport {
             "persons: {}, {} placeholders with no PERSON source",
             self.persons.total, self.persons.placeholders
         )?;
-        let deletions = &self.deletions;
-        writeln!(
-            f,
-            "deletions ({}): {} checked, {} extant, {} extant but unqueried, {} removed, {} deleted and kept, {} unknown to the CDR, {} superseded",
-            deletions.mode,
-            deletions.checked,
-            deletions.extant,
-            deletions.extant_unqueried.len(),
-            deletions.removed.len(),
-            deletions.kept.len(),
-            deletions.unknown.len(),
-            deletions.superseded
-        )?;
-        for (table, rows) in &deletions.rows {
-            writeln!(f, "removed rows {table}: {rows}")?;
-        }
-        for composition in &deletions.removed {
-            writeln!(f, "removed {composition}: deleted in the CDR")?;
-        }
-        for composition in &deletions.kept {
-            writeln!(f, "kept {composition}: deleted in the CDR, policy report")?;
-        }
-        for composition in &deletions.unknown {
-            writeln!(f, "kept {composition}: unknown to the CDR")?;
-        }
-        for composition in &deletions.extant_unqueried {
-            writeln!(
-                f,
-                "kept {composition}: held by the CDR, not answered by the existence query"
-            )?;
-        }
+        write!(f, "{}", self.deletions)?;
         for (mapping, totals) in &self.mappings {
             let rows = totals
                 .rows
@@ -443,6 +393,45 @@ impl fmt::Display for RunReport {
             .collect::<Vec<_>>()
             .join(" ");
             writeln!(f, "refused {place}: {}", refusal.reason)?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Deletions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "deletions ({}): {} checked, {} extant, {} extant but unqueried, {} removed, {} deleted and kept, {} unknown to the CDR, {} superseded",
+            match self.mode {
+                SweepMode::Swept => "swept",
+                SweepMode::SkippedIncremental => "skipped, an incremental run",
+            },
+            self.checked,
+            self.extant,
+            self.extant_unqueried.len(),
+            self.removed.len(),
+            self.kept.len(),
+            self.unknown.len(),
+            self.superseded
+        )?;
+        for (table, rows) in &self.rows {
+            writeln!(f, "removed rows {table}: {rows}")?;
+        }
+        for composition in &self.removed {
+            writeln!(f, "removed {composition}: deleted in the CDR")?;
+        }
+        for composition in &self.kept {
+            writeln!(f, "kept {composition}: deleted in the CDR, policy report")?;
+        }
+        for composition in &self.unknown {
+            writeln!(f, "kept {composition}: unknown to the CDR")?;
+        }
+        for composition in &self.extant_unqueried {
+            writeln!(
+                f,
+                "kept {composition}: held by the CDR, not answered by the existence query"
+            )?;
         }
         Ok(())
     }
