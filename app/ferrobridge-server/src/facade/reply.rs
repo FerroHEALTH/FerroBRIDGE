@@ -7,8 +7,10 @@
 //! (<https://hl7.org/fhir/R4/http.html#mime-type>), but a document and the
 //! MHD resources, which a client may ask for as `application/fhir+xml`
 //! ([`formatted`]), and every body is either a
-//! FHIR resource or an `OperationOutcome` the facade authored
-//! (no specification governs this: our own design). A refusal that cannot be encoded is still a
+//! FHIR resource or an `OperationOutcome` the facade authored, the body R4
+//! asks of an error answer ("the server SHOULD include a response body
+//! containing an OperationOutcome", <https://hl7.org/fhir/R4/http.html#create>,
+//! §3.1.0.8). A refusal that cannot be encoded is still a
 //! refusal: it answers `500` with a plain outcome rather than a truncated
 //! document.
 

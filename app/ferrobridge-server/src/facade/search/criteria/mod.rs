@@ -355,9 +355,9 @@ impl Reader<'_> {
     /// optional `:[target type]` (<https://hl7.org/fhir/R4/search.html#include>).
     ///
     /// The source type is the searched type and the parameter one the
-    /// declaration lists; `:iterate` is refused, since an included resource
-    /// is never followed further (no specification asks a server to support
-    /// it: our own design).
+    /// declaration lists. An included resource is never followed further, so
+    /// `:iterate` is an unsupported modifier, which a server "SHALL reject"
+    /// (<https://hl7.org/fhir/R4/search.html>, §3.1.1.4.4).
     fn include(&mut self, name: &str, modifier: Option<&str>, text: &str) {
         if let Some(modifier) = modifier {
             self.errors.push(CriteriaError::Modifier {
@@ -711,8 +711,11 @@ fn is_type_name(text: &str) -> bool {
 /// Every subject the facade binds is a `Patient` (the EHR's subject), so a
 /// bare id or a `:Patient` modifier reads as `Patient/[id]` on either the
 /// `patient` or the `subject` parameter, and a reference to another type
-/// matches nothing (no specification governs the bare id on a parameter with
-/// several target types: our own design).
+/// matches nothing. R4 reads `[parameter]=[id]` as a local reference and
+/// asks a server to reject it only where "the logical id refers to more than
+/// one matching resource across different types"
+/// (<https://hl7.org/fhir/R4/search.html>, §3.1.1.4.12), which a `Patient`
+/// alone cannot.
 fn subject_of(value: &str, typed: Option<&str>, own: &str) -> Subject {
     let relative = value.strip_prefix(own).unwrap_or(value);
     let bare = !relative.contains('/');
