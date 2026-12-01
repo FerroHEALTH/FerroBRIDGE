@@ -81,7 +81,10 @@ pub(super) async fn fetch(
         ([one], []) => {
             let (answer, freshness) = match client.translate_fresh(one).await {
                 Ok(fresh) => (response(&fresh.value), fresh.freshness),
-                Err(error) => (Err(shared(error)), Freshness::not_storable()),
+                Err(error) => {
+                    let failed: Shared = Arc::new(error);
+                    (Err(failed), Freshness::not_storable())
+                }
             };
             return (vec![(one.clone(), answer, freshness)], Vec::new());
         }
@@ -91,7 +94,10 @@ pub(super) async fn fetch(
                 .await;
             let (answer, freshness) = match answer {
                 Ok(fresh) => (displayed(&fresh.value), fresh.freshness),
-                Err(error) => (Err(shared(error)), Freshness::not_storable()),
+                Err(error) => {
+                    let failed: Shared = Arc::new(error);
+                    (Err(failed), Freshness::not_storable())
+                }
             };
             return (Vec::new(), vec![(one.clone(), answer, freshness)]);
         }
@@ -152,11 +158,6 @@ pub(super) async fn fetch(
             )
         }
     }
-}
-
-/// Returns `error` in the form every run that meets its question shares.
-fn shared(error: ferrobridge_term::error::Error) -> Shared {
-    Arc::new(error)
 }
 
 /// A batch entry answered with an outcome of another operation.
