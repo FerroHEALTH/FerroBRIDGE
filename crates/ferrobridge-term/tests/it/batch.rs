@@ -226,6 +226,12 @@ async fn a_failed_entry_is_that_entrys_typed_error() -> Result<(), Box<dyn std::
             display_language: None,
         },
     ];
+    let fresh = client(&server, WireVersion::R4)?.batch_fresh(&sent).await?;
+    let kept: Vec<bool> = fresh
+        .iter()
+        .map(|entry| entry.freshness.storable())
+        .collect();
+    assert_eq!(vec![false, true], kept, "a refused entry was made reusable");
     let outcomes = client(&server, WireVersion::R4)?.batch(&sent).await?;
     let mut held = outcomes.into_iter();
     let error = held

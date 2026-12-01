@@ -7,6 +7,7 @@
 use crate::config::{Config, Credentials, TokenFailure};
 use crate::decode::Answer;
 use crate::error::{Error, UpstreamError};
+use crate::freshness::{Fresh, Freshness};
 use crate::outcome::{
     BatchOutcome, ExpandOutcome, LookupOutcome, SubsumesOutcome, TranslateOutcome, ValidateOutcome,
 };
@@ -293,6 +294,22 @@ impl Client {
     ) -> Result<LookupOutcome, Error> {
         self.send_lookup(Request::lookup(system, code, version, None))
             .await
+            .map(|fresh| fresh.value)
+    }
+
+    /// Resolves `code` in `system` as [`Client::lookup`] does, with the
+    /// freshness the server stated for the answer (RFC 9111 §4.2).
+    ///
+    /// # Errors
+    /// As [`Client::lookup`].
+    pub async fn lookup_fresh(
+        &self,
+        system: &str,
+        code: &str,
+        version: Option<&str>,
+    ) -> Result<Fresh<LookupOutcome>, Error> {
+        self.send_lookup(Request::lookup(system, code, version, None))
+            .await
     }
 
     /// Resolves the display of `code` in `system` as the code system stood
@@ -310,6 +327,7 @@ impl Client {
     ) -> Result<LookupOutcome, Error> {
         self.send_lookup(Request::lookup(system, code, version, Some(date)))
             .await
+            .map(|fresh| fresh.value)
     }
 
     /// Resolves `code` in `system` with its display and designations wanted
@@ -333,12 +351,16 @@ impl Client {
             display_language: Some(language.to_owned()),
         })
         .await
+        .map(|fresh| fresh.value)
     }
 
-    /// Returns the outcome of the `$lookup` `request`.
-    async fn send_lookup(&self, request: Request) -> Result<LookupOutcome, Error> {
+    /// Returns the outcome of the `$lookup` `request`, with its freshness.
+    async fn send_lookup(&self, request: Request) -> Result<Fresh<LookupOutcome>, Error> {
         let answer = self.operation(&request).await?;
-        crate::decode::lookup(self.config.wire_version, &answer)
+        Ok(Fresh {
+            value: crate::decode::lookup(self.config.wire_version, &answer)?,
+            freshness: answer.freshness,
+        })
     }
 
     /// Expands the value set `expansion` names, with the page, filter, date
@@ -487,9 +509,26 @@ impl Client {
     /// map on an STU3 client, whose `$translate` has no `url`; nothing is
     /// sent.
     pub async fn translate(&self, translation: &Translation) -> Result<TranslateOutcome, Error> {
+        self.translate_fresh(translation)
+            .await
+            .map(|fresh| fresh.value)
+    }
+
+    /// Translates `translation` as [`Client::translate`] does, with the
+    /// freshness the server stated for the answer (RFC 9111 §4.2).
+    ///
+    /// # Errors
+    /// As [`Client::translate`].
+    pub async fn translate_fresh(
+        &self,
+        translation: &Translation,
+    ) -> Result<Fresh<TranslateOutcome>, Error> {
         let request = Request::Translate(translation.clone());
         let answer = self.operation(&request).await?;
-        crate::decode::translate(self.config.wire_version, &answer)
+        Ok(Fresh {
+            value: crate::decode::translate(self.config.wire_version, &answer)?,
+            freshness: answer.freshness,
+        })
     }
 
     /// Translates every one of `translations`, answering them by position:
@@ -620,11 +659,32 @@ impl Client {
         &self,
         requests: &[Request],
     ) -> Result<Vec<Result<BatchOutcome, Error>>, Error> {
+        Ok(self
+            .batch_fresh(requests)
+            .await?
+            .into_iter()
+            .map(|fresh| fresh.value)
+            .collect())
+    }
+
+    /// Sends `requests` as [`Client::batch`] does, each entry's answer with
+    /// the freshness the server stated for the batch, or none for an entry
+    /// it refused.
+    ///
+    /// # Errors
+    /// As [`Client::batch`].
+    pub async fn batch_fresh(
+        &self,
+        requests: &[Request],
+    ) -> Result<Vec<Fresh<Result<BatchOutcome, Error>>>, Error> {
         let version = self.config.wire_version;
         Ok(requests
             .iter()
             .zip(self.batch_answers(requests).await?)
-            .map(|(request, answer)| crate::decode::batch_entry(version, request, &answer))
+            .map(|(request, answer)| Fresh {
+                value: crate::decode::batch_entry(version, request, &answer),
+                freshness: answer.freshness,
+            })
             .collect())
     }
 
@@ -685,6 +745,13 @@ impl Client {
             .into_iter()
             .map(|entry| Answer {
                 url: answer.url.clone(),
+                // NOTE: no specification governs this: our own design; a batch entry
+                // carries no caching header, so a 2xx entry takes the batch's freshness.
+                freshness: if entry.status.is_success() {
+                    answer.freshness
+                } else {
+                    Freshness::not_storable()
+                },
                 status: entry.status,
                 body: entry.body,
             })
@@ -776,6 +843,7 @@ impl Client {
             url: call.url.clone(),
             status,
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            freshness: Freshness::read(status, &headers),
         };
         // A code is a clinical fact, so the log carries the path and never the
         // body or the query.

@@ -464,3 +464,47 @@ async fn one_translation_of_several_forms_goes_as_a_plain_call()
     }
     Ok(())
 }
+
+/// RFC 9111 §5.2.2.1: the `max-age` an answer carries less its `Age` is how
+/// long it stays fresh, and a `no-store` answer is never kept.
+#[tokio::test]
+async fn an_answer_carries_the_freshness_its_server_stated()
+-> Result<(), Box<dyn std::error::Error>> {
+    let answer = || {
+        terminology::translate(
+            "equivalent",
+            fixtures::TERM_TARGET_SYSTEM,
+            fixtures::TERM_MEMBER_TARGET_CODE,
+            "Target alpha",
+        )
+    };
+    let translation = Translation::new(fixtures::TERM_SOURCE_SYSTEM, fixtures::TERM_MEMBER_CODE)
+        .with_concept_map(fixtures::TERM_CONCEPT_MAP_URL);
+    for (headers, storable, lifetime) in [
+        (
+            vec![("cache-control", "max-age=60"), ("age", "15")],
+            true,
+            Some(45),
+        ),
+        (vec![("cache-control", "no-store")], false, None),
+        (vec![], true, None),
+    ] {
+        let server = MockServer::start().await;
+        let mut response = answer();
+        for (name, value) in &headers {
+            response = response.insert_header(*name, *value);
+        }
+        mount(&server, WireVersion::R4, response).await;
+        let fresh = client(&server, WireVersion::R4)?
+            .translate_fresh(&translation)
+            .await?;
+        assert!(matches!(fresh.value, TranslateOutcome::Translated { .. }));
+        assert_eq!(storable, fresh.freshness.storable(), "{headers:?}");
+        assert_eq!(
+            lifetime.map(std::time::Duration::from_secs),
+            fresh.freshness.lifetime(),
+            "{headers:?}"
+        );
+    }
+    Ok(())
+}

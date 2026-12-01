@@ -486,6 +486,28 @@ with no display keeps its code as the value.
 As an environment variable, `display_fallback` reads
 `FERROBRIDGE__TERMINOLOGY__DISPLAY_FALLBACK`.
 
+### `[terminology.cache]`
+
+The terminology server's answers, kept across requests so a code that
+several requests translate or look up is asked once. Every kept answer is
+one the server sent with a `2xx` status, and it is reused only while the
+freshness the server stated holds: `s-maxage`, then `max-age`, then `Expires`
+less `Date`, less the `Age` it arrived with (RFC 9111 §4.2). An answer the
+server marks `no-store`, `no-cache` or `private`, a refusal and a failed call
+are never kept. Within one request every answer is reused regardless, as
+before.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max_entries` | `10000` | The most answers kept; the least recently used one makes room for a new one |
+| `max_ttl` | `"5m"` | The longest an answer is kept, also the lifetime of one whose server states none; `"0s"` turns the cache off |
+
+The usage report counts the questions the cache answered as
+`terminology_cache_hits` and the ones it sent to the server as
+`terminology_cache_misses`. As environment variables, the keys read
+`FERROBRIDGE__TERMINOLOGY__CACHE__MAX_ENTRIES` and
+`FERROBRIDGE__TERMINOLOGY__CACHE__MAX_TTL`.
+
 ### `[cdm]`
 
 The OMOP CDM database lane. This section reaches identifiable data, and the

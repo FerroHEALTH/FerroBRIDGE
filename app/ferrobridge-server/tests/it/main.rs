@@ -57,6 +57,7 @@ mod store;
 mod structuremap;
 mod support;
 mod telemetry;
+mod terminology_cache;
 mod terminology_oauth;
 mod usage_report;
 mod yellow_button_e2e;

@@ -35,6 +35,12 @@ pub(crate) struct Answer {
     pub(crate) status: StatusCode,
     /// The response body, as received.
     pub(crate) body: String,
+    /// How long the server says the answer stays fresh.
+    #[cfg_attr(
+        not(feature = "client"),
+        expect(dead_code, reason = "only the client reads an answer's freshness")
+    )]
+    pub(crate) freshness: crate::freshness::Freshness,
 }
 
 const NOT_FOUND_TX_ISSUES: [&str; 2] = ["not-found", "invalid-code"];

@@ -372,6 +372,13 @@ impl Config {
                 .terminology
                 .as_ref()
                 .is_some_and(|terminology| terminology.display_fallback),
+            terminology_cache: self.terminology.as_ref().map_or_else(
+                crate::terminology::cache::Limits::default,
+                |terminology| crate::terminology::cache::Limits {
+                    max_entries: terminology.cache.max_entries,
+                    max_ttl: terminology.cache.max_ttl.into(),
+                },
+            ),
             cdm: resolve::cdm::resolve(self)?,
             state: resolve::state::resolve(self)?,
             secrets: self.secrets.clone(),
@@ -488,6 +495,9 @@ pub struct Settings {
     /// Whether a code the terminology server does not know takes its code as
     /// display (`[terminology] display_fallback`).
     pub display_fallback: bool,
+    /// The bounds of the terminology answers kept across requests
+    /// (`[terminology.cache]`).
+    pub terminology_cache: crate::terminology::cache::Limits,
     /// The OMOP CDM database, when the lane is on.
     pub cdm: Option<CdmSettings>,
     /// The PostgreSQL state store, when one is configured, boxed so the

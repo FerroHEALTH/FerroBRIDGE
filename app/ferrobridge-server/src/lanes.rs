@@ -837,7 +837,8 @@ async fn build_facade(
     let built = facade::Facade::new(programs, Arc::new(store), client, lane.settings.clone())
         .with_translator(
             Translator::new(app.terminology().cloned())
-                .with_display_fallback(settings.display_fallback),
+                .with_display_fallback(settings.display_fallback)
+                .with_cache(app.terminology_cache().cloned()),
         );
     Ok((
         built

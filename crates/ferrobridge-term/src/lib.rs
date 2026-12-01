@@ -45,6 +45,7 @@ pub mod concept;
 pub mod config;
 mod decode;
 pub mod error;
+pub mod freshness;
 pub mod invocation;
 pub mod outcome;
 pub mod request;

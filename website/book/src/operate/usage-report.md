@@ -209,6 +209,10 @@ daily report:
     the commit) is not.
   - `events_published`: each message the events lane published and the
     broker confirmed, one per changed version of a commit event.
+  - `terminology_cache_hits`, `terminology_cache_misses`: each
+    `$translate` or `$lookup` question the shared terminology cache
+    answered, and each one it held no fresh answer for, which went to the
+    server ([`[terminology.cache]`](configuration.md#terminologycache)).
 
 ## What a report never contains
 

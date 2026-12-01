@@ -137,6 +137,7 @@ pub fn answer(
         url: url.clone(),
         status,
         body: body.to_owned(),
+        freshness: crate::freshness::Freshness::not_storable(),
     };
     crate::decode::batch_entry(version, request, &answer)
 }
@@ -165,6 +166,7 @@ pub fn expand_answer(
         url: url.clone(),
         status,
         body: body.to_owned(),
+        freshness: crate::freshness::Freshness::not_storable(),
     };
     crate::decode::expand(version, &answer)
 }

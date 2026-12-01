@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use ferrobridge_term::client::Client;
 use ferrobridge_term::concept::{Concept, Match};
+use ferrobridge_term::freshness::Freshness;
 use ferrobridge_term::outcome::{BatchOutcome, LookupOutcome, TranslateOutcome};
 use ferrobridge_term::request::{Request, Translation};
 use fhir_types::r4::coding::Coding;
@@ -58,8 +59,12 @@ impl Lookup {
     }
 }
 
-/// The answers to every question a round of runs met.
-pub(super) type Fetched = (Vec<(Translation, Answer)>, Vec<(Lookup, Displayed)>);
+/// The answers to every question a round of runs met, each with the
+/// freshness its server stated.
+pub(super) type Fetched = (
+    Vec<(Translation, Answer, Freshness)>,
+    Vec<(Lookup, Displayed, Freshness)>,
+);
 
 /// Returns the answer to every question of `translations` and `lookups`.
 ///
@@ -74,20 +79,21 @@ pub(super) async fn fetch(
     let lookups: Vec<Lookup> = lookups.into_iter().collect();
     match (translations.as_slice(), lookups.as_slice()) {
         ([one], []) => {
-            let answer = client
-                .translate(one)
-                .await
-                .map_err(|error| -> Shared { Arc::new(error) })
-                .and_then(|outcome| response(&outcome));
-            return (vec![(one.clone(), answer)], Vec::new());
+            let (answer, freshness) = match client.translate_fresh(one).await {
+                Ok(fresh) => (response(&fresh.value), fresh.freshness),
+                Err(error) => (Err(shared(error)), Freshness::not_storable()),
+            };
+            return (vec![(one.clone(), answer, freshness)], Vec::new());
         }
         ([], [one]) => {
             let answer = client
-                .lookup(&one.system, &one.code, one.version.as_deref())
-                .await
-                .map_err(|error| -> Shared { Arc::new(error) })
-                .and_then(|outcome| displayed(&outcome));
-            return (Vec::new(), vec![(one.clone(), answer)]);
+                .lookup_fresh(&one.system, &one.code, one.version.as_deref())
+                .await;
+            let (answer, freshness) = match answer {
+                Ok(fresh) => (displayed(&fresh.value), fresh.freshness),
+                Err(error) => (Err(shared(error)), Freshness::not_storable()),
+            };
+            return (Vec::new(), vec![(one.clone(), answer, freshness)]);
         }
         _ => {}
     }
@@ -97,31 +103,31 @@ pub(super) async fn fetch(
         .map(Request::Translate)
         .chain(lookups.iter().map(Lookup::request))
         .collect();
-    match client.batch(&requests).await {
+    match client.batch_fresh(&requests).await {
         Ok(entries) => {
             let mut entries = entries.into_iter();
             let translated = translations
                 .into_iter()
                 .zip(entries.by_ref())
                 .map(|(translation, entry)| {
-                    let answer: Answer = match entry {
+                    let answer: Answer = match entry.value {
                         Ok(BatchOutcome::Translate(outcome)) => response(&outcome),
                         Ok(_) => Err(Arc::new(UnexpectedAnswer)),
                         Err(error) => Err(Arc::new(error)),
                     };
-                    (translation, answer)
+                    (translation, answer, entry.freshness)
                 })
                 .collect();
             let looked_up = lookups
                 .into_iter()
                 .zip(entries)
                 .map(|(lookup, entry)| {
-                    let answer: Displayed = match entry {
+                    let answer: Displayed = match entry.value {
                         Ok(BatchOutcome::Lookup(outcome)) => displayed(&outcome),
                         Ok(_) => Err(Arc::new(UnexpectedAnswer)),
                         Err(error) => Err(Arc::new(error)),
                     };
-                    (lookup, answer)
+                    (lookup, answer, entry.freshness)
                 })
                 .collect();
             (translated, looked_up)
@@ -131,15 +137,26 @@ pub(super) async fn fetch(
             (
                 translations
                     .into_iter()
-                    .map(|translation| (translation, Err(Arc::clone(&error))))
+                    .map(|translation| {
+                        (
+                            translation,
+                            Err(Arc::clone(&error)),
+                            Freshness::not_storable(),
+                        )
+                    })
                     .collect(),
                 lookups
                     .into_iter()
-                    .map(|lookup| (lookup, Err(Arc::clone(&error))))
+                    .map(|lookup| (lookup, Err(Arc::clone(&error)), Freshness::not_storable()))
                     .collect(),
             )
         }
     }
+}
+
+/// Returns `error` in the form every run that meets its question shares.
+fn shared(error: ferrobridge_term::error::Error) -> Shared {
+    Arc::new(error)
 }
 
 /// A batch entry answered with an outcome of another operation.
