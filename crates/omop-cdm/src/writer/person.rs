@@ -235,4 +235,31 @@ impl CdmWriter {
             placeholders: placeholders.unsigned_abs(),
         })
     }
+
+    /// Returns the `person_id` the person map holds for each of `ehr_ids`
+    /// that has one, in ascending order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WriteError::Database`] when the read is refused.
+    pub async fn persons_of(&self, ehr_ids: &[&str]) -> Result<Vec<i32>, WriteError> {
+        if ehr_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = self
+            .client
+            .query(
+                &format!(
+                    "SELECT DISTINCT person_id FROM {bridge}.person_map
+                     WHERE ehr_id = ANY($1) ORDER BY person_id",
+                    bridge = self.bridge
+                ),
+                &[&ehr_ids],
+            )
+            .await
+            .map_err(database(Step::Read))?;
+        rows.iter()
+            .map(|row| row.try_get(0).map_err(database(Step::Read)))
+            .collect()
+    }
 }

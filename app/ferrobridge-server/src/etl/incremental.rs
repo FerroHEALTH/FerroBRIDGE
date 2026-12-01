@@ -13,9 +13,13 @@
 //! `[etl] deletions` policy; `404` keeps what the CDM holds, as the batch
 //! run's deletion sweep does. An erasure removes the rows of every
 //! composition it names, or of every composition of an erased EHR. The
-//! visits are read once per pass, before its first commit or its
-//! derivation, and the derived tables are rebuilt once per pass, before the
-//! pass acknowledges anything ([`Consumer::settle`]). A batch run after an
+//! visits are read whole once, on the first commit that needs them, and kept
+//! across passes; after that a pass reads again only the visits of the EHRs it
+//! touches, with the visit query narrowed to them. Before the pass
+//! acknowledges anything ([`Consumer::settle`]) the visits those EHRs no
+//! longer have are retired and the derived tables are derived again for the
+//! persons of those EHRs alone ([`omop_cdm::derived::persons`]); a pass that
+//! touches no person reads and derives nothing. A batch run after an
 //! incremental run therefore writes the same rows. No specification governs
 //! the incremental mode: our own design.
 
@@ -41,7 +45,11 @@ use crate::config::{DeletionPolicy, EtlSettings};
 use crate::etl::job::JobError;
 use crate::etl::mapper::{CdmVocabulary, OmoclMapper};
 use crate::etl::report::RunReport;
-use crate::etl::{MappingContext, Read, RunError, Step, Templates, Visited};
+use crate::etl::tie::Windows;
+use crate::etl::{MappingContext, Read, RunError, Step, Templates};
+use omop_cdm::graph::key::VisitKey;
+use omop_cdm::writer::removal::VisitScope;
+use std::collections::BTreeSet;
 
 /// The name the load reports to readiness and the logs under.
 pub const NAME: &str = "omop-incremental";
@@ -92,17 +100,35 @@ pub enum LoadError {
     },
 }
 
-/// What the load keeps between events of one pass.
+/// What the load keeps between events, and what one pass gathers.
 #[derive(Debug, Default)]
 struct State {
     /// The writer, connected on first use and again after it closed.
     writer: Option<CdmWriter>,
     /// The templates read this pass.
     templates: Templates,
-    /// The visits read this pass, when `[etl]` derives visits.
-    visited: Option<Visited>,
-    /// Whether this pass changed the CDM, so the derived tables are rebuilt.
-    changed: bool,
+    /// The visit windows, read whole once and kept across passes, when
+    /// `[etl]` derives visits.
+    windows: Option<Windows>,
+    /// What this pass touched.
+    pass: Pass,
+}
+
+/// What one pass touched, cleared when it settles.
+#[derive(Debug, Default)]
+struct Pass {
+    /// The EHRs its events name.
+    ehrs: BTreeSet<String>,
+    /// The persons those EHRs named before the pass changed them.
+    persons: BTreeSet<i32>,
+    /// The EHRs whose visits it read again.
+    refreshed: BTreeSet<String>,
+    /// Whether it read every visit, so every EHR's are fresh.
+    whole: bool,
+    /// The visits its reads answered.
+    answered: Vec<VisitKey>,
+    /// Whether a read refused a row, so no visit may be retired.
+    refused: bool,
 }
 
 /// The change-feed consumer that loads OMOP incrementally.
@@ -202,20 +228,79 @@ impl Incremental {
         }
     }
 
-    /// Reads the visits and writes the ones they derive, once per pass, when
-    /// `[etl]` derives visits.
+    /// Records that this pass touches `ehr`, with the person it names before
+    /// the pass changes it.
+    async fn touch(&self, state: &mut State, ehr: &str) -> Result<(), LoadError> {
+        if state.pass.ehrs.contains(ehr) {
+            return Ok(());
+        }
+        let writer = self.writer(&mut state.writer).await?;
+        let persons = writer.persons_of(&[ehr]).await.map_err(LoadError::Write)?;
+        state.pass.persons.extend(persons);
+        state.pass.ehrs.insert(ehr.to_owned());
+        Ok(())
+    }
+
+    /// Reads the visits of `ehrs` again and writes the ones they derive, when
+    /// `[etl]` derives visits: every visit when none is kept yet, else the
+    /// visit query narrowed to those of `ehrs` this pass has not read.
     async fn visits(
         &self,
         writer: &mut CdmWriter,
-        visited: &mut Option<Visited>,
-        report: &mut RunReport,
+        windows: &mut Option<Windows>,
+        pass: &mut Pass,
+        ehrs: &[&str],
     ) -> Result<(), LoadError> {
-        if visited.is_none() && self.etl.visits.is_some() {
-            *visited = crate::etl::read_visits(&self.etl, &self.cdr, writer, report)
-                .await
-                .map_err(LoadError::Run)?;
+        if self.etl.visits.is_none() || pass.whole {
+            return Ok(());
         }
+        let mut report = RunReport::new(self.run_id.as_str());
+        let Some(kept) = windows.as_mut() else {
+            let read =
+                crate::etl::read_visits(&self.etl, &self.cdr, writer, &mut report, VisitScope::All)
+                    .await
+                    .map_err(LoadError::Run)?;
+            if let Some(read) = read {
+                pass.whole = true;
+                Self::answered(pass, read.answered);
+                *windows = Some(read.windows);
+            }
+            return Ok(());
+        };
+        let stale: Vec<&str> = ehrs
+            .iter()
+            .copied()
+            .filter(|ehr| !pass.refreshed.contains(*ehr))
+            .collect();
+        // NOTE: no specification governs this: our own design; no EHR to read again is no
+        // query at all, never an empty MATCHES list.
+        if stale.is_empty() {
+            return Ok(());
+        }
+        let read = crate::etl::read_visits(
+            &self.etl,
+            &self.cdr,
+            writer,
+            &mut report,
+            VisitScope::Ehrs(&stale),
+        )
+        .await
+        .map_err(LoadError::Run)?;
+        if let Some(read) = read {
+            kept.replace(&stale, read.windows);
+            Self::answered(pass, read.answered);
+        }
+        pass.refreshed
+            .extend(stale.iter().map(|ehr| (*ehr).to_owned()));
         Ok(())
+    }
+
+    /// Adds the visits one read answered to `pass`, or marks it refused.
+    fn answered(pass: &mut Pass, answered: Option<Vec<VisitKey>>) {
+        match answered {
+            Some(keys) => pass.answered.extend(keys),
+            None => pass.refused = true,
+        }
     }
 
     /// Loads the latest version of the composition `container` of `ehr`.
@@ -253,18 +338,18 @@ impl Incremental {
         let State {
             writer,
             templates,
-            visited,
-            changed,
+            windows,
+            pass,
         } = state;
         let writer = self.writer(writer).await?;
         let mut report = RunReport::new(self.run_id.as_str());
-        self.visits(writer, visited, &mut report).await?;
+        self.visits(writer, windows, pass, &[ehr.as_str()]).await?;
         let read = Read {
             source: &source,
             context: MappingContext {
                 type_concept_id: self.etl.type_concept_id,
             },
-            windows: visited.as_ref().map(|visited| &visited.windows),
+            windows: windows.as_ref(),
         };
         let step = Step {
             cdr: &self.cdr,
@@ -274,7 +359,6 @@ impl Incremental {
         let refused = crate::etl::commit_one(&step, templates, &read, value, writer, &mut report)
             .await
             .map_err(LoadError::Run)?;
-        *changed = true;
         if let Some(refusal) = refused {
             return Err(LoadError::Refused {
                 reason: refusal.reason().to_owned(),
@@ -323,7 +407,6 @@ impl Incremental {
                         tables = rows.len(),
                         "removed the rows of a composition the CDR no longer holds"
                     );
-                    state.changed = true;
                 }
                 Removal::Superseded => {}
             }
@@ -422,12 +505,15 @@ impl Consumer for Incremental {
 
     async fn process(&self, event: &Event) -> Result<(), ConsumerError> {
         let mut state = self.state.lock().await;
-        if event.erasure {
-            return self.erase(&mut state, event).await.map_err(failure);
-        }
         let Some(ehr) = event.ehr_id.as_ref() else {
             return Ok(());
         };
+        self.touch(&mut state, ehr.as_str())
+            .await
+            .map_err(failure)?;
+        if event.erasure {
+            return self.erase(&mut state, event).await.map_err(failure);
+        }
         for vo_id in event.compositions() {
             let container = container(vo_id).map_err(failure)?;
             self.composition(&mut state, ehr, &container)
@@ -439,27 +525,61 @@ impl Consumer for Incremental {
 
     async fn settle(&self) -> Result<(), ConsumerError> {
         let mut state = self.state.lock().await;
-        if !state.changed {
+        let pass = std::mem::take(&mut state.pass);
+        state.templates = Templates::default();
+        self.settle_pass(&mut state, pass).await.map_err(failure)
+    }
+}
+
+impl Incremental {
+    /// Retires the visits the EHRs of `pass` no longer have and derives the
+    /// derived tables again for their persons; a pass that touched no person
+    /// reads and derives nothing.
+    async fn settle_pass(&self, state: &mut State, mut pass: Pass) -> Result<(), LoadError> {
+        if pass.ehrs.is_empty() {
             return Ok(());
         }
+        let touched: Vec<String> = pass.ehrs.iter().cloned().collect();
+        let ehrs: Vec<&str> = touched.iter().map(String::as_str).collect();
         let State {
-            writer, visited, ..
-        } = &mut *state;
-        let writer = self.writer(writer).await.map_err(failure)?;
-        let mut report = RunReport::new(self.run_id.as_str());
-        self.visits(writer, visited, &mut report)
-            .await
-            .map_err(failure)?;
-        let answered = visited
-            .as_ref()
-            .and_then(|visited| visited.answered.as_deref());
-        crate::etl::derive(&self.etl, writer, &mut report, answered)
-            .await
-            .map_err(|error| failure(LoadError::Run(error)))?;
-        *state = State {
-            writer: state.writer.take(),
-            ..State::default()
-        };
+            writer, windows, ..
+        } = state;
+        let writer = self.writer(writer).await?;
+        let mut persons = pass.persons.clone();
+        persons.extend(writer.persons_of(&ehrs).await.map_err(LoadError::Write)?);
+        // NOTE: no specification governs this: our own design; a pass that touched no
+        // person changed no derived row, so it reads and derives nothing.
+        if persons.is_empty() {
+            return Ok(());
+        }
+        self.visits(writer, windows, &mut pass, &ehrs).await?;
+        if self.etl.visits.is_some() && !pass.refused {
+            let answered: Vec<VisitKey> = pass
+                .answered
+                .into_iter()
+                .filter(|key| pass.ehrs.contains(key.ehr_id().value()))
+                .collect();
+            writer
+                .retire_visits(&answered, VisitScope::Ehrs(&ehrs))
+                .await
+                .map_err(LoadError::Write)?;
+        }
+        let persons: Vec<i32> = persons.into_iter().collect();
+        let derived = omop_cdm::derived::persons(
+            writer,
+            self.etl.observation_period_type_concept_id,
+            &persons,
+        )
+        .await
+        .map_err(LoadError::Write)?;
+        tracing::info!(
+            lane = NAME,
+            persons = persons.len(),
+            observation_period = derived.observation_period,
+            condition_era = derived.condition_era,
+            drug_era = derived.drug_era,
+            "derived the derived tables again for the persons the pass touched"
+        );
         Ok(())
     }
 }

@@ -419,10 +419,20 @@ the load reads its latest version over ITS-REST 1.1.0 `GET
   holds.
 
 An erasure from the reference CDR's feed removes the rows of every
-composition it names, or of every composition of an erased EHR. The visits
-are read once per pass, before its first commit or its derivation, and the
-derived tables are rebuilt once per pass, before the pass acknowledges anything, so a pass the
-derivation fails is read again. A composition the mapper or the writer
+composition it names, or of every composition of an erased EHR. The load
+reads every visit once, on the first commit that needs them, and keeps them
+across passes; after that a pass reads again only the visits of the EHRs its
+events name, with the visit query narrowed to them
+(`e/ehr_id/value MATCHES {$keyset_ehr_0, ...}` on the column the query
+aliases `ehr_id`). Before the pass acknowledges anything it retires the
+visits those EHRs no longer have and derives the observation period and the
+eras again for the persons of those EHRs alone: the derivation statements of
+a full rebuild run unchanged over a schema of views that shows only those
+persons, created and dropped inside one transaction, and the derived rows of
+every other person stay as they are. A pass that touches no person reads and
+derives nothing, and a pass whose derivation fails is read again. A batch run
+numbers the derived rows from one, so after an incremental pass it writes the
+same derived rows under other ids. A composition the mapper or the writer
 refuses is a poisoned event, parked in the [dead-letter
 store](change-feed.md#poisoned-events-and-the-dead-letter-store) after
 `[change_feed] max_attempts` passes; a CDR or CDM database that does not

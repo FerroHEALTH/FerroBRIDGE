@@ -392,6 +392,43 @@ pub(crate) async fn dump(postgres: &Postgres) -> Result<String, Box<dyn Error>> 
     Ok(out.join("\n"))
 }
 
+/// Returns [`dump`] with the surrogate id of every `OBSERVATION_PERIOD`,
+/// `CONDITION_ERA` and `DRUG_ERA` row cut and the rows sorted again.
+///
+/// The incremental load derives a person's rows under ids past the table's
+/// highest, and a batch run numbers every row from one, so the two agree on
+/// every derived row and not on its id (no specification governs the ids: our
+/// own design).
+pub(crate) async fn dump_without_derived_ids(
+    postgres: &Postgres,
+) -> Result<String, Box<dyn Error>> {
+    let text = dump(postgres).await?;
+    let mut out = Vec::new();
+    let mut block: Option<Vec<String>> = None;
+    for line in text.lines() {
+        if let Some(rows) = block.as_mut() {
+            if line == "\\." {
+                rows.sort();
+                out.append(rows);
+                out.push(line.to_owned());
+                block = None;
+            } else {
+                let cut: Vec<&str> = line.split('\t').skip(1).collect();
+                rows.push(cut.join("\t"));
+            }
+            continue;
+        }
+        if ["observation_period", "condition_era", "drug_era"]
+            .iter()
+            .any(|table| line.starts_with(&format!("COPY cdm.{table} ")))
+        {
+            block = Some(Vec::new());
+        }
+        out.push(line.to_owned());
+    }
+    Ok(out.join("\n"))
+}
+
 /// Returns the number of rows `query` counts.
 async fn count(postgres: &Postgres, query: &str) -> Result<i64, Box<dyn Error>> {
     let (client, connection) =

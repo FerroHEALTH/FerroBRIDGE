@@ -324,3 +324,173 @@ async fn a_whole_table_rebuild_replaces_every_derived_row() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+/// The synthetic EHR of the second person.
+const OTHER_EHR: &str = "7e3a1c5b-2d4f-4a6b-8c9d-0e1f2a3b4c5d";
+
+/// The synthetic versioned composition of the second person.
+const OTHER_COMPOSITION: &str = "4b8d2f6a-1c3e-4a5b-9d7f-2e4a6c8b0d1f";
+
+/// Returns two conditions and two drug exposures of the composition of
+/// `ehr`, starting in `month`, so the two persons' derived rows differ.
+fn clinical_of(ehr: &str, composition: &str, month: u8) -> Result<RecordGraph, Box<dyn Error>> {
+    let source = Source::new(
+        HierObjectId::new(ehr)?,
+        ObjectVersionId::new(format!("{composition}::ferrobridge.test::1"))?,
+    );
+    let key = |occurrence: &str| -> Result<RecordKey, Box<dyn Error>> {
+        Ok(RecordKey::new(
+            &source,
+            ArchetypeRootPath::new("/content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]")?,
+            OccurrencePath::new(occurrence)?,
+            Discriminator::new(MappingName::new("synthetic")?, 0, 0),
+        ))
+    };
+    let person =
+        || -> Result<Reference, Box<dyn Error>> { Ok(Reference::Person(HierObjectId::new(ehr)?)) };
+    let mut graph = RecordGraph::new(source.clone());
+    for (index, (start, end)) in [("01", "10"), ("30", "28")].into_iter().enumerate() {
+        let start = format!("2026-{month:02}-{start}");
+        let end = format!(
+            "2026-{:02}-{end}",
+            if index == 0 { month } else { month + 1 }
+        );
+        graph.push_row(
+            Row::builder("condition_occurrence", key(&format!("/c{index}"))?)?
+                .reference("person_id", person()?)?
+                .value("condition_concept_id", Value::Integer(1002))?
+                .value("condition_start_date", date(&start)?)?
+                .value("condition_end_date", date(&end)?)?
+                .value("condition_type_concept_id", Value::Integer(32817))?
+                .build()?,
+        )?;
+        graph.push_row(
+            Row::builder("drug_exposure", key(&format!("/d{index}"))?)?
+                .reference("person_id", person()?)?
+                .value("drug_concept_id", Value::Integer(1010))?
+                .value("drug_exposure_start_date", date(&start)?)?
+                .value("drug_exposure_end_date", date(&end)?)?
+                .value("drug_type_concept_id", Value::Integer(32817))?
+                .build()?,
+        )?;
+    }
+    Ok(graph)
+}
+
+/// Returns the derived rows of `person_id`, ids left out, sorted.
+async fn derived_rows(postgres: &Postgres, person_id: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let (client, connection) =
+        tokio_postgres::connect(postgres.url(), tokio_postgres::NoTls).await?;
+    tokio::spawn(connection);
+    let mut all = Vec::new();
+    for query in [
+        "SELECT concat_ws('|', 'op', person_id, observation_period_start_date,
+                observation_period_end_date, period_type_concept_id)
+         FROM cdm.observation_period WHERE person_id = $1::text::integer",
+        "SELECT concat_ws('|', 'ce', person_id, condition_concept_id, condition_era_start_date,
+                condition_era_end_date, condition_occurrence_count)
+         FROM cdm.condition_era WHERE person_id = $1::text::integer",
+        "SELECT concat_ws('|', 'de', person_id, drug_concept_id, drug_era_start_date,
+                drug_era_end_date, drug_exposure_count, gap_days)
+         FROM cdm.drug_era WHERE person_id = $1::text::integer",
+    ] {
+        for row in client.query(query, &[&person_id]).await? {
+            all.push(row.get::<_, String>(0));
+        }
+    }
+    all.sort();
+    Ok(all)
+}
+
+/// Returns every derived row of `person_id`, ids included, as text.
+async fn derived_with_ids(
+    postgres: &Postgres,
+    person_id: &str,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    let (client, connection) =
+        tokio_postgres::connect(postgres.url(), tokio_postgres::NoTls).await?;
+    tokio::spawn(connection);
+    let mut all = Vec::new();
+    for table in ["observation_period", "condition_era", "drug_era"] {
+        for row in client
+            .query(
+                &format!("SELECT t::text FROM cdm.{table} AS t WHERE person_id = $1::text::integer ORDER BY 1"),
+                &[&person_id],
+            )
+            .await?
+        {
+            all.push(row.get::<_, String>(0));
+        }
+    }
+    Ok(all)
+}
+
+#[tokio::test]
+async fn a_derivation_scoped_to_persons_writes_what_a_full_rebuild_writes_for_them()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs the scoping: our own design. The law: for the
+    // scoped persons the rows equal the full rebuild's, surrogate ids aside,
+    // and every other person's rows stay byte for byte.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let (postgres, mut writer) = database().await?;
+    let (client, connection) =
+        tokio_postgres::connect(postgres.url(), tokio_postgres::NoTls).await?;
+    tokio::spawn(connection);
+    client
+        .batch_execute(&format!(
+            "INSERT INTO cdm.concept VALUES ({INGREDIENT}, 'Synthetic ingredient', 'Drug',
+                 'RxNorm', 'Ingredient', 'S', 'FB-SYN-1', '1970-01-01', '2099-12-31', NULL);
+             INSERT INTO cdm.concept_ancestor VALUES ({INGREDIENT}, 1010, 1, 1)"
+        ))
+        .await?;
+    writer
+        .commit(
+            &clinical_of(EHR, COMPOSITION, 5)?,
+            &RunId::new("run-1")?,
+            None,
+        )
+        .await?;
+    writer
+        .commit(
+            &clinical_of(OTHER_EHR, OTHER_COMPOSITION, 8)?,
+            &RunId::new("run-1")?,
+            None,
+        )
+        .await?;
+    let touched = writer.persons_of(&[EHR]).await?;
+    let others = writer.persons_of(&[OTHER_EHR]).await?;
+    let (Some(touched_id), Some(other_id)) = (touched.first(), others.first()) else {
+        return Err("each EHR names a person".into());
+    };
+    let (touched_text, other_text) = (touched_id.to_string(), other_id.to_string());
+    derived::observation_period(&mut writer, 32880, Scope::OwnedPersons).await?;
+    derived::era(&mut writer, Era::Condition, Scope::OwnedPersons).await?;
+    derived::era(&mut writer, Era::Drug, Scope::OwnedPersons).await?;
+    let full = derived_rows(&postgres, &touched_text).await?;
+    assert!(
+        !full.is_empty(),
+        "the full rebuild derives the person's rows"
+    );
+    let untouched = derived_with_ids(&postgres, &other_text).await?;
+
+    let scoped = derived::persons(&mut writer, 32880, &touched).await?;
+    assert_eq!(1, scoped.observation_period);
+    assert_eq!(full, derived_rows(&postgres, &touched_text).await?);
+    assert_eq!(untouched, derived_with_ids(&postgres, &other_text).await?);
+    let left: i64 = client
+        .query_one(
+            "SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'ferrobridge_pass_%'",
+            &[],
+        )
+        .await?
+        .get(0);
+    assert_eq!(0, left, "the pass's schema is dropped with its transaction");
+    assert_eq!(
+        derived::Derived::default(),
+        derived::persons(&mut writer, 32880, &[]).await?,
+        "no person derives nothing"
+    );
+    Ok(())
+}

@@ -36,6 +36,7 @@
 //! nor a superseded version reaches a mapping or a visit.
 
 mod keyset;
+mod scope;
 
 use openehr_query::ast::{ClassExprOperand, ContainsExpr, IdentifiedPath, VersionPredicate};
 use openehr_query::lexer::{self, Token};
