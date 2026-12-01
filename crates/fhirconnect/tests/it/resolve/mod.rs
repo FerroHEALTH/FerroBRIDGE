@@ -66,7 +66,7 @@ const CONTEXT: &str = "contexts/ferrobridge_diagnose.context.yml";
 const EXTENSION: &str = "extensions/ferrobridge_problem_diagnose.yml";
 
 /// Builds the index over the testkit's diagnosis template.
-fn template() -> Result<WebTemplateIndex, Box<dyn Error>> {
+pub(crate) fn template() -> Result<WebTemplateIndex, Box<dyn Error>> {
     let opt = openehr_its::opt14::from_xml(ferrobridge_testkit::fixtures::DIAGNOSE_OPT)?;
     Ok(WebTemplateIndex::build(&TemplateSource::Opt14(Box::new(
         opt,

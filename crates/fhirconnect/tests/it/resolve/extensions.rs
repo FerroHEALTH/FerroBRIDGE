@@ -4,6 +4,13 @@
 //! The extensions a context applies: the collision, order and reach rules.
 
 use core::error::Error;
+
+use fhir_types::codec::Value;
+use fhir_types::r4::schema::SCHEMAS;
+use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::seam::Seams;
+use fhirconnect::engine::traverse::defaults::Defaults;
+use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::ast::keyword::Direction;
 
 use fhirconnect::resolve::program::mapping::Mapping;
@@ -22,6 +29,7 @@ use crate::resolve::render;
 use crate::resolve::set_of;
 use crate::resolve::start_context;
 use crate::resolve::start_model;
+use crate::resolve::template;
 
 #[test]
 fn an_add_whose_name_collides_is_refused_naming_both_mappings() -> Result<(), Box<dyn Error>> {
@@ -607,6 +615,74 @@ fn a_listed_extension_whose_model_is_never_reached_is_a_warning() -> Result<(), 
     assert_eq!(
         warnings.first().map(Diagnostic::severity),
         Some(openehr_mapping_core::diagnostic::Severity::Warning)
+    );
+    Ok(())
+}
+
+/// "Add methods can also overwrite prior methods to the same path"
+/// (`docs/specs/fhirconnect/modules/ROOT/pages/types-of-mapping-files/extension-methods.adoc`,
+/// §Add): the added method sits at the bottom, and "if two mappings are
+/// mapped to the same path with a cardinality of 0..1, the later one in the
+/// order will overwrite the first one" (`basics/body.adoc`, §Top down
+/// processing). The problem name the model maps from `code.text` is written
+/// by the `add` from `note.text` instead.
+#[test]
+fn an_add_to_the_path_of_a_model_method_overwrites_it() -> Result<(), Box<dyn Error>> {
+    let model_body = "mappings:\n  - name: \"problem\"\n    with:\n      fhir: \"$resource.code.text\"\n      openehr: \"$archetype/data[at0001]/items[at0002]\"\n";
+    let added = "mappings:\n  - name: \"problemFromNote\"\n    extension: \"add\"\n    with:\n      fhir: \"$resource.note.text\"\n      openehr: \"$archetype/data[at0001]/items[at0002]\"\n";
+    let files = [
+        ("model.yml", start_model(model_body)),
+        (
+            "extension.yml",
+            extension("synthetic_extension", "EVALUATION.synthetic.v1", added),
+        ),
+        (
+            "context.yml",
+            context(
+                "synthetic.context",
+                &start_context(&["synthetic_extension"]),
+            ),
+        ),
+    ];
+    let set = set_of(&borrow(&files))?;
+    let program =
+        program_of(&set, "synthetic.context").map_err(|diagnostics| render(&diagnostics))?;
+    let mut condition: serde_json::Value =
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
+    condition
+        .as_object_mut()
+        .ok_or("the Condition is an object")?
+        .insert(
+            String::from("note"),
+            serde_json::json!([{"text": "Synthetic problem from the note"}]),
+        );
+    let index = template()?;
+    let inbound = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(condition),
+        &Seams::default(),
+        &Defaults::at("2026-09-13T08:00:00Z")
+            .with_language("en")
+            .with_territory("NL"),
+        &CallContext::new(),
+    )?;
+    let composition = inbound.into_value();
+    let node = index
+        .nodes()
+        .find(|node| {
+            node.aql_path().as_str()
+                == "/content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[at0002]/value"
+        })
+        .ok_or("the template holds the problem name value")?;
+    let written = index
+        .read(&composition, node, &[])?
+        .ok_or("the run wrote the problem name")?;
+    assert_eq!(
+        written.get("value"),
+        Some(&serde_json::json!("Synthetic problem from the note")),
+        "{written}"
     );
     Ok(())
 }
