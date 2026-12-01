@@ -254,26 +254,7 @@ impl CheckedQuery {
         if !keyed {
             return Err(AqlError::Unkeyed { query });
         }
-        let parameters: Vec<String> = lexer::lex(text)
-            .map_err(|source| AqlError::Parse {
-                query,
-                source: ParseError::Lex(source),
-            })?
-            .into_iter()
-            .filter_map(|token| match token {
-                Token::Parameter(name) => name.strip_prefix('$').map(str::to_owned),
-                _ => None,
-            })
-            .collect();
-        if let Some(name) = parameters
-            .iter()
-            .find(|name| name.starts_with(KEYSET_PARAMETER_PREFIX))
-        {
-            return Err(AqlError::ReservedParameter {
-                query,
-                name: name.clone(),
-            });
-        }
+        let parameters = parameters(query, text)?;
         let keyset = keyset::keyset(query, parsed)?;
         Ok(Self {
             text: text.to_owned(),
@@ -308,6 +289,57 @@ impl CheckedQuery {
     pub fn names_parameter(&self, name: &str) -> bool {
         self.parameters.iter().any(|parameter| parameter == name)
     }
+}
+
+/// Returns the keyset a query the bridge writes itself is paged by, named
+/// `query` in a refusal.
+///
+/// The configured `[etl]` queries carry theirs from [`CheckedQuery::new`],
+/// which checks their projections and scope as well; this reads only what
+/// the paging needs: every `ORDER BY` key selected under an alias, and no
+/// parameter starting `keyset_`.
+///
+/// # Errors
+///
+/// Returns [`AqlError::Parse`] when `text` is no AQL,
+/// [`AqlError::ReservedParameter`] when it names a parameter the paging
+/// binds, and [`AqlError::UnselectedKey`] when it orders by a path it does
+/// not select under an alias.
+pub fn keyset_of(query: &'static str, text: &str) -> Result<Keyset, AqlError> {
+    let parsed = parser::parse_str(text).map_err(|source| AqlError::Parse { query, source })?;
+    parameters(query, text)?;
+    keyset::keyset(query, parsed)
+}
+
+/// Returns the parameters `text` names, without their `$`.
+///
+/// # Errors
+///
+/// Returns [`AqlError::Parse`] when `text` does not lex, and
+/// [`AqlError::ReservedParameter`] when it names a parameter the keyset
+/// paging binds.
+fn parameters(query: &'static str, text: &str) -> Result<Vec<String>, AqlError> {
+    let parameters: Vec<String> = lexer::lex(text)
+        .map_err(|source| AqlError::Parse {
+            query,
+            source: ParseError::Lex(source),
+        })?
+        .into_iter()
+        .filter_map(|token| match token {
+            Token::Parameter(name) => name.strip_prefix('$').map(str::to_owned),
+            _ => None,
+        })
+        .collect();
+    if let Some(name) = parameters
+        .iter()
+        .find(|name| name.starts_with(KEYSET_PARAMETER_PREFIX))
+    {
+        return Err(AqlError::ReservedParameter {
+            query,
+            name: name.clone(),
+        });
+    }
+    Ok(parameters)
 }
 
 /// Returns whether every `COMPOSITION` that `expr` binds sits below a

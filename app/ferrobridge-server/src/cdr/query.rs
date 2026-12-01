@@ -124,13 +124,15 @@ pub enum PageSizeError {
 }
 
 /// Where the next page starts and what is left of the current one.
-struct Paging<A> {
+struct Paging<'k> {
+    /// The request as the caller gave it, whose parameters every page binds.
+    base: AdhocQueryExecute,
     /// The request of the next page, whose `fetch` is set per page.
     request: AdhocQueryExecute,
+    /// How a page after the first is read.
+    keyset: &'k Keyset,
     /// How many rows each page asks for.
     page: PageSize,
-    /// Returns the request of the page after a full page of rows.
-    advance: A,
     /// The rows of the current page that have not been yielded yet.
     buffer: std::vec::IntoIter<ResultSetRow>,
     /// Whether the service has no more rows to give.
@@ -184,29 +186,6 @@ impl CdrClient {
         }
     }
 
-    /// Returns the rows of `request`, one page at a time.
-    ///
-    /// Each page is one `POST /query/aql` with `offset` advanced by `page`,
-    /// the paging ITS-REST 1.1.0 defines for `offset` and `fetch`. The stream
-    /// ends when a page comes back shorter than `page`, and a refusal of any
-    /// page ends it with [`QueryPageError`] instead of an empty tail. The
-    /// `offset` of `request` is where the first page starts.
-    pub fn query_aql_rows(
-        &self,
-        mut request: AdhocQueryExecute,
-        page: PageSize,
-    ) -> impl Stream<Item = Result<ResultSetRow, QueryPageError>> + '_ {
-        // TODO(#2509): page the facade's reads by keyset and remove this offset pager.
-        request.offset = Some(request.offset.unwrap_or_default());
-        let advance = move |current: &AdhocQueryExecute, rows: &[ResultSetRow]| {
-            let fetched = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-            let mut next = current.clone();
-            next.offset = Some(current.offset.unwrap_or_default().saturating_add(fetched));
-            Ok(next)
-        };
-        self.paged(request, page, advance)
-    }
-
     /// Returns the rows of `request`, one page at a time, each page after the
     /// first starting after the last row read.
     ///
@@ -224,42 +203,11 @@ impl CdrClient {
         keyset: &'a Keyset,
         page: PageSize,
     ) -> impl Stream<Item = Result<ResultSetRow, KeysetError>> + 'a {
-        let base = request.clone();
-        let advance = move |_current: &AdhocQueryExecute, rows: &[ResultSetRow]| {
-            let mut boundary = Vec::new();
-            for row in rows {
-                boundary = boundary_of(keyset, row)?;
-            }
-            let mut parameters = base.query_parameters.clone().unwrap_or_default();
-            parameters.extend(boundary);
-            Ok(AdhocQueryExecute {
-                q: keyset.text.clone(),
-                offset: None,
-                fetch: None,
-                query_parameters: Some(parameters),
-                additional_properties: base.additional_properties.clone(),
-            })
-        };
-        self.paged(request, page, advance)
-    }
-
-    /// Returns the rows of `request` page by page, asking `page` rows a page
-    /// and reading the page after a full one with the request `advance`
-    /// returns for it.
-    fn paged<'a, A, E>(
-        &'a self,
-        request: AdhocQueryExecute,
-        page: PageSize,
-        advance: A,
-    ) -> impl Stream<Item = Result<ResultSetRow, E>> + 'a
-    where
-        A: FnMut(&AdhocQueryExecute, &[ResultSetRow]) -> Result<AdhocQueryExecute, E> + 'a,
-        E: From<QueryPageError> + 'a,
-    {
         let state = Paging {
+            base: request.clone(),
             request,
+            keyset,
             page,
-            advance,
             buffer: Vec::new().into_iter(),
             exhausted: false,
         };
@@ -275,14 +223,36 @@ impl CdrClient {
                 request.fetch = Some(state.page.rows());
                 let rows = self.query_aql_result(&request).await?;
                 let fetched = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-                if rows.is_empty() {
-                    return Ok(None);
+                let mut boundary = None;
+                for row in &rows {
+                    boundary = Some(boundary_of(state.keyset, row)?);
                 }
-                state.request = (state.advance)(&state.request, &rows)?;
+                let Some(boundary) = boundary else {
+                    return Ok(None);
+                };
+                state.request = after(&state.base, state.keyset, boundary);
                 state.exhausted = fetched < state.page.rows();
                 state.buffer = rows.into_iter();
             }
         })
+    }
+}
+
+/// Returns the request of the page after the row whose keys hold
+/// `boundary`: the keyset query, the parameters of `base` and the boundary.
+fn after(
+    base: &AdhocQueryExecute,
+    keyset: &Keyset,
+    boundary: Vec<(String, serde_json::Value)>,
+) -> AdhocQueryExecute {
+    let mut parameters = base.query_parameters.clone().unwrap_or_default();
+    parameters.extend(boundary);
+    AdhocQueryExecute {
+        q: keyset.text.clone(),
+        offset: None,
+        fetch: None,
+        query_parameters: Some(parameters),
+        additional_properties: base.additional_properties.clone(),
     }
 }
 

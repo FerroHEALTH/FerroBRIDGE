@@ -138,7 +138,7 @@ impl Requested {
 /// The patient summary compositions of one EHR, every current version.
 // NOTE: AQL 1.1.0 §6 `versionPredicate`: under `VERSION [LATEST_VERSION]` no superseded or deleted
 // version is read.
-const QUERY: &str = "SELECT c FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
+const QUERY: &str = "SELECT c, v/uid/value AS version_uid FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE e/ehr_id/value = $ehr_id AND c/archetype_details/template_id/value = $template_id \
 ORDER BY v/uid/value";
 
@@ -398,7 +398,7 @@ pub(crate) const fn default_profile() -> Requested {
 async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<Vec<String>, Refusal> {
     let request = AdhocQueryExecute {
         q: QUERY.to_owned(),
-        offset: Some(0),
+        offset: None,
         fetch: None,
         query_parameters: Some(BTreeMap::from([
             (
@@ -413,7 +413,9 @@ async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<Vec<String>,
         additional_properties: BTreeMap::new(),
     };
     let page = PageSize::new(PAGE).map_err(|error| internal(error.to_string()))?;
-    let rows = crate::facade::handlers::search::every_row(client, request, page).await?;
+    let keyset = crate::aql::keyset_of("patient summary query", QUERY)
+        .map_err(|error| internal(error.to_string()))?;
+    let rows = crate::facade::handlers::search::every_row(client, request, &keyset, page).await?;
     let mut held = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(composition) = row.first() else {
@@ -563,4 +565,20 @@ fn internal(text: String) -> Refusal {
         StatusCode::INTERNAL_SERVER_ERROR,
         Issue::error(IssueType::Exception).diagnosing(text),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::QUERY;
+
+    #[test]
+    fn the_summary_query_pages_past_the_last_version_uid() {
+        let keyset = crate::aql::keyset_of("patient summary query", QUERY).expect("a keyset");
+        let keys: Vec<(&str, usize)> = keyset
+            .keys
+            .iter()
+            .map(|key| (key.alias.as_str(), key.column))
+            .collect();
+        assert_eq!(vec![("version_uid", 1)], keys);
+    }
 }
