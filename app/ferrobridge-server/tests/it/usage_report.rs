@@ -22,6 +22,7 @@ use ferrobridge_server::startup::{Lane, MappingCounts};
 use ferrobridge_server::state::AppState;
 use ferrobridge_server::usage_report::{
     Reported, identity, record_acknowledgment, record_mapping_failure, record_message,
+    record_terminology_cache_hit, record_terminology_cache_miss,
 };
 use ferrobridge_server::with_middleware;
 use ferrohealth_health::registry::{Check, HealthIndicator, Outcome, Registry};
@@ -270,6 +271,10 @@ async fn the_daily_report_counts_hl7v2_messages_and_mapping_failures() {
     record_acknowledgment(window, Code::Reject);
     record_mapping_failure(window);
     record_mapping_failure(window);
+    record_terminology_cache_hit(window);
+    record_terminology_cache_hit(window);
+    record_terminology_cache_hit(window);
+    record_terminology_cache_miss(window);
     let dir = tempfile::tempdir().expect("tempdir");
     let config = config(dir.path(), "https://report.ferropulse.eu/v1/report");
     let reporter = reporter_over(&config, &state);
@@ -282,7 +287,9 @@ async fn the_daily_report_counts_hl7v2_messages_and_mapping_failures() {
             "hl7v2_aa": 2,
             "hl7v2_ae": 1,
             "hl7v2_ar": 1,
-            "mapping_failures": 2
+            "mapping_failures": 2,
+            "terminology_cache_hits": 3,
+            "terminology_cache_misses": 1
         })
     );
     let groups = window["groups"].as_object().expect("an object");

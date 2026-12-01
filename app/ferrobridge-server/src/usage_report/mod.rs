@@ -52,6 +52,13 @@ pub const EVENTS_PUBLISHED: &str = "events_published";
 /// or HL7 v2 ingest and an operation call.
 pub const MAPPING_FAILURES: &str = "mapping_failures";
 
+/// The counter of the terminology questions the shared cache answered.
+pub const TERMINOLOGY_CACHE_HITS: &str = "terminology_cache_hits";
+
+/// The counter of the terminology questions the shared cache held no fresh
+/// answer for, which went to the server.
+pub const TERMINOLOGY_CACHE_MISSES: &str = "terminology_cache_misses";
+
 /// Returns the identity of this build.
 ///
 /// The server installs no commercial licence, so it runs under what the
@@ -252,6 +259,20 @@ pub fn record_event_published(window: &Window) {
 /// Records one unit a FHIRconnect program refused to map.
 pub fn record_mapping_failure(window: &Window) {
     if let Some(key) = Key::new(MAPPING_FAILURES) {
+        window.count(key);
+    }
+}
+
+/// Records one terminology question the shared cache answered.
+pub fn record_terminology_cache_hit(window: &Window) {
+    if let Some(key) = Key::new(TERMINOLOGY_CACHE_HITS) {
+        window.count(key);
+    }
+}
+
+/// Records one terminology question the shared cache held no answer for.
+pub fn record_terminology_cache_miss(window: &Window) {
+    if let Some(key) = Key::new(TERMINOLOGY_CACHE_MISSES) {
         window.count(key);
     }
 }

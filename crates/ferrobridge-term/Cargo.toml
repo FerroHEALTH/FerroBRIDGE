@@ -4,7 +4,7 @@
 name = "ferrobridge-term"
 description = "The FerroBRIDGE FHIR terminology client for $lookup, $translate, $validate-code, $expand and $subsumes"
 # The crate line is the fhir-types line (docs/VERSIONS.md).
-version = "0.27.0"
+version = "0.28.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -47,6 +47,7 @@ default = ["client", "stu3", "r4", "r4b"]
 client = [
     "dep:async-trait",
     "dep:backon",
+    "dep:jiff",
     "dep:reqwest",
     "dep:secrecy",
     "dep:tracing",
@@ -65,6 +66,8 @@ backon = { workspace = true, optional = true }
 # and the operation contracts; each release feature above adds its module.
 fhir-types = { workspace = true, features = ["terminology"] }
 http.workspace = true
+# The HTTP dates of an answer's `Expires` and `Date` (RFC 9111 §4.2.1).
+jiff = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 secrecy = { workspace = true, optional = true }
 serde_json.workspace = true

@@ -30,10 +30,12 @@
 //! keeps the code, the page's alternative "if a term server is not an
 //! option".
 
+pub mod cache;
 pub mod fetch;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use ferrobridge_term::client::Client;
 use ferrobridge_term::request::Translation;
@@ -47,6 +49,7 @@ use fhir_types::r4::primitives;
 use fhir_types::r4::primitives::Boolean;
 use fhirconnect::engine::terminology::{NoTerminology, Terminology, TerminologyError};
 
+use crate::terminology::cache::Cache;
 use crate::terminology::fetch::{Answer, Displayed, Lookup, Stored, fetch};
 
 /// The direction of one engine run, which decides `reverse`.
@@ -66,6 +69,9 @@ pub struct Translator {
     client: Option<Client>,
     /// Whether a code the server does not know takes its code as display.
     display_fallback: bool,
+    /// The server's answers every request shares, when `[terminology.cache]`
+    /// keeps them.
+    cache: Option<Arc<Cache>>,
 }
 
 impl Translator {
@@ -76,7 +82,16 @@ impl Translator {
         Self {
             client,
             display_fallback: false,
+            cache: None,
         }
+    }
+
+    /// Returns this translator reading and filling `cache` before it asks
+    /// the server, `None` for none.
+    #[must_use]
+    pub fn with_cache(mut self, cache: Option<Arc<Cache>>) -> Self {
+        self.cache = cache;
+        self
     }
 
     /// Returns this translator with `display_fallback` as the answer to
@@ -112,6 +127,7 @@ impl Translator {
     pub fn session(&self) -> Session<'_> {
         Session {
             client: self.client.as_ref(),
+            cache: self.cache.as_deref(),
             display_fallback: self.display_fallback,
             answers: Mutex::new(BTreeMap::new()),
             displays: Mutex::new(BTreeMap::new()),
@@ -137,12 +153,15 @@ impl Translator {
 ///
 /// Every `$translate` answer is keyed by the whole question: the concept map,
 /// the system, the code, its version and the direction; every `$lookup`
-/// answer by the system, the code and the version. Nothing outlives the
-/// session.
+/// answer by the system, the code and the version. A question the session
+/// does not hold is read from the shared [`Cache`] first, when there is one,
+/// and only the rest are sent.
 #[derive(Debug)]
 pub struct Session<'t> {
     /// The client of the `[terminology]` server, when one is configured.
     client: Option<&'t Client>,
+    /// The answers every request shares, when they are kept.
+    cache: Option<&'t Cache>,
     /// Whether a code the server does not know takes its code as display.
     display_fallback: bool,
     /// Every `$translate` answer this session received.
@@ -225,16 +244,61 @@ impl Session<'_> {
                 }
                 missing
             };
+            let (translations, lookups) = self.held_by_cache(translations, lookups);
+            if translations.is_empty() && lookups.is_empty() {
+                continue;
+            }
             let (translated, looked_up) = fetch(client, translations, lookups).await;
-            self.answers
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(translated);
-            self.displays
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(looked_up);
+            let now = Instant::now();
+            let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+            for (translation, answer, freshness) in translated {
+                if let (Some(cache), Ok(response)) = (self.cache, &answer) {
+                    cache.put_translation(&translation, response, freshness, now);
+                }
+                answers.insert(translation, answer);
+            }
+            drop(answers);
+            let mut displays = self.displays.lock().unwrap_or_else(PoisonError::into_inner);
+            for (lookup, answer, freshness) in looked_up {
+                if let (Some(cache), Ok(response)) = (self.cache, &answer) {
+                    cache.put_lookup(&lookup, response.as_ref(), freshness, now);
+                }
+                displays.insert(lookup, answer);
+            }
         }
+    }
+
+    /// Takes the answers the shared cache holds for `translations` and
+    /// `lookups` into this session and returns the questions it holds none
+    /// for.
+    fn held_by_cache(
+        &self,
+        mut translations: BTreeSet<Translation>,
+        mut lookups: BTreeSet<Lookup>,
+    ) -> (BTreeSet<Translation>, BTreeSet<Lookup>) {
+        let Some(cache) = self.cache else {
+            return (translations, lookups);
+        };
+        let now = Instant::now();
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        translations.retain(|translation| match cache.translation(translation, now) {
+            Some(response) => {
+                answers.insert(translation.clone(), Ok(response));
+                false
+            }
+            None => true,
+        });
+        drop(answers);
+        let mut displays = self.displays.lock().unwrap_or_else(PoisonError::into_inner);
+        lookups.retain(|lookup| match cache.lookup(lookup, now) {
+            Some(display) => {
+                displays.insert(lookup.clone(), Ok(display.0));
+                false
+            }
+            None => true,
+        });
+        drop(displays);
+        (translations, lookups)
     }
 }
 

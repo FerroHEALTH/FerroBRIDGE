@@ -22,6 +22,29 @@ pub struct Terminology {
     /// Whether a code the server does not know takes `coding.code` as its
     /// display going into openEHR, rather than refusing the unit.
     pub display_fallback: bool,
+    /// The server's answers kept across requests.
+    pub cache: TerminologyCache,
+}
+
+/// The `[terminology.cache]` table: the answers of the terminology server
+/// kept across requests, each no longer than the server states.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TerminologyCache {
+    /// The most answers kept; the least recently used one makes room.
+    pub max_entries: usize,
+    /// The longest an answer is kept, and the lifetime of one whose server
+    /// states none; `0` turns the cache off.
+    pub max_ttl: Duration,
+}
+
+impl Default for TerminologyCache {
+    fn default() -> Self {
+        Self {
+            max_entries: 10_000,
+            max_ttl: Duration::from_mins(5),
+        }
+    }
 }
 
 impl Default for Terminology {
@@ -33,6 +56,7 @@ impl Default for Terminology {
             },
             wire_version: String::from("r4"),
             display_fallback: false,
+            cache: TerminologyCache::default(),
         }
     }
 }

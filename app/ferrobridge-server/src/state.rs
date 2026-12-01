@@ -89,6 +89,9 @@ pub struct AppState {
     /// The one client of the `[terminology]` server, when one is configured,
     /// shared by readiness and every lane that translates.
     terminology: Option<ferrobridge_term::client::Client>,
+    /// The terminology server's answers every lane shares, when
+    /// `[terminology.cache]` keeps them.
+    terminology_cache: Option<Arc<crate::terminology::cache::Cache>>,
     /// The access-record lane, when `[audit]` turns it on.
     access_log: Option<Arc<crate::audit::AccessLog>>,
     /// The person's SMART Health Links, when they are served.
@@ -105,6 +108,27 @@ pub struct AppState {
     intake: Option<Arc<crate::inbound::intake::Intake>>,
     /// The identity source's pseudonym cache, when it runs.
     pseudonyms: Option<Arc<crate::identity_source::Running>>,
+}
+
+/// Returns the client of the `[terminology]` server, with its readiness
+/// indicator added to `indicators`, and the answers every lane shares when
+/// `[terminology.cache]` keeps them, counted in `usage`.
+fn terminology_lane(
+    settings: &Settings,
+    usage: &Arc<ferrohealth_usage_report::window::Window>,
+    indicators: &mut Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>>,
+) -> (
+    Option<ferrobridge_term::client::Client>,
+    Option<Arc<crate::terminology::cache::Cache>>,
+) {
+    let Some(client) = settings.terminology.clone() else {
+        return (None, None);
+    };
+    indicators.push(Arc::new(indicators::Terminology::new(client.clone())));
+    let cache =
+        crate::terminology::cache::Cache::new(settings.terminology_cache, Some(Arc::clone(usage)))
+            .map(Arc::new);
+    (Some(client), cache)
 }
 
 impl AppState {
@@ -135,11 +159,8 @@ impl AppState {
             indicators.push(Arc::new(indicators::Cdr::new(client.clone())));
             cdr = Some(client);
         }
-        let mut terminology = None;
-        if let Some(client) = settings.terminology.clone() {
-            indicators.push(Arc::new(indicators::Terminology::new(client.clone())));
-            terminology = Some(client);
-        }
+        let usage = Arc::new(crate::usage_report::window());
+        let (terminology, terminology_cache) = terminology_lane(settings, &usage, &mut indicators);
         if let Some(cdm) = settings.cdm.as_ref() {
             let probe = indicators::Cdm::new(&cdm.connection).map_err(|source| {
                 crate::config::error::Error::CdmConnection {
@@ -185,7 +206,8 @@ impl AppState {
                     )
                     .with_translator(
                         Translator::new(terminology.clone())
-                            .with_display_fallback(settings.display_fallback),
+                            .with_display_fallback(settings.display_fallback)
+                            .with_cache(terminology_cache.clone()),
                     )
                     .with_demographics(Arc::clone(&demographics)),
             )
@@ -206,10 +228,11 @@ impl AppState {
             etl_history: None,
             concept_maps: None,
             auth: None,
-            usage: Arc::new(crate::usage_report::window()),
+            usage,
             operator: None,
             cdr,
             terminology,
+            terminology_cache,
             change_feed: None,
             access_log: None,
             links: None,
@@ -243,6 +266,7 @@ impl AppState {
             operator: None,
             cdr: None,
             terminology: None,
+            terminology_cache: None,
             change_feed: None,
             access_log: None,
             links: None,
@@ -549,6 +573,13 @@ impl AppState {
     #[must_use]
     pub const fn terminology(&self) -> Option<&ferrobridge_term::client::Client> {
         self.terminology.as_ref()
+    }
+
+    /// Returns the terminology server's answers every lane shares, `None`
+    /// when no server is configured or `[terminology.cache]` turns it off.
+    #[must_use]
+    pub const fn terminology_cache(&self) -> Option<&Arc<crate::terminology::cache::Cache>> {
+        self.terminology_cache.as_ref()
     }
 
     /// Returns the indicators readiness runs.
