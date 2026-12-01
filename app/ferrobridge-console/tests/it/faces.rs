@@ -166,7 +166,9 @@ fn kept_run() -> serde_json::Value {
             "reason": "the composition names no template"
         }],
         "deletions": {
-            "checked": 1, "extant": 0,
+            "mode": "swept",
+            "checked": 2, "extant": 0,
+            "extant_unqueried": ["5a11c9de-6b0e-4c2f-9d3a-2f6e8b1c0a77"],
             "removed": ["7d44b88c-4199-4bad-97dc-d78268e01398"],
             "kept": [], "unknown": [],
             "rows": {"measurement": 3}
@@ -242,6 +244,10 @@ async fn a_run_report_shows_its_rows_deletions_and_refusals() -> Result<(), Box<
         "7d44b88c-4199-4bad-97dc-d78268e01398",
         "the composition names no template",
         "8849182c-82ad-4088-a07f-48ead4180515",
+        "Deletion sweep",
+        "Swept",
+        "Held by the CDR, not answered by the existence query",
+        "5a11c9de-6b0e-4c2f-9d3a-2f6e8b1c0a77",
     ] {
         assert!(page.contains(words), "{words}: {page}");
     }

@@ -117,10 +117,15 @@ pub struct Refusal {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Deletions {
+    /// Whether the run swept for deletions.
+    pub mode: SweepMode,
     /// Compositions checked with the CDR.
     pub checked: u64,
-    /// Checked compositions the CDR still holds.
+    /// Checked compositions the CDR's existence query answered.
     pub extant: u64,
+    /// Checked compositions the existence query did not answer and the CDR
+    /// still holds, whose rows are kept.
+    pub extant_unqueried: Vec<String>,
     /// Compositions the CDR reports deleted, whose rows were removed.
     pub removed: Vec<String>,
     /// Compositions the CDR reports deleted, whose rows the `report` policy
@@ -132,9 +137,21 @@ pub struct Deletions {
     pub rows: BTreeMap<String, u64>,
 }
 
+/// Whether a run swept for deletions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepMode {
+    /// A full run checked every composition its query did not answer.
+    #[default]
+    Swept,
+    /// An incremental run reads only the changed compositions and checked
+    /// none.
+    SkippedIncremental,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Compositions, Deletions, Refusal, Run, RunKind};
+    use super::{Compositions, Deletions, Refusal, Run, RunKind, SweepMode};
 
     #[test]
     fn a_run_round_trips_through_its_json() {
@@ -159,10 +176,15 @@ mod tests {
                 element: None,
                 reason: String::from("the composition names no template"),
             }],
-            deletions: Deletions::default(),
+            deletions: Deletions {
+                mode: SweepMode::SkippedIncremental,
+                extant_unqueried: vec![String::from("9949182c-82ad-4088-a07f-48ead4180515")],
+                ..Deletions::default()
+            },
         };
         let json = serde_json::to_value(&run).expect("the run serializes");
         assert_eq!(json["kind"], "compositions");
+        assert_eq!(json["deletions"]["mode"], "skipped_incremental");
         let back: Run = serde_json::from_value(json).expect("the run reads back");
         assert_eq!(back, run);
     }

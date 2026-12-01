@@ -479,7 +479,7 @@ async fn an_incremental_run_sweeps_nothing_and_says_so() -> Result<(), Box<dyn E
     )
     .await?;
     assert_eq!(
-        ferrobridge_server::etl::report::SweepMode::SkippedIncremental,
+        ferrobridge_operator_api::etl::SweepMode::SkippedIncremental,
         second.deletions.mode
     );
     assert_eq!(0, second.deletions.checked, "{second}");
