@@ -11,6 +11,7 @@
         ],
         "package": "astral-tokio-tar",
         "workspace_roots": [
+          "config-reference",
           "eehrxf",
           "ferrobridge-console",
           "ferrobridge-fhirpath",
