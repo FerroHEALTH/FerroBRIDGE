@@ -23,7 +23,12 @@
 //!   and tries each fetch once, so a client cannot make the bridge call an
 //!   arbitrary URL it names.
 //! - References are followed to `max_depth` levels, each literal at most
-//!   once, which keeps a cycle from looping.
+//!   once, which keeps a cycle from looping. The references of one level
+//!   are fetched concurrently, at most [`FETCHES_IN_FLIGHT`] at a time, and
+//!   their outcomes are recorded in the order they were found.
+//! - A remote body is read up to [`DEFAULT_MAX_BODY`] bytes: a
+//!   `Content-Length` past it refuses the fetch before a byte is read, and a
+//!   body that runs past it while it is read is refused there.
 //! - A reference whose resource is absent (off the allow-list, no `<Type>/<id>`,
 //!   unknown to the identity map, or answered `404` or `410`) is a declared
 //!   skip of the engine (`Loss::Skipped`), as the chapter allows.
@@ -52,6 +57,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::seam::ReferenceError;
 use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::resolve::program::binding::ResourceType;
+use futures_util::StreamExt;
 use http::StatusCode;
 use url::Url;
 
@@ -72,6 +78,15 @@ use crate::outcome_excerpt::OutcomeExcerpt;
 /// none.
 pub const DEFAULT_MAX_DEPTH: u32 = 2;
 
+/// How many references of one level are fetched at a time.
+// NOTE: no specification governs this: our own design; a bound keeps a resource with many
+// references from opening one call per reference at once.
+pub const FETCHES_IN_FLIGHT: usize = 8;
+
+/// The largest remote body a fetch reads, in bytes, unless the policy says
+/// otherwise ([`Policy::with_max_body`]).
+pub const DEFAULT_MAX_BODY: usize = 4 * 1024 * 1024;
+
 /// The media type a fetch asks for (<https://hl7.org/fhir/R4/http.html#mime-type>).
 const FHIR_JSON: &str = "application/fhir+json";
 
@@ -84,6 +99,8 @@ pub struct Policy {
     max_depth: u32,
     /// The client every fetch goes through, when any base is allowed.
     http: Option<OutboundClient>,
+    /// The largest remote body a fetch reads, in bytes.
+    max_body: usize,
 }
 
 impl Default for Policy {
@@ -92,6 +109,7 @@ impl Default for Policy {
             fetch_bases: Vec::new(),
             max_depth: DEFAULT_MAX_DEPTH,
             http: None,
+            max_body: DEFAULT_MAX_BODY,
         }
     }
 }
@@ -137,7 +155,15 @@ impl Policy {
             fetch_bases,
             max_depth,
             http,
+            max_body: DEFAULT_MAX_BODY,
         })
+    }
+
+    /// Returns this policy reading a remote body up to `max_body` bytes.
+    #[must_use]
+    pub const fn with_max_body(mut self, max_body: usize) -> Self {
+        self.max_body = max_body;
+        self
     }
 
     /// Returns the bases an absolute reference may be fetched from.
@@ -322,6 +348,13 @@ pub enum Reason {
     /// off; the cause is the client's, with no URL.
     #[error("the server gave no answer")]
     NoAnswer(#[source] Arc<SendError>),
+    /// The server answered a body past the policy's limit, as its
+    /// `Content-Length` declared or as it was read.
+    #[error("the server answered a body past {limit} bytes")]
+    TooLarge {
+        /// The limit, in bytes.
+        limit: usize,
+    },
     /// The server answered a body that is no resource of the referenced type
     /// and id.
     #[error("the server answered something other than the referenced resource")]
@@ -345,7 +378,7 @@ impl Reason {
             Self::Status { status, .. } => {
                 status == StatusCode::NOT_FOUND || status == StatusCode::GONE
             }
-            Self::NoAnswer(_) | Self::Mismatch => false,
+            Self::NoAnswer(_) | Self::TooLarge { .. } | Self::Mismatch => false,
         }
     }
 }
@@ -431,7 +464,7 @@ async fn resolve_from(
     let mut tried: BTreeSet<String> = BTreeSet::new();
     let mut frontier = references_in(document);
     for _level in 0..policy.max_depth() {
-        let mut next = Vec::new();
+        let mut pending = Vec::new();
         for literal in frontier {
             if literal.starts_with('#')
                 || answered.contains(&literal)
@@ -459,7 +492,20 @@ async fn resolve_from(
             if !wanted.contains(&kind) {
                 continue;
             }
-            match fetch(facade, client, policy, &target).await {
+            pending.push((literal, target));
+        }
+        let fetched: Vec<(String, Target, Result<Value, Reason>)> =
+            futures_util::stream::iter(pending)
+                .map(|(literal, target)| async move {
+                    let found = fetch(facade, client, policy, &target).await;
+                    (literal, target, found)
+                })
+                .buffered(FETCHES_IN_FLIGHT)
+                .collect()
+                .await;
+        let mut next = Vec::new();
+        for (literal, target, found) in fetched {
+            match found {
                 Ok(found) => {
                     next.extend(references_in(&found));
                     resolved.held.insert(literal, found);
@@ -467,7 +513,7 @@ async fn resolve_from(
                 Err(reason) => {
                     let base = match target {
                         Target::Local { .. } => String::from("local"),
-                        Target::Remote { ref base, .. } => base.clone(),
+                        Target::Remote { base, .. } => base,
                     };
                     skip(&mut resolved, literal, reason, &base);
                 }
@@ -513,6 +559,33 @@ fn skip(resolved: &mut Resolved, literal: String, reason: Reason, base: &str) {
         reference: literal,
         reason,
     });
+}
+
+/// Reads the body of `answered` up to `limit` bytes.
+///
+/// # Errors
+///
+/// Returns [`Reason::TooLarge`] when the `Content-Length` or the body read
+/// runs past `limit`, and [`Reason::NoAnswer`] when the body breaks off.
+async fn bounded(mut answered: reqwest::Response, limit: usize) -> Result<Vec<u8>, Reason> {
+    let declared = answered
+        .content_length()
+        .map(|length| usize::try_from(length).unwrap_or(usize::MAX));
+    if declared.is_some_and(|length| length > limit) {
+        return Err(Reason::TooLarge { limit });
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = answered
+        .chunk()
+        .await
+        .map_err(|error| Reason::NoAnswer(Arc::new(SendError::Transport(error.without_url()))))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(Reason::TooLarge { limit });
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 /// Fetches the resource `target` names.
@@ -577,9 +650,7 @@ async fn fetch(
                     outcome: OutcomeExcerpt::of_answer(answered).await,
                 });
             }
-            let bytes = answered.bytes().await.map_err(|error| {
-                Reason::NoAnswer(Arc::new(SendError::Transport(error.without_url())))
-            })?;
+            let bytes = bounded(answered, policy.max_body).await?;
             let found: Value =
                 serde_json::from_slice(&bytes).map_err(|_unread| Reason::Mismatch)?;
             let same = found.get("resourceType").and_then(Value::as_str)

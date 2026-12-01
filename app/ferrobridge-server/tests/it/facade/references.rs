@@ -590,3 +590,74 @@ async fn a_reference_cycle_fetches_each_literal_once() -> Result<(), Box<dyn Err
     assert_eq!(2, received(&sender).await, "each literal of the cycle once");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_remote_body_past_the_limit_refuses_the_request() -> Result<(), Box<dyn Error>> {
+    // engine/Fail.adoc: a fetch that cannot be used fails the mapping; the
+    // limit itself is our own design (no specification governs it).
+    let sender = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(observation("obs-1", "Remote evidence one")),
+        )
+        .mount(&sender)
+        .await;
+    let base = format!("{}/fhir", sender.uri());
+    let harness = referencing(allowing(&base, 2).with_max_body(16)).await;
+    let resource = citing(&[&format!("{base}/Observation/obs-1")]);
+    let ((status, outcome), _) = create_and_validate(&harness, &resource).await?;
+    assert_eq!(StatusCode::BAD_GATEWAY, status, "{outcome}");
+    assert!(
+        names(
+            &outcome,
+            "error",
+            "transient",
+            &["Observation/obs-1", "past 16 bytes"]
+        ),
+        "the refusal names the reference and the limit: {outcome}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_references_of_one_level_are_fetched_concurrently() -> Result<(), Box<dyn Error>> {
+    // No specification governs this: our own design; four fetches that each
+    // take the delay finish in about one delay, not four.
+    let delay = Duration::from_millis(600);
+    let sender = MockServer::start().await;
+    let ids = ["obs-1", "obs-2", "obs-3", "obs-4"];
+    for id in ids {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(format!("/fhir/Observation/{id}")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(observation(id, "Remote evidence one"))
+                    .set_delay(delay),
+            )
+            .mount(&sender)
+            .await;
+    }
+    let base = format!("{}/fhir", sender.uri());
+    let harness = referencing(allowing(&base, 1)).await;
+    let literals: Vec<String> = ids
+        .iter()
+        .map(|id| format!("{base}/Observation/{id}"))
+        .collect();
+    let cited: Vec<&str> = literals.iter().map(String::as_str).collect();
+    let resource = citing(&cited);
+    let started = std::time::Instant::now();
+    let resolved = ferrobridge_server::facade::references::resolve(
+        &harness.facade,
+        harness.facade.client(),
+        &serde_json::from_value(resource)?,
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert_eq!(4, received(&sender).await, "each reference is fetched");
+    assert!(resolved.failed().is_empty(), "{resolved:?}");
+    assert!(
+        elapsed < delay.saturating_mul(3),
+        "four fetches overlap: {elapsed:?}"
+    );
+    Ok(())
+}
