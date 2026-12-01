@@ -133,12 +133,7 @@ pub fn answer(
     status: StatusCode,
     body: &str,
 ) -> Result<BatchOutcome, Error> {
-    let answer = crate::decode::Answer {
-        url: url.clone(),
-        status,
-        body: body.to_owned(),
-        freshness: crate::freshness::Freshness::not_storable(),
-    };
+    let answer = crate::decode::Answer::unfresh(url, status, body);
     crate::decode::batch_entry(version, request, &answer)
 }
 
@@ -162,12 +157,7 @@ pub fn expand_answer(
     status: StatusCode,
     body: &str,
 ) -> Result<ExpandOutcome, Error> {
-    let answer = crate::decode::Answer {
-        url: url.clone(),
-        status,
-        body: body.to_owned(),
-        freshness: crate::freshness::Freshness::not_storable(),
-    };
+    let answer = crate::decode::Answer::unfresh(url, status, body);
     crate::decode::expand(version, &answer)
 }
 

@@ -43,6 +43,19 @@ pub(crate) struct Answer {
     pub(crate) freshness: crate::freshness::Freshness,
 }
 
+impl Answer {
+    /// Returns the answer a caller read itself, `status` and `body` from
+    /// `url`, which carries no freshness.
+    pub(crate) fn unfresh(url: &Url, status: StatusCode, body: &str) -> Self {
+        Self {
+            url: url.clone(),
+            status,
+            body: body.to_owned(),
+            freshness: crate::freshness::Freshness::not_storable(),
+        }
+    }
+}
+
 const NOT_FOUND_TX_ISSUES: [&str; 2] = ["not-found", "invalid-code"];
 
 /// Returns the `CodeSystem/$lookup` outcome `answer` carries.
