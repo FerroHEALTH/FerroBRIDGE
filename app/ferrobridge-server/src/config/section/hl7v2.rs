@@ -17,6 +17,7 @@ use std::path::PathBuf;
 /// the facade's. No specification governs this configuration: our own
 /// design.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Hl7v2 {
     /// Whether the MLLP listener runs.
@@ -50,6 +51,7 @@ pub struct Hl7v2 {
 /// The `[hl7v2.plain]` table: a second MLLP listener with no TLS, for the
 /// devices that cannot speak it, each message held to its route's networks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Hl7v2Plain {
     /// The socket address the plain listener binds, never the TLS
@@ -59,6 +61,7 @@ pub struct Hl7v2Plain {
 
 /// The `[hl7v2.tls]` table: MLLP over TLS with client certificates.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[expect(
     clippy::struct_field_names,

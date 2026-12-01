@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 /// The outbound FHIR lane.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FhirOutbound {
     /// Whether the lane follows the change feed.

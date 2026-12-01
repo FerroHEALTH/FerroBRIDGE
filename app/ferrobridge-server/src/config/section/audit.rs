@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 /// The access-record lane.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Audit {
     /// Whether the facade and the HL7 v2 face record their accesses.

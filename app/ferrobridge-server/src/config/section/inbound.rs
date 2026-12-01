@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// The inbound intake.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Inbound {
     /// Whether `/inbound/{source}` is served and the workers run.

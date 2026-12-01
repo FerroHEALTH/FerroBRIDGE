@@ -48,6 +48,7 @@
 # Reference
 
 - [Configuration](operate/configuration.md)
+- [Configuration reference](reference/configuration.md)
 - [Command-line reference](reference/cli.md)
 - [The operator API](operate/operator-api.md)
 - [Problem types](operate/problems.md)

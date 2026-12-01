@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 /// The queries are parsed and checked when the configuration loads, so a
 /// query the runner cannot read refuses the start of any job.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Etl {
     /// The AQL that selects each composition whole, aliased `ehr_id`,
@@ -63,6 +64,7 @@ impl Default for Etl {
 
 /// The visit derivation of the OMOP ETL job.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct EtlVisits {
     /// The AQL aliased `ehr_id`, `visit_source`, `visit_start` and

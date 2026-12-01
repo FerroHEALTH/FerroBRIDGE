@@ -14,6 +14,7 @@ use std::path::PathBuf;
 /// route, so a request answers `404` rather than `403`
 /// (no specification governs this: our own design).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Facade {
     /// Whether the facade routes are mounted.
@@ -79,6 +80,7 @@ pub struct Facade {
 /// custodian of every document the bridge writes. An enabled facade refuses
 /// to start without each key.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeCustodian {
     /// Its name.
@@ -128,6 +130,7 @@ impl Default for Facade {
 /// so the deployment writes each (no specification governs this: our own
 /// design).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadePartySearch {
     /// Whether the party types under `types` are searched.
@@ -138,6 +141,7 @@ pub struct FacadePartySearch {
 
 /// The queries one party type is searched with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadePartySearchType {
     /// The AQL an `identifier` value with no system runs, binding
@@ -161,6 +165,7 @@ pub struct FacadePartySearchType {
 /// only from a base listed here, so by default nothing is fetched (no
 /// specification governs the policy: our own design).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeReferences {
     /// The FHIR service bases an absolute reference may be fetched from.
@@ -188,6 +193,7 @@ impl Default for FacadeReferences {
 /// Off, no chained parameter is supported. The default `query` is the resolve
 /// observed on Cadasto's platform (no specification governs it: our own design).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeIdentifierSearch {
     /// Whether `patient.identifier` and `subject.identifier` are supported.
@@ -220,6 +226,7 @@ impl Default for FacadeIdentifierSearch {
 /// exchange writes first, so the deployment states it (no specification
 /// governs this: our own design).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeConsent {
     /// Whether `Consent` is served.
@@ -242,6 +249,7 @@ pub struct FacadeConsent {
 /// resource server holding no client registry takes from its deployment (no
 /// specification governs the list's home: our own design).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeCors {
     /// The origins a browser app may call the REST routes from, each an
@@ -257,6 +265,7 @@ pub struct FacadeCors {
 /// discovery document lists `smart-app-state` (no specification governs the
 /// store: our own design).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeAppState {
     /// Whether `Basic` is the App State endpoint.
@@ -271,6 +280,7 @@ pub struct FacadeAppState {
 /// kept in the state store (no specification governs the store: our own
 /// design).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeLaunchTask {
     /// Whether `Task` is the launch endpoint.
@@ -285,6 +295,7 @@ pub struct FacadeLaunchTask {
 /// names (no specification governs which endpoints a bridge publishes: our own
 /// design).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeEndpoint {
     /// Whether `Endpoint` serves the bridge's endpoints.
@@ -302,6 +313,7 @@ pub struct FacadeEndpoint {
 /// may map. On, the facade serves them itself, and a chained
 /// `patient.identifier` needs `[facade.identifier_search]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeMhd {
     /// Whether the Document Responder is served.
@@ -315,6 +327,7 @@ pub struct FacadeMhd {
 /// compositions of the patient's EHR, and validates each document over
 /// `packages` before it is served.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeSummary {
     /// Whether `Patient/[id]/$summary` is served.

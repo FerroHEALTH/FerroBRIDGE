@@ -20,6 +20,21 @@ path = "src/lib.rs"
 name = "ferrobridge"
 path = "src/main.rs"
 
+[features]
+# The JSON Schema of the configuration tree, which tools/config-reference
+# renders into the book's configuration reference (#2316). The shipped
+# binary leaves it off.
+schema = [
+  "dep:schemars",
+  "ehds-logging/schema",
+  "ferrohealth-config/schema",
+  "ferrohealth-secret/schema",
+  "ferrohealth-server/schema",
+  "ferrohealth-smart/schema",
+  "ferrohealth-telemetry/schema",
+  "ferrohealth-usage-report/schema",
+]
+
 [dependencies]
 anyhow.workspace = true
 # The Argon2id hash of a SMART Health Link passcode.
@@ -117,6 +132,9 @@ quick-xml.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+# The JSON Schema of the configuration tree behind `schema`, the source of
+# the book's configuration reference (tools/config-reference).
+schemars = { workspace = true, optional = true }
 # The search declarations beside the context mappings are YAML.
 serde-saphyr.workspace = true
 serde_json.workspace = true

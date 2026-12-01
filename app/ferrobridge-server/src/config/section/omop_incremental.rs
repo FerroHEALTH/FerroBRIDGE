@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// The incremental OMOP load.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct OmopIncremental {
     /// Whether the load follows the change feed.

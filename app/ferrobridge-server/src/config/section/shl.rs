@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The links lane.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Shl {
     /// Whether the person's links are served.

@@ -13,6 +13,7 @@ use ferrohealth_secret::secret::Secret;
 
 /// The OMOP CDM database lane.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Cdm {
     /// The PostgreSQL connection URL.
@@ -80,6 +81,7 @@ impl Default for Cdm {
 /// The pseudonymisation of the rows the CDM writer writes: a keyed pseudonym
 /// for every source identifier and an optional per-person date shift.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct CdmPseudonymisation {
     /// The HMAC key, at least 32 bytes.

@@ -30,6 +30,10 @@ quick-xml = "0.42.0"
 csv = "1.4.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["raw_value"] }
+# The JSON Schema of the bridge's configuration tree, which the book's
+# configuration reference is generated from (#2316), the version the
+# FerroHEALTH family crates derive theirs with.
+schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
 # The maintained serde YAML: anchors, aliases, merge keys and source spans.
 serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize"] }
 # draft-07 JSON Schema validation for the FHIRconnect mapping schemas. Both
@@ -68,9 +72,10 @@ sha1 = "0.11.0"
 # The testkit's closed port: a socket bound without a listen, which std cannot
 # make (already in the lock through tokio).
 socket2 = "0.6.5"
-# Published from this workspace, so the requirement carries both a path and a
-# version: cargo resolves the path locally and the version on crates.io.
-fhir-types = { path = "crates/fhir-types", version = "=0.6.0", default-features = false }
+# The published 0.6.0 while crates/fhir-types moves to 0.7.0: ihe-atna and
+# ihe-iti require ^0.6 and take fhir-types values from the server.
+# TODO(#2537): require the path at =0.7.0 once ihe-atna and ihe-iti take 0.7.
+fhir-types = { version = "=0.6.0", default-features = false }
 hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.129" }
 openehr-mapping-core = { path = "crates/openehr-mapping-core", version = "=0.11.0" }
 # The health and operator documents the server writes and the console reads.

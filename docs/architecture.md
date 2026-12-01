@@ -368,9 +368,19 @@ generation-blind. The rules around the seam, each with its ground:
   generation the Web Template records; and the ADL 2 builder's structural
   conformance walk is empty, so the bridge's own composition validation before
   commit (section 12) carries more weight for ADL 2 templates than for 1.4.
-  No specification governs the reconciliation of the two generations: AM 2.4
-  has no "AOM 1.4 to AOM2" mapping document, so each rule above is
-  FerroBRIDGE's own and is labelled so in code.
+  ADL2 (AM Release 2.3.0,
+  <https://specifications.openehr.org/releases/AM/Release-2.3.0/ADL2.html>)
+  governs part of the reconciliation: §1.8.2.1 (Changes) records that id-codes
+  replace at-codes as node identifiers, that every node carries one, and that
+  value sets move from the definition into the terminology section, and
+  §1.8.2.2 (Backward Compatibility) calls those changes syntactically breaking,
+  so an ADL 1.4 archetype is converted to ADL 2 form, and says ADL 1.4 style
+  paths are generatable from ADL 2 archetypes. The path rule above rests on
+  those two sections. Neither says whether a bridge should translate one
+  coding into the other, nor how a binding's `value` or a 1.4 `ac` binding
+  reads on the ADL 2 side, so translating nothing, the lens switch and the
+  weight given to the bridge's own validation are FerroBRIDGE's own design
+  and are labelled so in code.
 
 **The Web Template is built locally, never fetched.** The crate's builder-side
 `WebTemplate` type serialises and does not deserialise (still true at 0.0.64;
@@ -679,8 +689,15 @@ is silent:**
 
 - Extensions apply in the order `context.extensions` declares them; within an
   extension, in file order. The compiler is a pure function of the file set.
-- `add` appends to the model mapping; an `add` whose name collides with an
-  existing mapping is a load error.
+- `add` appends to the model mapping. "Add methods can also overwrite prior
+  methods to the same path" (`extension-methods.adoc` §Add) follows from that
+  position and the top-down rule ("If two mappings are mapped to the same path
+  with a cardinality of 0..1, the later one in the order will overwrite the
+  first one", `basics/body.adoc` §Top down processing), so an `add` to the
+  path of a model method loads and its value wins. An `add` whose name
+  collides with an existing mapping is a load error, because `appendTo` and
+  `overwrite` address a method by its name; the specification says nothing
+  about a repeated name.
 - `append` adds to the target's `followedBy`, which is the only thing the
   specification defines it to do ("To maintain readability the append is
   transformed into a followedBy"); an `append` carrying a `with` or a condition

@@ -1066,6 +1066,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "config-reference"
+version = "0.0.32"
+dependencies = [
+ "ferrobridge-server",
+ "schemars 1.2.3",
+ "serde_json",
+]
+
+[[package]]
 name = "console"
 version = "0.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1505,7 +1514,7 @@ dependencies = [
  "ferrobridge-term",
  "ferrobridge-testkit",
  "ferrobridge-validator",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "flate2",
  "http",
@@ -1534,6 +1543,7 @@ dependencies = [
  "async-trait",
  "ihe-atna",
  "jiff 1.0.3",
+ "schemars 1.2.3",
  "secrecy",
  "serde",
  "thiserror",
@@ -1683,7 +1693,7 @@ dependencies = [
  "ferrohealth-smart",
  "ferrohealth-telemetry",
  "ferrohealth-ui",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fluent-templates",
  "http",
  "jsonwebtoken",
@@ -1709,7 +1719,7 @@ dependencies = [
  "base64 0.23.1",
  "chumsky",
  "ferrobridge-testkit",
- "fhir-types",
+ "fhir-types 0.6.0",
  "jiff 1.0.3",
  "logos",
  "quick-xml",
@@ -1731,7 +1741,7 @@ dependencies = [
  "ferrobridge-term",
  "ferrobridge-testkit",
  "ferrobridge-validator",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "hl7v2-types",
  "insta",
@@ -1789,7 +1799,7 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "futures-core",
  "futures-util",
@@ -1817,6 +1827,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
+ "schemars 1.2.3",
  "secrecy",
  "serde",
  "serde-saphyr",
@@ -1849,7 +1860,7 @@ dependencies = [
  "ferrobridge-testkit",
  "ferrohealth-config",
  "ferrohealth-smart",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "jiff 1.0.3",
  "rcgen",
@@ -1877,7 +1888,7 @@ dependencies = [
  "ferrobridge-operator-api",
  "ferrobridge-server",
  "ferrohealth-ui",
- "fhir-types",
+ "fhir-types 0.6.0",
  "jiff 1.0.3",
  "jsonwebtoken",
  "omop-cdm",
@@ -1911,7 +1922,7 @@ dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
  "ferrobridge-testkit",
- "fhir-types",
+ "fhir-types 0.6.0",
  "flate2",
  "http",
  "regex",
@@ -1932,6 +1943,7 @@ checksum = "380c54a473a4612b306ae957db843d742680bca0376ed0de7cff434885f87e9e"
 dependencies = [
  "ferrohealth-secret",
  "percent-encoding",
+ "schemars 1.2.3",
  "serde",
  "thiserror",
  "toml",
@@ -1954,6 +1966,7 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19300614da2ee96deb154c40ff231a1d8296147e8194f7ab5472e21245095d87"
 dependencies = [
+ "schemars 1.2.3",
  "secrecy",
  "serde",
  "thiserror",
@@ -1985,6 +1998,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
+ "schemars 1.2.3",
  "secrecy",
  "serde",
  "serde_json",
@@ -2042,6 +2056,7 @@ dependencies = [
  "jiff 1.0.3",
  "reqwest",
  "rustls",
+ "schemars 1.2.3",
  "secrecy",
  "serde",
  "serde_json",
@@ -2071,6 +2086,7 @@ dependencies = [
  "opentelemetry_sdk",
  "pin-project-lite",
  "rustls",
+ "schemars 1.2.3",
  "secrecy",
  "serde",
  "thiserror",
@@ -2110,6 +2126,7 @@ dependencies = [
  "http",
  "jiff 1.0.3",
  "reqwest",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "thiserror",
@@ -2136,7 +2153,7 @@ version = "0.0.32"
 dependencies = [
  "anyhow",
  "clap",
- "fhir-types",
+ "fhir-types 0.7.0",
  "generated-tree",
  "hl7v2-types",
  "insta",
@@ -2161,6 +2178,18 @@ dependencies = [
 [[package]]
 name = "fhir-types"
 version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98a31f7a837d45e8e763db614ef686b80e938f799737fb9761ebbf062c00ff87"
+dependencies = [
+ "quick-xml",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fhir-types"
+version = "0.7.0"
 dependencies = [
  "quick-xml",
  "regex",
@@ -2174,7 +2203,7 @@ version = "0.19.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",
- "fhir-types",
+ "fhir-types 0.6.0",
  "insta",
  "jsonschema",
  "openehr-adl",
@@ -3051,7 +3080,7 @@ dependencies = [
  "base64 0.23.1",
  "crc32fast",
  "ferrohealth-secret",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "jiff 1.0.3",
  "secrecy",
@@ -3070,7 +3099,7 @@ checksum = "398e20b1ed00613c2c20e2d347ef110474f27bad75bd75e2983e53946c2e170e"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "ihe-atna",
  "jiff 1.0.3",
@@ -5149,14 +5178,27 @@ dependencies = [
 
 [[package]]
 name = "schemars"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "687274d293b6cdc6e73e0fee520bf2049650090d7164f87672d212a3c530cf4a"
+checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
 dependencies = [
  "dyn-clone",
  "ref-cast",
+ "schemars_derive",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5266,6 +5308,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "serde_json"
 version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5337,7 +5390,7 @@ dependencies = [
  "indexmap 2.14.2",
  "jiff 0.2.46",
  "schemars 0.9.0",
- "schemars 1.2.2",
+ "schemars 1.2.3",
  "serde_core",
  "serde_json",
  "serde_with_macros",
