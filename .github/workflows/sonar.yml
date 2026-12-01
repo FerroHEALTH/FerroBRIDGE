@@ -39,6 +39,12 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    # The build carries no debuginfo: the coverage mapping is a section of its
+    # own, so the line records are the same, and the dependency artifacts the
+    # cache keeps are about 40% smaller. Set for the job, so the cache key,
+    # which hashes the CARGO_ variables, names it (#2531).
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,7 +204,8 @@ jobs:
       # the report step merges them into the single file Sonar imports, minus
       # the generated trees Sonar does not analyze. --no-tests=pass keeps a
       # member with no tests from failing the run, the same flag the ci.yml
-      # test lane uses.
+      # test lane uses. Cargo's JSON messages go to a file for the prune step
+      # below.
       - name: Instrumented tests to lcov, one package at a time
         if: steps.affected.outputs.coverage == 'true'
         env:
@@ -207,22 +214,34 @@ jobs:
         run: |
           set -euo pipefail
           cargo llvm-cov clean --workspace
+          messages="${RUNNER_TEMP}/cargo-messages.jsonl"
+          : >"${messages}"
           for package in $PACKAGES; do
             echo "::group::${package}"
             features=()
             # eehrxf has no default feature; its suites need every feature on.
             [ "${package}" = eehrxf ] && features=(--all-features)
-            cargo llvm-cov nextest --locked --no-report --no-tests=pass -p "${package}" "${features[@]}"
+            cargo llvm-cov nextest --locked --no-report --no-tests=pass -p "${package}" "${features[@]}" \
+              --cargo-message-format json-render-diagnostics >>"${messages}"
             echo "::endgroup::"
           done
           cargo llvm-cov report --lcov --output-path lcov.info \
             --ignore-filename-regex '/crates/(fhir-types|hl7v2-types)/src/|/crates/omop-cdm/src/generated/'
           lines="$(grep -c '^DA:' lcov.info || true)"
           echo "lcov.info carries ${lines} line records"
+          awk -F: '/^LF:/ { found += $2 } /^LH:/ { hit += $2 } END { printf "lcov.info: %d of %d lines hit\n", hit, found }' lcov.info
           if [ "${lines}" = "0" ]; then
             echo "the coverage report is empty" >&2
             exit 1
           fi
+
+      # The cache restores from the newest entry of an older Cargo.lock, and
+      # the cache action keeps every dependency artifact whose crate it knows,
+      # so artifacts a dependency bump or a profile change superseded would
+      # ride along into every later entry. Only main saves the cache.
+      - name: Keep only the dependency artifacts this run used
+        if: steps.affected.outputs.coverage == 'true' && github.ref == 'refs/heads/main'
+        run: bash scripts/ci/prune-target.sh target/llvm-cov-target/debug "${RUNNER_TEMP}/cargo-messages.jsonl"
 
       # sonar.projectVersion anchors the "Previous version" New Code window: the
       # workspace version bumps at every release cut, so "new code" means "since

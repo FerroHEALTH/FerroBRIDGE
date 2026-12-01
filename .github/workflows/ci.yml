@@ -160,6 +160,10 @@ jobs:
             done
           } | { grep -zc . >/dev/null && xargs -0 -r shellcheck --severity=style; } \
             || echo "no shell files to check"
+      # The coverage lane's cache prune runs only on main, so its self-test runs
+      # here, where a pull request that changes it is checked (#2531).
+      - name: The coverage cache prune self-test
+        run: bash scripts/ci/prune-target.sh --self-test
 
   # hadolint over every tracked Dockerfile, under the committed .hadolint.yaml
   # (failure-threshold: warning). No Dockerfile exists yet, so the step reports
