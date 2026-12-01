@@ -75,6 +75,14 @@ pub struct CodeSystemValidateCodeRequest {
     /// by no FHIR version. Whether a wrong display is a warning and the result
     /// stays true; R6 declares this on ValueSet/$validate-code only.
     pub lenient_display_validation: Option<super::super::primitives::Boolean>,
+    /// Defined by the terminology ecosystem
+    /// (\<<https://hl7.org/fhir/uv/tx-ecosystem/requirements.html>\>), declared
+    /// by no FHIR version. A code system supplement to take into account when
+    /// validating, one parameter per supplement; a supplement other than a
+    /// global language pack is used only when referenced (requirements,
+    /// CodeSystem supplements). FHIR declares \`useSupplement\` on \`$lookup\`,
+    /// \`ValueSet/$expand\` and \`ValueSet/$validate-code\`, not here.
+    pub use_supplement: Vec<super::super::primitives::Canonical>,
 }
 
 /// The `out` parameters of `CodeSystem/$validate-code`.
@@ -184,6 +192,7 @@ impl CodeSystemValidateCodeRequest {
         let mut field_abstract: Option<super::super::primitives::Boolean> = None;
         let mut field_display_language: Option<super::super::primitives::Code> = None;
         let mut field_lenient_display_validation: Option<super::super::primitives::Boolean> = None;
+        let mut field_use_supplement: Vec<super::super::primitives::Canonical> = Vec::new();
         for parameter in list {
             let parameter_name = parameter.name.value.as_deref().ok_or(
                 super::super::super::operation::ParametersError::Unnamed {
@@ -607,6 +616,37 @@ impl CodeSystemValidateCodeRequest {
                         }
                     });
                 }
+                "useSupplement" => {
+                    field_use_supplement.push(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::Canonical(
+                            value,
+                        )) => value.clone(),
+                        Some(super::super::parameters::ParametersParameterValue::Uri(value)) => {
+                            super::super::primitives::Canonical {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "useSupplement",
+                                    expected: "Canonical",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "useSupplement",
+                                },
+                            );
+                        }
+                    });
+                }
                 other => {
                     return Err(
                         super::super::super::operation::ParametersError::Undeclared {
@@ -629,12 +669,13 @@ impl CodeSystemValidateCodeRequest {
             r#abstract: field_abstract,
             display_language: field_display_language,
             lenient_display_validation: field_lenient_display_validation,
+            use_supplement: field_use_supplement,
         })
     }
     /// Writes the fields as a parameter list, by move.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
-        let mut out = Vec::with_capacity(11);
+        let mut out = Vec::with_capacity(12);
         if let Some(value) = self.url {
             out.push(super::super::parameters::ParametersParameter {
                 name: "url".into(),
@@ -731,6 +772,13 @@ impl CodeSystemValidateCodeRequest {
                 value: Some(super::super::parameters::ParametersParameterValue::Boolean(
                     value,
                 )),
+                ..Default::default()
+            });
+        }
+        for value in self.use_supplement {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "useSupplement".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::Canonical(value)),
                 ..Default::default()
             });
         }
@@ -1651,6 +1699,15 @@ pub const CODE_SYSTEM_VALIDATE_CODE: super::super::super::operation::Operation =
                     max: Some(1),
                 },
                 type_code: Some("boolean"),
+                scope: &[],
+                source: super::super::super::operation::ParameterSource::Ecosystem,
+                parts: &[],
+            },
+            super::super::super::operation::Parameter {
+                name: "useSupplement",
+                usage: super::super::super::operation::ParameterUse::In,
+                cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+                type_code: Some("canonical"),
                 scope: &[],
                 source: super::super::super::operation::ParameterSource::Ecosystem,
                 parts: &[],
