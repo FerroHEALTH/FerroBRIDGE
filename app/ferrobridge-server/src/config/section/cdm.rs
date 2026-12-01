@@ -28,8 +28,9 @@ pub struct Cdm {
     pub schema: String,
     /// The schema the bridge keeps its natural-key side table in.
     pub bridge_schema: String,
-    /// What the writer does for an EHR with no `PERSON` row:
-    /// `create_on_first_sight` (a placeholder row) or `existing` (a refusal).
+    /// What the writer does for an EHR with no `PERSON` row: `existing` (a
+    /// refusal, the CDM's convention) or `create_on_first_sight` (a
+    /// placeholder row, a departure from it).
     pub person_policy: String,
     /// The longest one statement runs before the server cancels it; `0s`
     /// disables it.
@@ -59,7 +60,9 @@ impl Default for Cdm {
             tls_ca_file: None,
             schema: String::from("cdm"),
             bridge_schema: String::from("ferrobridge"),
-            person_policy: String::from("create_on_first_sight"),
+            // NOTE: OMOP CDM v5.4 `person.year_of_birth`: "If no year of birth is available all
+            // the person's data should be dropped from the CDM instance", which `existing` does.
+            person_policy: String::from("existing"),
             // NOTE: PostgreSQL 19 docs, "Client Connection Defaults": a vocabulary load or a derived
             // table build runs one statement for minutes, so no statement timeout; a lock or an open
             // transaction still ends.

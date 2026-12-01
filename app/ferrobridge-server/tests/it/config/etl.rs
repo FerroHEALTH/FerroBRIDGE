@@ -38,9 +38,12 @@ fn the_cdm_section_defaults_its_schemas_and_policy() -> Result<(), Box<dyn std::
     let cdm = settings.cdm.as_ref().ok_or("the CDM lane is on")?;
     assert_eq!("cdm", cdm.schema.as_str());
     assert_eq!("ferrobridge", cdm.bridge_schema.as_str());
+    // OMOP CDM v5.4 `person.year_of_birth` (`OMOP_CDMv5.4_Field_Level.csv`): "If no year
+    // of birth is available all the person's data should be dropped from the CDM instance".
     assert_eq!(
-        omop_cdm::writer::input::PersonPolicy::CreateOnFirstSight,
-        cdm.person_policy
+        omop_cdm::writer::input::PersonPolicy::Existing,
+        cdm.person_policy,
+        "the default is the CDM's convention"
     );
     Ok(())
 }

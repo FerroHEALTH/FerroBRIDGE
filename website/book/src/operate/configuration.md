@@ -521,7 +521,7 @@ indicator that reports whether the database answers.
 | `tls_ca_file` | none | no | A file holding that CA, read at boot |
 | `schema` | `cdm` | no | The schema the CDM tables live in, an unquoted lower-case identifier |
 | `bridge_schema` | `ferrobridge` | no | The schema the bridge keeps its natural-key side table, id sequences and watermarks in |
-| `person_policy` | `create_on_first_sight` | no | For a person no mapping writes a `PERSON` row for: `create_on_first_sight` gives the EHR a `person_id` and a placeholder `PERSON` row (concepts 0, `year_of_birth` 0) the first time a row refers to it; `existing` refuses a row whose EHR has no `PERSON` row ([The PERSON row](../integrate/omop-etl.md#the-person-row)) |
+| `person_policy` | `existing` | no | For a person no mapping writes a `PERSON` row for: `existing` refuses a row whose EHR has no `PERSON` row, the CDM's convention for a person with no year of birth; `create_on_first_sight` departs from it and gives the EHR a `person_id` and a placeholder `PERSON` row (concepts 0, `year_of_birth` 0) the first time a row refers to it ([The PERSON row](../integrate/omop-etl.md#the-person-row)) |
 | `statement_timeout` | `0s` | no | The longest one statement runs before the server cancels it; `0s`, the default, sets none, because a vocabulary load or a derived table build runs one statement for minutes |
 | `lock_timeout` | `60s` | no | The longest a statement waits for a lock; `0s` waits without limit |
 | `idle_in_transaction_session_timeout` | `10m` | no | The longest a session stays idle inside an open transaction before the server ends it; `0s` sets none |

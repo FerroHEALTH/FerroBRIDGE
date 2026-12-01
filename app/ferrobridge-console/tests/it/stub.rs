@@ -175,7 +175,7 @@ pub(crate) fn running_configuration() -> serde_json::Value {
             }}}}), "file"),
             entry("auth.product_scope", &text("__ferrobridge.operator"), "default"),
             entry("cdm.bridge_schema", &text("ferrobridge"), "default"),
-            entry("cdm.person_policy", &text("create_on_first_sight"), "default"),
+            entry("cdm.person_policy", &text("existing"), "default"),
             entry("cdm.schema", &text("cdm"), "default"),
             entry("cdm.url", &json!({"kind": "secret", "value": {"state": "file", "path": "/run/secrets/cdm-url"}}), "file"),
             entry("cdr.endpoint.url", &text("https://cdr.example.org/openehr/v1"), "file"),

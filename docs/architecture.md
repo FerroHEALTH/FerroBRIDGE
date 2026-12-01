@@ -2093,29 +2093,30 @@ from one of two sources, in this order:
   columns (our own design; the CDM defines one row per person and no merge
   rule). `cdm init` brings a bridge schema an earlier release created to
   this shape.
-- **Otherwise, the policy `[cdm] person_policy` decides.** No specification
-  governs a person with no demographic source, so both values are our own
-  design:
-  - `create_on_first_sight` (the default) writes a placeholder row the first
-    time a row or a visit names the EHR: `gender_concept_id`,
-    `race_concept_id` and `ethnicity_concept_id` 0, the concept the CDM uses
-    for "a non-existing or un-mappable concept"
+- **Otherwise, the policy `[cdm] person_policy` decides.** The CDM governs a
+  person with no year of birth: `year_of_birth` is required, and its ETL
+  convention is that "If no year of birth is available all the person's data
+  should be dropped from the CDM instance" (`OMOP_CDMv5.4_Field_Level.csv`,
+  `person.year_of_birth`).
+  - `existing` (the default) is that convention applied: it refuses every row
+    whose EHR has no `PERSON` row, so the composition is rolled back and
+    counted, and a person whose compositions carry no `PERSON` source
+    contributes no data.
+  - `create_on_first_sight` is an opt-in departure from the convention, for a
+    deployment that wants the clinical rows of a person with no demographic
+    source. It writes a placeholder row the first time a row or a visit names
+    the EHR: `gender_concept_id`, `race_concept_id` and
+    `ethnicity_concept_id` 0, the concept the CDM uses for "a non-existing or
+    un-mappable concept"
     (<https://ohdsi.github.io/CommonDataModel/dataModelConventions.html>);
     `year_of_birth` 0; and `person_source_value` the `ehr_id`, the bridge's
-    person key, when it fits the column's 50 characters. The CDM requires
-    `year_of_birth` and its ETL convention is that "If no year of birth is
-    available all the person's data should be dropped from the CDM
-    instance" (`OMOP_CDMv5.4_Field_Level.csv`, `person.year_of_birth`). A
-    year taken from the person's first event would read as a real birth year
-    and corrupt every age computed from it, so the placeholder writes 0, the
-    value the OMOCL corpus itself falls back to (`code: 0` as the last
-    `year_of_birth` alternative of `person_data_v0.yml`), and the Data
-    Quality Dashboard's `plausibleValueLow` check (1850) flags every such
-    row. The run report counts the `PERSON` rows and the placeholders among
-    them.
-  - `existing` refuses every row whose EHR has no `PERSON` row, which is the
-    CDM's convention applied: a person whose compositions carry no `PERSON`
-    source contributes no data.
+    person key, when it fits the column's 50 characters. A year taken from
+    the person's first event would read as a real birth year and corrupt
+    every age computed from it, so the placeholder writes 0, the value the
+    OMOCL corpus itself falls back to (`code: 0` as the last `year_of_birth`
+    alternative of `person_data_v0.yml`), and the Data Quality Dashboard's
+    `plausibleValueLow` check (1850) flags every such row. The run report
+    counts the `PERSON` rows and the placeholders among them.
 
 The `PERSON` row belongs to the person. It stays while any composition writes
 it or any row of the person remains, keeping the columns its last writer
@@ -3596,7 +3597,7 @@ playground, persisted ETL run reports, and the HL7 v2 ConceptMaps read-only.
 | Create semantics | conditional and idempotent by source `id` and `meta.versionId` through the identity map | R4 conditional create; the retired connector duplicated on every `POST` | a new composition per `POST` |
 | OMOP identity | sequences plus a bridge-owned natural-key side table | every CDM 5.4 key is a 32-bit integer | content-hash surrogate keys (collide near 65k rows) |
 | OMOP commit unit | one composition's record graph, all-or-nothing, with a watermark | more than twenty linked records per diagnosis (arXiv:2607.27208) | row batches |
-| OMOP `PERSON` source | a `PERSON` row a loaded OMOCL mapping writes; otherwise a placeholder row (concepts 0, `year_of_birth` 0) under `create_on_first_sight`, or a refusal under `existing` (section 5.5) | `person_id` is a required foreign key to `PERSON`; the CDM drops a person with no year of birth, and a placeholder 0 is flagged by the Data Quality Dashboard where an invented year would not be | clinical rows naming no `PERSON` row; a birth year taken from the first event |
+| OMOP `PERSON` source | a `PERSON` row a loaded OMOCL mapping writes; otherwise a refusal under `existing`, the default, or a placeholder row (concepts 0, `year_of_birth` 0) under the opt-in `create_on_first_sight` (section 5.5) | `person_id` is a required foreign key to `PERSON`; the CDM `person.year_of_birth` convention drops a person with no year of birth, and a placeholder 0 is flagged by the Data Quality Dashboard where an invented year would not be | clinical rows naming no `PERSON` row; a birth year taken from the first event |
 | OMOP table routing | `type` is the declaration, the concept's domain is validated against it | the CDM's domain rule; the reference engine ignores it | route by domain; trust `type` blind |
 | `alternatives` | ordered first-match | the only reading the library is consistent with | all-match; merge |
 | Incremental mode | a change-feed adapter over a configured stream, after the batch round trip, running the same per-composition commit | ITS-REST defines no feed; the reference CDR's outbox is the reference source | polling AQL by time; a bespoke feed |
