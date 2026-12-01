@@ -451,7 +451,8 @@ impl ConceptResolver {
                       standard_concept, concept_code,
                       to_char(valid_start_date, 'YYYY-MM-DD') AS "valid_start_date!",
                       to_char(valid_end_date, 'YYYY-MM-DD') AS "valid_end_date!",
-                      invalid_reason
+                      invalid_reason, NULL::int4 AS "maps_from?",
+                      NULL::text AS "relationship_start?", NULL::text AS "relationship_end?"
                FROM concept
                WHERE vocabulary_id = $1 AND concept_code = $2
                  AND invalid_reason IS NULL
@@ -479,15 +480,14 @@ impl ConceptResolver {
         // standard concepts, so every valid Maps to target is read.
         self.memo.queries.fetch_add(1, Ordering::Relaxed);
         let targets = sqlx::query_as!(
-            TargetColumns,
-            r#"SELECT r.concept_id_1 AS "from_concept_id!",
-                      to_char(r.valid_start_date, 'YYYY-MM-DD') AS "relationship_start!",
-                      to_char(r.valid_end_date, 'YYYY-MM-DD') AS "relationship_end!",
-                      c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,
+            ConceptRow,
+            r#"SELECT c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,
                       c.concept_class_id, c.standard_concept, c.concept_code,
                       to_char(c.valid_start_date, 'YYYY-MM-DD') AS "valid_start_date!",
                       to_char(c.valid_end_date, 'YYYY-MM-DD') AS "valid_end_date!",
-                      c.invalid_reason
+                      c.invalid_reason, r.concept_id_1 AS "maps_from?",
+                      to_char(r.valid_start_date, 'YYYY-MM-DD') AS "relationship_start?",
+                      to_char(r.valid_end_date, 'YYYY-MM-DD') AS "relationship_end?"
                FROM concept_relationship AS r
                JOIN concept AS c ON c.concept_id = r.concept_id_2
                WHERE r.concept_id_1 = ANY($1) AND r.relationship_id = 'Maps to'
@@ -500,10 +500,7 @@ impl ConceptResolver {
         .fetch_all(&mut *connection)
         .await
         .map_err(query_error)?;
-        Ok(Candidates {
-            sources,
-            targets: targets.into_iter().map(TargetRow::from).collect(),
-        })
+        Ok(Candidates { sources, targets })
     }
 }
 
@@ -552,7 +549,7 @@ struct Candidates {
     sources: Vec<ConceptRow>,
     /// The standard targets of every non-standard source row, ordered by the
     /// source's `concept_id` and then the target's.
-    targets: Vec<TargetRow>,
+    targets: Vec<ConceptRow>,
 }
 
 #[cfg(feature = "database")]
@@ -595,12 +592,12 @@ impl Candidates {
         for target in self
             .targets
             .iter()
-            .filter(|target| target.from_concept_id == source.concept_id)
+            .filter(|target| target.maps_from == Some(source.concept_id))
         {
-            let row = &target.concept;
+            let row = target;
             let relationship = Range {
-                start: &target.relationship_start,
-                end: &target.relationship_end,
+                start: row.relationship_start.as_deref(),
+                end: row.relationship_end.as_deref(),
                 columns: (
                     "Maps to relationship valid_start_date",
                     "Maps to relationship valid_end_date",
@@ -642,68 +639,22 @@ struct ConceptRow {
     valid_start_date: String,
     valid_end_date: String,
     invalid_reason: Option<String>,
+    /// The source concept of the `Maps to` relationship the targets query
+    /// read this row through, `None` on a row the concept query read.
+    maps_from: Option<i32>,
+    /// That relationship's `valid_start_date`.
+    relationship_start: Option<String>,
+    /// That relationship's `valid_end_date`.
+    relationship_end: Option<String>,
 }
 
 #[cfg(feature = "database")]
 /// A validity range as text, with the columns it was read from.
 #[derive(Debug, Clone, Copy)]
 struct Range<'row> {
-    start: &'row str,
-    end: &'row str,
+    start: Option<&'row str>,
+    end: Option<&'row str>,
     columns: (&'static str, &'static str),
-}
-
-#[cfg(feature = "database")]
-/// One `Maps to` target: the relationship's source and validity, and the
-/// target's `CONCEPT` row.
-#[derive(Debug, Clone)]
-struct TargetRow {
-    from_concept_id: i32,
-    relationship_start: String,
-    relationship_end: String,
-    concept: ConceptRow,
-}
-
-#[cfg(feature = "database")]
-/// One `Maps to` target as the targets query selects it.
-#[derive(Debug)]
-struct TargetColumns {
-    from_concept_id: i32,
-    relationship_start: String,
-    relationship_end: String,
-    concept_id: i32,
-    concept_name: String,
-    domain_id: String,
-    vocabulary_id: String,
-    concept_class_id: String,
-    standard_concept: Option<String>,
-    concept_code: String,
-    valid_start_date: String,
-    valid_end_date: String,
-    invalid_reason: Option<String>,
-}
-
-#[cfg(feature = "database")]
-impl From<TargetColumns> for TargetRow {
-    fn from(columns: TargetColumns) -> Self {
-        Self {
-            from_concept_id: columns.from_concept_id,
-            relationship_start: columns.relationship_start,
-            relationship_end: columns.relationship_end,
-            concept: ConceptRow {
-                concept_id: columns.concept_id,
-                concept_name: columns.concept_name,
-                domain_id: columns.domain_id,
-                vocabulary_id: columns.vocabulary_id,
-                concept_class_id: columns.concept_class_id,
-                standard_concept: columns.standard_concept,
-                concept_code: columns.concept_code,
-                valid_start_date: columns.valid_start_date,
-                valid_end_date: columns.valid_end_date,
-                invalid_reason: columns.invalid_reason,
-            },
-        }
-    }
 }
 
 #[cfg(feature = "database")]
@@ -711,8 +662,8 @@ impl ConceptRow {
     /// Returns the concept's own validity range.
     fn validity(&self) -> Range<'_> {
         Range {
-            start: &self.valid_start_date,
-            end: &self.valid_end_date,
+            start: Some(&self.valid_start_date),
+            end: Some(&self.valid_end_date),
             columns: ("valid_start_date", "valid_end_date"),
         }
     }
@@ -736,8 +687,11 @@ impl ConceptRow {
                 source,
             }
         };
-        let start = CdmDate::new(range.start).map_err(refused(range.columns.0))?;
-        let end = CdmDate::new(range.end).map_err(refused(range.columns.1))?;
+        // NOTE: no specification governs this: our own design; a missing date is
+        // refused as one the CDM refuses, never read as an open range.
+        let date_of = |text: Option<&str>| text.map_or(Err(ValueError::NotADate), CdmDate::new);
+        let start = date_of(range.start).map_err(refused(range.columns.0))?;
+        let end = date_of(range.end).map_err(refused(range.columns.1))?;
         Ok(start.as_str() <= date.as_str() && date.as_str() <= end.as_str())
     }
 
@@ -781,7 +735,7 @@ impl ConceptRow {
 #[cfg(test)]
 #[cfg(feature = "database")]
 mod tests {
-    use super::{Candidates, ConceptRow, Resolution, ResolveError, SourceKey, TargetRow};
+    use super::{Candidates, ConceptRow, Resolution, ResolveError, SourceKey};
     use crate::value::CdmDate;
     use crate::vocabulary::{ConceptCode, VocabularyId};
 
@@ -797,15 +751,18 @@ mod tests {
             valid_start_date: start.to_owned(),
             valid_end_date: end.to_owned(),
             invalid_reason: None,
+            maps_from: None,
+            relationship_start: None,
+            relationship_end: None,
         }
     }
 
-    fn target(from: i32, start: &str, end: &str, concept: ConceptRow) -> TargetRow {
-        TargetRow {
-            from_concept_id: from,
-            relationship_start: start.to_owned(),
-            relationship_end: end.to_owned(),
-            concept,
+    fn target(from: i32, start: &str, end: &str, concept: ConceptRow) -> ConceptRow {
+        ConceptRow {
+            maps_from: Some(from),
+            relationship_start: Some(start.to_owned()),
+            relationship_end: Some(end.to_owned()),
+            ..concept
         }
     }
 

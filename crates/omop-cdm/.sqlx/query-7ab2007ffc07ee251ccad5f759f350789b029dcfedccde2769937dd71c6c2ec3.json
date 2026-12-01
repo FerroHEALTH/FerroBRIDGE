@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT concept_id, concept_name, domain_id, vocabulary_id, concept_class_id,\n                      standard_concept, concept_code,\n                      to_char(valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      invalid_reason\n               FROM concept\n               WHERE vocabulary_id = $1 AND concept_code = $2\n                 AND invalid_reason IS NULL\n               ORDER BY concept_id",
+  "query": "SELECT c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,\n                      c.concept_class_id, c.standard_concept, c.concept_code,\n                      to_char(c.valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(c.valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      c.invalid_reason, r.concept_id_1 AS \"maps_from?\",\n                      to_char(r.valid_start_date, 'YYYY-MM-DD') AS \"relationship_start?\",\n                      to_char(r.valid_end_date, 'YYYY-MM-DD') AS \"relationship_end?\"\n               FROM concept_relationship AS r\n               JOIN concept AS c ON c.concept_id = r.concept_id_2\n               WHERE r.concept_id_1 = ANY($1) AND r.relationship_id = 'Maps to'\n                 AND r.invalid_reason IS NULL\n                 AND c.standard_concept = 'S'\n                 AND c.invalid_reason IS NULL\n               ORDER BY r.concept_id_1, c.concept_id",
   "describe": {
     "columns": [
       {
@@ -102,12 +102,34 @@
             "name": "invalid_reason"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "maps_from?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "concept_relationship",
+            "name": "concept_id_1"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "relationship_start?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "relationship_end?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text"
+        "Int4Array"
       ]
     },
     "nullable": [
@@ -120,8 +142,11 @@
       false,
       null,
       null,
-      true
+      true,
+      false,
+      null,
+      null
     ]
   },
-  "hash": "811a418ca6797e323550413c16ce4ee4ee4cd576d7e5c9ed0a01de8531043a1d"
+  "hash": "7ab2007ffc07ee251ccad5f759f350789b029dcfedccde2769937dd71c6c2ec3"
 }
