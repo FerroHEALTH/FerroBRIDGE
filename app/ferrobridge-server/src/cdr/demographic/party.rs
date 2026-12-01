@@ -20,6 +20,7 @@
 //! an entry that is no `LOCATABLE_REF`) is left in place, so the strict reader
 //! refuses it as Release 1.1.0 does.
 
+use bytes::Bytes;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use serde::Deserialize;
 use serde_json::Map;
@@ -36,7 +37,7 @@ const REVERSE_RELATIONSHIPS: &str = "reverse_relationships";
 /// `None` also answers a body that is no JSON object and a member whose shape
 /// Release 1.1.0 refuses, so the generated client reads the body as it came
 /// and reports its own refusal.
-pub(crate) fn without_reverse_relationships(body: &[u8]) -> Option<(Vec<u8>, usize)> {
+pub(crate) fn without_reverse_relationships(body: &[u8]) -> Option<(Bytes, usize)> {
     // NOTE: no specification governs this: our own design; a body that is not
     // JSON is the generated client's to refuse, so it passes through untouched.
     let mut value: Value = serde_json::from_slice(body).ok()?;
@@ -46,7 +47,7 @@ pub(crate) fn without_reverse_relationships(body: &[u8]) -> Option<(Vec<u8>, usi
     // NOTE: no specification governs this: our own design; a value read from
     // JSON always writes back, and a failure leaves the body as it came.
     let rewritten = serde_json::to_vec(&value).ok()?;
-    Some((rewritten, dropped))
+    Some((Bytes::from(rewritten), dropped))
 }
 
 /// Returns how many entries the `reverse_relationships` of `party` holds,
