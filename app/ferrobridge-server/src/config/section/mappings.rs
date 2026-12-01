@@ -17,6 +17,7 @@ use std::path::PathBuf;
 /// read once at boot, so a mapping that does not compile is a refusal to start
 /// rather than a failure on the request that first touches it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Mappings {
     /// The directory the FHIRconnect files are read from, recursively.

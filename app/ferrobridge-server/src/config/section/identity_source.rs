@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// The identity source.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct IdentitySource {
     /// The `PIXm` Manager: its FHIR base as `url`, the timeouts, the retry,
@@ -29,6 +30,7 @@ pub struct IdentitySource {
 
 /// The `[identity_source.cache]` table.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct PseudonymCache {
     /// The most pseudonyms the replica keeps.

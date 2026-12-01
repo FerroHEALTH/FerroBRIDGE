@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// the API is never served to an unauthenticated caller. No specification
 /// governs the operator surface: our own design.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Operator {
     /// Whether the operator routes are mounted under `/operator`; with

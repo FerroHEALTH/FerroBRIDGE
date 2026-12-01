@@ -82,6 +82,7 @@ id = "RUSTSEC-2026-0440"
 crate = "astral-tokio-tar"
 carriers = ["testcontainers"]
 workspace_roots = [
+  "config-reference",
   "eehrxf",
   "ferrobridge-console",
   "ferrobridge-fhirpath",

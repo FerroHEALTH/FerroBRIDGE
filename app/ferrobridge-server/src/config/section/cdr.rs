@@ -13,6 +13,7 @@ use ferrohealth_smart::config::onward::OnwardSection;
 
 /// The openEHR CDR lane.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Cdr {
     /// The CDR: the openEHR REST API root as `url`, the path `/ehr` and

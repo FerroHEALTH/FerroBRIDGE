@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The change-feed source.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct ChangeFeed {
     /// Whether the consumers follow the source.

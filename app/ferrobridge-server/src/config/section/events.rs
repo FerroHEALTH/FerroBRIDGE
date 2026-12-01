@@ -15,6 +15,7 @@ use ferrohealth_secret::secret::Secret;
 
 /// The events lane.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Events {
     /// Whether the lane publishes.
@@ -52,6 +53,7 @@ impl Default for Events {
 
 /// One durable queue bound to the events exchange.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct EventsQueue {
     /// The queue name.

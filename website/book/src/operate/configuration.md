@@ -54,35 +54,18 @@ TOML syntax: `5` is the number 5, `true` is a boolean and `["a","b"]` is an
 array. Text that does not read as the key's type is refused at boot, naming
 the key.
 
-## The variables
+## The sections
 
-Every key below is settable in the file and as `FERROBRIDGE__<SECTION>__<KEY>`.
-A key marked secret also accepts a `<key>_file` sibling naming a file the
-server reads once at boot, with its trailing line ending removed; an empty
-file is refused.
+The [configuration reference](../reference/configuration.md) lists every
+key with its type, its default, the environment variable that sets it and
+its description, generated from the configuration types. The sections below
+explain what each lane needs and how its keys work together. A secret also
+accepts a `<key>_file` sibling naming a file the server reads once at boot,
+with its trailing line ending removed; an empty file is refused.
 
 ### `[server]`
 
 The section is the FerroHEALTH family's (`ferrohealth-server`).
-
-| Key | Default | Meaning |
-|---|---|---|
-| `listen` | `127.0.0.1:8080` | The socket address to bind |
-| `base_path` | empty | The path every route is served under: empty, or starting with `/` and not ending with one |
-| `request_timeout` | `"30s"` | How long one request may take before the server answers `408` (`504` under `/fhir`) |
-| `header_read_timeout` | `"30s"` | How long a client may take to send a request head, counted from accept or from the first byte of each later head on a kept-alive connection; a client that has not sent one by then, one that sent nothing included, is disconnected |
-| `idle_timeout` | `"2min"` | How long a kept-alive HTTP/1.1 connection may wait for its next request before the server closes it with a clean end of stream |
-| `body_limit` | `"1MiB"` | The largest request body read before the server answers `413` |
-| `drain_delay` | `"0s"` | How long readiness stays withdrawn after `SIGTERM` or `SIGINT` before the listener closes |
-| `shutdown_timeout` | `"10s"` | How long the requests in flight may take once the listener closed |
-| `max_concurrent_requests` | `256` | How many requests the server serves at once, always bounded; past it a request waits for a slot in the queue below and is answered `503` with `Retry-After` when the queue is full or the wait expires, and the health routes are never refused or queued |
-| `max_waiting_requests` | `256` | How many requests past `max_concurrent_requests` may wait for a slot at once, first come first served; `0` keeps no queue |
-| `admission_wait` | 100 milliseconds | How long a request past `max_concurrent_requests` waits for a slot before it is refused, written with the `ms` or `s` unit; `"0s"` keeps no queue |
-| `retry_after` | `"1s"` | The seconds a refused request is told to wait |
-| `trusted_proxies` | `[]` | The reverse proxies, each an address or a CIDR block, whose forwarded client address is believed |
-| `forwarded_header` | `forwarded` | The header a trusted proxy names the client in: `forwarded` or `x-forwarded-for` |
-| `compression` | `true` | Whether a response is compressed with gzip or Brotli when the client accepts one |
-| `compression_min_size` | `"1KiB"` | The smallest response body that is compressed |
 
 `[server.tls]` serves the listener over TLS: `certificate_file` and
 `key_file` (PEM), `client_auth` (`none`, `optional` or `required`) with
@@ -95,13 +78,6 @@ caller's rate; bound the server with `max_concurrent_requests`.
 
 ### `[telemetry]`
 
-| Key | Default | Meaning |
-|---|---|---|
-| `format` | `auto` | `auto`, `json` or `pretty`; `auto` is `pretty` on a terminal and `json` otherwise |
-| `filter` | `info,hyper=warn,tower=warn,h2=warn` | A `RUST_LOG`-style directive; a directive that does not parse refuses the start, naming the key |
-| `logged_query_parameters` | `[]` | The query parameter names whose values may reach the request log, each value cut at 64 characters |
-| `environment` | unset | The deployment environment, such as `production` |
-
 The section is the FerroHEALTH family's (`ferrohealth-telemetry`).
 
 Nothing else about a request is logged. Add a name to
@@ -110,17 +86,6 @@ content.
 
 `[telemetry.otlp]` exports the traces and the metrics to an OpenTelemetry
 collector over OTLP/gRPC:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `endpoint` | none | The collector's OTLP/gRPC endpoint; `https://` speaks TLS, and the value is masked in `config check` |
-| `traces` | `true` | Whether the spans are exported |
-| `metrics` | `true` | Whether the metrics are pushed |
-| `sample_ratio` | `1.0` | The share of the traces that are sampled |
-| `tls.trust_roots_file` | unset | A PEM bundle of trust roots beside the platform's; a chain to one of them is verified by webpki and connects only once a revocation check cleared it |
-| `tls.trust_roots_without_revocation_file` | unset | A PEM bundle of trust roots for a private PKI that publishes no CRL and no OCSP responder; a chain to one of them is verified by webpki with no revocation check, named at the start and logged at each connection |
-| `tls.client_identity_file` | unset | The client certificate chain and its key in one PEM, for mutual TLS (or `tls.client_identity` inline) |
-| `tls.min_version` | `"1.3"` | The oldest TLS version spoken; `"1.2"` lowers it |
 
 The bridge reads `tls` with the family's outbound TLS reader and dials an
 `https://` collector over it. Every outbound `tls` table of the bridge
@@ -205,22 +170,7 @@ The openEHR CDR lane. Absent, the bridge holds no CDR client and readiness
 reports no CDR indicator. This section reaches identifiable data, and the
 server says so once at start-up, naming the section and never a value.
 
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `endpoint.url` | none, required | | The openEHR REST API root, usually ending in `/v1` |
-| `endpoint.timeout` | `"30s"` | | How long one call may take, connection included |
-| `endpoint.connect_timeout` | unset | | How long opening the connection may take; unset, only `timeout` bounds it |
-| `endpoint.tls` | the platform's roots | | `trust_roots_file`, `trust_roots_without_revocation_file`, `client_identity_file` or `client_identity` (secret), and `min_version` (`"1.3"`): the TLS of the CDR's connection, for a CDR behind a private root or one that asks for a client certificate |
-| `demographic` | `false` | | Whether the bridge reaches the CDR's ITS-REST 1.1.0 Demographic API, which the release marks `x-status: DEVELOPMENT` |
-| `committer_issuer` | unset | | The issuer the CDR names the Basic user of `endpoint.credentials` under, so a transaction's CONTRIBUTION states the committer placeholder of that issuer and the user; needs a Basic `endpoint.credentials.user`. Unset, a CONTRIBUTION under a Basic user names the bridge by `system_id` |
-
 ### `[cdr.endpoint.retry]` and `[terminology.endpoint.retry]`
-
-| Key | Default | Meaning |
-|---|---|---|
-| `max_attempts` | `3` | How many times a call is sent at most, the first try included; `1` disables retry |
-| `initial_backoff` | `"200ms"` | The delay before the second attempt |
-| `max_backoff` | `"5s"` | The ceiling every later delay is clamped to |
 
 For the CDR, the bridge calls through the generated ITS-REST client of the
 `openehr-its` crate, and the three keys are that client's retry budget. Only a
@@ -248,11 +198,6 @@ the OAuth 2.0 client credentials grant
 bearer token: a `bearer_token` key is an unknown key and refuses the start.
 An inline value beside its `_file` sibling is a boot error too.
 
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `user` | none | | The user-id of RFC 7617 basic authentication, written inline; it is no secret, and it may hold no colon (RFC 7617 §2) |
-| `password` | none | yes | The password of RFC 7617 basic authentication; use `password_file` to read it from a file |
-
 The table is the one `ferrohealth-smart`, the FerroHEALTH resource-server
 crate, defines for every upstream of every product. A `password` without a
 `user` is a boot error, and so is a `user_file` key: the user-id is read
@@ -278,23 +223,6 @@ the bridge obtains and renews its own for the CDR's. Set `audience` or
 the CDR. A terminology server that checks tokens, such as one that validates
 SMART tokens on writes, takes the same arrangement under
 `[terminology.endpoint.credentials.oauth]`.
-
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `token_endpoint` | none | | The token endpoint URL (RFC 6749 §3.2) |
-| `issuer` | none | | The issuer identifier, an `https` URL with no query or fragment (RFC 8414 §2), or plain `http` on a loopback host; the token endpoint is read from its metadata |
-| `client_id` | none, required | | The client identifier (RFC 6749 §2.2) |
-| `client_auth` | `client_secret_basic` | | `client_secret_basic` sends the id and the secret as HTTP Basic, `client_secret_post` sends them in the request body (RFC 6749 §2.3.1), `private_key_jwt` sends a client assertion signed with `private_key_file` (RFC 7523 §2.2) |
-| `client_secret` | none | yes | The client secret, required under `client_secret_basic` and `client_secret_post`; use `client_secret_file` to read it from a file |
-| `private_key_file` | none | yes | The PEM file of the private key a `private_key_jwt` assertion is signed with |
-| `kid` | none | | The `kid` the assertion names; the RFC 7638 thumbprint of the key when unset |
-| `assertion_alg` | by key type | | The algorithm the assertion is signed with, such as `ES384` |
-| `scope` | none | | The `scope` parameter, space-delimited scope tokens (RFC 6749 §3.3); empty sends none |
-| `audience` | none | | An `audience` parameter, for an authorization server that reads one; no specification defines it for this grant |
-| `resource` | none | | The `resource` parameter, an absolute URI with no fragment (RFC 8707 §2) |
-| `refresh_margin` | `"30s"` | | How long before the token expires a new one is fetched |
-| `timeout` | `"10s"` | | How long one call to the authorization server may take |
-| `tls.trust_roots_file`, `tls.trust_roots_without_revocation_file`, `tls.client_identity_file`, `tls.min_version` | none, none, none, `"1.3"` | | The TLS to the authorization server: trust roots beside the platform's (the second with no revocation check), the client certificate chain and key in one PEM for mutual TLS (or `tls.client_identity` inline), and the oldest TLS version spoken |
 
 Set exactly one of `token_endpoint` and `issuer`; both, or neither, is a boot
 error. With an `issuer`, the bridge reads the RFC 8414 metadata at
@@ -361,20 +289,6 @@ The profile keys of the onward table pick the grant:
   Microsoft identity platform's on-behalf-of flow adds
   `onward_parameters = { requested_token_use = "on_behalf_of" }` and
   `onward_client_id = true`.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `issuer` | none, required | The issuer of the onward tokens; its metadata names the token endpoint unless `token_endpoint` is set |
-| `kind` | none | `federation` for another party's issuer, which carries its professionals and needs its `federation` table; unset for a SMART authorization server, which carries this organisation's users |
-| `token_endpoint` | none | The token endpoint itself |
-| `client_id` | the `oauth` table's | The bridge's client id at this issuer |
-| `audiences` | none, required | The audiences an onward token may name; a token naming any other is refused |
-| `indicators` | none | The `resource` or `audience` values the exchange names the CDR by |
-| `scope` | none | The `scope` the request names; the on-behalf-of grant requires it |
-| `correlation_claim` | none | The claim a chained `federation` route carries from the caller's token to the onward one |
-| `profile` | none | The table of profile keys: `max_onward_lifetime`, a duration such as `"1h"`, is required; `onward_grant`, `onward_indicator`, `onward_parameters`, `onward_client_id` and `onward_subject_audience` shape the request |
-| `cache` | `true` | `false` holds no onward token, so every CDR call exchanges one at the issuer, with a warning logged at start; a setting for a performance measurement, never for production |
-| `actor_assertion` | `false` | `true` names the bridge's client as the actor of every exchange it sends without an actor token, with an assertion signed by the `oauth` table's key (RFC 8693 §2.1); a lane with no assertion key, or under the JWT bearer grant, is refused at start |
 
 Each issued token is decoded and refused unless its issuer is the one asked,
 its `aud` lies inside `audiences`, it lives no longer than
@@ -474,15 +388,6 @@ Absent, the bridge holds no terminology client, and the engines fail closed on
 anything that would need one: a `conceptmap` mapping refuses, and a coding
 with no display keeps its code as the value.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `endpoint.url` | none, required | The FHIR service base URL |
-| `wire_version` | `r4` | `stu3`, `r4` or `r4b`, the release the server answers in |
-| `endpoint.timeout` | `"30s"` | How long one call may take, connection included |
-| `endpoint.connect_timeout` | unset | How long opening the connection may take |
-| `endpoint.tls` | the platform's roots | `trust_roots_file`, `trust_roots_without_revocation_file`, `client_identity_file` or `client_identity`, and `min_version` (`"1.3"`), for a server behind a private root or one that asks for a client certificate |
-| `display_fallback` | `false` | For a code the server does not know: `true` writes the code as the value of the `DV_CODED_TEXT` or `DV_TEXT`, `false` refuses the resource. A failed call refuses either way |
-
 As an environment variable, `display_fallback` reads
 `FERROBRIDGE__TERMINOLOGY__DISPLAY_FALLBACK`.
 
@@ -497,11 +402,6 @@ server marks `no-store`, `no-cache` or `private`, a refusal and a failed call
 are never kept. Within one request every answer is reused regardless, as
 before.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `max_entries` | `10000` | The most answers kept; the least recently used one makes room for a new one |
-| `max_ttl` | `"5m"` | The longest an answer is kept, also the lifetime of one whose server states none; `"0s"` turns the cache off |
-
 The usage report counts the questions the cache answered as
 `terminology_cache_hits` and the ones it sent to the server as
 `terminology_cache_misses`. As environment variables, the keys read
@@ -513,21 +413,6 @@ The usage report counts the questions the cache answered as
 The OMOP CDM database lane. This section reaches identifiable data, and the
 server says so once at start-up. Under `serve`, readiness carries a `cdm`
 indicator that reports whether the database answers.
-
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `url` | none, required when the section is present | yes | The PostgreSQL connection URL; it must name its `sslmode` |
-| `tls_ca` | none | no | The PEM CA the database's certificate is checked against |
-| `tls_ca_file` | none | no | A file holding that CA, read at boot |
-| `schema` | `cdm` | no | The schema the CDM tables live in, an unquoted lower-case identifier |
-| `bridge_schema` | `ferrobridge` | no | The schema the bridge keeps its natural-key side table, id sequences and watermarks in |
-| `person_policy` | `create_on_first_sight` | no | For a person no mapping writes a `PERSON` row for: `create_on_first_sight` gives the EHR a `person_id` and a placeholder `PERSON` row (concepts 0, `year_of_birth` 0) the first time a row refers to it; `existing` refuses a row whose EHR has no `PERSON` row ([The PERSON row](../integrate/omop-etl.md#the-person-row)) |
-| `statement_timeout` | `0s` | no | The longest one statement runs before the server cancels it; `0s`, the default, sets none, because a vocabulary load or a derived table build runs one statement for minutes |
-| `lock_timeout` | `60s` | no | The longest a statement waits for a lock; `0s` waits without limit |
-| `idle_in_transaction_session_timeout` | `10m` | no | The longest a session stays idle inside an open transaction before the server ends it; `0s` sets none |
-| `statement_cache_capacity` | `100` | no | How many prepared statements each connection of the concept resolver's pool keeps; `0` keeps none |
-| `max_lifetime` | `30m` | no | The longest a pooled connection lives before the pool replaces it; more than `0s` |
-| `idle_timeout` | `10m` | no | The longest a pooled connection stays idle before the pool closes it; more than `0s` |
 
 Two clients open the database: the concept resolver's pool and the CDM
 writer's own connection. Both read the `sslmode` of `url` and the CA from
@@ -623,12 +508,6 @@ of rare conditions are written as mapped, and the bridge schema keeps the
 source identifiers it needs to replace a composition's rows, so never hand it
 out with the CDM ([Pseudonymisation](../integrate/omop-etl.md#pseudonymisation)).
 
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `key` | none, required when the section is present | yes | The HMAC-SHA-256 key, at least 32 bytes. One source value under one key gives one pseudonym on every run, so an incremental load joins; a new key renames every person |
-| `key_file` | none | yes | A file holding the key, read at boot |
-| `date_shift_days` | `0` | no | The largest shift of a person's dates either way, in whole days, at most 3650; `0` leaves dates as they are |
-
 ### `[state]`
 
 The PostgreSQL database the bridge keeps its own state in, shared by every
@@ -639,21 +518,6 @@ refuses to start against an older server. `serve` opens the store at start
 and applies the migrations the binary carries under a PostgreSQL advisory
 lock, so replicas that start together migrate once; readiness carries a
 `state` indicator that reports whether the database answers.
-
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `url` | none, required when the section is present | yes | The PostgreSQL connection URL; it must name its `sslmode` |
-| `tls_ca` | none | no | The PEM CA the database's certificate is checked against |
-| `tls_ca_file` | none | no | A file holding that CA, read at boot |
-| `max_connections` | `10` | no | The most connections the pool holds, at least 1 |
-| `acquire_timeout` | `5s` | no | How long a request waits for a connection before the store answers that it is unavailable; more than `0s` |
-| `statement_timeout` | `30s` | no | The longest one statement runs before the server cancels it; `0s` sets none |
-| `lock_timeout` | `5s` | no | The longest a statement waits for a lock, no longer than a request waits for a connection; `0s` waits without limit |
-| `idle_in_transaction_session_timeout` | `60s` | no | The longest a session stays idle inside an open transaction, so an abandoned transaction releases its locks; `0s` sets none |
-| `statement_cache_capacity` | `100` | no | How many prepared statements each pooled connection keeps; `0` keeps none |
-| `max_lifetime` | `30m` | no | The longest a pooled connection lives before the pool replaces it; more than `0s` |
-| `idle_timeout` | `10m` | no | The longest a pooled connection stays idle before the pool closes it; more than `0s` |
-| `identity_copy_entries` | `10000` | no | The most entries the replica keeps in memory from each identity table whose rows are never changed (a person's EHR, an EHR's person, a resource's internal id and its binding); `0` keeps none and reads every lookup from the store |
 
 The URL and the CA follow the rules of `[cdm]` above: the same four
 `sslmode` values, the same refusals of `prefer`, `allow`, a missing mode,
@@ -677,15 +541,6 @@ written as base64 (`openssl rand -base64 32`) and named by an id that every
 sealed row records. The first key seals; every listed key opens what was
 sealed under it, so a rotation adds the new key first and keeps the old one
 until no row names it.
-
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `keys` | none, at least one when the section is present | no | The keys, newest first, each a table of the three keys below |
-| `keys.id` | none, required | no | The id, 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in the list |
-| `keys.key` | none, required | yes | The base64 of the key's 32 bytes |
-| `keys.key_file` | none | yes | A file holding that base64, read at boot |
-| `lookup_key` | none, required when the section is present | yes | The base64 of the 32-byte key identifier values are stored as an HMAC under. It never changes: the store pins its fingerprint and refuses to start under another |
-| `lookup_key_file` | none | yes | A file holding that base64, read at boot |
 
 ```toml
 [state.seal]
@@ -712,11 +567,6 @@ hold is refused, and a secret missing at runtime fails the source closed with
 `subPath` mount never updates; in compose, write a new file beside the old one
 and rename it over it.
 
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `dir` | none, required when the section is present | no | The directory |
-| `poll_seconds` | `10` | no | Seconds between two reads of the directory, at least 1 |
-
 ```toml
 [secrets]
 dir = "/run/secrets/ferrobridge-sources"
@@ -731,19 +581,6 @@ the stored work ([The inbound intake](../integrate/inbound.md)). A source's
 own limits (`limits.body_limit`, `limits.concurrency`, `limits.max_pending`)
 live in its document, within these.
 
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `enabled` | `false` | no | Whether `/inbound/{source}` is served |
-| `body_limit` | `1048576` | no | The largest body any source may send, in bytes, at least 1; a larger one answers `413` |
-| `workers` | `4` | no | The workers on each replica, at least 1 |
-| `lease` | `60s` | no | How long a claimed work item and a slot stay held before another worker may take them; more than `0s` |
-| `backoff` | `2s` | no | The delay before the first repeat of a failed item, doubled for each repeat after it; more than `0s` |
-| `max_backoff` | `600s` | no | The longest delay between repeats, at least `backoff` |
-| `max_attempts` | `10` | no | The attempts before a failing item parks for an operator, at least 1 |
-| `idle` | `5s` | no | How long an idle worker waits for a notification before it looks for due work again; more than `0s` |
-| `recovery_tick` | `30s` | no | How often each replica looks for a source whose redelivery or reconciliation is due ([Recover what an outage lost](../integrate/inbound.md#recover-what-an-outage-lost)); more than `0s` |
-| `parked_body_retention` | `7d` | no | How long the sealed patient record an HL7 v2 patient event carries is kept once its item parks, before it is cleared; more than `0s` |
-
 ```toml
 [inbound]
 enabled = true
@@ -756,27 +593,10 @@ The OMOP ETL jobs `ferrobridge etl run` and `ferrobridge etl fhir` run. Both que
 checked when the configuration loads, so a query the runner cannot read
 refuses every job.
 
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `aql` | none | no | The composition query, which `etl run` needs and `etl fhir` does not read; `etl run` refuses to start without it. It aliases `ehr_id`, `version_uid` and the whole `composition`, carries an `ORDER BY` that ends in `v/uid/value`, each of whose keys it selects under an alias, and no `LIMIT`; it names no parameter starting `keyset_`. Every `COMPOSITION` it reads sits below `VERSION v[LATEST_VERSION]` ([The composition query](../integrate/omop-etl.md#the-composition-query)). It may name `$since`, which `--since` binds. It may also alias `versioned_object_uid`, which the runner then checks against the version; when it does not, the runner reads it from the `version_uid`, whose `object_id` part names the versioned object (openEHR RM Common 1.1.0, `OBJECT_VERSION_ID`) |
-| `page_size` | `100` | no | The `fetch` of each page of either query, and the number of watermarks each batch of the deletion check reads |
-| `deletions` | `remove` | no | What a run does with a composition the CDR reports deleted: `remove` deletes its rows, links and watermark, `report` lists it in the run report and keeps them. Any other value refuses the start ([Deleted compositions](../integrate/omop-etl.md#deleted-compositions)) |
-| `quality_checks` | `false` | no | With `true`, `etl run` runs the ported Data Quality Dashboard checks over the tables it wrote, `PERSON` and the derived tables once the load is done, and the run report carries their verdicts and every failing check id. A failed check never rolls the committed load back. `ferrobridge dq check` runs the same checks over the whole CDM ([Checking a populated database](../integrate/omop-quality.md#checking-a-populated-database-with-the-data-quality-dashboard)) |
-| `derived_tables` | `owned_persons` | no | Which rows of `OBSERVATION_PERIOD`, `CONDITION_ERA` and `DRUG_ERA` a run rebuilds: `owned_persons`, the rows of the persons the bridge writes, keeping every other person's rows, or `whole_table`, every row from every row in the schema. Any other value refuses the start ([One writer per CDM table](deployment-shape.md#one-writer-per-cdm-table)) |
-| `type_concept_id` | none, required | no | The `*_type_concept_id` the mappings write, the provenance of the records |
-| `observation_period_type_concept_id` | none, required | no | The `period_type_concept_id` of every observation period |
-| `vocabulary_aliases` | `LOINC` to `LOINC`, `SNOMED-CT` to `SNOMED` | no | A table from a terminology id, such as a URI or an OID, to the OHDSI `vocabulary_id` a coded value under it is looked up in, added over the defaults. A terminology id it does not list is looked up as its own `vocabulary_id`, and one longer than the 20 characters of `VOCABULARY.vocabulary_id` resolves to concept 0. The concept is still found in the loaded vocabulary. An empty id or vocabulary, a vocabulary longer than 20 characters, or a value that is not a string refuses the start. Written as `[etl.vocabulary_aliases]` with quoted keys, `"http://terminology.hl7.org/CodeSystem/v2-0001" = "Gender"` |
-
 ### `[etl.visits]`
 
 The visit derivation, off until the section is present. The rows are grouped
 by EHR and source, each visit spanning the earliest start to the latest end.
-
-| Key | Default | Secret | Meaning |
-|---|---|---|---|
-| `aql` | none, required | no | The visit query, aliasing `ehr_id`, `visit_source`, `visit_start` and `visit_end`, with an `ORDER BY` that ends in `v/uid/value`, each of whose keys it selects under an alias, every `COMPOSITION` it reads below `VERSION v[LATEST_VERSION]` ([The composition query](../integrate/omop-etl.md#the-composition-query)), and no `$since` ([The visits the query no longer answers](../integrate/omop-etl.md#the-visits-the-query-no-longer-answers)) |
-| `visit_concept_id` | none, required | no | The `visit_concept_id` of every visit |
-| `visit_type_concept_id` | none, required | no | The `visit_type_concept_id` of every visit |
 
 ### `[mappings]`
 
@@ -788,12 +608,6 @@ refuses the start rather than the first request that touches it. The OMOCL
 set is read once when `etl run` starts and compiled against each template
 the first time a composition of it arrives, because an OMOCL file names an
 archetype and no template.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `directory` | none | The directory the mapping files are read from, recursively (`.yml`, `.yaml`) |
-| `templates` | none | The directory holding the operational templates the two operations compile against, as OPT 1.4 XML (`.opt`) |
-| `omocl` | none | The directory the OMOCL files `ferrobridge etl run` maps with are read from, recursively (`.yml`, `.yaml`); read and validated once at start, and every file an `Include` names must be in it |
 
 The three directories are walked the same way. Every real subdirectory is
 read, a symlink to a file is followed, and a symlink to a directory is not.
@@ -848,14 +662,6 @@ identifier never sits in a URL (PIXm 3.1.0 §2:3.83.4.1.2.2), and each EHR's
 `EHR_STATUS.subject.external_ref` names that pseudonym. An enabled facade
 refuses to start without this table.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `endpoint.url` | none, required | The FHIR base of the PIXm Manager; `$ihe-pix` is called under it |
-| `endpoint.timeout` | `10s` | How long one question may take |
-| `endpoint.credentials` | none | The credential the bridge asks with, the same keys as `[cdr.endpoint.credentials]` |
-| `pseudonym_domain` | none, required | The identifier system of the pseudonym, the ITI-83 `targetSystem` and the namespace of every EHR subject |
-| `source_domains` | none, required | The identifier systems the bridge may ask by, in order: a `Patient` is asked for by its identifier in the first of these it carries |
-
 Each domain is an absolute URI and is named once; a missing, relative or
 repeated domain is a boot error naming the key. The order of
 `source_domains` decides because ITI-83 takes one source identifier and the
@@ -892,14 +698,6 @@ The receiver admits only an access token whose `client_id` is in
 `[state.seal]`: the subscription is held there, and a source identifier is
 kept as its HMAC under the lookup key.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `entries` | `10000` | The most pseudonyms one replica keeps, at least 1 |
-| `max_age` | `5m` | The longest one pseudonym is kept, whatever the feed says |
-| `feed_url` | none, required | This bridge's `/pmir/feed` route as the identity source reaches it: the subscription's channel endpoint |
-| `feed_clients` | none, required | The client ids of the identity source's access tokens the receiver admits |
-| `status_every` | `30s` | How often the subscription's holder reads its status |
-
 ```toml
 [identity_source.cache]
 feed_url = "https://bridge.example.org/pmir/feed"
@@ -915,23 +713,6 @@ enabled facade needs `[cdr]`, `[mappings] directory` and
 mapping set at boot against the templates the CDR holds, so a mapping that does
 not compile refuses the start rather than the first request that touches it.
 This lane reaches identifiable data, and the server says so once at start-up.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the facade routes are mounted |
-| `base_url` | `http://127.0.0.1:8080/fhir` | The absolute FHIR service base a client reaches, which `Location` is written under |
-| `ehr_policy` | `existing` | `existing` writes only into an EHR the CDR already holds; `create_on_first_write` creates one for an unknown subject |
-| `ehr_status_identifier_system` | none | The `Identifier.system` whose identifier a mapping that offers the subject of the EHR (`ehrStatusAddExternalREF`) writes as `EHR_STATUS.subject.external_ref` |
-| `system_id` | `FerroBRIDGE` | The `AUDIT_DETAILS.system_id` every commit records |
-| `composition_language` | none, required | The `COMPOSITION.language` every commit carries, an ISO 639-1 code |
-| `composition_territory` | none, required | The `COMPOSITION.territory` every commit carries, an ISO 3166-1 code |
-| `search_count` | `20` | The page size of a search that names no `_count` |
-| `search_count_max` | `100` | The largest page one search answers; a larger `_count` is answered with this many |
-| `search_total_rows_max` | `1000` | The most CDR rows a count reads for `Bundle.total`; a count that would read more leaves the total out |
-| `binding_identifier_issuers` | none | The `DV_IDENTIFIER.issuer` of each binding key the CDR binds a login to (the `identifier_issuer` of its issuers' party tables); the facade refuses with `403` to create, update or delete a party resource whose party carries an identifier of one of them |
-| `custodian.name` | none, required | The name of the healthcare provider that holds the records behind the CDR, the custodian every document the bridge writes names |
-| `custodian.identifier_system` | none, required | The system of that provider's identifier |
-| `custodian.identifier_value` | none, required | The value of that provider's identifier |
 
 `[facade.custodian]` names the custodian of every document the bridge
 writes, `Composition/$document`, the documents the MHD Document Responder
@@ -1020,12 +801,6 @@ asks that "either all data should be mapped, or the mapping should fail", so
 an upstream failure refuses. The allow-list, the depth and the timeout are
 FerroBRIDGE's own design.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `fetch_bases` | `[]` | The FHIR service bases an absolute reference may be fetched from, each an `http` or `https` URL with no query or fragment |
-| `max_depth` | `2` | How many levels of references are followed: the request's own, then those of each resolved resource; `0` resolves none |
-| `timeout` | `"10s"` | How long one fetch from a listed base may take, connection included |
-
 Each key is settable as `FERROBRIDGE__FACADE__REFERENCES__<KEY>`, and
 `fetch_bases` takes a TOML array:
 `FERROBRIDGE__FACADE__REFERENCES__FETCH_BASES='["https://sender.example/fhir"]'`.
@@ -1043,10 +818,6 @@ client registry, so this list is that registration. The
 `CapabilityStatement` and the SMART discovery document answer any origin
 with `Access-Control-Allow-Origin: *` whatever the list holds, and with
 `[facade]` off the discovery document still does.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `allowed_origins` | `[]` | The origins the REST routes under `/fhir` admit, each an `http` or `https` origin (scheme, host and an optional port, with nothing after but an optional `/`); empty admits none |
 
 The key is settable as `FERROBRIDGE__FACADE__CORS__ALLOWED_ORIGINS` and takes
 a TOML array: `FERROBRIDGE__FACADE__CORS__ALLOWED_ORIGINS='["https://app.example"]'`.
@@ -1072,12 +843,6 @@ directives under its own credential. Only the controller's `ACCESS_POLICY`,
 which the CDR serves to its administrators, is read under the bridge's own
 token.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether `Consent`, `Consent/$bppc` and `Consent/$appc` are served |
-| `extensions_url` | none, required | The root the CDR serves its extensions under, `https://<cdr>/ferroehr/rest/extensions/v1` on FerroEHR: the `EHR_ACCESS` read is `GET /ehr/{ehr_id}/ehr_access` and the controller's `ACCESS_POLICY` `GET /admin/access_policy` under it |
-| `default_access` | none, required | The `default_access` of the first `ACCESS_DIRECTIVE_SETTINGS` the exchange writes into an EHR whose `EHR_ACCESS` carries none: `open`, `restricted` or `consent_required` |
-
 Each key is settable as `FERROBRIDGE__FACADE__CONSENT__<KEY>`. The access
 default has no default value, because it decides who reaches an EHR the
 exchange writes first; an enabled exchange without it, or with another value,
@@ -1094,10 +859,6 @@ endpoint, the discovery document lists `smart-app-state`, and the
 `CapabilityStatement` instantiates `smart-app-state-server`; a context that
 maps `Basic` is then a boot error, and a reload that adds one is refused.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether `Basic` is the SMART App State endpoint |
-
 Each key is settable as `FERROBRIDGE__FACADE__APP_STATE__<KEY>`. The resources
 live in the state store, so the endpoint needs `[state]`. App State can hold an
 app's keys, so protect the state database as you protect the CDR's. The store
@@ -1111,10 +872,6 @@ SMART launch), served as `Task` at the facade's base (the Integrate page,
 `Task` is an ordinary resource type a program may map. On, `Task` serves the
 `task-ehr-launch` and `task-standalone-launch` profiles; a context that maps
 `Task` is then a boot error, and a reload that adds one is refused.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether `Task` is the launch endpoint |
 
 Each key is settable as `FERROBRIDGE__FACADE__LAUNCH_TASK__<KEY>`. The `Task`s
 live in the state store, so the endpoint needs `[state]`. The store is
@@ -1130,11 +887,6 @@ program may map. On, `Endpoint/fhir` is the FHIR base and
 `Endpoint/dicom-wado-rs` the DICOMweb service below; a context that maps
 `Endpoint` is then a boot error.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether `Endpoint` serves the bridge's endpoints |
-| `dicomweb_wado_rs` | none | The absolute DICOMweb WADO-RS base the imaging studies are retrieved from; a value that is no URL is refused at boot |
-
 Each key is settable as `FERROBRIDGE__FACADE__ENDPOINT__<KEY>`.
 
 ### `[facade.mhd]`
@@ -1147,10 +899,6 @@ map. On, the facade serves them itself, a context that maps either is a boot
 error, and `[facade.identifier_search]` must be on, since both searches take a
 chained `patient.identifier`.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the facade is the MHD Document Responder |
-
 Each key is settable as `FERROBRIDGE__FACADE__MHD__<KEY>`.
 
 ### `[facade.summary]`
@@ -1162,12 +910,6 @@ On, the server needs `[cdr] demographic` and a loaded `Patient` party
 context, fetches the `eehrxf` patient summary template from the CDR and
 reads the packages at boot; a template the CDR does not hold, or a package
 set with a dependency missing, refuses the start.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether `Patient/$summary` is served |
-| `packages` | none | The FHIR packages each document is validated over, each a `.tgz` or an unpacked directory: `hl7.fhir.r4.core` 4.0.1 and the dependency closure of `hl7.fhir.uv.ips` 2.0.1 and `hl7.fhir.eu.eps` 1.0.0-ballot. Required when on |
-| `operator` | none | The name of the organisation that operates this server, which each document names as an author. Required when on |
 
 Each key is settable as `FERROBRIDGE__FACADE__SUMMARY__<KEY>`.
 
@@ -1193,12 +935,6 @@ of them, because R4 matches a bare value "irrespective of the value of the
 system property" (FHIR R4 search §3.1.1.4.10); narrow it with
 `[system]|[value]`. An identifier no party carries, or a party with no EHR,
 adds nothing. Put no `LIMIT` in the query, because every row counts.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether `patient.identifier` and `subject.identifier` are supported; off, both are unknown parameters |
-| `query` | the resolve observed on Cadasto's platform: `SELECT p/uid/value FROM PERSON p WHERE p/details[openEHR-DEMOGRAPHIC-ITEM_TREE.person_details.v2]/items[openEHR-DEMOGRAPHIC-CLUSTER.person_identifier.v2]/items[at0001]/value/id = $identifier ORDER BY p/uid/value ASC` | The AQL a value with no system runs, binding the value as `$identifier` |
-| `system_query` | empty | The AQL a `[system]\|[value]` value runs, binding `$identifier` and `$system`. Empty refuses a value that names a system with `400 not-supported`, because FHIRconnect maps no FHIR identifier system to a `DV_IDENTIFIER` attribute |
 
 A query that does not bind the parameters it is handed is a boot error naming
 the key. A CDR that refuses the query does not serve the extension, or not
@@ -1248,13 +984,6 @@ answers `400` to a query does not serve the extension, or not this query of
 it: the search answers `501` with `not-supported`, naming the extension and
 carrying the CDR's words.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the types under `types` are searched; off, no party type offers search |
-| `types.<Type>.query` | empty | The AQL an `identifier` value with no system runs for `<Type>`, binding the value as `$identifier`; empty, the type takes no `identifier` |
-| `types.<Type>.system_query` | empty | The AQL a `[system]\|[value]` value runs, binding `$identifier` and `$system`; empty refuses a value naming a system with `400 not-supported` |
-| `types.<Type>.name_query` | empty | The AQL a `name` value runs, binding `$name` and, to compare them, `$name_lower` and `$name_capitalised`; empty, the type takes no `name` |
-
 ```toml
 [facade.party_search]
 enabled = true
@@ -1287,16 +1016,6 @@ and the server logs a warning saying so at start-up. The
 [FHIR facade](../integrate/facade-security.md#security) page says what a caller
 sends and what each refusal looks like.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `true` | Whether every guarded request needs a credential; `false` serves the facade and the operations open |
-| `realm` | none | The `realm` every `WWW-Authenticate` challenge names |
-| `capabilities` | `[]` | SMART capabilities the discovery document lists beside the three the facade enforces (`permission-v1`, `permission-patient`, `permission-user`) and the ones the issuer's metadata shows, such as `launch-ehr` or `context-ehr-patient`; each is one SMART App Launch 2.2.0 (Conformance, Capabilities) defines, or a full URI. `sso-openid-connect` also writes the issuer's `issuer`, which the document omits otherwise (Conformance, Metadata) |
-| `scopes_supported` | `[]` | The scopes the discovery document lists as `scopes_supported`; list only scopes the bridge honours, because "the server SHALL support all scopes listed here" (SMART App Launch 2.2.0, Conformance, Metadata). Empty omits the member |
-| `described_issuer` | none | The name of the `[auth.issuer.<name>]` table the discovery document and the `CapabilityStatement` describe, when the bridge trusts several. Unset, the bridge describes the one SMART issuer whose metadata it holds. The [rule](#the-described-issuer) says which issuers it may name |
-| `product_scope` | `__ferrobridge.operator` | The operator scope: it guards the operator API and admits `$validate`, `$tofhir` and `$toopenehr` on the facade, which commit nothing. SMART scopes cover FHIR resources only, so this scope is FerroBRIDGE's own, in a form SMART App Launch 2.2.0 gives an extension scope: a string starting with `__` or a full URI; any other value refuses the start |
-| `tls.trust_roots_file` | none | A PEM file of trust roots added to the platform's, for an issuer behind a private certificate authority. The discovery document and the key set of every issuer are read trusting it, and for an issuer with `mode = "introspection"` so are the introspection endpoint and the token endpoint of its credential. It is read once at start; a file that cannot be read, is no PEM, or holds no certificate refuses the start. `tls.client_identity_file` and `tls.min_version` (`"1.3"` unless lowered to `"1.2"`) complete the table |
-
 #### `[auth.issuer.<name>]`
 
 Each trusted authorization server is one table named for it, such as
@@ -1306,20 +1025,6 @@ the tables nested under it. A name is a lower-case letter followed by at most
 does a key that names an issuer table no table carries, listing the names
 there are. The tables are read in the order of their names, and that order
 decides nothing.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `issuer` | none, required | The authorization server's issuer identifier, an `https` URL with no query or fragment (RFC 8414 §2), or plain `http` on a loopback host; a token's `iss` must equal it |
-| `kind` | none | `federation` for another party's issuer, whose tokens name its professionals or its organisation and which needs its `[auth.issuer.<name>.federation]` table; unset for a SMART App Launch 2.2 authorization server such as FerroSMART ([running behind FerroSMART](behind-ferrosmart.md)) |
-| `audience` | `[facade] base_url` | The audiences, a list, of which every token's `aud` must contain one (RFC 9068 §4); unset, the facade's base URL |
-| `algorithms` | `["RS256", "RS384", "PS256", "PS384", "ES256", "ES384"]` | The signature algorithms a token may use, from `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `EdDSA`, `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`; any other value, a symmetric `HS*` algorithm or `none` included, fails to parse |
-| `clock_skew` | `"1min"` | The leeway `exp`, `nbf` and `iat` are checked with, at most `300` |
-| `jwks_max_age` | `"10min"` | How long a key set is used before it is read again, so a key the issuer withdrew stops verifying |
-| `jwks_refresh_interval` | `"1min"` | The shortest time between two reads of the key set that a token naming an unknown `kid`, or a failed read, triggers |
-| `jwks_file` | none | A JWK Set file handed over out of band, read in place of the issuer's `jwks_uri`; the issuer's metadata is then not read |
-| `timeout` | `"10s"` | How long one call to the authorization server may take |
-| `role_claims` | `["roles", "groups", "entitlements"]` | The claims this issuer's roles are read from, each a dotted path into the token's JSON (the default is the three RFC 9068 §2.2.3.1 names). A path with an empty step or with whitespace refuses the start. The bridge grants nothing by role: no route it guards asks for one, so the roles a token carries change no answer |
-| `mode` | `jwt` | `jwt` checks JWT access tokens against the issuer's key set; `introspection` asks the issuer's introspection endpoint |
 
 A token carries `typ: at+jwt` or `application/at+jwt` and the claims `iss`,
 `exp`, `aud`, `sub`, `client_id`, `iat`, `jti` and `scope` (RFC 9068 §2.2
@@ -1337,12 +1042,6 @@ by the issuer its `iss` names.
 
 The `[auth.issuer.<name>.profile]` table sets the profile keys:
 
-| Key | Default | Meaning |
-|---|---|---|
-| `token_types` | `["at+jwt", "application/at+jwt"]` | The `typ` header values a token may carry |
-| `required_claims` | `iss`, `exp`, `aud`, `sub`, `client_id`, `iat`, `jti`, `scope` | The claims every token must carry |
-| `max_actor_chain` | `1` | The deepest `act` chain a token may carry |
-
 #### `[auth.issuer.<name>.assurance]`
 
 What the issuer's tokens say about the authentication behind them. The
@@ -1352,12 +1051,6 @@ assurance (Regulation (EU) No 910/2014 Art 8(2)). A token with no mapped
 value carries no level, and so does a Basic credential. The
 [`[assurance]`](#assurance) section names the level each route class
 requires.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `claim` | `acr` | The claim the value is read from, a dotted path |
-| `levels` | `{}` | A table of each value the issuer writes to `low`, `substantial` or `high`. A value with a space, a quote or a backslash refuses the start, since the step-up challenge cannot carry it |
-| `minimum` | none | The level every token of this issuer must carry on every guarded route, beside the route class minimum; a minimum no value of `levels` reaches refuses the start |
 
 ```toml
 [auth.issuer.ferrosmart.assurance]
@@ -1446,14 +1139,6 @@ passes for at most that long. An inactive token is refused with `401`; an
 endpoint that fails answers `503`. An introspected issuer takes no
 `jwks_file`, and sits beside issuers checked by their key sets.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `introspection.endpoint` | the metadata's | The introspection endpoint, an `https` URL, when the issuer's metadata names none or another |
-| `introspection.cache_max_age` | `"1min"` | The longest an active answer is used before the endpoint is asked again; `"0s"` asks on every request |
-| `introspection.cache_capacity` | `10000` | The most answers held at once |
-| `introspection.client` | none | The bridge's client authentication at the endpoint: the keys of [`[cdr.endpoint.credentials.oauth]`](#cdrendpointcredentialsoauth-and-terminologyendpointcredentialsoauth) (`client_id`, `client_auth`, `client_secret` or `client_secret_file`, `private_key_file`, `tls`); `issuer` defaults to the table's |
-| `introspection.bearer` | none | Instead of `client`: a client credentials grant, in the same keys, whose token the bridge sends as `Authorization: Bearer`, the form SMART App Launch 2.2.0 has an EHR accept |
-
 ```toml
 [auth.issuer.clinic]
 issuer = "https://auth.example.org/realms/clinic"
@@ -1482,11 +1167,6 @@ user named by its user-id, `[basic_grants.<user-id>]`. The facade and the
 operator API check the scopes as they check a token's. A user with no table
 is granted nothing.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `scopes` | `[]` | The SMART `user/` scopes and the operator scope the user is granted. A `system/` scope refuses the start, naming the user and the scope: a Basic credential is a person's |
-| `roles` | `[]` | The roles the user is granted, one word each. As with `role_claims`, a role grants nothing on the bridge |
-
 A table naming a user `[[auth.basic.users]]` does not list refuses the start,
 naming the user, so a misspelt user-id never grants anything. The section
 holds no secret.
@@ -1502,11 +1182,6 @@ The eIDAS level of assurance each guarded route class requires of a caller,
 read from the token as its issuer's
 [`[auth.issuer.<name>.assurance]`](#authissuernameassurance) table maps it.
 Both keys are off by default.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `fhir` | none | The level every request under `/fhir` requires, `Patient/$summary` included: `low`, `substantial` or `high`. `GET /fhir/metadata` and the discovery document stay open |
-| `shl` | none | The level the person's SMART Health Link routes under `/shl` require. The receiver's manifest and file requests carry no token and are not held to it |
 
 A request below the level answers `401` with an `OperationOutcome` and the
 RFC 9470 §3 step-up challenge, which names the values of the caller's
@@ -1547,18 +1222,6 @@ committed, so adding a device needs no restart and no new port. The
 [HL7 v2 face](hl7v2-face.md) page states what it does with a message and how
 it answers.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the MLLP listeners run |
-| `listen` | `127.0.0.1:2575` | The socket address the TLS listener binds |
-| `idle_timeout` | `"5min"` | How long a connection may sit between messages; `"0s"` keeps it open |
-| `frame_timeout` | `"30s"` | How long one frame may take to arrive whole; `"0s"` waits |
-| `frame_limit` | `"1MiB"` | The largest message one frame may carry |
-| `max_connections` | `256` | How many MLLP connections may be open at once, across the TLS and the plain listener. A connection holds its place from before its TLS handshake, and one accepted past the limit is closed at once, unanswered |
-| `authority_max_age` | `"10min"` | How long the answer to a PID-3 assigning authority's identifier `NamingSystem` search is held across messages before the next message naming it searches again; `"0s"` searches on every message |
-| `tls.certificate_file`, `tls.key_file`, `tls.client_ca_file` | none | The PEM chain and key the TLS listener serves, and the authorities a sender's client certificate must chain to; the TLS listener runs when they are set. The authorities file is read again when its modification time changes, so a rotated file is in force for the next handshake without a restart |
-| `plain.bind` | none | The socket address of a second listener with no TLS, for the devices that cannot speak it; never the TLS listener's port |
-
 A table that names some TLS files and not others, a `frame_limit` of
 `"0B"`, a `max_connections` of `0`, and a plain listener on the TLS listener's port are each a boot
 error naming the key.
@@ -1574,19 +1237,6 @@ switched on. The [change feed](../integrate/change-feed.md)
 page states what each source reads and what it cannot guarantee. No
 specification governs the change feed: it is FerroBRIDGE's own design.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the consumers follow the source |
-| `source` | `aql` | `aql`, the poll of `/query/aql` that works against any CDR, or `ferroehr`, the reference CDR's outbox feed |
-| `url` | none | `ferroehr` only, required: the root of the CDR's extensions, the path `/admin/outbox` lives under |
-| `start` | `now` | `aql` only: where a reader with no watermark starts, `now`, `beginning` or an RFC 3339 instant |
-| `max_attempts` | `5` | How many passes an event may fail with a poisoned failure before it is parked, 1 to 1000 |
-| `page_size` | `100` | How many events one read asks for, 1 to 1000 |
-| `poll_interval` | `"1s"` | How long a consumer waits after a read that found no full page |
-| `backoff` | `"1s"` | How long a consumer waits after its first failed read, doubled per failure |
-| `max_backoff` | `"1min"` | The longest wait after a failed read, at least `backoff` |
-| `lease` | `"30s"` | How long a replica's lease on a reader holds; the leader renews it every third of the period, and another replica takes the reader over once it runs out |
-
 An unknown `source`, a `start` that names no
 instant, a `page_size` or `max_attempts` outside 1 to 1000, a wait or a `lease` of `"0s"`,
 and a `url` that is no http or https base without a query or a fragment are
@@ -1601,16 +1251,6 @@ republishes each event to a RabbitMQ topic exchange. It is off until
 `[change_feed] enabled`. The [events lane](../integrate/events.md) page
 states the message, the routing keys and the delivery guarantees. No
 specification governs the lane: it is FerroBRIDGE's own design.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the lane publishes |
-| `reader` | none, required | The reader name the lane follows the change feed under: `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`, at most 128 characters |
-| `url` | none, required | Secret. The AMQP 0.9.1 broker URL, `amqp://` or `amqps://` |
-| `tls` | `false` | Whether an `amqp://` URL is upgraded to `amqps://` |
-| `exchange` | none, required | The durable topic exchange the events are published to |
-| `confirm_timeout` | `"30s"` | How long one publish waits for the broker's confirm |
-| `queues` | `[]` | `{ name, binding }` pairs: the durable queues declared and bound to the exchange with each topic binding key |
 
 A missing `reader`, `url` or `exchange`, a reader name outside its alphabet,
 a URL that is not `amqp://` or `amqps://` (the refusal never repeats the URL,
@@ -1629,18 +1269,6 @@ enabled`. It carries identifiable clinical data: the start logs a warning
 naming the endpoint host. The [outbound FHIR lane](../integrate/fhir-outbound.md)
 page states what an event delivers and the delivery guarantees. No
 specification governs the lane: it is FerroBRIDGE's own design.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the lane delivers |
-| `reader` | none, required | The reader name the lane follows the change feed under, another than `[events] reader` and `[omop_incremental] reader`: `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`, at most 128 characters |
-| `cleartext` | `false` | Whether an `http` base is accepted, for a TLS terminator beside the bridge |
-| `endpoint.url` | none, required | The FHIR service base each Bundle is posted to, `https` without a query or a fragment, never the facade's own `base_url` |
-| `endpoint.timeout` | `"30s"` | How long one delivery may take |
-| `endpoint.connect_timeout` | unset | How long opening the connection may take; unset, only `timeout` bounds it |
-| `endpoint.retry` | 3 attempts, `"200ms"` doubling to `"5s"` | `max_attempts`, `initial_backoff` and `max_backoff`: a delivery that got no answer or a `5xx` is tried again |
-| `endpoint.tls` | the platform's roots | `trust_roots_file`, `trust_roots_without_revocation_file`, `client_identity_file` or `client_identity`, and `min_version` (`"1.3"`), for an endpoint behind a private root or one that asks for a client certificate |
-| `endpoint.credentials` | none | `user` with `password` or `password_file`, or `[fhir_outbound.endpoint.credentials.oauth]`, the same table `[cdr.endpoint.credentials]` takes |
 
 The `endpoint` table is the family's outbound endpoint table, sent through
 `ferrohealth-smart`'s outbound client, which follows no redirect and renews a
@@ -1664,11 +1292,6 @@ directory (`[mappings] omocl`, or `[operator] enabled` with `[state]`). It reads
 page states what it reads and writes. No specification governs the
 incremental load: it is FerroBRIDGE's own design.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the load follows the change feed |
-| `reader` | none, required | The reader name the load follows the change feed under, another than `[events] reader`: `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`, at most 128 characters |
-
 A missing `reader`, a reader name outside its alphabet or equal to the
 events lane's, and a missing section the load runs over are each a boot error
 naming the key. The OMOCL set that does not load and a CDM database the
@@ -1688,16 +1311,6 @@ manifest id, its handle and each location token are stored as their SHA-256,
 the handle also sealed so its owner can list it, and the sweep of expired
 links runs on one replica at a time.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the `/shl` routes are served |
-| `base_url` | none | The public origin a receiver reaches the bridge at, such as `https://bridge.example.org`. A link's URL is this origin, `/shl/m/` and 43 characters, and the start is refused when that passes 128 characters. Required when on |
-| `default_expiry` | `"24h"` | How long a link lives when its creator names no `exp` |
-| `max_expiry` | `"7d"` | The longest a link may live |
-| `max_answers` | `10` | The most answers a creator may give a link |
-| `passcode_attempts` | `5` | The wrong passcodes a link takes over its life before it is disabled |
-| `location_lifetime` | `"1h"` | How long a file location lives, at most one hour |
-
 Each key is settable as `FERROBRIDGE__SHL__<KEY>`.
 
 ### `[audit]`
@@ -1711,21 +1324,6 @@ Repository. It is off until `enabled` is true, and an enabled lane needs
 the records wait in. The [access record](access-record.md) page
 states what each surface records and where. The section's shape is
 FerroBRIDGE's own design.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the facade and the HL7 v2 face record their accesses |
-| `cleartext` | `false` | Whether an `http` base is accepted, for a TLS terminator beside the bridge |
-| `endpoint.url` | none, required | The repository's FHIR base; each record is created as `[base]/AuditEvent` |
-| `endpoint.timeout` | `"10s"` | How long one delivery to the repository may take |
-| `endpoint.connect_timeout` | unset | How long opening the connection may take |
-| `endpoint.retry` | 3 tries, `"200ms"` doubling to `"1min"` | The tries of one delivery, and `max_backoff` the wait between two rounds of tries |
-| `endpoint.tls` | the platform's roots | `trust_roots_file`, `trust_roots_without_revocation_file`, `client_identity_file` or `client_identity`, and `min_version` (`"1.3"`) |
-| `endpoint.credentials` | none | `user` with `password` or `password_file`, or `[audit.endpoint.credentials.oauth]`, the same table `[cdr.endpoint.credentials]` takes |
-| `source_id` | `[facade] system_id` | How the bridge names itself as the recording system (`AuditEvent.source.observer`) |
-| `site` | none | The site the bridge runs at (`AuditEvent.source.site`) |
-| `regulatory.legal_basis` | none | The legal basis every record states: `lawfulness`, the point of GDPR Art 6(1) (`consent`, `contract`, `legal-obligation`, `vital-interests`, `public-task`, `legitimate-interests`), and `condition`, the point of Art 9(2) (`health-or-social-care`, `public-health`, …) |
-| `regulatory.controllers`, `regulatory.processors` | `[]` | The controller or joint controllers and the processors every record names, each by an identifier the deployment chooses, such as an organisation's registry number |
 
 The category map the records are classified by is the `audit-categories`
 settings register, which the operator API reads and writes
@@ -1744,24 +1342,12 @@ saves the console's mapping files as revisions in the state store; without
 it, it checks and saves nothing. The [operator API](operator-api.md) page
 has the routes and the scope.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | Whether the operator routes are mounted, each requiring a token that carries the operator scope, `[auth] product_scope` |
-
 ### `[operations]`
 
 The `$tofhir` and `$toopenehr` lane. Both operations are pure transformations
 and reach no CDR on a request, so they are served whenever `[mappings]
 directory` is set and its templates load, from `[mappings] templates` or from
 the CDR at boot. Without a mapping directory the two routes answer `503`.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `true` | Whether the two operations and their direct forms are served |
-| `device_reference` | `Device/ferrobridge-<version>` | The `Provenance` `agent.who` a call that supplies no `context.who` gets |
-| `composer` | `FHIRconnect` | The composition composer an inbound run fills in when no mapping does |
-| `composition_language` | none | The composition language, an ISO 639-1 code |
-| `composition_territory` | none | The composition territory, an ISO 3166-1 alpha-2 code |
 
 The FHIRconnect engine chapter puts the composer and the context start time on
 the engine and the composition language and territory on the project performing
@@ -1776,13 +1362,6 @@ sends nothing until `state_dir` names a writable directory, and a CI
 environment (`GITHUB_ACTIONS` or `CI` set to `true` or `1`) keeps it off
 whatever `enabled` says. [The usage report](usage-report.md) lists every field
 it carries.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `true` | Whether `serve` sends the report; `FERROBRIDGE__USAGE_REPORT__ENABLED=false` switches it off |
-| `endpoint` | `https://report.ferropulse.eu/v1/report` | The collector; an `https` URL, or `http` to a loopback host, with no credentials. Any other value refuses the start |
-| `state_dir` | none | The writable directory the instance id is kept in, created when absent; without one the report is off |
-| `deployment` | `unknown` | How the server was deployed, as the report states it: `helm`, `compose`, `binary` or `unknown`. The compose file sets `compose`; any other value refuses the start |
 
 ## The secrets, in one place
 

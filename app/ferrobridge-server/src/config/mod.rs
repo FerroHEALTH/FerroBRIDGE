@@ -96,6 +96,7 @@ pub fn loader() -> Result<Loader, ferrohealth_config::error::ConfigError> {
 /// `Secret`, and the redacted sections of `ferrohealth-smart`), so the
 /// operator API and `config check` can answer the running configuration.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// The HTTP surface.
