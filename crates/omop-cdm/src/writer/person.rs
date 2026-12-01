@@ -93,8 +93,8 @@ pub(super) async fn person_id(
             ehr_id: ehr_id.clone(),
         });
     }
-    // NOTE: CDM v5.4 PERSON requires these four columns, 0 being "no matching concept";
-    // no specification governs year_of_birth 0: our own design, the OMOCL corpus fallback.
+    // NOTE: CDM v5.4 `person.year_of_birth` drops a person with no year of birth; this opt-in
+    // departs from it with 0, the OMOCL corpus fallback, which the DQD plausibility check flags.
     let source = pseudonymiser.map_or_else(
         || ehr_id.value().to_owned(),
         |p| p.pseudonym(ehr_id.value()),

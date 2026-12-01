@@ -49,6 +49,10 @@ pub enum PersonPolicy {
     /// Assigns the EHR a `person_id` the first time a row refers to it and
     /// writes a placeholder `PERSON` row: every concept 0, `year_of_birth`
     /// 0, and the `ehr_id` as `person_source_value` when it fits the column.
+    ///
+    /// A departure from the CDM: `person.year_of_birth` says "If no year of
+    /// birth is available all the person's data should be dropped from the
+    /// CDM instance" (`OMOP_CDMv5.4_Field_Level.csv`).
     CreateOnFirstSight,
     /// Refuses a row whose EHR has no `PERSON` row, as the CDM's convention
     /// for a person with no year of birth drops the person's data.

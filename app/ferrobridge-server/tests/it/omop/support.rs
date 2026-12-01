@@ -420,7 +420,9 @@ pub(super) fn copy_mappings(directory: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 /// Writes the configuration `etl run` reads: both containers, the two
-/// queries, the configured concepts, and the OMOCL directory.
+/// queries, the configured concepts, and the OMOCL directory, with the
+/// placeholder person the round trip's compositions rely on, since none of
+/// them writes a `PERSON` row.
 pub(super) fn configuration(
     directory: &Path,
     cdr: &Cdr,
@@ -429,7 +431,7 @@ pub(super) fn configuration(
 ) -> Result<std::path::PathBuf, Box<dyn Error>> {
     let text = format!(
         "[cdr]\nendpoint.url = \"{cdr}/\"\n\n\
-         [cdm]\nurl = \"{cdm}\"\n\n\
+         [cdm]\nurl = \"{cdm}\"\nperson_policy = \"create_on_first_sight\"\n\n\
          [etl]\naql = \"{COMPOSITIONS}\"\ntype_concept_id = {TYPE_CONCEPT}\n\
          observation_period_type_concept_id = {PERIOD_TYPE_CONCEPT}\n\n\
          [etl.visits]\naql = \"{VISITS}\"\nvisit_concept_id = {VISIT_CONCEPT}\n\

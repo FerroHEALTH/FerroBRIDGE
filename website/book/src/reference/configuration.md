@@ -458,7 +458,7 @@ The OMOP CDM database, when one is configured. Optional.
 | `idle_timeout` | string | `"10min"` | `FERROBRIDGE__CDM__IDLE_TIMEOUT` | The longest a pooled connection stays idle. |
 | `lock_timeout` | string | `"1min"` | `FERROBRIDGE__CDM__LOCK_TIMEOUT` | The longest a statement waits for a lock; `0s` disables it. |
 | `max_lifetime` | string | `"30min"` | `FERROBRIDGE__CDM__MAX_LIFETIME` | The longest a pooled connection lives. |
-| `person_policy` | string | `"create_on_first_sight"` | `FERROBRIDGE__CDM__PERSON_POLICY` | What the writer does for an EHR with no `PERSON` row: `create_on_first_sight` (a placeholder row) or `existing` (a refusal). |
+| `person_policy` | string | `"existing"` | `FERROBRIDGE__CDM__PERSON_POLICY` | What the writer does for an EHR with no `PERSON` row: `existing` (a refusal, the CDM's convention) or `create_on_first_sight` (a placeholder row, a departure from it). |
 | `schema` | string | `"cdm"` | `FERROBRIDGE__CDM__SCHEMA` | The schema the CDM tables live in. |
 | `statement_cache_capacity` | integer | `100` | `FERROBRIDGE__CDM__STATEMENT_CACHE_CAPACITY` | How many prepared statements each pooled connection keeps. |
 | `statement_timeout` | string | `"0s"` | `FERROBRIDGE__CDM__STATEMENT_TIMEOUT` | The longest one statement runs before the server cancels it; `0s` disables it. |

@@ -136,21 +136,27 @@ foreign key to `PERSON` (CDM v5.4), so every `person_id` a run writes names a
    `items[at0022]`, resolves its code through the loaded vocabulary and keeps
    the code in `gender_source_value`.
 2. Otherwise, `[cdm] person_policy`:
-   - `create_on_first_sight`, the default, writes a placeholder row the first
-     time a row or a visit names the EHR: `gender_concept_id`,
-     `race_concept_id` and `ethnicity_concept_id` 0 (the CDM's concept for
-     "no matching concept"), `year_of_birth` 0, and `person_source_value` the
-     `ehr_id` when it fits the column's 50 characters.
-   - `existing` refuses every row whose EHR has no `PERSON` row.
+   - `existing`, the default, refuses every row whose EHR has no `PERSON`
+     row: the composition is rolled back and counted in the run report, so
+     the person contributes no data.
+   - `create_on_first_sight` writes a placeholder row the first time a row or
+     a visit names the EHR: `gender_concept_id`, `race_concept_id` and
+     `ethnicity_concept_id` 0 (the CDM's concept for "no matching concept"),
+     `year_of_birth` 0, and `person_source_value` the `ehr_id` when it fits
+     the column's 50 characters.
 
-The CDM requires `year_of_birth`, and its ETL convention drops every person
-with no year of birth. `existing` follows that convention. The placeholder's
-0 is a value no person was born in: a year taken from the person's first
-event would look real and corrupt every age computed from it, while 0 fails
-the Data Quality Dashboard's plausible-value check for `year_of_birth`, so
-every placeholder shows up there. The run report prints the `PERSON` rows
-and the placeholders among them (`persons` in the JSON). Both policies are
-FerroBRIDGE's own design.
+The CDM requires `year_of_birth`, and its ETL convention reads "If no year of
+birth is available all the person's data should be dropped from the CDM
+instance" (`OMOP_CDMv5.4_Field_Level.csv`, `person.year_of_birth`).
+`existing` follows that convention, which is why it is the default.
+`create_on_first_sight` departs from it, so set it only when you want the
+clinical rows of persons with no demographic source and accept rows the CDM
+would drop. The placeholder's 0 is a value no person was born in: a year
+taken from the person's first event would look real and corrupt every age
+computed from it, while 0 fails the Data Quality Dashboard's plausible-value
+check for `year_of_birth`, so every placeholder shows up there. The run report
+prints the `PERSON` rows and the placeholders among them (`persons` in the
+JSON).
 
 Each committed composition leaves a watermark naming the version written.
 `ferrobridge etl run --resume` skips every composition whose watermark names
