@@ -116,10 +116,17 @@ pub struct Persons {
 /// rows; it never carries a clinical value.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Deletions {
+    /// Whether the run swept for deletions.
+    pub mode: SweepMode,
     /// Compositions checked with the CDR.
     pub checked: u64,
-    /// Checked compositions the CDR still holds, whose rows are kept.
+    /// Checked compositions the existence query answered, whose rows are
+    /// kept.
     pub extant: u64,
+    /// Checked compositions the existence query did not answer and the
+    /// composition read found: a disagreement between the query and the
+    /// store, whose rows are kept.
+    pub extant_unqueried: Vec<String>,
     /// Compositions the CDR reports deleted, whose rows were removed.
     pub removed: Vec<String>,
     /// Compositions the CDR reports deleted, whose rows the `report` policy
@@ -133,6 +140,27 @@ pub struct Deletions {
     pub superseded: u64,
     /// Rows removed, by table.
     pub rows: BTreeMap<String, u64>,
+}
+
+/// Whether a run swept for deletions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepMode {
+    /// A full run checked every watermark its query did not answer.
+    #[default]
+    Swept,
+    /// An incremental run (`--since`) reads only the changed compositions,
+    /// so it checked none.
+    SkippedIncremental,
+}
+
+impl core::fmt::Display for SweepMode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Swept => "swept",
+            Self::SkippedIncremental => "skipped, an incremental run",
+        })
+    }
 }
 
 /// What one ETL run did.
@@ -359,9 +387,11 @@ impl fmt::Display for RunReport {
         let deletions = &self.deletions;
         writeln!(
             f,
-            "deletions: {} checked, {} extant, {} removed, {} deleted and kept, {} unknown to the CDR, {} superseded",
+            "deletions ({}): {} checked, {} extant, {} extant but unqueried, {} removed, {} deleted and kept, {} unknown to the CDR, {} superseded",
+            deletions.mode,
             deletions.checked,
             deletions.extant,
+            deletions.extant_unqueried.len(),
             deletions.removed.len(),
             deletions.kept.len(),
             deletions.unknown.len(),
@@ -378,6 +408,12 @@ impl fmt::Display for RunReport {
         }
         for composition in &deletions.unknown {
             writeln!(f, "kept {composition}: unknown to the CDR")?;
+        }
+        for composition in &deletions.extant_unqueried {
+            writeln!(
+                f,
+                "kept {composition}: held by the CDR, not answered by the existence query"
+            )?;
         }
         for (mapping, totals) in &self.mappings {
             let rows = totals

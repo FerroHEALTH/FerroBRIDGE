@@ -694,3 +694,25 @@ async fn rows_that_tie_on_the_leading_key_are_each_read_once() -> Result<(), Box
     assert_eq!(expected, versions(&query, &rows));
     Ok(())
 }
+
+#[tokio::test]
+async fn the_existence_query_answers_the_kept_composition_and_not_the_deleted_one()
+-> Result<(), Box<dyn Error>> {
+    // NOTE: QUERY AQL 1.1.0 §3.8.1.2 `matches` over a value list of parameters (§6
+    // `valueListItem`), under LATEST_VERSION (§6), which a deletion leaves holding no data.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let harness = Harness::start().await?;
+    let (kept, deleting) = harness.kept_and_deleted().await?;
+    let kept_id = kept.versioned_object_id();
+    let doomed_id = deleting.versioned_object_id();
+    let request = ferrobridge_server::etl::deletions::existence_query(&[&kept_id, &doomed_id]);
+    let rows = harness.client.query_aql_result(&request).await?;
+    let answered: Vec<&str> = rows
+        .iter()
+        .filter_map(|row| row.first().and_then(Value::as_str))
+        .collect();
+    assert_eq!(vec![kept_id.value()], answered, "only the kept composition");
+    Ok(())
+}

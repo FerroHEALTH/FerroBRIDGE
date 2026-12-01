@@ -34,10 +34,10 @@ pub mod visits;
 
 use crate::aql::{CheckedQuery, SINCE_PARAMETER};
 use crate::cdr::CdrClient;
-use crate::cdr::query::{KeysetError, PageSize};
+use crate::cdr::query::{KeysetError, PageSize, QueryPageError};
 use crate::config::EtlSettings;
 use crate::etl::deletions::{CheckError, Sweep};
-use crate::etl::report::{Persons, RunReport};
+use crate::etl::report::{Persons, RunReport, SweepMode};
 use crate::etl::tie::{Tie, Windows};
 use futures_util::StreamExt;
 use omop_cdm::derived;
@@ -140,6 +140,9 @@ pub enum RunError {
         #[source]
         source: Box<CheckError>,
     },
+    /// The CDR did not answer the existence query of the deletion sweep.
+    #[error("the CDR did not answer which compositions it still holds")]
+    Presence(#[source] Box<QueryPageError>),
     /// `[etl] aql` names no composition query, which `etl run` reads by.
     #[error("`etl run` needs [etl] aql, the composition query")]
     NoQuery,
@@ -273,13 +276,15 @@ async fn rows(
 }
 
 /// Runs the ETL once: the visits, every composition the query answers, the
-/// deletions the CDR confirms, then the derived tables.
+/// deletions the CDR confirms (a full run only; an incremental run sweeps
+/// none), then the derived tables.
 ///
 /// # Errors
 ///
 /// Returns [`RunError::Since`] when `--since` and the query disagree,
 /// [`RunError::Compositions`] and [`RunError::Visits`] when the CDR refuses a
 /// page, [`RunError::Template`] when it does not answer a template fetch,
+/// [`RunError::Presence`] when it does not answer the sweep's existence query,
 /// [`RunError::Deletion`] when it cannot say whether a composition is
 /// deleted, and [`RunError::Database`] when the CDM database refuses the
 /// visits, a watermark read, a removal or a derivation, or closes its
@@ -368,12 +373,18 @@ pub async fn run<M: Mapper>(
         commit_one(&step, &mut templates, &read, value, writer, &mut report).await?;
     }
 
-    let sweep = Sweep {
-        policy: settings.deletions,
-        batch: settings.page_size.get(),
-        seen: &seen,
-    };
-    deletions::sweep(&sweep, cdr, writer, &mut report).await?;
+    // NOTE: no specification governs this: our own design; an incremental run reads only
+    // the changed compositions, so every other watermark would look missing.
+    if options.since.is_some() {
+        report.deletions.mode = SweepMode::SkippedIncremental;
+    } else {
+        let sweep = Sweep {
+            policy: settings.deletions,
+            batch: settings.page_size.get(),
+            seen: &seen,
+        };
+        deletions::sweep(&sweep, cdr, writer, &mut report).await?;
+    }
     let answered = visited
         .as_ref()
         .and_then(|visited| visited.answered.as_deref());

@@ -52,8 +52,10 @@ expression: "report_json(&first, &names)"
     "placeholders": 2
   },
   "deletions": {
+    "mode": "swept",
     "checked": 0,
     "extant": 0,
+    "extant_unqueried": [],
     "removed": [],
     "kept": [],
     "unknown": [],
