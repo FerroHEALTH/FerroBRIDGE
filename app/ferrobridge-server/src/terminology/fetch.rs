@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use ferrobridge_term::client::Client;
 use ferrobridge_term::concept::{Concept, Match};
-use ferrobridge_term::freshness::Freshness;
+use ferrobridge_term::freshness::{Fresh, Freshness};
 use ferrobridge_term::outcome::{BatchOutcome, LookupOutcome, TranslateOutcome};
 use ferrobridge_term::request::{Request, Translation};
 use fhir_types::r4::coding::Coding;
@@ -79,26 +79,14 @@ pub(super) async fn fetch(
     let lookups: Vec<Lookup> = lookups.into_iter().collect();
     match (translations.as_slice(), lookups.as_slice()) {
         ([one], []) => {
-            let (answer, freshness) = match client.translate_fresh(one).await {
-                Ok(fresh) => (response(&fresh.value), fresh.freshness),
-                Err(error) => {
-                    let failed: Shared = Arc::new(error);
-                    (Err(failed), Freshness::not_storable())
-                }
-            };
+            let (answer, freshness) = read(client.translate_fresh(one).await, response);
             return (vec![(one.clone(), answer, freshness)], Vec::new());
         }
         ([], [one]) => {
             let answer = client
                 .lookup_fresh(&one.system, &one.code, one.version.as_deref())
                 .await;
-            let (answer, freshness) = match answer {
-                Ok(fresh) => (displayed(&fresh.value), fresh.freshness),
-                Err(error) => {
-                    let failed: Shared = Arc::new(error);
-                    (Err(failed), Freshness::not_storable())
-                }
-            };
+            let (answer, freshness) = read(answer, displayed);
             return (Vec::new(), vec![(one.clone(), answer, freshness)]);
         }
         _ => {}
@@ -156,6 +144,21 @@ pub(super) async fn fetch(
                     .map(|lookup| (lookup, Err(Arc::clone(&error)), Freshness::not_storable()))
                     .collect(),
             )
+        }
+    }
+}
+
+/// Returns the answer `decode` reads from what one call `fetched`, with its
+/// freshness, or the call's failure, which is never kept.
+fn read<O, R>(
+    fetched: Result<Fresh<O>, ferrobridge_term::error::Error>,
+    decode: fn(&O) -> Stored<R>,
+) -> (Stored<R>, Freshness) {
+    match fetched {
+        Ok(fresh) => (decode(&fresh.value), fresh.freshness),
+        Err(error) => {
+            let failed: Shared = Arc::new(error);
+            (Err(failed), Freshness::not_storable())
         }
     }
 }
