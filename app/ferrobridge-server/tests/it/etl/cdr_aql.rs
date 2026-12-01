@@ -38,7 +38,7 @@ use std::error::Error;
 /// The composition query of the OMOP round trip: each composition's latest
 /// version, selected whole beside its EHR and version.
 const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, \
-    v/uid/value AS version_uid, c AS composition \
+    v/uid/value AS version_uid, c AS composition, c/context/start_time/value AS started \
     FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
     ORDER BY c/context/start_time/value, v/uid/value";
 
@@ -46,7 +46,7 @@ const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, \
 /// `EVENT_CONTEXT` of each composition's latest version.
 const VISITS: &str = "SELECT e/ehr_id/value AS ehr_id, \
     c/context/health_care_facility/name AS visit_source, \
-    c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end \
+    c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end, v/uid/value AS visit_version \
     FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
     ORDER BY c/context/start_time/value, v/uid/value";
 
@@ -330,7 +330,7 @@ impl Harness {
     }
 
     /// Returns every row of `query`, one row per page, as the runner pages a
-    /// query (`etl::run` over `CdrClient::query_aql_rows`).
+    /// query (`etl::run` over `CdrClient::query_aql_keyset_rows`).
     async fn rows(&self, query: &CheckedQuery) -> Result<Vec<Vec<Value>>, Box<dyn Error>> {
         let request = AdhocQueryExecute {
             q: query.text().to_owned(),
@@ -339,7 +339,9 @@ impl Harness {
             query_parameters: None,
             additional_properties: BTreeMap::new(),
         };
-        let stream = self.client.query_aql_rows(request, PageSize::new(1)?);
+        let stream = self
+            .client
+            .query_aql_keyset_rows(request, query.keyset(), PageSize::new(1)?);
         let mut stream = std::pin::pin!(stream);
         let mut rows = Vec::new();
         while let Some(row) = stream.next().await {
@@ -552,5 +554,143 @@ async fn the_visit_query_answers_the_latest_context_and_leaves_out_a_deleted_com
         spans,
         "only the corrected context of the kept composition"
     );
+    Ok(())
+}
+
+/// Four compositions whose contexts start an hour apart, in that order.
+const HOURLY: [Laboratory; 4] = [
+    Laboratory {
+        context: ("2026-10-05T08:00:00Z", "2026-10-05T08:30:00Z"),
+        facility: "synthetic-ward-a",
+        events: ONE_EVENT,
+    },
+    Laboratory {
+        context: ("2026-10-05T09:00:00Z", "2026-10-05T09:30:00Z"),
+        facility: "synthetic-ward-a",
+        events: ONE_EVENT,
+    },
+    Laboratory {
+        context: ("2026-10-05T10:00:00Z", "2026-10-05T10:30:00Z"),
+        facility: "synthetic-ward-a",
+        events: ONE_EVENT,
+    },
+    Laboratory {
+        context: ("2026-10-05T11:00:00Z", "2026-10-05T11:30:00Z"),
+        facility: "synthetic-ward-a",
+        events: ONE_EVENT,
+    },
+];
+
+/// The composition query ordered by its context start time in `direction`,
+/// then by the version uid.
+fn by_start(direction: &str) -> String {
+    format!(
+        "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, c AS composition, \
+         c/context/start_time/value AS started \
+         FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
+         ORDER BY c/context/start_time/value {direction}, v/uid/value"
+    )
+}
+
+/// Returns the version uid of every row.
+fn versions(query: &CheckedQuery, rows: &[Vec<Value>]) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            cell(query, row, "version_uid")
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_composition_deleted_between_two_pages_moves_no_row_out_of_the_read()
+-> Result<(), Box<dyn Error>> {
+    // NOTE: QUERY AQL 1.1.0 §3.8.1 compares the next page's keys with the last row read,
+    // so deleting a row before it leaves the later rows where they were.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let harness = Harness::start().await?;
+    let mut created = Vec::new();
+    for laboratory in &HOURLY {
+        created.push(harness.create(laboratory).await?);
+    }
+    let query = CheckedQuery::new(Query::Compositions, &by_start("ASC"))?;
+    let request = AdhocQueryExecute {
+        q: query.text().to_owned(),
+        offset: None,
+        fetch: None,
+        query_parameters: None,
+        additional_properties: BTreeMap::new(),
+    };
+    let stream = harness
+        .client
+        .query_aql_keyset_rows(request, query.keyset(), PageSize::new(1)?);
+    let mut stream = std::pin::pin!(stream);
+    let mut rows = Vec::new();
+    let first = stream.next().await.ok_or("a first row")??;
+    rows.push(first);
+    let read = created.first().ok_or("a first composition")?;
+    harness.delete(read).await?;
+    while let Some(row) = stream.next().await {
+        rows.push(row?);
+    }
+    let expected: Vec<String> = created
+        .iter()
+        .map(|version| version.value().to_owned())
+        .collect();
+    assert_eq!(
+        expected,
+        versions(&query, &rows),
+        "every composition read once"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_descending_order_key_reads_every_row_once_in_its_order() -> Result<(), Box<dyn Error>> {
+    // NOTE: QUERY AQL 1.1.0 §3.13.5.1 orders DESC on comparable values, and §3.8.1's `<`
+    // reads the page after a descending boundary.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let harness = Harness::start().await?;
+    let mut created = Vec::new();
+    for laboratory in &HOURLY {
+        created.push(harness.create(laboratory).await?);
+    }
+    let query = CheckedQuery::new(Query::Compositions, &by_start("DESC"))?;
+    let rows = harness.rows(&query).await?;
+    let expected: Vec<String> = created
+        .iter()
+        .rev()
+        .map(|version| version.value().to_owned())
+        .collect();
+    assert_eq!(expected, versions(&query, &rows));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rows_that_tie_on_the_leading_key_are_each_read_once() -> Result<(), Box<dyn Error>> {
+    // NOTE: QUERY AQL 1.1.0 §3.8.1: a tie on the start time pages on by the version uid,
+    // which names one row each.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let harness = Harness::start().await?;
+    let mut created = Vec::new();
+    for _ in 0..3 {
+        created.push(harness.create(&KEPT).await?);
+    }
+    let query = CheckedQuery::new(Query::Compositions, &by_start("ASC"))?;
+    let rows = harness.rows(&query).await?;
+    let mut expected: Vec<String> = created
+        .iter()
+        .map(|version| version.value().to_owned())
+        .collect();
+    expected.sort();
+    assert_eq!(expected, versions(&query, &rows));
     Ok(())
 }

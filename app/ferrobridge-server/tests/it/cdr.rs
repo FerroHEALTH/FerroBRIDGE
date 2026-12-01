@@ -13,6 +13,7 @@ mod ehr;
 mod ehr_access;
 mod ehr_status;
 mod end_to_end;
+mod keyset;
 mod oauth;
 mod pins;
 mod query;

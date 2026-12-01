@@ -47,7 +47,7 @@ const COMPOSITIONS: &str = "SELECT e/ehr_id/value AS ehr_id, \
 
 /// The visit query of the derivation case.
 const VISITS: &str = "SELECT e/ehr_id/value AS ehr_id, c/name/value AS visit_source, \
-    c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end \
+    c/context/start_time/value AS visit_start, c/context/end_time/value AS visit_end, v/uid/value AS visit_version \
     FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c ORDER BY c/context/start_time/value, v/uid/value";
 
 /// The synthetic EHR.
@@ -227,13 +227,15 @@ async fn harness() -> Result<Harness, Box<dyn Error>> {
                 EHR,
                 "encounter-1",
                 "2026-06-14T09:00:00+02:00",
-                "2026-06-14T10:00:00+02:00"
+                "2026-06-14T10:00:00+02:00",
+                "visit-1::synthetic.cdr::1"
             ]),
             json!([
                 EHR,
                 "encounter-1",
                 "2026-06-13T08:00:00+02:00",
-                "2026-06-16T12:00:00+02:00"
+                "2026-06-16T12:00:00+02:00",
+                "visit-2::synthetic.cdr::1"
             ]),
         ],
     )

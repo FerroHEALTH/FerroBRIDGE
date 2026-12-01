@@ -34,7 +34,7 @@ pub mod visits;
 
 use crate::aql::{CheckedQuery, SINCE_PARAMETER};
 use crate::cdr::CdrClient;
-use crate::cdr::query::{PageSize, QueryPageError};
+use crate::cdr::query::{KeysetError, PageSize};
 use crate::config::EtlSettings;
 use crate::etl::deletions::{CheckError, Sweep};
 use crate::etl::report::{Persons, RunReport};
@@ -123,10 +123,10 @@ pub enum RunError {
     Since(&'static str),
     /// The CDR refused or failed a page of the composition query.
     #[error("the CDR did not answer the composition query")]
-    Compositions(#[source] Box<QueryPageError>),
+    Compositions(#[source] Box<KeysetError>),
     /// The CDR refused or failed a page of the visit query.
     #[error("the CDR did not answer the visit query")]
-    Visits(#[source] Box<QueryPageError>),
+    Visits(#[source] Box<KeysetError>),
     /// The CDR did not answer a template fetch.
     #[error("the CDR did not serve a template the compositions name")]
     Template(#[source] Box<crate::mappings::Error>),
@@ -262,8 +262,8 @@ async fn rows(
     cdr: &CdrClient,
     query: &CheckedQuery,
     page: PageSize,
-) -> Result<Vec<Vec<serde_json::Value>>, Box<QueryPageError>> {
-    let stream = cdr.query_aql_rows(request(query, None), page);
+) -> Result<Vec<Vec<serde_json::Value>>, Box<KeysetError>> {
+    let stream = cdr.query_aql_keyset_rows(request(query, None), query.keyset(), page);
     let mut stream = std::pin::pin!(stream);
     let mut rows = Vec::new();
     while let Some(row) = stream.next().await {
@@ -321,7 +321,11 @@ pub async fn run<M: Mapper>(
     };
     let mut templates = Templates::new();
     let mut seen = BTreeSet::new();
-    let stream = cdr.query_aql_rows(request(query, options.since.as_deref()), settings.page_size);
+    let stream = cdr.query_aql_keyset_rows(
+        request(query, options.since.as_deref()),
+        query.keyset(),
+        settings.page_size,
+    );
     let mut stream = std::pin::pin!(stream);
     while let Some(row) = stream.next().await {
         let row = row.map_err(|error| RunError::Compositions(Box::new(error)))?;

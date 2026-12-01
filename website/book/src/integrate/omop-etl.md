@@ -347,13 +347,23 @@ against the version, and when it does not, the bridge reads it from the
 `version_uid`, whose first part names the versioned object (openEHR RM
 Common 1.1.0, `OBJECT_VERSION_ID`).
 
-The bridge reads the answer page by page with the `offset` and `fetch` of the
-query API, and a row keeps its page only when the order is total. Every
-version committed in one contribution carries the contribution's commit time
-(openEHR RM Common 1.1.0, Contributions), so two rows can tie on the commit
-instant. The `ORDER BY` of both queries therefore ends in `v/uid/value`, the
-uid of the `VERSION v[LATEST_VERSION]` variable, which names one row each,
-and the bridge refuses to load a query whose order ends in anything else.
+The bridge reads the answer page by page with the `fetch` of the query API,
+and starts each page after the last row it read: the next page runs the query
+with its `ORDER BY` keys compared to that row's values, so a composition
+deleted during a run moves no other row out of the read. That takes a total
+order. Every version committed in one contribution carries the
+contribution's commit time (openEHR RM Common 1.1.0, Contributions), so two
+rows can tie on the commit instant. The `ORDER BY` of both queries therefore
+ends in `v/uid/value`, the uid of the `VERSION v[LATEST_VERSION]` variable,
+which names one row each, and the bridge refuses to load a query whose order
+ends in anything else.
+
+The bridge also refuses a query that orders by a path it does not select
+under an alias, since it reads each key's value from the row, and a query
+that names a parameter starting `keyset_`, which the paging binds. Order by
+mandatory paths only: a row with no value in an `ORDER BY` key has no place
+between two pages, so `etl run` stops on it with an error that names the key
+and the version uid.
 
 Both queries read every `COMPOSITION` below `VERSION v[LATEST_VERSION]`, and
 the bridge refuses to load a query that reads one without that scope. A
@@ -365,7 +375,8 @@ a query without a `VERSION` gets, so the scope is written out:
 
 ```text
 SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid,
-       vo/uid/value AS versioned_object_uid, c AS composition
+       vo/uid/value AS versioned_object_uid, c AS composition,
+       v/commit_audit/time_committed/value AS committed
 FROM EHR e CONTAINS VERSIONED_OBJECT vo
      CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c
 WHERE v/commit_audit/time_committed/value > $since
