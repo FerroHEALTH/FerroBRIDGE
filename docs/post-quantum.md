@@ -36,32 +36,36 @@ disagrees with the tsv.
 
 A row is `safe` when every key it depends on is established or verified by
 a post-quantum or hybrid mechanism, or when it is a symmetric primitive or
-hash. A row whose post-quantum form has no standard yet counts as not safe,
-whatever its `safe` column says.
+hash. A row is `no standard yet` when no published standard defines a
+post-quantum form of its mechanism, or when a third party runs the
+mechanism and offers none FerroBRIDGE could choose; its location ends with
+the reason in parentheses. Such a row counts as not safe and stays out of
+the README badge's fraction and colour. Every other row counts in the
+fraction (for example `20/23`), safe or not. A row whose keys the
+operator's certificates hold counts, so TLS certificate authentication
+counts here as in every FerroHEALTH product (RFC 9881).
 
-The README badge counts the safe rows out of the rows whose post-quantum
-form a standard defines (for example `20/23`). The rows with no standard yet are the
-table's `no standard yet` rows below; they stay out of the fraction and the
-colour, since no change in FerroBRIDGE can move them until a standard
-exists.
+The `no standard yet` rows, re-checked on 2026-12-01:
 
-Each `no standard yet` was re-checked on 2026-11-27:
-
-- **TLS 1.2 key exchange:** RFC 10024 defines X25519MLKEM768 for TLS 1.3
-  only, and no RFC defines a post-quantum key exchange for TLS 1.2.
-- **TLS certificate authentication:** RFC 9881 defines ML-DSA keys and
-  signatures in X.509 certificates and CRLs, and no TLS handshake use. The
-  TLS 1.3 signature schemes for ML-DSA (`draft-ietf-tls-mldsa-06`) are in
-  the RFC Editor queue, not published.
+- **TLS 1.2 key exchange:** no post-quantum key exchange exists or will be
+  specified for TLS 1.2; the TLS working group works on TLS 1.3 and later
+  only (RFC 9851 §2). X25519MLKEM768 is a TLS 1.3 group (RFC 10024). The
+  MLLP, PostgreSQL and AMQP peers that still speak TLS 1.2 keep the row.
 - **Inbound webhook signatures, public key:** the Standard Webhooks
   specification defines `v1` (HMAC-SHA256), `v1a` and `v2a` (Ed25519) and no
   post-quantum scheme.
 - **Release provenance and SBOM attestations:** the Sigstore algorithm
   registry lists ML-DSA-44, ML-DSA-65 and ML-DSA-87 as experimental and not
   operational within Sigstore.
-- **crates.io publishing:** the Trusted Publishing token is a JWS, whose
-  post-quantum form RFC 9964 defines, so the row names RFC 9964 and stays
-  unsafe until GitHub's issuer and crates.io sign and verify with ML-DSA.
+- **crates.io publishing:** GitHub runs the OIDC issuer Trusted Publishing
+  exchanges, and its discovery document lists only `RS256` as
+  `id_token_signing_alg_values_supported` (checked 2026-12-01). ML-DSA for
+  JOSE exists (RFC 9964), but GitHub does not offer it.
+
+TLS certificate authentication and the two outbound certificate
+verification rows count and are not safe: RFC 9881 defines ML-DSA in X.509,
+and the TLS 1.3 signature schemes for ML-DSA (`draft-ietf-tls-mldsa-06`)
+are in the RFC Editor queue.
 
 ## What FerroBRIDGE does
 
@@ -123,8 +127,8 @@ collision weakness is classical.
 | TLS 1.3 key exchange of the PostgreSQL clients of the CDM and the state store, writer and pool | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a server without it | yes | RFC 10024 | `crates/omop-cdm/src/connection/mod.rs, crates/omop-cdm/src/connection/relay.rs` |
 | TLS 1.3 key exchange of the other HTTP clients: reference fetch, inbound recovery, usage report, console to bridge | X25519MLKEM768 first (rustls prefer-post-quantum, reqwest's default provider) | yes | RFC 10024 | `app/ferrobridge-server/src/facade/references/mod.rs, app/ferrobridge-server/src/inbound/recover.rs, app/ferrobridge-console/src/bridge/mod.rs, Cargo.toml (rustls features)` |
 | TLS 1.3 key exchange of the AMQP events client | X25519MLKEM768 first (rustls prefer-post-quantum, through lapin's rustls connector) | yes | RFC 10024 | `app/ferrobridge-server/src/events/amqp.rs, Cargo.toml (lapin, rustls features)` |
-| TLS 1.2 key exchange: the MLLP listener, the PostgreSQL and AMQP clients, and a listener or client whose min_version lowers the minimum | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs` |
-| TLS server and client certificate authentication | ECDSA, RSA or Ed25519, as the operator's certificates hold | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs` |
+| TLS 1.2 key exchange: the MLLP listener, the PostgreSQL and AMQP clients, and a listener or client whose min_version lowers the minimum | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs (RFC 9851 §2: TLS 1.2 gets no post-quantum key exchange; the MLLP, PostgreSQL and AMQP peers that still speak TLS 1.2 keep the row)` |
+| TLS server and client certificate authentication | ECDSA, RSA or Ed25519, as the operator's certificates hold | no | RFC 9881; draft-ietf-tls-mldsa-06 in the RFC Editor queue | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs` |
 | Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA (RFC 9881), ECDSA, RSA or Ed25519 certificates, verified by webpki on every operating system, the first with a revocation check | no | RFC 9881; draft-ietf-tls-mldsa-06 in the RFC Editor queue | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
 | Outbound TLS certificate verification, a chain to a platform root | ECDSA, RSA or Ed25519, or ML-DSA where the platform's verifier takes it; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) | no | RFC 9881; whether ML-DSA verifies is the platform verifier's choice | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
 | TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `Cargo.toml (rustls aws_lc_rs)` |
@@ -142,6 +146,6 @@ collision weakness is classical.
 | OMOP person pseudonyms | HMAC-SHA-256 | yes | NIST IR 8547 4.1.3 | `crates/omop-cdm/src/writer/pseudonym.rs` |
 | Derived identifiers, search cursor fingerprints, event dedupe keys and mapping file digests | SHA-256 | yes | NIST IR 8547 4.1.3 | `crates/fhirconnect/src/engine/identity.rs, crates/fhirconnect/src/engine/seam/identity.rs, crates/ferrobridge-hl7v2/src/map/run/resource.rs, app/ferrobridge-server/src/facade/search/cursor.rs, app/ferrobridge-server/src/inbound/event.rs, app/ferrobridge-server/src/mappings/files.rs` |
 | FHIR Attachment.hash of documents | SHA-1, as FHIR R4 Attachment.hash defines | yes | NIST IR 8547 4.1.3 | `crates/eehrxf/src/document/metadata.rs, crates/fhirconnect/src/engine/lens/encapsulated.rs` |
-| crates.io publishing | Trusted Publishing (OIDC token from GitHub, RS256) | no | RFC 9964 | `.github/workflows/release.yml, .github/workflows/publish-crates.yml` |
+| crates.io publishing | Trusted Publishing (OIDC token from GitHub, RS256) | no | no standard yet | `.github/workflows/release.yml, .github/workflows/publish-crates.yml (GitHub runs the OIDC issuer and lists only RS256 in its id_token_signing_alg_values_supported, checked 2026-12-01)` |
 | Release provenance and SBOM attestations of the tarballs and images | Sigstore (ECDSA P-256) | no | no standard yet | `.github/workflows/release-build.yml, .github/workflows/release-image.yml, .github/workflows/release-console.yml` |
 <!-- inventory:end -->
