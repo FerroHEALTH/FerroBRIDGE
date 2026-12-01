@@ -40,6 +40,7 @@ pub mod mount;
 pub mod operations;
 pub mod operator;
 pub mod outbound;
+pub mod outcome_excerpt;
 pub mod panic;
 pub mod problem;
 pub mod quality;

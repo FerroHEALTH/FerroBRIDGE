@@ -11,7 +11,8 @@
 //! the endpoint's acceptance. A `4xx` other than `401`, `408` and `429`
 //! refuses the content, which a second delivery would not change; every
 //! other failure may pass. The Bundle names patients, so it never reaches a
-//! log and no error carries it or the endpoint's answer.
+//! log and no error carries it; a refusal carries only the content-free
+//! excerpt of the endpoint's `OperationOutcome` ([`OutcomeExcerpt`]).
 
 use ferrohealth_smart::client::outbound::OutboundClient;
 use ferrohealth_smart::client::outbound::SendError;
@@ -20,6 +21,7 @@ use http::StatusCode;
 use http::header::CONTENT_TYPE;
 use url::Url;
 
+use crate::outcome_excerpt::OutcomeExcerpt;
 use crate::retry::{Failure, Statuses};
 
 /// The media type a Bundle is sent as (<https://hl7.org/fhir/R4/http.html#mime-type>).
@@ -46,6 +48,10 @@ pub enum SinkError {
     Refused {
         /// The status.
         status: StatusCode,
+        /// The excerpt of the `OperationOutcome` the endpoint answered, when it
+        /// answered one.
+        #[source]
+        outcome: Option<OutcomeExcerpt>,
     },
     /// The endpoint answered a status that may pass: a `5xx`, `401`, `408`,
     /// `429`, or one a transaction gives no meaning to.
@@ -53,6 +59,10 @@ pub enum SinkError {
     Unavailable {
         /// The status.
         status: StatusCode,
+        /// The excerpt of the `OperationOutcome` the endpoint answered, when it
+        /// answered one.
+        #[source]
+        outcome: Option<OutcomeExcerpt>,
     },
     /// The request could not be sent, or no answer arrived in time.
     #[error("the FHIR endpoint could not be reached")]
@@ -111,18 +121,20 @@ impl Sink {
                 SendError::Transport(source) => SinkError::Transport(source.without_url()),
                 other => SinkError::Token(Box::new(other)),
             })?;
-        outcome(answer.status())
+        let status = answer.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        Err(refusal(status, OutcomeExcerpt::of_answer(answer).await))
     }
 }
 
-/// Returns what the endpoint's answer `status` means for the delivery.
-fn outcome(status: StatusCode) -> Result<(), SinkError> {
-    if status.is_success() {
-        return Ok(());
-    }
+/// Returns what the endpoint's failed answer `status` means for the
+/// delivery, carrying the excerpt of its `OperationOutcome`.
+fn refusal(status: StatusCode, outcome: Option<OutcomeExcerpt>) -> SinkError {
     match STATUSES.failure(status) {
-        Failure::Poisoned => Err(SinkError::Refused { status }),
-        Failure::Transient => Err(SinkError::Unavailable { status }),
+        Failure::Poisoned => SinkError::Refused { status, outcome },
+        Failure::Transient => SinkError::Unavailable { status, outcome },
     }
 }
 
@@ -130,26 +142,19 @@ fn outcome(status: StatusCode) -> Result<(), SinkError> {
 mod tests {
     use http::StatusCode;
 
-    use super::outcome;
+    use super::refusal;
 
     #[test]
     fn a_refusal_of_the_content_is_not_transient() {
         for status in [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY] {
-            assert!(
-                outcome(status).is_err_and(|error| !error.is_transient()),
-                "{status}"
-            );
+            assert!(!refusal(status, None).is_transient(), "{status}");
         }
         for status in [
             StatusCode::UNAUTHORIZED,
             StatusCode::TOO_MANY_REQUESTS,
             StatusCode::SERVICE_UNAVAILABLE,
         ] {
-            assert!(
-                outcome(status).is_err_and(|error| error.is_transient()),
-                "{status}"
-            );
+            assert!(refusal(status, None).is_transient(), "{status}");
         }
-        assert!(outcome(StatusCode::OK).is_ok());
     }
 }

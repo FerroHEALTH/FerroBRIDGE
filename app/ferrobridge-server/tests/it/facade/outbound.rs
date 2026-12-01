@@ -384,3 +384,73 @@ async fn a_refused_delivery_is_poisoned() -> Result<(), Box<dyn Error>> {
     assert_eq!(Failure::Poisoned, error.failure(), "{error}");
     Ok(())
 }
+
+/// Returns `error` and every cause below it, joined as a parked event's
+/// cause line joins them.
+fn chain(error: &dyn Error) -> String {
+    let mut line = error.to_string();
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        line.push_str(": ");
+        line.push_str(&source.to_string());
+        cause = source.source();
+    }
+    line
+}
+
+#[tokio::test]
+async fn a_refused_delivery_keeps_the_codes_and_places_of_the_endpoints_outcome()
+-> Result<(), Box<dyn Error>> {
+    let endpoint = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .respond_with(
+            ResponseTemplate::new(422)
+                .insert_header("Content-Type", "application/fhir+json")
+                .set_body_json(serde_json::json!({
+                    "resourceType": "OperationOutcome",
+                    "issue": [
+                        {
+                            "severity": "error",
+                            "code": "invalid",
+                            "diagnostics": "synthetic-diagnostic-value",
+                            "expression": ["Bundle.entry[0].resource.subject"]
+                        },
+                        {
+                            "severity": "error",
+                            "code": "value",
+                            "details": {"text": "synthetic-detail-value"},
+                            "expression": ["Observation.code.coding.where(code = 'synthetic-code')"]
+                        }
+                    ]
+                })),
+        )
+        .mount(&endpoint)
+        .await;
+    let sink = Sink::new(OutboundClient::build(
+        &EndpointSection {
+            url: SecretUrl::new(format!("{}/fhir", endpoint.uri())),
+            timeout: ferrohealth_config::units::Duration::from_secs(5),
+            ..EndpointSection::default()
+        },
+        "fhir_outbound.endpoint",
+        &ServerTls,
+    )?);
+    let error = sink
+        .deliver(br#"{"resourceType":"Bundle","type":"transaction"}"#)
+        .await
+        .expect_err("a 422 refuses the content");
+    assert!(!error.is_transient(), "{error}");
+    let cause = chain(&error);
+    assert_eq!(
+        "the FHIR endpoint refused the delivery with 422 Unprocessable Entity: \
+         the OperationOutcome lists error invalid at Bundle.entry[0].resource.subject; \
+         error value at an expression withheld",
+        cause
+    );
+    assert!(
+        !cause.contains("synthetic-"),
+        "no text of the outcome: {cause}"
+    );
+    Ok(())
+}
