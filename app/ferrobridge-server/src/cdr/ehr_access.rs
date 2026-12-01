@@ -93,7 +93,7 @@ pub enum AccessError {
     },
     /// The contribution could not be written as JSON.
     #[error("the contribution could not be written")]
-    Request(#[source] openehr_its::rest::client::ClientError),
+    Request(#[source] Box<openehr_its::rest::client::ClientError>),
 }
 
 impl AccessError {
@@ -226,7 +226,7 @@ impl CdrClient {
         );
         request
             .json_body(&contribution, None)
-            .map_err(AccessError::Request)?;
+            .map_err(|source| AccessError::Request(Box::new(source)))?;
         request
             .headers_mut()
             .insert("prefer", HeaderValue::from_static(Prefer::Minimal.as_str()));

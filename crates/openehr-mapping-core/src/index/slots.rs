@@ -79,6 +79,8 @@ pub(super) fn read(tree: &WebTemplateNode) -> Result<Vec<OpenSlot>, PathError> {
 
 #[cfg(test)]
 mod tests {
+    use openehr_sdt::flat::webtemplate::constraint::SlotAssertion;
+
     use super::*;
 
     fn slot(includes: &[&str], excludes: &[&str]) -> OpenSlot {
@@ -91,8 +93,14 @@ mod tests {
                 rm_type: String::from("CLUSTER"),
                 min: 0,
                 max: -1,
-                includes: includes.iter().map(|&p| p.to_owned()).collect(),
-                excludes: excludes.iter().map(|&p| p.to_owned()).collect(),
+                includes: includes
+                    .iter()
+                    .map(|&p| SlotAssertion::Pattern(p.to_owned()))
+                    .collect(),
+                excludes: excludes
+                    .iter()
+                    .map(|&p| SlotAssertion::Pattern(p.to_owned()))
+                    .collect(),
             },
         }
     }

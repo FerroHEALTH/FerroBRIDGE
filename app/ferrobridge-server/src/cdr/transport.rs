@@ -35,9 +35,9 @@ use crate::cdr::error::Upstream;
 
 /// The engine of one call.
 #[derive(Debug)]
-pub(crate) struct Scoped<'t> {
+pub(crate) struct Scoped<'t, T = ReqwestTransport> {
     /// The configured engine, with its pool and its timeout.
-    inner: &'t ReqwestTransport,
+    inner: &'t T,
     /// The headers every attempt carries beside the generated ones.
     headers: HeaderMap,
     /// The token cache a refused token is renewed from, under OAuth.
@@ -53,14 +53,10 @@ pub(crate) struct Scoped<'t> {
     dropped: Mutex<usize>,
 }
 
-impl<'t> Scoped<'t> {
+impl<'t, T: Transport> Scoped<'t, T> {
     /// Returns an engine over `inner` that adds `headers` to every attempt
     /// and renews a refused token from `renewal`.
-    pub(crate) fn new(
-        inner: &'t ReqwestTransport,
-        headers: HeaderMap,
-        renewal: Option<TokenSource>,
-    ) -> Self {
+    pub(crate) fn new(inner: &'t T, headers: HeaderMap, renewal: Option<TokenSource>) -> Self {
         Self {
             inner,
             headers,
@@ -119,8 +115,8 @@ impl<'t> Scoped<'t> {
     async fn renewed(
         &self,
         source: &TokenSource,
-        mut again: http::Request<Vec<u8>>,
-    ) -> Result<Option<http::Response<Vec<u8>>>, TransportError> {
+        mut again: http::Request<Bytes>,
+    ) -> Result<Option<http::Response<Bytes>>, TransportError> {
         if let Some(stale) = again.headers().get(AUTHORIZATION) {
             source.invalidate(stale);
         }
@@ -143,11 +139,11 @@ impl<'t> Scoped<'t> {
 }
 
 #[async_trait::async_trait]
-impl Transport for Scoped<'_> {
+impl<T: Transport> Transport for Scoped<'_, T> {
     async fn send(
         &self,
-        mut request: http::Request<Vec<u8>>,
-    ) -> Result<http::Response<Vec<u8>>, TransportError> {
+        mut request: http::Request<Bytes>,
+    ) -> Result<http::Response<Bytes>, TransportError> {
         for (name, value) in &self.headers {
             request.headers_mut().append(name.clone(), value.clone());
         }
@@ -166,7 +162,7 @@ impl Transport for Scoped<'_> {
         let upstream = Upstream::new(
             response.status(),
             response.headers().clone(),
-            Bytes::copy_from_slice(response.body()),
+            response.body().clone(),
         );
         *self.answered.lock().unwrap_or_else(PoisonError::into_inner) = Some(upstream);
         if self.parties && response.status().is_success() {
@@ -183,8 +179,8 @@ impl Transport for Scoped<'_> {
     }
 }
 
-/// Returns a copy of `request` that can be sent again.
-fn copy(request: &http::Request<Vec<u8>>) -> http::Request<Vec<u8>> {
+/// Returns a copy of `request` that can be sent again, sharing its body.
+fn copy(request: &http::Request<Bytes>) -> http::Request<Bytes> {
     let mut copy = http::Request::new(request.body().clone());
     *copy.method_mut() = request.method().clone();
     *copy.uri_mut() = request.uri().clone();
@@ -192,4 +188,169 @@ fn copy(request: &http::Request<Vec<u8>>) -> http::Request<Vec<u8>> {
     *copy.headers_mut() = request.headers().clone();
     *copy.extensions_mut() = request.extensions().clone();
     copy
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use bytes::Bytes;
+    use ferrohealth_smart::client::ClientCredentials;
+    use ferrohealth_smart::client::Endpoint;
+    use ferrohealth_smart::client::cache::TokenSource;
+    use http::HeaderMap;
+    use http::StatusCode;
+    use openehr_its::rest::client::Transport;
+    use openehr_its::rest::client::TransportError;
+    use secrecy::SecretString;
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::method;
+
+    use super::Scoped;
+
+    /// An engine that records every request it is sent and answers from a
+    /// queue, so a test can compare the buffers on both sides.
+    #[derive(Debug, Default)]
+    struct Recording {
+        sent: Mutex<Vec<http::Request<Bytes>>>,
+        answers: Mutex<VecDeque<http::Response<Bytes>>>,
+    }
+
+    impl Recording {
+        fn answering(answers: impl IntoIterator<Item = http::Response<Bytes>>) -> Self {
+            Self {
+                sent: Mutex::new(Vec::new()),
+                answers: Mutex::new(answers.into_iter().collect()),
+            }
+        }
+
+        fn sent_bodies(&self) -> Vec<Bytes> {
+            self.sent
+                .lock()
+                .expect("the lock is not poisoned")
+                .iter()
+                .map(|request| request.body().clone())
+                .collect()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Transport for Recording {
+        async fn send(
+            &self,
+            request: http::Request<Bytes>,
+        ) -> Result<http::Response<Bytes>, TransportError> {
+            self.sent
+                .lock()
+                .expect("the lock is not poisoned")
+                .push(request);
+            Ok(self
+                .answers
+                .lock()
+                .expect("the lock is not poisoned")
+                .pop_front()
+                .expect("the test queued an answer for every attempt"))
+        }
+    }
+
+    fn answer(status: StatusCode, body: &Bytes) -> http::Response<Bytes> {
+        let mut response = http::Response::new(body.clone());
+        *response.status_mut() = status;
+        response
+    }
+
+    fn request(body: &Bytes) -> http::Request<Bytes> {
+        let mut request = http::Request::new(body.clone());
+        *request.method_mut() = http::Method::POST;
+        *request.uri_mut() = "http://cdr.example.org/v1/ehr".parse().expect("a URI");
+        request
+    }
+
+    #[tokio::test]
+    async fn the_retry_after_a_401_resends_the_same_body_buffer() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "synthetic-token",
+                "token_type": "Bearer",
+                "expires_in": 300,
+            })))
+            .mount(&server)
+            .await;
+        let source = TokenSource::new(ClientCredentials::new(
+            Endpoint::Token(
+                format!("{}/token", server.uri())
+                    .parse()
+                    .expect("a token URL"),
+            ),
+            String::from("ferrobridge"),
+            SecretString::from("synthetic-secret"),
+        ))
+        .expect("the token client builds");
+        let body = Bytes::from(vec![b'x'; 64 * 1024]);
+        let ok = Bytes::from_static(b"{}");
+        let inner = Recording::answering([
+            answer(StatusCode::UNAUTHORIZED, &Bytes::new()),
+            answer(StatusCode::OK, &ok),
+        ]);
+        let scoped = Scoped::new(&inner, HeaderMap::new(), Some(source));
+
+        let response = scoped
+            .send(request(&body))
+            .await
+            .expect("the retry answers");
+
+        assert_eq!(StatusCode::OK, response.status());
+        let sent = inner.sent_bodies();
+        assert_eq!(2, sent.len());
+        for attempt in &sent {
+            assert_eq!(body.as_ptr(), attempt.as_ptr(), "the body was copied");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_recorded_answer_shares_the_engine_buffer() {
+        let body = Bytes::from(vec![b'y'; 64 * 1024]);
+        let inner = Recording::answering([answer(StatusCode::OK, &body)]);
+        let scoped = Scoped::new(&inner, HeaderMap::new(), None);
+
+        let response = scoped
+            .send(request(&Bytes::new()))
+            .await
+            .expect("the engine answers");
+
+        let upstream = scoped.answered().expect("the answer was recorded");
+        assert_eq!(
+            body.as_ptr(),
+            upstream.bytes().as_ptr(),
+            "the answer was copied"
+        );
+        assert_eq!(
+            body.as_ptr(),
+            response.body().as_ptr(),
+            "the body was copied"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_party_with_nothing_to_drop_keeps_the_engine_buffer() {
+        let body = Bytes::from_static(br#"{"_type":"PERSON"}"#);
+        let inner = Recording::answering([answer(StatusCode::OK, &body)]);
+        let scoped = Scoped::new(&inner, HeaderMap::new(), None).reading_parties();
+
+        let response = scoped
+            .send(request(&Bytes::new()))
+            .await
+            .expect("the engine answers");
+
+        assert_eq!(0, scoped.dropped());
+        assert_eq!(
+            body.as_ptr(),
+            response.body().as_ptr(),
+            "the body was copied"
+        );
+    }
 }
