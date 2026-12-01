@@ -232,7 +232,7 @@ impl Outbound {
                 .map_err(OutboundError::Cdr)?
                 .ok_or(OutboundError::NoVersion)?;
         let composition: Composition =
-            openehr_its::json::from_canonical_json(answered.upstream.body())
+            openehr_its::json::from_canonical_json(&answered.upstream.body())
                 .map_err(OutboundError::Body)?;
         // NOTE: no specification governs this: our own design; a resource of an EHR no subject
         // is bound to could not be attributed to its patient at the endpoint, so none is sent.
