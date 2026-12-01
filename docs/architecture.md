@@ -1000,11 +1000,13 @@ expression is a load error: the reference CDR's connector let `where()` and
   transaction Bundle that cannot be mapped in full is refused with one
   `OperationOutcome` naming every failing entry and nothing is committed; a
   batch returns a per-entry outcome and counts failures.
-- **Create is conditional and idempotent by source identity.** A resource that
-  arrives with the same `id` and `meta.versionId` as one already mapped
-  resolves through the identity map (section 9) to an update of the same
-  composition, never a second composition; `If-None-Exist` is honoured as R4
-  defines it; a `PUT` without `If-Match` on a resource the map knows is a
+- **Create ignores the body `id` and is conditional through `If-None-Exist`.**
+  R4 create: "If an id is provided, the server SHALL ignore it" and the
+  server "SHALL ignore the existing versionId and lastUpdated values"
+  (<https://hl7.org/fhir/R4/http.html#create>), so every create commits a
+  new composition; a client that must not duplicate a record sends
+  `If-None-Exist`, honoured as R4 defines it
+  (<https://hl7.org/fhir/R4/http.html#ccreate>); a `PUT` without `If-Match` on a resource the map knows is a
   version conflict check against the CDR's `ETag`. The reference CDR's
   connector created a new composition on every `POST` and had no update path.
 - **Bundles are split by profile**, following the specification's engine
@@ -2824,8 +2826,7 @@ draft upstream change.
   as an HMAC and the person of an EHR sealed) records patient identifier to `ehr_id`, external to internal resource id,
   internal resource id to composition uid and entry path, and source resource
   `id` and `meta.versionId` to the mapping that consumed them, so a `PUT`
-  resolves, a re-sent Bundle is recognised, and a re-sent resource updates
-  rather than duplicates (section 4.6). One written entry records its rows in
+  resolves and a re-sent Bundle is recognised (section 4.6). One written entry records its rows in
   one statement, and each replica reads the rows no write changes (person to
   EHR, EHR to person, sender id to internal id, internal id to binding)
   through a copy bounded by `[state] identity_copy_entries`, which keeps only
@@ -3350,7 +3351,7 @@ that shape the design:
   observed condition never arises.
 
 **Reproduced as design rules** (sections 4.6, 4.7, 7, 9): the conformance
-statement; conditional, idempotent create; well-formed Bundles with paging and
+statement; conditional create; well-formed Bundles with paging and
 deterministic order; FHIR media types accepted; `application/openehr+json` at
 the engine edge; the operator surface never commits clinical data and edits a
 mapping as the verbatim file, never through a second model; only a `404`
@@ -3593,7 +3594,7 @@ playground, persisted ETL run reports, and the HL7 v2 ConceptMaps read-only.
 | ADL 2 fetch form | `Accept: application/json`, AOM2 canonical JSON into `openehr-am`'s `OperationalTemplate` | the server already compiled the OPT2; ADL 2 source would cost the parser, the flattener and a repository | `text/plain` source through `openehr-adl` |
 | Node-id code space | a path names the codes its template carries, at-codes or id-codes, with no translation between them (#1951) | ADL 2.4 §4.2.5 admits both systems; a path predicate is the node's `archetype_node_id` (BASE 1.2.0 Architecture Overview, Paths and Locators); the reference CDR serves id-coded definitions | refusing id-coded templates, which left a CDR's own professional `PERSON` unmappable; a speculative at-to-id translation |
 | FHIR identity | the entry `uid` when present, else SHA-256 over (`versioned_object_uid`, path, split occurrence), base32, plus a recorded map that wins once written | FHIR id grammar and immutability; the version id changes per update; the upstream revision (PR #94) names `LOCATABLE.uid`, which is optional in the RM | hash of the full version id; random ids; `uid` only |
-| Create semantics | conditional and idempotent by source `id` and `meta.versionId` through the identity map | R4 conditional create; the retired connector duplicated on every `POST` | a new composition per `POST` |
+| Create semantics | a new composition per `POST`, the body `id` and `meta.versionId` ignored; idempotent only through `If-None-Exist` | R4 http.html §3.1.0.8 "If an id is provided, the server SHALL ignore it", §3.1.0.8.1 conditional create | keying a create on the body `id` and `meta.versionId` |
 | OMOP identity | sequences plus a bridge-owned natural-key side table | every CDM 5.4 key is a 32-bit integer | content-hash surrogate keys (collide near 65k rows) |
 | OMOP commit unit | one composition's record graph, all-or-nothing, with a watermark | more than twenty linked records per diagnosis (arXiv:2607.27208) | row batches |
 | OMOP `PERSON` source | a `PERSON` row a loaded OMOCL mapping writes; otherwise a placeholder row (concepts 0, `year_of_birth` 0) under `create_on_first_sight`, or a refusal under `existing` (section 5.5) | `person_id` is a required foreign key to `PERSON`; the CDM drops a person with no year of birth, and a placeholder 0 is flagged by the Data Quality Dashboard where an invented year would not be | clinical rows naming no `PERSON` row; a birth year taken from the first event |

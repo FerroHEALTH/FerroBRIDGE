@@ -178,6 +178,25 @@ impl Inbound {
         })
     }
 
+    /// Returns this resource as a create receives it, with no source `id`
+    /// and no `meta.versionId`.
+    ///
+    /// R4 create: "If an id is provided, the server SHALL ignore it. If the
+    /// request body includes a meta, the server SHALL ignore the existing
+    /// versionId and lastUpdated values"
+    /// (<https://hl7.org/fhir/R4/http.html#create>), so neither keys the
+    /// identity map; a client that wants no duplicate sends `If-None-Exist`
+    /// (<https://hl7.org/fhir/R4/http.html#ccreate>). The document is kept
+    /// as sent, so the `FEEDER_AUDIT` still names what the sender wrote.
+    #[must_use]
+    pub fn created(self) -> Self {
+        Self {
+            id: None,
+            version_id: None,
+            ..self
+        }
+    }
+
     /// Returns the document as the codec read it.
     #[must_use]
     pub const fn document(&self) -> &Value {

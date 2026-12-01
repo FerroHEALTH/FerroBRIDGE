@@ -137,39 +137,29 @@ facade reads the recorded contribution back, finds the version whose
 of that contribution belong to the transaction's other entries and are passed
 over.
 
-## A re-sent single create commits once
+## A single create always creates
 
-A single create (`POST [base]/{type}`) of a resource whose `id` the identity
-map already consumed follows the same rule as a re-sent transaction, keyed by
-the same `resourceType`, `id` and `meta.versionId`. FHIR R4 says nothing about
-a repeated create with a client-assigned id, so these rules are FerroBRIDGE's
-own design.
+A single create (`POST [base]/{type}`), and a `POST` entry of a `batch`, which
+runs the same interaction, ignores the body's `id`, `meta.versionId` and
+`meta.lastUpdated`. FHIR R4 requires it: "If an id is provided, the server
+SHALL ignore it. If the request body includes a meta, the server SHALL ignore
+the existing versionId and lastUpdated values"
+(<https://hl7.org/fhir/R4/http.html#create>). Every create commits a new
+composition and answers `201 Created`, and the identity map records no source
+key for it. The body is stored as sent, so the composition's `FEEDER_AUDIT`
+still names the `id` and `meta.versionId` the sender wrote.
 
-- **The same `id` and the same `meta.versionId`:** the create is a replay. The
-  facade commits nothing and answers `200 OK` with the `Location`, the `ETag`
-  and the body of the composition the first delivery produced, at the version
-  it stands at now. A re-sent Bundle gets the same answer per entry.
-- **The same `id` and another `meta.versionId`:** a changed `meta.versionId`
-  means the sender changed the resource, so the create commits a later version
-  of the composition the first delivery produced and answers `200 OK`. That is
-  the update a `PUT` performs, following the version the CDR holds now.
-- **The same `id` and no `meta.versionId`:** the key has no version to compare,
-  so the facade maps the resource and compares the result with the composition
-  as the CDR holds it now. The comparison masks the same fields as the
-  transaction path: the composition `uid` and every time the engine filled from
-  its clock. The same content is a replay, answered as above. Other content is
-  the later version.
-- **An `id` the map binds to more than one composition:** the facade cannot
-  tell which one the create revises, so it answers `409 Conflict` with a
-  `conflict` issue and commits nothing. Only a store written before 0.0.4
-  can hold such an `id`. Each of those compositions is a resource of its
-  own, and the issue names every resource id (`Condition/<id>`, one per
-  composition). Send the change as an update, `PUT [base]/Condition/<id>`
-  with that `id` in the body, to the resource it revises. The store keeps
-  the split, so every later change of that source goes the same way.
+A client that must not create a record twice sends a conditional create with
+`If-None-Exist` (<https://hl7.org/fhir/R4/http.html#ccreate>), for example
+`If-None-Exist: identifier=http://my-lab-system|123`. One match commits
+nothing and answers `200 OK`; more than one match answers `412`. To change a
+resource the facade already holds, send an update, `PUT [base]/{type}/{id}`,
+with the id the facade issued.
 
-A transaction entry follows the same lookup. An entry whose exact key the map
-consumed, or a transaction committed, is recognised as above. An entry whose
+A transaction entry is keyed by its `resourceType`, `id` and
+`meta.versionId`. An entry whose exact key the map consumed, or a transaction
+committed, is recognised: the facade commits nothing and answers `200 OK` with
+the composition the first delivery produced. An entry whose
 `id` the map consumed at another `meta.versionId` commits a later version of
 that composition inside the Bundle's contribution: its `UpdateVersion` names
 the composition's latest version as `preceding_version_uid` and its audit
@@ -187,12 +177,9 @@ the identity map, it claims the key of every entry it carries, and it holds
 those claims until it answers, whether it commits, is refused, or fails. A
 second delivery that finds any of its keys claimed commits nothing and answers
 `409 Conflict` with an `OperationOutcome` whose `duplicate` issues name each
-entry another delivery holds. The rule is the same for a transaction and for a
-single create of a resource with an `id`, and a single create also claims the
-`resourceType` and `id` alone, so two creates of one `id` at different
-versions do not run at once. Retry after the first delivery has
-answered: the retry is then recognised as a re-sent Bundle or resource, as
-described above. The claims live in the server process, so they order deliveries that reach
+entry another delivery holds. A single create carries no key, so it claims
+nothing. Retry after the first delivery has answered: the retry is then
+recognised as a re-sent Bundle, as described above. The claims live in the server process, so they order deliveries that reach
 the same FerroBRIDGE instance; across replicas the identity map records each
 binding once and every replica keeps the one that stands.
 
