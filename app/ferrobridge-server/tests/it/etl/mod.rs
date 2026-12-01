@@ -227,13 +227,15 @@ async fn harness() -> Result<Harness, Box<dyn Error>> {
                 EHR,
                 "encounter-1",
                 "2026-06-14T09:00:00+02:00",
-                "2026-06-14T10:00:00+02:00"
+                "2026-06-14T10:00:00+02:00",
+                "visit-1::synthetic.cdr::1"
             ]),
             json!([
                 EHR,
                 "encounter-1",
                 "2026-06-13T08:00:00+02:00",
-                "2026-06-16T12:00:00+02:00"
+                "2026-06-16T12:00:00+02:00",
+                "visit-2::synthetic.cdr::1"
             ]),
         ],
     )

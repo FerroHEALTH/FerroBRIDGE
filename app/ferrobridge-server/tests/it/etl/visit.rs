@@ -107,13 +107,15 @@ async fn each_composition_is_tied_to_the_visit_whose_window_contains_it()
                 EHR,
                 "ward-a",
                 "2026-06-13T08:00:00+02:00",
-                "2026-06-16T12:00:00+02:00"
+                "2026-06-16T12:00:00+02:00",
+                "visit-3::synthetic.cdr::1"
             ]),
             json!([
                 EHR,
                 "ward-b",
                 "2026-06-15T08:00:00+02:00",
-                "2026-06-15T18:00:00+02:00"
+                "2026-06-15T18:00:00+02:00",
+                "visit-4::synthetic.cdr::1"
             ]),
         ],
     )
