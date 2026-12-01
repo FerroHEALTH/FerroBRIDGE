@@ -50,6 +50,7 @@ use openehr_its::rest::runtime::Representation;
 use crate::cdr::config::CdrConfig;
 use crate::cdr::config::CdrCredentials;
 use crate::cdr::error::CdrError;
+use crate::cdr::error::TokenClientError;
 use crate::cdr::error::Upstream;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
@@ -213,7 +214,8 @@ impl CdrClient {
                 Some(Auth::Static(Credentials::basic(user, password)))
             }
             Some(CdrCredentials::OAuth(oauth)) => Some(Auth::OAuth(
-                UpstreamToken::new(*oauth).map_err(|source| CdrError::TokenClient { source })?,
+                UpstreamToken::new(*oauth)
+                    .map_err(|source| CdrError::TokenClient(TokenClientError::new(source)))?,
             )),
         };
         let client = Client::new(transport, config.base_url.clone())
