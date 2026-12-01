@@ -9,7 +9,7 @@
 //! ([`formatted`]), and every body is either a
 //! FHIR resource or an `OperationOutcome` the facade authored, the body R4
 //! asks of an error answer ("the server SHOULD include a response body
-//! containing an OperationOutcome", <https://hl7.org/fhir/R4/http.html#create>,
+//! containing an `OperationOutcome`", <https://hl7.org/fhir/R4/http.html#create>,
 //! §3.1.0.8). A refusal that cannot be encoded is still a
 //! refusal: it answers `500` with a plain outcome rather than a truncated
 //! document.
