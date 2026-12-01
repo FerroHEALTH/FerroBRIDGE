@@ -41,10 +41,7 @@ impl CheckedQuery {
     /// Returns [`AqlError::Parse`] when the text no longer parses, and
     /// [`AqlError::UnselectedKey`] when the column aliased `ehr_id` is no
     /// path the `WHERE` can compare.
-    pub fn narrowed(
-        &self,
-        ehr_ids: &[&str],
-    ) -> Result<Option<Narrowed>, AqlError> {
+    pub fn narrowed(&self, ehr_ids: &[&str]) -> Result<Option<Narrowed>, AqlError> {
         if ehr_ids.is_empty() {
             return Ok(None);
         }
