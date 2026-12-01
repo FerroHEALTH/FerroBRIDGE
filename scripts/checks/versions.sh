@@ -76,9 +76,14 @@
 #                          "verified against crates.io" note, which a
 #                          Dependabot bump leaves behind: the requirement is
 #                          the one statement of the version (#1557).
+#  13. fuzz workspace      every requirement of fuzz/Cargo.toml, its own
+#                          workspace outside the root one, on a crate the
+#                          docs/VERSIONS.md matrix pins (#2527).
 #
 # Usage:
 #   scripts/checks/versions.sh
+#   scripts/checks/versions.sh --self-test   the fuzz workspace check against
+#                                            an agreeing and a drifted fixture
 #
 # Exit 0 = every present check agrees (skips are fine). Exit 1 = a real drift.
 
@@ -128,11 +133,12 @@ toml_val() {
   ' "$toml_file"
 }
 
-# The version requirement of dependency NAME in the root Cargo.toml, in either
-# the `name = "x.y.z"` or the `name = { version = "x.y.z" }` form, with the
-# `=` of an exact requirement dropped.
+# The version requirement of dependency NAME in MANIFEST (the root Cargo.toml
+# when none is named), in either the `name = "x.y.z"` or the
+# `name = { version = "x.y.z" }` form, with the `=` of an exact requirement
+# dropped.
 manifest_req() {
-  local crate_name="$1"
+  local crate_name="$1" manifest="${2:-Cargo.toml}"
   awk -v name="$crate_name" '
     $0 ~ "^[[:space:]]*" name "[[:space:]]*=" {
       if (match($0, /version[[:space:]]*=[[:space:]]*"[^"]+"/)) {
@@ -145,8 +151,65 @@ manifest_req() {
       sub(/^=/, "", v)
       print v; exit
     }
-  ' Cargo.toml
+  ' "$manifest"
 }
+
+# The names of the registry dependencies MANIFEST declares, one per line: every
+# key of a [dependencies], [dev-dependencies] or [build-dependencies] table
+# whose value names a version. A path-only dependency names none.
+manifest_deps() {
+  local manifest="$1"
+  awk '
+    /^[[:space:]]*\[/ {
+      h = $0; gsub(/[[:space:]]/, "", h)
+      f = (h == "[dependencies]" || h == "[dev-dependencies]" || h == "[build-dependencies]")
+      next
+    }
+    f && /^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ {
+      if ($0 !~ /=[[:space:]]*"/ && $0 !~ /version[[:space:]]*=/) next
+      n = $0; sub(/^[[:space:]]*/, "", n); sub(/[[:space:]]*=.*/, "", n)
+      print n
+    }
+  ' "$manifest"
+}
+
+# Checks every requirement of MANIFEST on a crate MATRIX pins against that pin,
+# reporting each drift through `bad` and counting the agreeing ones in
+# `agreed`. It runs in this shell, never a subshell, so `fail` reaches the end.
+pinned_requirements() {
+  local manifest="$1" matrix_file="$2" crate pin req
+  agreed=0
+  while IFS= read -r crate; do
+    pin="$(pin_of "$crate" "$matrix_file")"
+    [[ -n "$pin" ]] || continue
+    req="$(manifest_req "$crate" "$manifest")"
+    if [[ "$req" != "$pin" ]]; then
+      bad "$crate: $manifest requires $req, docs/VERSIONS.md pins $pin"
+    else
+      agreed=$((agreed + 1))
+    fi
+  done < <(manifest_deps "$manifest")
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  scratch="$(mktemp -d)"
+  trap 'rm -r "$scratch"' EXIT
+  printf '| Item | Pin |\n|---|---|\n| %s | 0.6.0 |\n' "\`openehr-rm\`" >"$scratch/VERSIONS.md"
+  printf '[dependencies]\nlibfuzzer-sys = "0.4.13"\nlocal = { path = "../x" }\nopenehr-rm = "0.6.0"\n' >"$scratch/agrees.toml"
+  printf '[dependencies]\nopenehr-rm = { version = "=0.5.2" }\n' >"$scratch/drifts.toml"
+  pinned_requirements "$scratch/agrees.toml" "$scratch/VERSIONS.md"
+  if [[ "$fail" -ne 0 ]] || [[ "$agreed" != 1 ]]; then
+    echo "versions self-test: an agreeing fuzz manifest was refused" >&2
+    exit 1
+  fi
+  pinned_requirements "$scratch/drifts.toml" "$scratch/VERSIONS.md" 2>/dev/null
+  if [[ "$fail" -eq 0 ]]; then
+    echo "versions self-test: a drifted fuzz manifest passed" >&2
+    exit 1
+  fi
+  echo "versions self-test: OK"
+  exit 0
+fi
 
 # The `default:` of composite-action input KEY, unquoted. An input key sits at
 # two spaces of indentation and its own keys at four, which is what the exact
@@ -999,6 +1062,15 @@ while IFS= read -r hit; do
   noted=1
 done < <(git grep -n -i -E '^[[:space:]]*#.*verified([[:space:]]|$)' -- ':(glob)**/Cargo.toml' ':(glob,exclude)**/vendor/**' || true)
 [[ "$noted" -eq 0 ]] && note "OK: no manifest repeats a dependency's version in a verified-on note"
+
+echo "== fuzz workspace (fuzz/Cargo.toml <-> docs/VERSIONS.md)"
+if [[ -f fuzz/Cargo.toml ]] && [[ -f docs/VERSIONS.md ]]; then
+  before="$fail"
+  pinned_requirements fuzz/Cargo.toml docs/VERSIONS.md
+  [[ "$fail" -eq "$before" ]] && note "OK: $agreed fuzz/Cargo.toml requirements on pinned crates agree"
+else
+  note "no fuzz/Cargo.toml or docs/VERSIONS.md yet, skipped"
+fi
 
 echo
 if [[ "$fail" -ne 0 ]]; then
