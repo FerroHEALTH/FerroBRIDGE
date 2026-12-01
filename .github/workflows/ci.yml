@@ -384,6 +384,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: bash scripts/checks/versions.sh --self-test
       - run: bash scripts/checks/versions.sh
       # The post-quantum inventory: every row well formed and every location
       # in the tree, and the table in docs/post-quantum.md and the README badge
