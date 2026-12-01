@@ -45,6 +45,7 @@ pub mod stage;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -110,6 +111,22 @@ impl Watermark {
     }
 }
 
+/// Returns the watermark whose `version_uid` and `run_id` are the first two
+/// columns of `row`.
+fn watermark_of(row: &tokio_postgres::Row) -> Result<Watermark, WriteError> {
+    let version: String = row.try_get(0).map_err(database(Step::Read))?;
+    let run: String = row.try_get(1).map_err(database(Step::Read))?;
+    Ok(Watermark {
+        version_uid: ObjectVersionId::new(version.as_str()).map_err(|source| {
+            WriteError::Version {
+                value: version.clone(),
+                source,
+            }
+        })?,
+        run_id: RunId::new(run)?,
+    })
+}
+
 /// Returns the date shift of the person of `key` and the source value its
 /// visit is written with, both under `pseudonymiser` when there is one.
 fn visit_identity(pseudonymiser: Option<&Pseudonymiser>, key: &VisitKey) -> (i32, String) {
@@ -154,6 +171,8 @@ pub struct CdmWriter {
     bridge: SchemaName,
     policy: PersonPolicy,
     pseudonymiser: Option<Pseudonymiser>,
+    /// How many watermark queries this writer sent.
+    watermark_queries: AtomicU64,
 }
 
 impl Drop for CdmWriter {
@@ -236,6 +255,7 @@ impl CdmWriter {
             bridge,
             policy,
             pseudonymiser: None,
+            watermark_queries: AtomicU64::new(0),
         })
     }
 
@@ -335,6 +355,7 @@ impl CdmWriter {
         &self,
         versioned_object_uid: &HierObjectId,
     ) -> Result<Option<Watermark>, WriteError> {
+        self.watermark_queries.fetch_add(1, Ordering::Relaxed);
         let row = self
             .client
             .query_opt(
@@ -346,20 +367,49 @@ impl CdmWriter {
             )
             .await
             .map_err(database(Step::Read))?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let version: String = row.try_get(0).map_err(database(Step::Read))?;
-        let run: String = row.try_get(1).map_err(database(Step::Read))?;
-        Ok(Some(Watermark {
-            version_uid: ObjectVersionId::new(version.as_str()).map_err(|source| {
-                WriteError::Version {
-                    value: version.clone(),
-                    source,
-                }
-            })?,
-            run_id: RunId::new(run)?,
-        }))
+        row.map(|row| watermark_of(&row)).transpose()
+    }
+
+    /// Returns the watermark of every versioned composition of
+    /// `versioned_object_uids` that one was committed for, by its identifier,
+    /// in one query that binds the identifiers as one parameter.
+    ///
+    /// # Errors
+    ///
+    /// Returns what [`CdmWriter::watermark`] returns.
+    pub async fn watermarks(
+        &self,
+        versioned_object_uids: &[&HierObjectId],
+    ) -> Result<BTreeMap<String, Watermark>, WriteError> {
+        if versioned_object_uids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let ids: Vec<&str> = versioned_object_uids.iter().map(|id| id.value()).collect();
+        self.watermark_queries.fetch_add(1, Ordering::Relaxed);
+        let rows = self
+            .client
+            .query(
+                &format!(
+                    "SELECT version_uid, run_id, versioned_object_uid FROM {}.watermark
+                     WHERE versioned_object_uid = ANY($1)",
+                    self.bridge
+                ),
+                &[&ids],
+            )
+            .await
+            .map_err(database(Step::Read))?;
+        rows.iter()
+            .map(|row| {
+                let id: String = row.try_get(2).map_err(database(Step::Read))?;
+                Ok((id, watermark_of(row)?))
+            })
+            .collect()
+    }
+
+    /// Returns how many watermark queries this writer has sent.
+    #[must_use]
+    pub fn watermark_queries(&self) -> u64 {
+        self.watermark_queries.load(Ordering::Relaxed)
     }
 
     /// Commits the record graph of one composition version and returns its

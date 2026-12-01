@@ -94,6 +94,31 @@ async fn a_run_writes_the_laboratory_rows_and_a_second_run_changes_nothing()
     Ok(())
 }
 
+/// A resumed run reads the watermarks of a page of compositions in one query
+/// and decides each row as it did when it read them one by one.
+#[tokio::test]
+async fn a_resumed_run_reads_a_page_of_watermarks_in_one_query() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = harness().await?;
+    let first = run_once(&mut harness, &MAP_ALL, false, false, "run-1").await?;
+    assert_eq!(3, first.compositions.committed, "{first}");
+    assert_eq!(
+        0,
+        harness.writer.watermark_queries(),
+        "a run that does not resume reads no watermark"
+    );
+    let resumed = run_once(&mut harness, &MAP_ALL, false, true, "run-2").await?;
+    assert_eq!(3, resumed.compositions.skipped);
+    assert_eq!(
+        1,
+        harness.writer.watermark_queries(),
+        "three compositions on one page took more than one watermark query"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_refused_composition_writes_nothing_and_a_resumed_run_finishes_it()
 -> Result<(), Box<dyn Error>> {
