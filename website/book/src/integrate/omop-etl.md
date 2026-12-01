@@ -185,21 +185,25 @@ the history: it is FerroBRIDGE's own design.
 A deletion in openEHR is a new version whose data is Void (openEHR RM Common
 1.1.0 §6.2.5), so the `LATEST_VERSION` query stops answering a deleted
 composition and the run never reads it again. ITS-REST 1.1.0 has no change
-feed, so after the compositions each run checks every composition an earlier
-run committed and this run's query did not answer. It reads the
-composition's latest version with `GET /ehr/{ehr_id}/composition/{versioned_object_uid}`
-and acts on the answer:
+feed, so after the compositions a full run checks every composition an
+earlier run committed and this run's query did not answer. For each batch of
+up to 100 it first asks one AQL query which of them still has a composition
+at its latest version, selecting only their versioned object ids
+(`vo/uid/value MATCHES {$vo_0, ...}`, each id bound as a parameter). A
+composition that query answers is extant and is not read. Each one it does
+not answer is read with `GET /ehr/{ehr_id}/composition/{versioned_object_uid}`,
+which answers a deletion with no body, and the run acts on the answer:
 
 | Answer | Meaning (`composition_get`) | What the run does |
 |---|---|---|
 | `204` | the composition is deleted | removes its rows, its `FACT_RELATIONSHIP` links and its watermark in one transaction (under `deletions = "remove"`), or lists it and keeps them (under `deletions = "report"`) |
-| `200` | the composition exists, and the query left it out | keeps the rows and counts it as extant |
+| `200` | the composition exists, though the existence query did not answer it | keeps the rows and lists it as extant but unqueried, a disagreement to look into, never a deletion |
 | `404` | the CDR knows no such EHR or composition | keeps the rows and lists it, because no deletion is confirmed |
 | anything else | no documented answer | ends the run with an error naming the composition |
 
 A composition missing from the query because the query changed is never
 removed: only the CDR's `204` removes rows. The EHR keeps its `person_id`.
-The checks run in batches of `page_size` watermarks with eight in flight, and
+The checks run in batches of `page_size` watermarks, the reads eight in flight, and
 a removal takes the same per-composition lock a commit takes. The derived
 tables are rebuilt after the removals, so the observation period and the eras
 of the person no longer count the deleted rows, and the visits come from the
@@ -209,8 +213,11 @@ removals, so the observation period shrinks with it ([The visits the query
 no longer answers](#the-visits-the-query-no-longer-answers)). A second run finds no watermark left for the composition and changes nothing.
 
 The CDM defines no deletion, so the removal is FerroBRIDGE's own design.
-With `--since`, the query answers only the changed compositions, so every
-other composition is checked each run.
+With `--since`, the query answers only the changed compositions, so the run
+checks none and the report says the sweep was skipped (`deletions.mode` is
+`skipped_incremental`). Run without `--since` from time to time, or keep the
+CDM current with `[omop_incremental]`, which removes a deletion when the change
+feed names it.
 
 ## The derived tables
 

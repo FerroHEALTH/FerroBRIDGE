@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The deletion sweep: a composition an earlier run committed and the query
-//! no longer answers is read from the CDR, and only a `204`, the deleted
-//! answer of ITS-REST 1.1.0 `composition_get` (`204_deleted_at_time`),
-//! removes its rows. The CDR answers are wiremock stubs; the run cases also
+//! no longer answers is looked up with one existence query per batch, the
+//! ones it does not answer are read from the CDR, and only a `204`, the
+//! deleted answer of ITS-REST 1.1.0 `composition_get` (`204_deleted_at_time`),
+//! removes its rows. An incremental run sweeps nothing. The CDR answers are wiremock stubs; the run cases also
 //! need PostgreSQL and run only when `FERROBRIDGE_E2E=1`.
 
 use ferrobridge_server::cdr::CdrClient;
@@ -127,9 +128,16 @@ const MAP_ALL: Laboratory = Laboratory {
     visit: false,
 };
 
-/// Remounts the stub so the composition query answers `rows`.
+/// Remounts the stub so the composition query answers `rows` and the
+/// existence query answers none.
 async fn query_answers(cdr: &MockServer, rows: Vec<serde_json::Value>) {
     cdr.reset().await;
+    Mock::given(method("POST"))
+        .and(path("/query/aql"))
+        .and(body_string_contains("AS present_versioned_object_uid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "rows": [] })))
+        .mount(cdr)
+        .await;
     Mock::given(method("POST"))
         .and(path("/query/aql"))
         .and(body_string_contains("AS composition"))
@@ -147,6 +155,31 @@ async fn query_answers(cdr: &MockServer, rows: Vec<serde_json::Value>) {
         )
         .mount(cdr)
         .await;
+}
+
+/// Mounts the existence query answering `uids`, over the default that
+/// answers none.
+async fn exists(cdr: &MockServer, uids: &[&str]) {
+    let rows: Vec<serde_json::Value> = uids.iter().map(|uid| json!([uid])).collect();
+    Mock::given(method("POST"))
+        .and(path("/query/aql"))
+        .and(body_string_contains("AS present_versioned_object_uid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "rows": rows })))
+        .with_priority(1)
+        .mount(cdr)
+        .await;
+}
+
+/// Returns how many reads of the composition `uid` the stub received.
+async fn reads(cdr: &MockServer, uid: &str) -> usize {
+    cdr.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|request| {
+            request.method == wiremock::http::Method::GET && request.url.path() == latest(uid)
+        })
+        .count()
 }
 
 /// Runs the ETL once under `policy`.
@@ -239,10 +272,16 @@ async fn a_composition_the_cdr_still_holds_keeps_its_rows() -> Result<(), Box<dy
         return Ok(());
     }
     let mut harness = loaded_then_third_missing().await?;
+    exists(&harness.cdr, &[COMPOSITIONS_UIDS[2]]).await;
     answer(&harness.cdr, COMPOSITIONS_UIDS[2], 200).await;
     let second = run_under(&mut harness, DeletionPolicy::Remove, "run-2").await??;
     assert_eq!(1, second.deletions.checked, "{second}");
     assert_eq!(1, second.deletions.extant);
+    assert_eq!(
+        0,
+        reads(&harness.cdr, COMPOSITIONS_UIDS[2]).await,
+        "an id the existence query answers is not read"
+    );
     assert_eq!(second.deletions.removed, Vec::<String>::new());
     assert_eq!(3, third_rows(&harness).await?);
     Ok(())
@@ -356,5 +395,99 @@ async fn deleting_every_composition_of_a_visit_removes_the_visit_and_its_observa
             "{table} is empty"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_composition_the_existence_query_misses_and_the_cdr_holds_is_listed_and_kept()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs this: our own design; the query and the store
+    // disagree, so the composition is reported and never read as deleted.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = loaded_then_third_missing().await?;
+    answer(&harness.cdr, COMPOSITIONS_UIDS[2], 200).await;
+    let second = run_under(&mut harness, DeletionPolicy::Remove, "run-2").await??;
+    assert_eq!(1, second.deletions.checked, "{second}");
+    assert_eq!(0, second.deletions.extant, "{second}");
+    assert_eq!(
+        vec![COMPOSITIONS_UIDS[2]],
+        second.deletions.extant_unqueried
+    );
+    assert_eq!(second.deletions.removed, Vec::<String>::new());
+    assert_eq!(3, third_rows(&harness).await?);
+    assert!(
+        second.to_string().contains("1 extant but unqueried"),
+        "{second}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_existence_query_the_cdr_refuses_ends_the_run_and_removes_nothing()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = loaded_then_third_missing().await?;
+    Mock::given(method("POST"))
+        .and(path("/query/aql"))
+        .and(body_string_contains("AS present_versioned_object_uid"))
+        .respond_with(ResponseTemplate::new(400))
+        .with_priority(1)
+        .mount(&harness.cdr)
+        .await;
+    answer(&harness.cdr, COMPOSITIONS_UIDS[2], 204).await;
+    match run_under(&mut harness, DeletionPolicy::Remove, "run-2").await? {
+        Err(RunError::Presence(_)) => {}
+        other => return Err(format!("expected an existence query error, got {other:?}").into()),
+    }
+    assert_eq!(0, reads(&harness.cdr, COMPOSITIONS_UIDS[2]).await);
+    assert_eq!(3, third_rows(&harness).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_incremental_run_sweeps_nothing_and_says_so() -> Result<(), Box<dyn Error>> {
+    // No specification governs this: our own design; a `--since` run reads only
+    // the changed compositions, so the others are never checked.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = loaded_then_third_missing().await?;
+    answer(&harness.cdr, COMPOSITIONS_UIDS[2], 204).await;
+    let mut settings = settings(false)?;
+    settings.compositions = Some(ferrobridge_server::aql::CheckedQuery::new(
+        ferrobridge_server::aql::Query::Compositions,
+        &super::COMPOSITIONS.replace(
+            " ORDER BY",
+            " WHERE v/commit_audit/time_committed/value > $since ORDER BY",
+        ),
+    )?);
+    let options = RunOptions {
+        since: Some(String::from("2026-01-01T00:00:00Z")),
+        ..RunOptions::default()
+    };
+    let second = run(
+        &settings,
+        &options,
+        &quick_client(&harness.cdr)?,
+        &mut harness.writer,
+        &MAP_ALL,
+        &RunId::new("run-2")?,
+    )
+    .await?;
+    assert_eq!(
+        ferrobridge_server::etl::report::SweepMode::SkippedIncremental,
+        second.deletions.mode
+    );
+    assert_eq!(0, second.deletions.checked, "{second}");
+    assert_eq!(0, reads(&harness.cdr, COMPOSITIONS_UIDS[2]).await);
+    assert_eq!(3, third_rows(&harness).await?);
+    assert!(
+        second.to_string().contains("skipped, an incremental run"),
+        "{second}"
+    );
     Ok(())
 }
