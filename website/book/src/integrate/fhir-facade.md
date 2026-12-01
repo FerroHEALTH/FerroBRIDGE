@@ -169,14 +169,14 @@ else, and no identifier value in clear: a patient identifier and every
 lookup key, and the person of an EHR is sealed, which a test proves by
 scanning the tables for the value.
 
-That last table is what makes create idempotent. A resource re-sent with the
-same `id` and `meta.versionId` commits nothing and answers `200 OK` with the
-composition it already produced. A resource with a known `id` and a new
-`meta.versionId` commits a later version of that composition. A resource with a
-known `id` and no `meta.versionId` is a replay when it maps to the content the
-composition holds now, and a later version otherwise. A transaction entry with
-a known `id` and a new `meta.versionId` commits that later version inside the
-Bundle's contribution. The Operate page on failure and identity states the
+That last table is what recognises a re-sent transaction. A transaction entry
+re-sent with the same `id` and `meta.versionId` commits nothing, and one with
+a known `id` and a new `meta.versionId` commits a later version inside the
+Bundle's contribution. A single create keys nothing on the body: R4 says "If an
+id is provided, the server SHALL ignore it"
+(<https://hl7.org/fhir/R4/http.html#create>), so every create commits a new
+composition, and a client that must not duplicate a record sends
+`If-None-Exist`. The Operate page on failure and identity states the
 full rule.
 
 ### Resources the mapping creates

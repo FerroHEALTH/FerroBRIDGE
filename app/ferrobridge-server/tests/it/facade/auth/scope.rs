@@ -339,37 +339,36 @@ async fn created_at_one() -> Result<Case, Box<dyn Error>> {
 }
 
 #[tokio::test]
-async fn a_create_that_revises_a_known_resource_needs_u_too() -> Result<(), Box<dyn Error>> {
+async fn a_create_at_a_new_version_id_of_a_known_id_needs_only_c() -> Result<(), Box<dyn Error>> {
+    // R4 create: "If an id is provided, the server SHALL ignore it"
+    // (<https://hl7.org/fhir/R4/http.html#create>), so the create revises
+    // nothing and SMART `c` alone admits it.
     let case = created_at_one().await?;
-    assert_forbidden(
-        &case
-            .send(post_condition(&condition_at("2")), "system/Condition.c")
-            .await?,
-    );
-    assert_eq!(
-        (1, 0, 0),
-        writes(&case.harness).await,
-        "the refused revision committed nothing"
-    );
     let (status, _, body) = case
-        .send(post_condition(&condition_at("2")), "system/Condition.cu")
+        .send(post_condition(&condition_at("2")), "system/Condition.c")
         .await?;
-    assert_eq!(StatusCode::OK, status, "{body}");
-    assert_eq!((1, 1, 0), writes(&case.harness).await, "one update PUT");
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    assert_eq!(
+        (2, 0, 0),
+        writes(&case.harness).await,
+        "a second composition POST and no update"
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn a_create_that_replays_needs_only_c() -> Result<(), Box<dyn Error>> {
+async fn a_re_sent_create_needs_only_c_and_creates() -> Result<(), Box<dyn Error>> {
+    // R4 http.html#create ignores the id and meta.versionId, so a re-sent
+    // create is a create, which `c` admits.
     let case = created_at_one().await?;
     let (status, _, body) = case
         .send(post_condition(&condition_at("1")), "system/Condition.c")
         .await?;
-    assert_eq!(StatusCode::OK, status, "a replay answers 200 OK: {body}");
+    assert_eq!(StatusCode::CREATED, status, "{body}");
     assert_eq!(
-        (1, 0, 0),
+        (2, 0, 0),
         writes(&case.harness).await,
-        "nothing more written"
+        "a second composition POST"
     );
     Ok(())
 }

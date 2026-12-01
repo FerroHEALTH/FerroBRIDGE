@@ -286,10 +286,11 @@ async fn two_overlapping_deliveries_of_one_transaction_commit_once() -> Result<(
 }
 
 #[tokio::test]
-async fn two_overlapping_creates_of_one_resource_commit_once() -> Result<(), Box<dyn Error>> {
-    // No specification governs the redelivery rule: our own design. The CDR
-    // holds the first create's answer while the second create of the same
-    // `id` and `meta.versionId` arrives.
+async fn two_overlapping_creates_of_one_resource_each_commit() -> Result<(), Box<dyn Error>> {
+    // R4 create: "If an id is provided, the server SHALL ignore it"
+    // (<https://hl7.org/fhir/R4/http.html#create>), so two creates of one
+    // `id` and `meta.versionId` claim nothing and each commits, even while
+    // the CDR holds the first create's answer.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     Mock::given(matchers::method("POST"))
@@ -310,19 +311,13 @@ async fn two_overlapping_creates_of_one_resource_commit_once() -> Result<(), Box
     let (first_status, first) = first?;
     let (second_status, second) = second?;
     assert_eq!(StatusCode::CREATED, first_status, "{first}");
-    assert_eq!(StatusCode::CONFLICT, second_status, "{second}");
-    assert_eq!(Some("duplicate"), first_issue(&second)["code"].as_str());
+    assert_eq!(StatusCode::CREATED, second_status, "{second}");
     assert_eq!(
-        vec!["Condition/ferrobridge-synthetic-condition-1"],
-        issue_locations(&second),
-        "{second}"
-    );
-    assert_eq!(
-        1,
+        2,
         harness
             .received("POST", &format!("/ehr/{EHR_ID}/composition"))
             .await,
-        "the overlapping create commits nothing"
+        "each create commits a composition"
     );
     Ok(())
 }

@@ -3,24 +3,16 @@
 
 //! Create and update: the two inbound interactions.
 //!
-//! Create is conditional and idempotent by source identity (no specification
-//! governs this: our own design, [`Ingest::recognise`] states the rule). A
-//! resource whose `id` and `meta.versionId` the identity map already consumed
-//! is a replay: the answer is `200 OK` naming the composition the first
-//! delivery produced, and nothing is committed, as a re-sent transaction is
-//! answered. A resource whose `id` the map consumed at another
-//! `meta.versionId` commits a later version of that composition. A resource
-//! with no `meta.versionId` and a known `id` is a replay when its mapping
-//! matches the composition as it stands, and a later version otherwise. A
-//! create claims its source before it reads the map and holds the claim until
-//! it answers, so a second create of the same `id` that arrives meanwhile is a
-//! `409` and commits nothing. Update needs the map to know the id, because
-//! this milestone declares `updateCreate: false`. It refuses a body whose `id`
-//! is missing or differs from the URL id with a `400`, and checks the CDR's
-//! current `ETag` when the client sends no `If-Match`. An update of one
-//! entry's resource commits the composition version it follows with that
-//! entry replaced and every other entry as it stood
-//! ([`Ingest::revise_resource`]).
+//! Create ignores the body's `id`, `meta.versionId` and `meta.lastUpdated`, as
+//! R4 requires (<https://hl7.org/fhir/R4/http.html#create>): every create
+//! commits a new composition, and a client that must not duplicate a record
+//! sends `If-None-Exist` (<https://hl7.org/fhir/R4/http.html#ccreate>).
+//! Update needs the map to know the id, because this milestone declares
+//! `updateCreate: false`. It refuses a body whose `id` is missing or differs
+//! from the URL id with a `400`, and checks the CDR's current `ETag` when the
+//! client sends no `If-Match`. An update of one entry's resource commits the
+//! composition version it follows with that entry replaced and every other
+//! entry as it stood ([`Ingest::revise_resource`]).
 //!
 //! The handlers own the HTTP half: the media types, the `templateId` pin,
 //! `If-None-Exist`, `If-Match` and `Prefer`. The map, the EHR resolution, the
@@ -49,7 +41,6 @@ use crate::facade::handlers::render;
 use crate::facade::ingest;
 use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Provenance;
-use crate::facade::ingest::Recognised;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::Written;
@@ -65,7 +56,6 @@ use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::record::CompositionBinding;
-use crate::identity::record::ConsumedSource;
 
 /// Returns the ingest over `client` that writes for the caller `access`
 /// names, resolving references through `references`.
@@ -89,7 +79,8 @@ pub(crate) async fn create(
     body: &[u8],
 ) -> Result<axum::response::Response, Refusal> {
     let inbound =
-        crate::facade::handlers::inbound(cx.facade, resource_type, (cx.headers, cx.uri), body)?;
+        crate::facade::handlers::inbound(cx.facade, resource_type, (cx.headers, cx.uri), body)?
+            .created();
     let (program, client, resolved) = prepared(
         cx.facade,
         cx.access,
@@ -101,55 +92,6 @@ pub(crate) async fn create(
     let program = &program;
     let ingest = ingest_for(cx.facade, cx.access, client, &resolved);
     let claim = ingest.claim_resource(&inbound)?;
-
-    match ingest
-        .recognise(&claim, &inbound, program, &Provenance::EachResource)
-        .await?
-    {
-        Recognised::Replayed(written) => {
-            compartment::admit_ehr(
-                cx.facade,
-                cx.access,
-                Permission::Create,
-                resource_type,
-                &written.ehr_id,
-            )
-            .await?;
-            return answer(cx.facade, program, &written, cx.headers, StatusCode::OK).await;
-        }
-        Recognised::Revised(known) => {
-            let ehr_id = known.ehr().map_err(|error| store_identifier(&error))?;
-            compartment::admit_ehr(
-                cx.facade,
-                cx.access,
-                Permission::Create,
-                resource_type,
-                &ehr_id,
-            )
-            .await?;
-            // NOTE: SMART App Launch 2.x scopes-and-launch-context maps `u` to update, and a
-            // create that revises a known resource is an update in effect (our own design).
-            compartment::admit_ehr(
-                cx.facade,
-                cx.access,
-                Permission::Update,
-                resource_type,
-                &ehr_id,
-            )
-            .await?;
-            let (internal, binding) = binding_of(cx.facade, resource_type, &known).await?;
-            return resend(
-                cx.facade,
-                &ingest,
-                program,
-                &inbound,
-                (&internal, &binding),
-                cx.headers,
-            )
-            .await;
-        }
-        Recognised::Unknown => {}
-    }
     if let Some(answer) =
         conditional::if_none_exist(cx.facade, ingest.client(), resource_type, cx.headers).await?
     {
@@ -251,26 +193,6 @@ pub(crate) fn same_id(inbound: &Inbound, id: &str) -> Result<(), Refusal> {
             .diagnosing(diagnostics)
             .at(location),
     ))
-}
-
-/// Returns the resource id and the binding of the resource a consumed source
-/// produced.
-async fn binding_of(
-    facade: &Facade,
-    resource_type: &str,
-    known: &ConsumedSource,
-) -> Result<(FhirResourceId, CompositionBinding), Refusal> {
-    let id = FhirResourceId::new(&known.internal_id).map_err(|error| store_identifier(&error))?;
-    let binding = read::binding(facade, resource_type, &id).await?.ok_or_else(|| {
-        reply::refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Issue::error(IssueType::Exception).diagnosing(format!(
-                "the identity map consumed a source as {resource_type}/{} and binds that id to no entry",
-                id.as_str()
-            )),
-        )
-    })?;
-    Ok((id, binding))
 }
 
 /// Runs the update path of the resource `bound` names and the identity map

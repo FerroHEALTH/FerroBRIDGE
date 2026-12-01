@@ -8,7 +8,6 @@ use axum::body::Body;
 use ferrobridge_server::identity::store::Store;
 use http::Request;
 use http::StatusCode;
-use http::header;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,6 +35,7 @@ use super::stub::Committed;
 use super::stub::ECHOED;
 use super::stub::Echo;
 use super::stub::contribution_created;
+use super::stub::mount_create;
 use super::stub::mount_echo;
 use super::stub::mount_echo_tracked;
 use super::stub::mount_ehr;
@@ -331,7 +331,7 @@ async fn a_retry_binds_the_identity_the_cdr_stored_as_a_first_delivery_does()
 }
 
 #[tokio::test]
-async fn a_single_create_of_a_committed_unbound_entry_binds_from_the_read_back_and_commits_nothing()
+async fn a_single_create_of_a_committed_unbound_entry_ignores_the_id_and_commits_a_new_composition()
 -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
@@ -357,41 +357,38 @@ async fn a_single_create_of_a_committed_unbound_entry_binds_from_the_read_back_a
     assert_eq!(None, harness.store.consumed(&source).await?);
     assert!(harness.store.committed(&source).await?.is_some());
 
+    // R4 create: "If an id is provided, the server SHALL ignore it"
+    // (<https://hl7.org/fhir/R4/http.html#create>), so the single create never
+    // reads the transaction's record of that id and commits a composition.
+    mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
     let response = raw(harness.app(), post_condition(&condition())).await?;
     let status = response.status();
-    let location = response
-        .headers()
-        .get(header::LOCATION)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
     assert_eq!(
-        StatusCode::OK,
+        StatusCode::CREATED,
         status,
         "{}",
         String::from_utf8_lossy(&bytes)
     );
     assert_eq!(
-        CONTAINER,
-        bound_container(&harness, location.as_deref()).await?
-    );
-    let rendered: serde_json::Value = serde_json::from_slice(&bytes)?;
-    assert_eq!(Some("Condition"), rendered["resourceType"].as_str());
-    assert_eq!(
         1,
         harness
             .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
             .await,
-        "one contribution across both deliveries"
+        "the single create commits no contribution"
     );
     assert_eq!(
-        0,
+        1,
         harness
             .received("POST", &format!("/ehr/{EHR_ID}/composition"))
             .await,
-        "the single create commits nothing"
+        "the single create commits a composition of its own"
     );
-    assert!(harness.store.consumed(&source).await?.is_some());
+    assert_eq!(
+        None,
+        harness.store.consumed(&source).await?,
+        "the create records no source key, so a retry of the transaction still binds"
+    );
     Ok(())
 }
 
