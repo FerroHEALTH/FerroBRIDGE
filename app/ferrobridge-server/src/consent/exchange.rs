@@ -15,6 +15,9 @@
 //! `uid` when it carries none, the key its `Consent` id is derived from. No
 //! specification governs the exchange: our own design.
 
+use std::error::Error;
+use std::fmt;
+
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::serde_support::OpenSubtype;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -63,8 +66,41 @@ pub enum ExchangeError {
     #[error("the EHR_ACCESS settings are no ACCESS_DIRECTIVE_SETTINGS")]
     Scheme(#[source] serde_json::Error),
     /// The terminology server failed to translate an action code.
-    #[error("the terminology server did not translate an action code")]
-    Terminology(#[source] ferrobridge_term::error::Error),
+    #[error(transparent)]
+    Terminology(TranslationError),
+}
+
+/// The terminology server failed to translate an action code.
+///
+/// The cause is boxed so [`ExchangeError`] stays small, and
+/// [`Error::source`] returns the terminology client's error itself, never its
+/// box.
+#[derive(Debug)]
+pub struct TranslationError {
+    /// What the terminology client reported.
+    source: Box<ferrobridge_term::error::Error>,
+}
+
+impl TranslationError {
+    /// Returns the failure `source` describes.
+    #[must_use]
+    pub fn new(source: ferrobridge_term::error::Error) -> Self {
+        Self {
+            source: Box::new(source),
+        }
+    }
+}
+
+impl fmt::Display for TranslationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the terminology server did not translate an action code")
+    }
+}
+
+impl Error for TranslationError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&*self.source)
+    }
 }
 
 /// The current `EHR_ACCESS` of one EHR, read as directive settings.
@@ -253,7 +289,7 @@ pub async fn operations(
         let outcome = client
             .translate(&request)
             .await
-            .map_err(ExchangeError::Terminology)?;
+            .map_err(|source| ExchangeError::Terminology(TranslationError::new(source)))?;
         let class = outcome
             .accepted()
             .filter_map(|found| found.concept.as_ref())
@@ -304,5 +340,33 @@ mod tests {
         assert_eq!(key(&plain), key(&plain.clone()));
         let other = directive(DirectiveKind::Consent, Effect::Deny);
         assert_ne!(key(&plain), key(&other));
+    }
+
+    #[test]
+    fn a_translation_failure_keeps_the_terminology_error_as_its_cause() {
+        use std::error::Error as _;
+
+        use super::{ExchangeError, TranslationError};
+
+        let base: url::Url = "urn:example:tx".parse().expect("a URL");
+        let error = ExchangeError::Terminology(TranslationError::new(
+            ferrobridge_term::error::Error::BaseUrl { base },
+        ));
+        assert_eq!(
+            "the terminology server did not translate an action code",
+            error.to_string()
+        );
+        let cause = error.source().expect("the terminology error is the cause");
+        assert!(
+            matches!(
+                cause.downcast_ref::<ferrobridge_term::error::Error>(),
+                Some(ferrobridge_term::error::Error::BaseUrl { .. })
+            ),
+            "the cause is the terminology error itself, not its box"
+        );
+        assert!(
+            size_of::<ExchangeError>() < 128,
+            "clippy::result_large_err refuses an error of 128 bytes"
+        );
     }
 }

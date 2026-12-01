@@ -10,9 +10,12 @@
 //! value.
 
 use std::borrow::Cow;
+use std::error::Error;
+use std::fmt;
 use std::sync::OnceLock;
 
 use bytes::Bytes;
+use ferrohealth_smart::client::TokenError;
 use http::HeaderMap;
 use http::StatusCode;
 use openehr_its::rest::client::ClientError;
@@ -217,8 +220,8 @@ impl Upstream {
     }
 }
 
-impl std::fmt::Debug for Upstream {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for Upstream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Upstream")
             .field("status", &self.status)
             .field("body_len", &self.body.len())
@@ -226,8 +229,8 @@ impl std::fmt::Debug for Upstream {
     }
 }
 
-impl std::fmt::Display for Upstream {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Upstream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(message) = self.error().and_then(|error| error.message.as_ref()) {
             return write!(f, "{} ({message})", self.status);
         }
@@ -254,6 +257,38 @@ pub enum BodyError {
     Xml(#[from] openehr_its::xml::runtime::XmlError),
 }
 
+/// The token client of the CDR client could not be built.
+///
+/// The cause is boxed so [`CdrError`] stays small, and [`Error::source`]
+/// returns the [`TokenError`] itself, never its box.
+#[derive(Debug)]
+pub struct TokenClientError {
+    /// What the token client reported.
+    source: Box<TokenError>,
+}
+
+impl TokenClientError {
+    /// Returns the failure `source` describes.
+    #[must_use]
+    pub fn new(source: TokenError) -> Self {
+        Self {
+            source: Box::new(source),
+        }
+    }
+}
+
+impl fmt::Display for TokenClientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the token client of the CDR client could not be built")
+    }
+}
+
+impl Error for TokenClientError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&*self.source)
+    }
+}
+
 /// A CDR call that did not reach a documented answer the bridge can use.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -266,12 +301,8 @@ pub enum CdrError {
         source: reqwest::Error,
     },
     /// The HTTP engine of the token client could not be built.
-    #[error("the token client of the CDR client could not be built")]
-    TokenClient {
-        /// What the token client reported.
-        #[source]
-        source: ferrohealth_smart::client::TokenError,
-    },
+    #[error(transparent)]
+    TokenClient(TokenClientError),
     /// The generated client refused the call, or the call reached no
     /// documented answer.
     #[error(
@@ -348,7 +379,7 @@ pub enum CdrError {
         contribution_uid: ContributionUid,
         /// What the decoder reported.
         #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
+        source: Box<dyn Error + Send + Sync>,
     },
     /// The ADL 2 route answered a body that is not an operational template.
     #[error("the adl2 route answered a body whose _type is {found:?}, not OPERATIONAL_TEMPLATE")]
@@ -377,7 +408,7 @@ impl CdrError {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Build { .. } => "client-build",
-            Self::TokenClient { .. } => "token-client-build",
+            Self::TokenClient(_) => "token-client-build",
             Self::Client { source, .. } => client_kind(source),
             Self::Renewal { .. } => "token-renewal",
             Self::Commit(HeaderError::Attribute { .. }) => "header-attribute",
@@ -563,5 +594,32 @@ mod tests {
             "synthetic-clinical-marker",
         );
         assert!(!format!("{upstream:?}").contains("synthetic-clinical-marker"));
+    }
+
+    #[test]
+    fn a_token_client_failure_keeps_the_token_error_as_its_cause() {
+        use std::error::Error as _;
+
+        use ferrohealth_smart::client::TokenError;
+
+        use super::{CdrError, TokenClientError};
+
+        let error = CdrError::TokenClient(TokenClientError::new(TokenError::Unusable));
+        assert_eq!(
+            "the token client of the CDR client could not be built",
+            error.to_string()
+        );
+        let cause = error.source().expect("the token error is the cause");
+        assert!(
+            matches!(
+                cause.downcast_ref::<TokenError>(),
+                Some(TokenError::Unusable)
+            ),
+            "the cause is the token error itself, not its box"
+        );
+        assert!(
+            size_of::<CdrError>() < 128,
+            "clippy::result_large_err refuses an error of 128 bytes"
+        );
     }
 }
