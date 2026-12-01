@@ -542,6 +542,16 @@ every package one at a time with `cargo llvm-cov nextest`, leaving out
 the build-time corpora those packages read (the same rule `fast.sh`
 applies).
 
+Its build cache restores from the newest entry of an older `Cargo.lock`,
+since a crate bump changes the lock on nearly every push, and the cache
+action keeps every dependency artifact whose crate it knows, so the
+artifacts a bump superseded used to ride along into every later entry
+(1.39 GB to 1.97 GB over three pushes, #2531). The job now builds without
+debuginfo (the coverage mapping is a section of its own, so the line
+records are the same), and before the cache is saved
+`scripts/ci/prune-target.sh` removes every dependency artifact the run's
+cargo messages do not name.
+
 `sonar-project.properties` excludes every generated tree, the same rule it
 already applied to `crates/omop-cdm/src/generated`. Before that, the
 copy-paste detector spent 625 of the scan's 968 seconds on the 4711
