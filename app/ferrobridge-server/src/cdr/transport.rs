@@ -193,7 +193,6 @@ fn copy(request: &http::Request<Bytes>) -> http::Request<Bytes> {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::error::Error;
     use std::sync::Mutex;
 
     use bytes::Bytes;
@@ -271,7 +270,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_retry_after_a_401_resends_the_same_body_buffer() -> Result<(), Box<dyn Error>> {
+    async fn the_retry_after_a_401_resends_the_same_body_buffer() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -282,10 +281,15 @@ mod tests {
             .mount(&server)
             .await;
         let source = TokenSource::new(ClientCredentials::new(
-            Endpoint::Token(format!("{}/token", server.uri()).parse()?),
+            Endpoint::Token(
+                format!("{}/token", server.uri())
+                    .parse()
+                    .expect("a token URL"),
+            ),
             String::from("ferrobridge"),
             SecretString::from("synthetic-secret"),
-        ))?;
+        ))
+        .expect("the token client builds");
         let body = Bytes::from(vec![b'x'; 64 * 1024]);
         let ok = Bytes::from_static(b"{}");
         let inner = Recording::answering([
@@ -294,7 +298,10 @@ mod tests {
         ]);
         let scoped = Scoped::new(&inner, HeaderMap::new(), Some(source));
 
-        let response = scoped.send(request(&body)).await?;
+        let response = scoped
+            .send(request(&body))
+            .await
+            .expect("the retry answers");
 
         assert_eq!(StatusCode::OK, response.status());
         let sent = inner.sent_bodies();
@@ -302,16 +309,18 @@ mod tests {
         for attempt in &sent {
             assert_eq!(body.as_ptr(), attempt.as_ptr(), "the body was copied");
         }
-        Ok(())
     }
 
     #[tokio::test]
-    async fn the_recorded_answer_shares_the_engine_buffer() -> Result<(), Box<dyn Error>> {
+    async fn the_recorded_answer_shares_the_engine_buffer() {
         let body = Bytes::from(vec![b'y'; 64 * 1024]);
         let inner = Recording::answering([answer(StatusCode::OK, &body)]);
         let scoped = Scoped::new(&inner, HeaderMap::new(), None);
 
-        let response = scoped.send(request(&Bytes::new())).await?;
+        let response = scoped
+            .send(request(&Bytes::new()))
+            .await
+            .expect("the engine answers");
 
         let upstream = scoped.answered().expect("the answer was recorded");
         assert_eq!(
@@ -324,16 +333,18 @@ mod tests {
             response.body().as_ptr(),
             "the body was copied"
         );
-        Ok(())
     }
 
     #[tokio::test]
-    async fn a_party_with_nothing_to_drop_keeps_the_engine_buffer() -> Result<(), Box<dyn Error>> {
+    async fn a_party_with_nothing_to_drop_keeps_the_engine_buffer() {
         let body = Bytes::from_static(br#"{"_type":"PERSON"}"#);
         let inner = Recording::answering([answer(StatusCode::OK, &body)]);
         let scoped = Scoped::new(&inner, HeaderMap::new(), None).reading_parties();
 
-        let response = scoped.send(request(&Bytes::new())).await?;
+        let response = scoped
+            .send(request(&Bytes::new()))
+            .await
+            .expect("the engine answers");
 
         assert_eq!(0, scoped.dropped());
         assert_eq!(
@@ -341,6 +352,5 @@ mod tests {
             response.body().as_ptr(),
             "the body was copied"
         );
-        Ok(())
     }
 }
