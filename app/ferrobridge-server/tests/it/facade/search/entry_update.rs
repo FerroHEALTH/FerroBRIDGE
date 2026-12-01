@@ -29,6 +29,8 @@ use super::super::named;
 use super::super::raw;
 use super::super::stub::COMMITTED;
 use super::super::stub::history_mock;
+use super::super::stub::mount_create;
+use super::super::stub::mount_ehr;
 use super::super::stub::mount_read;
 use super::AQL;
 use super::DIAGNOSIS;
@@ -351,11 +353,30 @@ async fn an_update_of_one_entry_naming_a_stale_composition_version_is_four_hundr
     Ok(())
 }
 
+/// Posts `body` as a create on a CDR that answers it with a composition of
+/// its own, and returns the status and the body.
+async fn create_of(
+    harness: &Harness,
+    composition: &serde_json::Value,
+    body: &serde_json::Value,
+) -> Result<(StatusCode, serde_json::Value), Box<dyn Error>> {
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, composition).await;
+    call(
+        harness.app(),
+        Request::post("/fhir/Condition")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(body.to_string()))?,
+    )
+    .await
+}
+
 #[tokio::test]
-async fn a_replayed_create_of_the_second_entry_writes_nothing_and_answers_that_entry()
+async fn a_re_sent_create_of_the_second_entry_creates_and_leaves_the_composition_alone()
 -> Result<(), Box<dyn Error>> {
-    // A create of a known source with no `meta.versionId` whose mapping is the
-    // entry as it stands is a replay, judged against that entry alone.
+    // R4 create: "If an id is provided, the server SHALL ignore it"
+    // (<https://hl7.org/fhir/R4/http.html#create>), so a create carrying the
+    // second entry's id replays nothing and revises no composition.
     let harness = searching().await;
     let (composition, first, second) = two_diagnoses(&harness);
     let (_first_id, second_id) = entry_ids(&harness, &composition, &first, &second).await?;
@@ -371,40 +392,30 @@ async fn a_replayed_create_of_the_second_entry_writes_nothing_and_answers_that_e
     let sent = updated(&harness).await?;
     mount_version_two_read(&harness, &sent).await;
 
-    let (status, body) = call(
-        harness.app(),
-        Request::post("/fhir/Condition")
-            .header(header::CONTENT_TYPE, "application/fhir+json")
-            .body(Body::from(source.to_string()))?,
-    )
-    .await?;
-    assert_eq!(StatusCode::OK, status, "{body}");
-    assert_eq!(Some(second_id.as_str()), body["id"].as_str(), "{body}");
-    assert_eq!(
-        Some("SYN-003"),
-        body["code"]["coding"][0]["code"].as_str(),
-        "the replay answers the entry the source produced: {body}"
-    );
+    let (status, body) = create_of(&harness, &composition, &source).await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
     assert_eq!(
         1,
         harness.received("PUT", &container_path()).await,
-        "the replay committed a new version"
+        "the create revised no composition"
     );
     assert_eq!(
-        0,
+        1,
         harness
             .received("POST", &format!("/ehr/{EHR_ID}/composition"))
             .await,
-        "the replay created a composition"
+        "the create committed a composition of its own"
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn a_create_revising_the_source_of_the_second_entry_keeps_the_first()
+async fn a_create_at_a_new_version_id_of_the_second_entry_leaves_both_entries_standing()
 -> Result<(), Box<dyn Error>> {
-    // A create of a source id the map consumed at another `meta.versionId`
-    // is an update in effect, so it follows the same rule.
+    // R4 create ignores the id and meta.versionId
+    // (<https://hl7.org/fhir/R4/http.html#create>), so a later meta.versionId
+    // of the second entry's source creates and the composition keeps both
+    // entries as the update left them.
     let harness = searching().await;
     let (composition, first, second) = two_diagnoses(&harness);
     let (_first_id, second_id) = entry_ids(&harness, &composition, &first, &second).await?;
@@ -423,27 +434,17 @@ async fn a_create_revising_the_source_of_the_second_entry_keeps_the_first()
 
     let mut later = revised(&second_id, "SYN-005");
     later["meta"]["versionId"] = serde_json::json!("2");
-    let (status, body) = call(
-        harness.app(),
-        Request::post("/fhir/Condition")
-            .header(header::CONTENT_TYPE, "application/fhir+json")
-            .body(Body::from(later.to_string()))?,
-    )
-    .await?;
-    assert_eq!(StatusCode::OK, status, "{body}");
-    assert_eq!(Some(second_id.as_str()), body["id"].as_str(), "{body}");
-
-    let requests = harness.cdr.received_requests().await.unwrap_or_default();
-    let last = requests
-        .iter()
-        .rev()
-        .find(|request| request.method.as_str() == "PUT")
-        .ok_or("the create revised the composition")?;
-    let resent: serde_json::Value = serde_json::from_slice(&last.body)?;
-    let entries = diagnoses(&resent);
-    assert_eq!(2, entries.len(), "the revision dropped an entry: {resent}");
+    let (status, body) = create_of(&harness, &composition, &later).await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    assert_eq!(
+        1,
+        harness.received("PUT", &container_path()).await,
+        "the create revised no composition"
+    );
+    let entries = diagnoses(&sent);
+    assert_eq!(2, entries.len(), "the update kept both entries: {sent}");
     assert_eq!(Some(&&first), entries.first(), "the first entry stood");
     let replaced = entries.get(1).ok_or("a second entry")?;
-    assert!(carries(replaced, "SYN-005"), "{replaced}");
+    assert!(carries(replaced, "SYN-003"), "{replaced}");
     Ok(())
 }
