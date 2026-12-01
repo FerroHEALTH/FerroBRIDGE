@@ -11,7 +11,7 @@
 //! check found, and every record it refused with the reason. A run names a
 //! composition by its versioned object id, never a clinical value.
 
-use ferrobridge_operator_api::etl::{Run, RunKind, RunSummary, Runs};
+use ferrobridge_operator_api::etl::{Run, RunKind, RunSummary, Runs, SweepMode};
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
 use ferrohealth_ui::table::view::{
@@ -184,9 +184,18 @@ fn report(l: &Locale, run: &Run) -> Html {
             ids.iter().map(code).collect::<Html>()
         }
     };
+    let mode = match deletions.mode {
+        SweepMode::Swept => Msg::SweepSwept,
+        SweepMode::SkippedIncremental => Msg::SweepSkippedIncremental,
+    };
     let checked = definitions(vec![
+        (tr(l, Msg::FactSweep), t(tr(l, mode))),
         (tr(l, Msg::FactChecked), count(l, deletions.checked)),
         (tr(l, Msg::FactExtant), count(l, deletions.extant)),
+        (
+            tr(l, Msg::FactExtantUnqueried),
+            ids(&deletions.extant_unqueried),
+        ),
         (tr(l, Msg::ColRemoved), ids(&deletions.removed)),
         (tr(l, Msg::FactKept), ids(&deletions.kept)),
         (tr(l, Msg::FactUnknown), ids(&deletions.unknown)),

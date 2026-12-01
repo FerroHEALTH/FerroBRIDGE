@@ -97,7 +97,7 @@ impl FerroEhrFeed {
                 upstream: Box::new(upstream),
             });
         }
-        read_page(reader, domain, upstream.body())
+        read_page(reader, domain, &upstream.body())
     }
 }
 

@@ -328,7 +328,7 @@ impl Incremental {
             }
         };
         let value: serde_json::Value =
-            serde_json::from_str(answered.upstream.body()).map_err(LoadError::Body)?;
+            serde_json::from_str(&answered.upstream.body()).map_err(LoadError::Body)?;
         let version = version(headers.etag.as_deref(), &value)?;
         let ehr_id = HierObjectId::new(ehr.as_str()).map_err(|_refused| LoadError::Identifier {
             what: "EHR id",

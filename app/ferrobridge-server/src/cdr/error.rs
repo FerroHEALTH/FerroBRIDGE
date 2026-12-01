@@ -9,6 +9,10 @@
 //! and every refusal keeps the upstream status and body instead of an empty
 //! value.
 
+use std::borrow::Cow;
+use std::sync::OnceLock;
+
+use bytes::Bytes;
 use http::HeaderMap;
 use http::StatusCode;
 use openehr_its::rest::client::ClientError;
@@ -126,8 +130,10 @@ impl ProblemDetails {
 
 /// The status, headers and body one CDR answer carried.
 ///
-/// The body can be clinical content, so the `Debug` rendering names its length
-/// and never its text.
+/// The body is kept as shared [`Bytes`], so a copy of the answer shares it,
+/// and it is decoded as an error body or problem details only when a reader
+/// asks. The body can be clinical content, so the `Debug` rendering names
+/// its length and never its text.
 #[derive(Clone)]
 pub struct Upstream {
     /// The HTTP status the service answered with.
@@ -135,31 +141,25 @@ pub struct Upstream {
     /// The response headers.
     headers: HeaderMap,
     /// The response body, as received.
-    body: String,
-    /// The decoded error body, when the body was one.
-    error: Option<ErrorBody>,
-    /// The decoded problem details, when the body was a problem, boxed so
-    /// the answer stays small inside the errors that carry it.
-    problem: Option<Box<ProblemDetails>>,
+    body: Bytes,
+    /// The decoded error body, when the body was one, read on first use.
+    error: OnceLock<Option<ErrorBody>>,
+    /// The decoded problem details, when the body was a problem, read on
+    /// first use and boxed so the answer stays small inside the errors that
+    /// carry it.
+    problem: OnceLock<Option<Box<ProblemDetails>>>,
 }
 
 impl Upstream {
     /// Returns the upstream answer `status`, `headers` and `body` describe.
     #[must_use]
-    pub fn new(status: StatusCode, headers: HeaderMap, body: String) -> Self {
-        // NOTE: the OpenAPI documents make an error body optional ("The
-        // response body MAY contain error details"), so a body that is not one
-        // is legitimately absent rather than defective, and the raw body stays.
-        let error = serde_json::from_str::<ErrorBody>(&body)
-            .ok()
-            .filter(|decoded| decoded != &ErrorBody::default());
-        let problem = ProblemDetails::of(body.as_bytes()).map(Box::new);
+    pub fn new(status: StatusCode, headers: HeaderMap, body: impl Into<Bytes>) -> Self {
         Self {
             status,
             headers,
-            body,
-            error,
-            problem,
+            body: body.into(),
+            error: OnceLock::new(),
+            problem: OnceLock::new(),
         }
     }
 
@@ -180,22 +180,40 @@ impl Upstream {
             .map(str::to_owned)
     }
 
-    /// Returns the response body, as received.
+    /// Returns the response body as text, any sequence that is not UTF-8
+    /// replaced by U+FFFD; a UTF-8 body is borrowed, not copied.
     #[must_use]
-    pub fn body(&self) -> &str {
+    pub fn body(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.body)
+    }
+
+    /// Returns the response body as received.
+    #[must_use]
+    pub fn bytes(&self) -> &Bytes {
         &self.body
     }
 
     /// Returns the decoded error body, when the service sent one.
     #[must_use]
-    pub const fn error(&self) -> Option<&ErrorBody> {
-        self.error.as_ref()
+    pub fn error(&self) -> Option<&ErrorBody> {
+        self.error
+            .get_or_init(|| {
+                // NOTE: the OpenAPI documents make an error body optional ("The
+                // response body MAY contain error details"), so a body that is not
+                // one is legitimately absent rather than defective.
+                serde_json::from_str::<ErrorBody>(&self.body())
+                    .ok()
+                    .filter(|decoded| decoded != &ErrorBody::default())
+            })
+            .as_ref()
     }
 
     /// Returns the decoded problem details, when the service sent them.
     #[must_use]
     pub fn problem(&self) -> Option<&ProblemDetails> {
-        self.problem.as_deref()
+        self.problem
+            .get_or_init(|| ProblemDetails::of(self.body().as_bytes()).map(Box::new))
+            .as_deref()
     }
 }
 
@@ -210,10 +228,10 @@ impl std::fmt::Debug for Upstream {
 
 impl std::fmt::Display for Upstream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(message) = self.error.as_ref().and_then(|error| error.message.as_ref()) {
+        if let Some(message) = self.error().and_then(|error| error.message.as_ref()) {
             return write!(f, "{} ({message})", self.status);
         }
-        match self.problem.as_deref().map(ProblemDetails::words) {
+        match self.problem().map(ProblemDetails::words) {
             Some(words) if !words.is_empty() => write!(f, "{} ({words})", self.status),
             _ => write!(f, "{}", self.status),
         }
@@ -514,6 +532,28 @@ mod tests {
             }),
             upstream.error()
         );
+    }
+
+    #[test]
+    fn a_copy_of_an_answer_shares_its_body() {
+        let upstream = upstream(StatusCode::OK, r#"{"rows":[[1],[2]]}"#);
+        let copy = upstream.clone();
+        assert_eq!(
+            upstream.bytes().as_ptr(),
+            copy.bytes().as_ptr(),
+            "a copy of the answer copied its body"
+        );
+    }
+
+    #[test]
+    fn a_body_is_decoded_only_when_asked() {
+        let upstream = upstream(StatusCode::BAD_REQUEST, r#"{"message":"bad path"}"#);
+        assert!(
+            upstream.error.get().is_none() && upstream.problem.get().is_none(),
+            "the body was decoded before a reader asked"
+        );
+        assert_eq!("400 Bad Request (bad path)", upstream.to_string());
+        assert!(upstream.error.get().is_some(), "the decode was not kept");
     }
 
     #[test]

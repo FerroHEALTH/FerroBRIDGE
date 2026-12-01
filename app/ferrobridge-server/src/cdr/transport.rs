@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
+use bytes::Bytes;
 use ferrohealth_smart::client::RenewalError;
 use ferrohealth_smart::client::TokenError;
 use ferrohealth_smart::client::cache::TokenSource;
@@ -165,7 +166,7 @@ impl Transport for Scoped<'_> {
         let upstream = Upstream::new(
             response.status(),
             response.headers().clone(),
-            String::from_utf8_lossy(response.body()).into_owned(),
+            Bytes::copy_from_slice(response.body()),
         );
         *self.answered.lock().unwrap_or_else(PoisonError::into_inner) = Some(upstream);
         if self.parties && response.status().is_success() {
