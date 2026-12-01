@@ -243,14 +243,18 @@ impl Walker<'_> {
     /// Adds the section at `place` described by `node`, then the sections of
     /// the tables it holds.
     fn table(&self, node: &Value, place: &Place<'_>, out: &mut Vec<Section>) -> Result<(), String> {
-        let members = node
+        // NOTE: no specification governs this: our own design; members are
+        // sorted by name, since whether serde_json keeps the schema's order
+        // depends on a feature another crate of the build may turn on.
+        let mut members: Vec<(&String, &Value)> = node
             .get("properties")
             .and_then(Value::as_object)
-            .cloned()
+            .map(|members| members.iter().collect())
             .unwrap_or_default();
+        members.sort_by(|left, right| left.0.cmp(right.0));
         let mut keys = Vec::new();
         let mut children = Vec::new();
-        for (name, member) in &members {
+        for (name, member) in members {
             match self.child(join(&place.path, name), member)? {
                 Ok(child) => children.push(child),
                 Err((target, nullable)) => {
@@ -465,10 +469,12 @@ pub(crate) fn toml_value(value: &Value) -> String {
             if members.is_empty() {
                 return "{}".to_owned();
             }
+            let mut members: Vec<(&String, &Value)> = members.iter().collect();
+            members.sort_by(|left, right| left.0.cmp(right.0));
             format!(
                 "{{ {} }}",
                 members
-                    .iter()
+                    .into_iter()
                     .filter(|(_, v)| !v.is_null())
                     .map(|(k, v)| format!("{} = {}", bare(k), toml_value(v)))
                     .collect::<Vec<_>>()
@@ -529,7 +535,7 @@ mod tests {
         });
         let sections = sections(&root).expect("the schema reads");
         let paths: Vec<&str> = sections.iter().map(|s| s.path.as_str()).collect();
-        // The schema reader keeps members sorted, as serde_json's map does.
+        // The members are read sorted by name.
         assert_eq!(vec!["cdr", "server"], paths);
         let server = &sections[1];
         assert!(!server.optional);
