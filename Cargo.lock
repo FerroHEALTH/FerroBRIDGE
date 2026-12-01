@@ -1505,7 +1505,7 @@ dependencies = [
  "ferrobridge-term",
  "ferrobridge-testkit",
  "ferrobridge-validator",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "flate2",
  "http",
@@ -1683,7 +1683,7 @@ dependencies = [
  "ferrohealth-smart",
  "ferrohealth-telemetry",
  "ferrohealth-ui",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fluent-templates",
  "http",
  "jsonwebtoken",
@@ -1709,7 +1709,7 @@ dependencies = [
  "base64 0.23.1",
  "chumsky",
  "ferrobridge-testkit",
- "fhir-types",
+ "fhir-types 0.6.0",
  "jiff 1.0.3",
  "logos",
  "quick-xml",
@@ -1731,7 +1731,7 @@ dependencies = [
  "ferrobridge-term",
  "ferrobridge-testkit",
  "ferrobridge-validator",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "hl7v2-types",
  "insta",
@@ -1789,7 +1789,7 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "futures-core",
  "futures-util",
@@ -1849,7 +1849,7 @@ dependencies = [
  "ferrobridge-testkit",
  "ferrohealth-config",
  "ferrohealth-smart",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "jiff 1.0.3",
  "rcgen",
@@ -1877,7 +1877,7 @@ dependencies = [
  "ferrobridge-operator-api",
  "ferrobridge-server",
  "ferrohealth-ui",
- "fhir-types",
+ "fhir-types 0.6.0",
  "jiff 1.0.3",
  "jsonwebtoken",
  "omop-cdm",
@@ -1911,7 +1911,7 @@ dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
  "ferrobridge-testkit",
- "fhir-types",
+ "fhir-types 0.6.0",
  "flate2",
  "http",
  "regex",
@@ -2136,7 +2136,7 @@ version = "0.0.32"
 dependencies = [
  "anyhow",
  "clap",
- "fhir-types",
+ "fhir-types 0.7.0",
  "generated-tree",
  "hl7v2-types",
  "insta",
@@ -2161,6 +2161,18 @@ dependencies = [
 [[package]]
 name = "fhir-types"
 version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98a31f7a837d45e8e763db614ef686b80e938f799737fb9761ebbf062c00ff87"
+dependencies = [
+ "quick-xml",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fhir-types"
+version = "0.7.0"
 dependencies = [
  "quick-xml",
  "regex",
@@ -2174,7 +2186,7 @@ version = "0.19.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",
- "fhir-types",
+ "fhir-types 0.6.0",
  "insta",
  "jsonschema",
  "openehr-adl",
@@ -3051,7 +3063,7 @@ dependencies = [
  "base64 0.23.1",
  "crc32fast",
  "ferrohealth-secret",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "jiff 1.0.3",
  "secrecy",
@@ -3070,7 +3082,7 @@ checksum = "398e20b1ed00613c2c20e2d347ef110474f27bad75bd75e2983e53946c2e170e"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "ihe-atna",
  "jiff 1.0.3",

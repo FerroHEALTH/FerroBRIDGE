@@ -371,3 +371,20 @@ fn a_lookup_subproperty_nests_a_subproperty_with_its_own_parts_on_every_version(
         );
     }
 }
+
+// NOTE: tx-ecosystem IG requirements.md at 9c2bbce, "CodeSystem supplements": a supplement other
+// than a global language pack is used only when `useSupplement` references it (#2536).
+#[test]
+fn code_system_validate_code_takes_use_supplement_from_the_ecosystem_on_every_version() {
+    use fhir_codegen::ecosystem::ParameterSource;
+    for (package, module) in [(&*R4, "r4"), (&*R4B, "r4b"), (&*R5, "r5"), (&*R6, "r6")] {
+        let contracts = overlaid(package, module);
+        let validate = find(&contracts, "CodeSystem", "validate-code");
+        let input = validate
+            .inputs
+            .iter()
+            .find(|f| f.fhir_name == "useSupplement")
+            .unwrap_or_else(|| panic!("{module}: CodeSystem/$validate-code takes useSupplement"));
+        assert_eq!(input.source, ParameterSource::Ecosystem, "{module}");
+    }
+}

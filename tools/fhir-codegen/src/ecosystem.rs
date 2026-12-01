@@ -334,6 +334,15 @@ fn ecosystem_parameters(url: &str, own: &OperationDefinition) -> Vec<OperationPa
                 "boolean",
                 "Whether a wrong display is a warning and the result stays true; R6 declares this on ValueSet/$validate-code only.",
             ),
+            // NOTE: tx-ecosystem IG requirements.md at 9c2bbce, "CodeSystem supplements": a supplement
+            // other than a global language pack SHALL only be used when it is referenced by `useSupplement`.
+            ecosystem_parameter(
+                "useSupplement",
+                ParameterUse::In,
+                "*",
+                "canonical",
+                "A code system supplement to take into account when validating, one parameter per supplement; a supplement other than a global language pack is used only when referenced (requirements, CodeSystem supplements). FHIR declares `useSupplement` on `$lookup`, `ValueSet/$expand` and `ValueSet/$validate-code`, not here.",
+            ),
         ]
         .into_iter()
         .chain(validation_outputs())
