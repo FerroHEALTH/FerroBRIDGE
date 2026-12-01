@@ -16,7 +16,7 @@
 //! A refusal is a [`Refused`]: the status and the `OperationOutcome` issues a
 //! handler renders, left unrendered so the service carries no transport.
 
-mod binding;
+pub(crate) mod binding;
 mod claim;
 mod ehr_status;
 mod entries;

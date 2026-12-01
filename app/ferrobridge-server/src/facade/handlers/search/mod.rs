@@ -14,6 +14,7 @@
 //! search never answers an empty Bundle for a failed call
 //! (no specification governs this: our own design).
 
+mod entry;
 pub(crate) mod form;
 pub(crate) mod identifier;
 mod include;
@@ -42,7 +43,7 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::read;
-use crate::facade::handlers::render;
+use crate::facade::handlers::search::entry::render_entry;
 use crate::facade::handlers::search::total::Accuracy;
 use crate::facade::handlers::search::total::count_all;
 use crate::facade::handlers::search::total::total_of;
@@ -242,7 +243,11 @@ async fn answer(
     // treated the same as _summary=count", a Bundle.total and no entries or links.
     if criteria.summary_count || page_size == 0 {
         let counted = count_all(facade, client, plans, Accuracy::of(criteria)).await?;
-        return Ok((Vec::new(), None, Some(counted.saturating_add(lead_count))));
+        return Ok((
+            Vec::new(),
+            None,
+            counted.map(|counted| counted.saturating_add(lead_count)),
+        ));
     }
     let (matches, next) = match lead {
         None => page(facade, client, plans, start, page_size).await?,
@@ -804,59 +809,6 @@ pub(crate) async fn every_row(
             }
             QueryPageError::Call(error) => write::refuse(&status::of_client_error(&error)),
         })
-}
-
-/// Maps one entry of a row back to the resources it answers, with the ids
-/// the identity map holds: the entry's own resource and every resource of
-/// the searched type its mapping creates ([`render::render_units`]), each
-/// kept when it carries an id every `_id` occurrence names.
-async fn render_entry(
-    facade: &Facade,
-    client: &CdrClient,
-    plan: &Plan<'_>,
-    read: &Row,
-    entry: &Entry,
-) -> Result<Vec<Match>, Refusal> {
-    let Row {
-        ehr_id,
-        version,
-        composition,
-    } = read;
-    let program = &plan.program;
-    let (id, _binding) = facade
-        .ingest(client.clone())
-        .bind_entry(
-            program,
-            plan.declared.resource_type(),
-            ehr_id,
-            version,
-            composition,
-            entry,
-        )
-        .await?;
-    let source = render::composition_url(client.base_url(), ehr_id, version)?;
-    let subject = render::subject_of(facade, ehr_id).await?;
-    let units = render::render_units(
-        program.program(),
-        program.index(),
-        &entry.isolate(composition),
-        render::Origin::new(facade, &id, version, &source, subject.as_ref()),
-        plan.session,
-    )
-    .await?;
-    let mut matches = Vec::with_capacity(units.own.len());
-    for (unit, rendered) in units.own {
-        render::log_outcome(&rendered);
-        if plan.named.iter().all(|named| named.contains(unit.as_str())) {
-            let included = include::follow(plan.includes, &rendered.body, &units.others)?;
-            matches.push(Match {
-                id: unit,
-                resource: rendered.body,
-                included,
-            });
-        }
-    }
-    Ok(matches)
 }
 
 /// Returns, for each `_id` occurrence of `criteria`, the logical ids it

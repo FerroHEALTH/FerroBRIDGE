@@ -7,6 +7,7 @@
 
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::facade::search::Limits;
+use ferrobridge_server::identity::FhirResourceId;
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::store::Store;
 use http::StatusCode;
@@ -149,6 +150,37 @@ async fn a_page_ends_inside_a_split_entry_and_the_next_page_resumes_there()
     assert_eq!(StatusCode::OK, status, "{second}");
     assert_eq!(vec!["Right knee"], sites(&second));
     assert!(link(&second, "next").is_none(), "{second}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_count_over_split_entries_records_no_identity() -> Result<(), Box<dyn Error>> {
+    // R4 search.html §3.1.1.5.8: _summary=count returns "just a count of the
+    // matching resources", so counting the resources a split answers maps the
+    // entry and records none of their ids.
+    let listing = splitting(Limits::default()).await;
+    let composition = two_sites(&listing);
+    mount_rows(&listing.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let (_, listed) = get(&listing, &format!("Condition?patient={SUBJECT}")).await?;
+    let found = ids(&listed);
+    assert_eq!(2, found.len(), "{listed}");
+    let counting = splitting(Limits::default()).await;
+    let composition = two_sites(&counting);
+    mount_rows(&counting.cdr, &[row(VERSION_ONE, &composition)]).await;
+    let (status, body) = get(
+        &counting,
+        &format!("Condition?patient={SUBJECT}&_summary=count"),
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some(2), body["total"].as_u64(), "{body}");
+    for id in &found {
+        let id = FhirResourceId::new(id)?;
+        assert!(
+            counting.store.binding_of("Condition", &id).await?.is_none(),
+            "the count recorded {id}"
+        );
+    }
     Ok(())
 }
 

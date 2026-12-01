@@ -39,6 +39,7 @@ use crate::facade::outcome::IssueType;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::created::CreatedIdentities;
+use crate::identity::record::CompositionBinding;
 use crate::identity::store::Store;
 use crate::terminology::{Direction, Session};
 use ferrohealth_usage_report::window::Window;
@@ -97,6 +98,9 @@ pub(crate) struct Origin<'a> {
     pub(crate) usage: &'a Window,
     /// The demographics endpoint every party reference resolves through.
     pub(crate) demographics: &'a dyn Demographics,
+    /// The binding of the entry when the run only counts its resources, so
+    /// it records no identity; `None` records every created resource.
+    pub(crate) standing: Option<&'a CompositionBinding>,
 }
 
 impl<'a> Origin<'a> {
@@ -119,7 +123,16 @@ impl<'a> Origin<'a> {
             store: facade.store(),
             usage: facade.usage(),
             demographics: facade.demographics(),
+            standing: None,
         }
+    }
+
+    /// Returns this origin for a run that only counts its resources: the
+    /// entry stands bound by `binding`, and nothing is recorded.
+    #[must_use]
+    pub(crate) const fn counting(mut self, binding: &'a CompositionBinding) -> Self {
+        self.standing = Some(binding);
+        self
     }
 }
 
@@ -331,7 +344,7 @@ pub(crate) async fn render_document(
 ///
 /// The `conceptmap` codes are resolved by probe runs that bind nothing
 /// ([`DerivedIdentity`]), so only the one final run writes to the identity
-/// map.
+/// map. A counting run ([`Origin::counting`]) writes to it not at all.
 async fn produce(
     program: &Program,
     index: &WebTemplateIndex,
@@ -351,9 +364,15 @@ async fn produce(
             )
         })
         .await;
-    let identities = CreatedIdentities::new(origin.store, program.resource().as_str(), origin.id)
-        .await
-        .map_err(|error| created_refusal(&error))?;
+    let resource_type = program.resource().as_str();
+    let identities = match origin.standing {
+        Some(binding) => {
+            CreatedIdentities::standing(origin.store, resource_type, origin.id, binding.clone())
+        }
+        None => CreatedIdentities::new(origin.store, resource_type, origin.id)
+            .await
+            .map_err(|error| created_refusal(&error))?,
+    };
     let produced = engine::outbound(
         program,
         index,
@@ -366,10 +385,12 @@ async fn produce(
         crate::usage_report::record_mapping_failure(origin.usage);
         Refused::of_answer(&status::of_outbound_refusal(&error))
     })?;
-    identities
-        .persist()
-        .await
-        .map_err(|error| created_refusal(&error))?;
+    if origin.standing.is_none() {
+        identities
+            .persist()
+            .await
+            .map_err(|error| created_refusal(&error))?;
+    }
     let warnings = produced.warnings().to_vec();
     let (value, created) = produced.into_parts();
     Ok((value, created, warnings))

@@ -397,33 +397,53 @@ impl Ingest<'_> {
         composition: &CanonicalComposition,
     ) -> Result<(FhirResourceId, CompositionBinding), Refused> {
         let entry = only_entry(program, composition)?;
-        self.bind_entry(program, resource_type, ehr_id, version, composition, &entry)
-            .await
+        self.bind_entry(EntrySite {
+            program,
+            resource_type,
+            ehr_id,
+            version,
+            composition,
+            entry: &entry,
+        })
+        .await
     }
 
-    /// Records the identity binding of one entry of a committed composition,
-    /// and returns the resource id and the binding that stand.
+    /// Returns the resource id and the binding of the entry at `site` as the
+    /// map holds them, or as [`Ingest::bind_entry`] would record them,
+    /// writing nothing.
+    pub(crate) async fn entry_identity(
+        &self,
+        site: EntrySite<'_>,
+    ) -> Result<(FhirResourceId, CompositionBinding), Refused> {
+        let bound = Bound::of(site);
+        // NOTE: no specification governs this: our own design; an entry the map does
+        // not hold yet is not defective, it is recorded under exactly these values.
+        let id = self
+            .store
+            .internal_of(site.resource_type, &bound.key)
+            .await
+            .map_err(|error| store_refusal(&error))?
+            .unwrap_or(bound.derived);
+        let binding = self
+            .store
+            .binding_of(site.resource_type, &id)
+            .await
+            .map_err(|error| store_refusal(&error))?
+            .unwrap_or(bound.binding);
+        Ok((id, binding))
+    }
+
+    /// Records the identity binding of the entry at `site`, and returns the
+    /// resource id and the binding that stand.
     ///
     /// Each entry of the program's archetype is a resource of its own, keyed
     /// by the composition and [`engine::entry::Entry::identity_path`].
     pub(crate) async fn bind_entry(
         &self,
-        program: &Loaded,
-        resource_type: &str,
-        ehr_id: &EhrId,
-        version: &ObjectVersionId,
-        composition: &CanonicalComposition,
-        entry: &engine::entry::Entry,
+        site: EntrySite<'_>,
     ) -> Result<(FhirResourceId, CompositionBinding), Refused> {
-        let bound = Bound::of(
-            program,
-            resource_type,
-            (ehr_id, version),
-            composition,
-            entry,
-        );
         self.store
-            .record_entry(&bound.write(resource_type, &[], None))
+            .record_entry(&Bound::of(site).write(site.resource_type, &[], None))
             .await
             .map_err(|error| store_refusal(&error))
     }
@@ -474,7 +494,15 @@ impl Ingest<'_> {
         source: Option<&SourceVersion>,
     ) -> Result<(FhirResourceId, CompositionBinding), Refused> {
         let resource_type = inbound.resource_type();
-        let bound = Bound::of(program, resource_type, located, composition, entry);
+        let (ehr_id, version) = located;
+        let bound = Bound::of(EntrySite {
+            program,
+            resource_type,
+            ehr_id,
+            version,
+            composition,
+            entry,
+        });
         let identifiers = identifiers_of(inbound);
         self.store
             .record_entry(&bound.write(resource_type, &identifiers, source))
@@ -498,6 +526,24 @@ fn only_entry(
     })
 }
 
+/// One entry of a committed composition, served as `resource_type` under
+/// `program`: what the identity map keys a resource by.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EntrySite<'a> {
+    /// The program the entry is mapped by.
+    pub(crate) program: &'a Loaded,
+    /// The resource type the entry is served as.
+    pub(crate) resource_type: &'a str,
+    /// The EHR the composition lives in.
+    pub(crate) ehr_id: &'a EhrId,
+    /// The committed version of the composition.
+    pub(crate) version: &'a ObjectVersionId,
+    /// The composition.
+    pub(crate) composition: &'a CanonicalComposition,
+    /// The entry.
+    pub(crate) entry: &'a engine::entry::Entry,
+}
+
 /// The key, the derived id and the binding one committed entry is recorded
 /// under.
 struct Bound {
@@ -510,15 +556,16 @@ struct Bound {
 }
 
 impl Bound {
-    /// Returns the record of `entry` in the composition committed at
-    /// `located`, served as `resource_type`.
-    fn of(
-        program: &Loaded,
-        resource_type: &str,
-        (ehr_id, version): (&EhrId, &ObjectVersionId),
-        composition: &CanonicalComposition,
-        entry: &engine::entry::Entry,
-    ) -> Self {
+    /// Returns the record of the entry at `site`.
+    fn of(site: EntrySite<'_>) -> Self {
+        let EntrySite {
+            program,
+            resource_type,
+            ehr_id,
+            version,
+            composition,
+            entry,
+        } = site;
         // NOTE: no specification governs this: our own design, every further resource
         // of a split is bound as a created resource of its own when the entry is
         // rendered, so the entry's identity is its first occurrence.

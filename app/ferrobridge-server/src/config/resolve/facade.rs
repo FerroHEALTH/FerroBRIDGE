@@ -320,6 +320,7 @@ fn search_limits(facade: &Facade) -> Result<crate::facade::search::Limits, Error
     Ok(crate::facade::search::Limits {
         default_count: facade.search_count,
         max_count: facade.search_count_max,
+        max_total_rows: facade.search_total_rows_max,
     })
 }
 
