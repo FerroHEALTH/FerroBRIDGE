@@ -342,45 +342,38 @@ pub async fn run<M: Mapper>(
         settings.page_size,
     );
     let mut stream = std::pin::pin!(stream);
-    while let Some(row) = stream.next().await {
-        let row = row.map_err(|error| RunError::Compositions(Box::new(error)))?;
-        report.compositions.read = report.compositions.read.saturating_add(1);
-        let source = match source(query, &row) {
-            Ok(source) => source,
-            Err(refusal) => {
-                report.composition_refused(None, &refusal);
-                continue;
-            }
-        };
-        seen.insert(source.versioned_object_uid().value().to_owned());
-        if options.resume
-            && let Some(watermark) = writer
-                .watermark(source.versioned_object_uid())
-                .await
-                .map_err(RunError::Database)?
-            && watermark.version_uid() == source.version_uid()
-        {
-            report.compositions.skipped = report.compositions.skipped.saturating_add(1);
-            continue;
-        }
-        let value = match cell(query, &row, "composition") {
-            Ok(value) => value.clone(),
-            Err(refusal) => {
-                report.composition_refused(Some(&source), &refusal);
-                continue;
-            }
-        };
-        let read = Read {
-            source: &source,
-            context,
-            windows,
-        };
-        let step = Step {
+    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
+    let batch = Batch {
+        query,
+        resume: options.resume,
+        context,
+        windows,
+        step: Step {
             cdr,
             mapper,
             run_id,
-        };
-        commit_one(&step, &mut templates, &read, value, writer, &mut report).await?;
+        },
+    };
+    let mut page = Vec::new();
+    loop {
+        let (ended, failed) = fill(&mut stream, &mut page, size, &mut report).await;
+        // NOTE: no specification governs this: our own design; a page's commits
+        // run in a future of their own, so the run's future stays small.
+        Box::pin(compositions(
+            &batch,
+            &page,
+            &mut templates,
+            &mut seen,
+            writer,
+            &mut report,
+        ))
+        .await?;
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        if ended {
+            break;
+        }
     }
 
     // NOTE: no specification governs this: our own design; an incremental run reads only
@@ -400,6 +393,109 @@ pub async fn run<M: Mapper>(
         .and_then(|visited| visited.answered.as_deref());
     derive(settings, writer, &mut report, answered).await?;
     Ok(report)
+}
+
+/// What every page of a run's compositions is read with.
+struct Batch<'a, M> {
+    /// The composition query.
+    query: &'a CheckedQuery,
+    /// Whether a composition whose watermark names its version is skipped.
+    resume: bool,
+    /// The configured context.
+    context: MappingContext,
+    /// The derived visits, when the run derives them.
+    windows: Option<&'a Windows>,
+    /// The CDR, the mapper and the run.
+    step: Step<'a, M>,
+}
+
+/// Reads up to `size` rows of `stream` into `page`, counting each as read,
+/// and returns whether the stream ended and the refusal that ended it.
+///
+/// The rows read before a refused page are kept, so they are committed as
+/// they were when each row was read alone.
+async fn fill(
+    stream: &mut (impl futures_util::Stream<Item = Result<Vec<serde_json::Value>, KeysetError>> + Unpin),
+    page: &mut Vec<Vec<serde_json::Value>>,
+    size: usize,
+    report: &mut RunReport,
+) -> (bool, Option<RunError>) {
+    page.clear();
+    while page.len() < size {
+        match stream.next().await {
+            Some(Ok(row)) => {
+                report.compositions.read = report.compositions.read.saturating_add(1);
+                page.push(row);
+            }
+            Some(Err(error)) => return (true, Some(RunError::Compositions(Box::new(error)))),
+            None => return (true, None),
+        }
+    }
+    (false, None)
+}
+
+/// Commits the compositions of one page of rows, reading the watermarks of
+/// the whole page in one query when the run resumes.
+async fn compositions<M: Mapper>(
+    batch: &Batch<'_, M>,
+    page: &[Vec<serde_json::Value>],
+    templates: &mut Templates,
+    seen: &mut BTreeSet<String>,
+    writer: &mut CdmWriter,
+    report: &mut RunReport,
+) -> Result<(), RunError> {
+    let sources: Vec<Result<Source, Refusal>> =
+        page.iter().map(|row| source(batch.query, row)).collect();
+    // NOTE: no specification governs this: our own design; a composition this
+    // page commits is remembered, so a later row of it is skipped as before.
+    let mut committed: BTreeMap<String, ObjectVersionId> = if batch.resume {
+        let ids: Vec<&HierObjectId> = sources
+            .iter()
+            .filter_map(|source| source.as_ref().ok())
+            .map(Source::versioned_object_uid)
+            .collect();
+        writer
+            .watermarks(&ids)
+            .await
+            .map_err(RunError::Database)?
+            .into_iter()
+            .map(|(id, watermark)| (id, watermark.version_uid().clone()))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    for (row, source) in page.iter().zip(sources) {
+        let source = match source {
+            Ok(source) => source,
+            Err(refusal) => {
+                report.composition_refused(None, &refusal);
+                continue;
+            }
+        };
+        let id = source.versioned_object_uid().value();
+        seen.insert(id.to_owned());
+        if batch.resume && committed.get(id) == Some(source.version_uid()) {
+            report.compositions.skipped = report.compositions.skipped.saturating_add(1);
+            continue;
+        }
+        let value = match cell(batch.query, row, "composition") {
+            Ok(value) => value.clone(),
+            Err(refusal) => {
+                report.composition_refused(Some(&source), &refusal);
+                continue;
+            }
+        };
+        let read = Read {
+            source: &source,
+            context: batch.context,
+            windows: batch.windows,
+        };
+        let refused = commit_one(&batch.step, templates, &read, value, writer, report).await?;
+        if batch.resume && refused.is_none() {
+            committed.insert(id.to_owned(), source.version_uid().clone());
+        }
+    }
+    Ok(())
 }
 
 /// The visits a run derived.
