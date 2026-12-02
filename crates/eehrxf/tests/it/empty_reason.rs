@@ -24,6 +24,7 @@ use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::coding::Coding;
 use fhir_types::r4::device::{Device, DeviceDeviceName};
+use fhir_types::r4::human_name::HumanName;
 use fhir_types::r4::organization::Organization;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::resource::Resource;
@@ -75,10 +76,14 @@ fn authored(document: &mut Document) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The synthetic patient.
+/// The synthetic patient, with the name `patient-eu-eps` requires.
 fn patient() -> Patient {
     Patient {
         id: Some(String::from("synthetic-subject")),
+        name: vec![HumanName {
+            text: Some("Synthetic Subject".into()),
+            ..HumanName::default()
+        }],
         birth_date: Some("1970-01-01".into()),
         ..Patient::default()
     }
