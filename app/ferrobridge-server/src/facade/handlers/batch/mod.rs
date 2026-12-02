@@ -434,7 +434,7 @@ async fn run(
 /// "The URL for this entry, relative to the root (the address to which the
 /// request is posted)" (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.request.url>);
 /// an absolute URL under this server's base reads as the same relative one.
-fn relative<'a>(url: &'a str, base_url: &str) -> Result<&'a str, Refusal> {
+pub(super) fn relative<'a>(url: &'a str, base_url: &str) -> Result<&'a str, Refusal> {
     let base = base_url.trim_end_matches('/');
     if let Some(rest) = url.strip_prefix(base)
         && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))

@@ -205,7 +205,7 @@ fn requests_of<'a>(listed: &'a [Value], base_url: &str) -> Result<Vec<Request<'a
             );
             continue;
         }
-        let relative = relative(url, base_url)?;
+        let relative = batch::relative(url, base_url)?;
         let (path, query) = relative
             .split_once('?')
             .map_or((relative, None), |(path, query)| (path, Some(query)));
@@ -227,29 +227,6 @@ fn requests_of<'a>(listed: &'a [Value], base_url: &str) -> Result<Vec<Request<'a
             &[],
         )))
     }
-}
-
-/// Returns `url` relative to the service base.
-///
-/// "The URL for this entry, relative to the root (the address to which the
-/// request is posted)" (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.request.url>);
-/// an absolute URL under this server's base reads as the same relative one.
-fn relative<'a>(url: &'a str, base_url: &str) -> Result<&'a str, Refusal> {
-    let base = base_url.trim_end_matches('/');
-    if let Some(rest) = url.strip_prefix(base)
-        && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
-    {
-        return Ok(rest.trim_start_matches('/'));
-    }
-    if url.contains("://") {
-        return Err(reply::refusal(
-            StatusCode::BAD_REQUEST,
-            Issue::error(IssueType::NotSupported).diagnosing(format!(
-                "the entry's request.url names a server other than {base}"
-            )),
-        ));
-    }
-    Ok(url.trim_start_matches('/'))
 }
 
 /// Checks a `POST` entry and runs its `ifNoneExist`, returning the resource
