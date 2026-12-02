@@ -21,7 +21,7 @@ use fhir_types::r4::coding::Coding;
 
 use crate::category::Category;
 #[cfg(feature = "imaging")]
-use crate::category::PRIORITY_SYSTEM;
+use crate::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 #[cfg(feature = "discharge")]
 use crate::crosswalk::discharge::HDR_COMPOSITION;
 #[cfg(feature = "discharge")]
@@ -71,7 +71,7 @@ impl Category {
     /// A prescription and a dispensation give `None` in every build: HL7
     /// Europe MPD 1.0.0 has no `Bundle` or `Composition` profile. An imaging
     /// report gives `None` too, because its profile leaves the type open;
-    /// [`Category::document_category`] names it.
+    /// [`Category::document_categories`] names it.
     #[must_use]
     pub const fn document_type(self) -> Option<DocumentType> {
         match self {
@@ -112,19 +112,26 @@ impl Category {
         }
     }
 
-    /// Returns the `Composition.category` coding the category's document
-    /// profile requires by a slice, when this build receives documents of
-    /// the category and its profile leaves `Composition.type` open.
+    /// Returns the `Composition.category` codings, any one of which names
+    /// the category, that the category's document profiles require by a
+    /// slice, when this build receives documents of the category and its
+    /// profile leaves `Composition.type` open; empty otherwise.
     #[must_use]
-    pub const fn document_category(self) -> Option<DocumentType> {
+    pub const fn document_categories(self) -> &'static [DocumentType] {
         match self {
-            // NOTE: HL7 Europe Imaging Report 1.0.0-ballot, CompositionEuImaging binds Composition.type
-            // at strength preferred, and its required slice category:imaging fixes Medical-Imaging.
+            // NOTE: HL7 Europe Imaging Report CompositionEuImaging (1.0.0-ballot and 1.0.0-alpha) fixes
+            // Medical-Imaging by its required slice category:imaging, each version under its own URL.
             #[cfg(feature = "imaging")]
-            Self::Imaging => Some(DocumentType {
-                system: PRIORITY_SYSTEM,
-                code: "Medical-Imaging",
-            }),
+            Self::Imaging => &[
+                DocumentType {
+                    system: PRIORITY_SYSTEM,
+                    code: "Medical-Imaging",
+                },
+                DocumentType {
+                    system: XTEHR_PRIORITY_SYSTEM,
+                    code: "Medical-Imaging",
+                },
+            ],
             #[cfg_attr(
                 not(any(
                     feature = "patient-summary",
@@ -139,7 +146,7 @@ impl Category {
                               which its own arm receives"
                 )
             )]
-            _ => None,
+            _ => &[],
         }
     }
 
@@ -208,8 +215,9 @@ impl ReceivedDocument {
                 .document_type()
                 .is_some_and(|wanted| types.iter().any(|coding| wanted.names(coding)))
                 || category
-                    .document_category()
-                    .is_some_and(|wanted| categories.iter().any(|coding| wanted.names(coding)))
+                    .document_categories()
+                    .iter()
+                    .any(|wanted| categories.iter().any(|coding| wanted.names(coding)))
         });
         match (named.next(), named.next()) {
             (Some(category), None) => Ok(category),

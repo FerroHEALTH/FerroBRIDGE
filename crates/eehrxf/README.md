@@ -102,7 +102,8 @@ published proxies carry it until the Art 15(1) implementing act is adopted.
   constraint it cannot evaluate listed. `ReceivedDocument::category` names
   the priority category whose document profile fixes a `Composition.type`
   coding of the document, or, for an imaging report, whose profile requires
-  a `Composition.category` coding (`Category::document_category`), and
+  a `Composition.category` coding under either URL HL7 Europe Imaging
+  gives it (`Category::document_categories`), and
   `Category::profiles` the profiles a document of it is held to: the patient
   summary, the imaging report, the laboratory report and the discharge
   report are received. With `openehr`,
@@ -153,10 +154,10 @@ uses it:
 
 ```toml
 [dependencies]
-eehrxf = "0.56"
+eehrxf = "0.57"
 ```
 
-Name a patch (`"0.56.N"`) when you need the first release that carries what
+Name a patch (`"0.57.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## Licence

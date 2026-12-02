@@ -15,7 +15,7 @@
 use std::error::Error;
 use std::io::Read;
 
-use eehrxf::category::{Category, PRIORITY_SYSTEM};
+use eehrxf::category::{Category, PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 use eehrxf::receive::category::{DocumentType, LOINC, Uncategorised};
 use eehrxf::receive::{ReceiveError, ReceivedDocument};
 use flate2::read::GzDecoder;
@@ -80,11 +80,17 @@ fn semi_structured_with(categories: &str) -> Result<String, Box<dyn Error>> {
 fn the_imaging_category_is_named_by_the_composition_category_its_profile_requires() {
     assert_eq!(Category::Imaging.document_type(), None);
     assert_eq!(
-        Category::Imaging.document_category(),
-        Some(DocumentType {
-            system: PRIORITY_SYSTEM,
-            code: "Medical-Imaging",
-        })
+        Category::Imaging.document_categories(),
+        [
+            DocumentType {
+                system: PRIORITY_SYSTEM,
+                code: "Medical-Imaging",
+            },
+            DocumentType {
+                system: XTEHR_PRIORITY_SYSTEM,
+                code: "Medical-Imaging",
+            },
+        ]
     );
     let profiles = Category::Imaging.profiles();
     assert_eq!(
@@ -178,6 +184,22 @@ fn a_document_without_the_imaging_category_breaks_the_profile() -> Result<(), Bo
 #[test]
 fn the_category_alone_names_an_imaging_report() -> Result<(), Box<dyn Error>> {
     let text = semi_structured_with(&format!("[{MEDICAL_IMAGING}]"))?;
+    assert_eq!(
+        ReceivedDocument::read(&text)?.category(),
+        Ok(Category::Imaging)
+    );
+    Ok(())
+}
+
+/// HL7 Europe Imaging Report 1.0.0-alpha, the preview MyHealth@EU Imaging
+/// 9.1.1 builds on, names the priority category under its own URL, so a
+/// MyHealth@EU imaging report carrying only that coding is an imaging report.
+#[test]
+fn the_category_under_the_preview_url_alone_names_an_imaging_report() -> Result<(), Box<dyn Error>>
+{
+    let text = semi_structured_with(&format!(
+        r#"[{{"coding": [{{"system": "{XTEHR_PRIORITY_SYSTEM}", "code": "Medical-Imaging"}}]}}]"#
+    ))?;
     assert_eq!(
         ReceivedDocument::read(&text)?.category(),
         Ok(Category::Imaging)

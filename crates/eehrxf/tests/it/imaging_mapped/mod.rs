@@ -474,6 +474,32 @@ fn the_study_mapped_out_names_the_composer_as_its_interpreter() -> Result<(), Bo
     Ok(())
 }
 
+/// Asserts the type of the study's DICOM UID identifier carries the coding
+/// each version of `StudyInstanceUidIdentifierEuImaging` asks for.
+fn study_uid_type_meets_both_imaging_versions(study_after: &Value) {
+    // NOTE: HL7 Europe Imaging Report 1.0.0-ballot, StudyInstanceUidIdentifierEuImaging requires
+    // Identifier.type with the DICOM coding 110180 "Study Instance UID".
+    assert_eq!(
+        study_after.pointer("/identifier/0/type/coding/0"),
+        Some(&serde_json::json!({
+            "system": "http://dicom.nema.org/resources/ontology/DCM",
+            "code": "110180",
+            "display": "Study Instance UID"
+        })),
+        "{study_after}"
+    );
+    // NOTE: HL7 Europe Imaging Report 1.0.0-alpha, the base of MyHealth@EU Imaging 9.1.1,
+    // StudyInstanceUidIdentifierEuImaging patterns Identifier.type on 0020000D of its missing-DICOM code system.
+    assert_eq!(
+        study_after.pointer("/identifier/0/type/coding/1"),
+        Some(&serde_json::json!({
+            "system": "http://hl7.eu/fhir/imaging/CodeSystem/codesystem-missing-dicom-terminology",
+            "code": "0020000D"
+        })),
+        "{study_after}"
+    );
+}
+
 #[test]
 fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(), Box<dyn Error>> {
     let (received, written) = round_trip()?;
@@ -535,17 +561,7 @@ fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(
             .is_some_and(|value| value.starts_with("urn:oid:")),
         "{study_after}"
     );
-    // NOTE: HL7 Europe Imaging Report 1.0.0-ballot, StudyInstanceUidIdentifierEuImaging requires
-    // Identifier.type with the DICOM coding 110180 "Study Instance UID".
-    assert_eq!(
-        study_after.pointer("/identifier/0/type/coding/0"),
-        Some(&serde_json::json!({
-            "system": "http://dicom.nema.org/resources/ontology/DCM",
-            "code": "110180",
-            "display": "Study Instance UID"
-        })),
-        "{study_after}"
-    );
+    study_uid_type_meets_both_imaging_versions(study_after);
     let study_url = full_url(&output, "ImagingStudy")?;
     let named = after["imagingStudy"][0]["reference"]
         .as_str()

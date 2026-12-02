@@ -239,8 +239,8 @@ pub struct Form {
     /// Where the `Composition.type` the document writes comes from.
     pub kind: Kind,
     /// The categories the composition, and the report when the form has
-    /// one, carry.
-    pub categories: &'static [Code],
+    /// one, carry: each the codings of one `CodeableConcept`.
+    pub categories: &'static [&'static [Code]],
     /// Who the composition names as its authors.
     pub authorship: Authorship,
     /// The sections a document of the form may hold, in the order the
