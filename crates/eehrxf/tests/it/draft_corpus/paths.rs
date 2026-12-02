@@ -152,6 +152,9 @@ pub(super) const PATHS: &[Path] = &[
         "problems.emptyReason",
         Some("Composition.section:sectionProblems.emptyReason"),
     ),
+    // NOTE: HL7 Europe Patient Summary 1.0.0-ballot composition-eu-eps has no past problems slice: sectionProblems
+    // holds conditions "currently being monitored" and sectionPatientHx a narrative anamnesis.
+    // TODO(#2583): carry problems.pastProblem once a published EPS version gives it a slice.
     path(Annex::Iv, PS, "problems.pastProblem", None),
     path(
         Annex::Iv,
