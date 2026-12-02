@@ -912,20 +912,27 @@ self_test() {
     echo "::error::self-test: a reviewed extensible miss passes, an unreviewed one and a required miss fail: got $verdicts" >&2
     wrong=1
   fi
-  mkdir -p "$scratch/core/core"
+  mkdir -p "$scratch/core/core" "$scratch/core/imaging"
   : > "$scratch/core/core.guides.tsv"
   jq -n --arg b "$IMAGING_BUNDLE" '{resourceType: "Bundle", meta: {profile: [$b]}, entry: [
       {resource: {resourceType: "Composition", section: [{extension: [{url: "urn:category-extension"}]}]}},
       {resource: {resourceType: "Endpoint"}}]}' > "$scratch/imaging.json"
   jq -n '{resourceType: "Bundle", meta: {profile: ["urn:no-category"]}, entry: [{resource: {resourceType: "Patient"}}]}' \
     > "$scratch/other.json"
-  measure_document "$scratch/imaging.json" imaging "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}'
-  measure_document "$scratch/other.json" other "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}'
+  measure_document "$scratch/imaging.json" imaging "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}' '{}'
+  measure_document "$scratch/other.json" other "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}' '{}'
   local guided
   guided="$(tr '\t' '=' < "$scratch/core/core.guides.tsv" | tr '\n' ' ')"
   cases=$((cases + 1))
   if [[ "$guided" != "imaging.0.Composition.json=$IMAGING_IG other.0.Patient.json= " ]]; then
     echo "::error::self-test: a Core entry is measured with its document's category guide: got $guided" >&2
+    wrong=1
+  fi
+  local retagged
+  retagged="$(jq -r '.meta.profile | join(" ")' "$scratch/core/imaging/imaging.json" 2> /dev/null || echo none)"
+  cases=$((cases + 1))
+  if [[ "$retagged" != "$MYHEALTHEU_IMAGING_BUNDLE" ]] || [[ -e "$scratch/core/imaging/other.json" ]]; then
+    echo "::error::self-test: an HL7 Europe imaging report is measured against the MyHealth@EU Imaging Bundle and no other document is: got $retagged" >&2
     wrong=1
   fi
   if [[ "$wrong" -ne 0 ]]; then
