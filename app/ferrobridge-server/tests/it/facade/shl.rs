@@ -105,7 +105,7 @@ async fn case(
         Some(log) => state.with_access_log(log),
         None => state,
     };
-    let app = ferrobridge_server::router(Arc::new(state), &super::server_settings());
+    let app = ferrobridge_server::router(Arc::new(state), &super::summary::summary_settings());
     Ok(Some(Case {
         _harness: harness,
         _term: term,
