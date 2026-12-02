@@ -305,8 +305,10 @@ async fn a_panicking_fhir_handler_answers_a_500_operation_outcome_naming_the_req
 }
 
 #[tokio::test]
-async fn a_request_past_the_timeout_yields_four_hundred_and_eight()
+async fn a_handler_past_the_timeout_yields_five_hundred_and_three()
 -> Result<(), Box<dyn std::error::Error>> {
+    // NOTE: RFC 9110 §15.5.9 keeps `408` for a request not received in full, so a
+    // handler that had its request and ran out of time answers `503` (§15.6.4).
     let mut settings = support::settings();
     settings.request_timeout = ferrohealth_config::units::Duration::from_millis(20);
     let router = with_middleware(
@@ -322,7 +324,7 @@ async fn a_request_past_the_timeout_yields_four_hundred_and_eight()
     );
 
     let (status, _) = call(router, Request::get("/slow").body(Body::empty())?).await?;
-    assert_eq!(StatusCode::REQUEST_TIMEOUT, status);
+    assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status);
     Ok(())
 }
 
@@ -404,10 +406,12 @@ async fn a_fhir_request_past_the_timeout_answers_a_504_operation_outcome()
 }
 
 #[tokio::test]
-async fn a_request_past_the_timeout_off_the_fhir_surface_answers_a_408_problem()
+async fn a_request_past_the_timeout_off_the_fhir_surface_answers_a_503_problem()
 -> Result<(), Box<dyn std::error::Error>> {
+    // NOTE: RFC 9110 §15.6.4 and RFC 9457 §3: the handler timeout off `/fhir` is an
+    // `about:blank` problem whose status member is the `503` it answers.
     let response = raw(edge_app(), Request::get("/slow").body(Body::empty())?).await?;
-    assert_eq!(StatusCode::REQUEST_TIMEOUT, response.status());
+    assert_eq!(StatusCode::SERVICE_UNAVAILABLE, response.status());
     assert!(
         response
             .headers()
@@ -416,6 +420,10 @@ async fn a_request_past_the_timeout_off_the_fhir_surface_answers_a_408_problem()
             .is_some_and(|value| value.starts_with("application/problem+json")),
         "a non-FHIR route answers an RFC 9457 problem, never a FHIR document"
     );
+    let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024).await?;
+    let problem: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(Some("about:blank"), problem["type"].as_str(), "{problem}");
+    assert_eq!(Some(503), problem["status"].as_u64(), "{problem}");
     Ok(())
 }
 
@@ -638,9 +646,9 @@ fn a_timeout_leaves_its_request_line() {
         .expect("a request");
 
     let (status, text) = logged(router, request);
-    assert_eq!(StatusCode::REQUEST_TIMEOUT, status);
+    assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status);
     assert!(text.contains("\"route\":\"/slow\""), "{text}");
-    assert!(text.contains("\"status\":408"), "{text}");
+    assert!(text.contains("\"status\":503"), "{text}");
     assert_eq!(
         1,
         text.matches("\"message\":\"request\"").count(),
