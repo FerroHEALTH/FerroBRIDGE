@@ -105,7 +105,7 @@ readonly CORPUS_TESTS=(
 # feature on, since a row resolves only through the category crosswalks.
 readonly DRAFT_CORPORA=(eehrxf-draft-patient-summary eehrxf-draft-eprescription eehrxf-draft-edispensation
   eehrxf-draft-medical-test-report eehrxf-draft-imaging eehrxf-draft-discharge)
-readonly EXTERNAL_CORPORA=(myhealth-eu-core myhealth-eu-laboratory myhealth-eu-hdr myhealth-eu-mvc myhealth-eu-euvac "${DRAFT_CORPORA[@]}" xtehr-crosswalk)
+readonly EXTERNAL_CORPORA=(myhealth-eu-core myhealth-eu-laboratory myhealth-eu-hdr myhealth-eu-imaging myhealth-eu-mvc myhealth-eu-euvac "${DRAFT_CORPORA[@]}" xtehr-crosswalk)
 
 # Whether $1 equals one of the remaining arguments.
 contains() {
@@ -257,6 +257,7 @@ label_of() {
     myhealth-eu-core) echo "Core $(ci_build_version myhealth.eu.fhir.core)" ;;
     myhealth-eu-laboratory) echo "Laboratory $(ci_build_version myhealth.eu.fhir.laboratory)" ;;
     myhealth-eu-hdr) echo "HDR $(ci_build_version myhealth.eu.fhir.hdr)" ;;
+    myhealth-eu-imaging) echo "Imaging $(ci_build_version myhealth.eu.fhir.imaging)" ;;
     myhealth-eu-mvc) echo "MVC $(ci_build_version myhealth.eu.fhir.mvc-package)" ;;
     myhealth-eu-euvac) echo "EuVAC $(pinned_version myhealth.eu.fhir.euvac)" ;;
     eehrxf-annex-x) echo "Annex X groups served" ;;
@@ -282,7 +283,7 @@ logo_of() {
 # message; empty for a corpus whose label says it.
 unit_of() {
   case "$1" in
-    myhealth-eu-core | myhealth-eu-laboratory | myhealth-eu-hdr | myhealth-eu-euvac) echo " valid" ;;
+    myhealth-eu-core | myhealth-eu-laboratory | myhealth-eu-hdr | myhealth-eu-imaging | myhealth-eu-euvac) echo " valid" ;;
     myhealth-eu-mvc) echo " codes" ;;
     xtehr-crosswalk) echo " resolved" ;;
     eehrxf-draft-*) echo " held" ;;
@@ -464,7 +465,7 @@ group_corpora() {
     fhir) printf '%s\n' fhir-stu3 fhir-r4 fhir-r4b fhir-r5 fhir-r6 fhir-r4-facade fhirpath-r4 fhirpath-r4-stu3 validator-agreement ;;
     hl7v2) printf '%s\n' hl7v2 hl7v2-smoke ;;
     ehds) printf '%s\n' "${DRAFT_CORPORA[@]}" eehrxf-annex-x xtehr-crosswalk ;;
-    myhealth-eu) printf '%s\n' myhealth-eu-core myhealth-eu-laboratory myhealth-eu-hdr myhealth-eu-mvc myhealth-eu-euvac ;;
+    myhealth-eu) printf '%s\n' myhealth-eu-core myhealth-eu-laboratory myhealth-eu-hdr myhealth-eu-imaging myhealth-eu-mvc myhealth-eu-euvac ;;
   esac
 }
 

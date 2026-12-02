@@ -155,7 +155,7 @@ under CC-BY-4.0 with the copyright its ImplementationGuide resource carries." ""
 pin commit myhealth.eu.fhir.imaging-9.1.1.tgz "9.1.1, a CI build (FHIR 4.0.1, built 2026-05-05)" \
   https://build-fhir.ehdsi.eu/imaging/package.tgz \
   286eebc30bc4be9c95b2478152e1dce95a6f23bc31f42f4587fd846ae04a982d "$cc0" \
-  "$whole A CI build that build-fhir.ehdsi.eu overwrites in place, so the sha256 is the pin. Its dependency hl7.fhir.eu.imaging 1.0.0-alpha is published nowhere (#2371), so it stays outside the profile validator's package set."
+  "$whole A CI build that build-fhir.ehdsi.eu overwrites in place, so the sha256 is the pin. Its dependency hl7.fhir.eu.imaging 1.0.0-alpha is the Xt-EHR preview the guide's canonical site serves at https://hl7.eu/fhir/imaging/xtehr/package.tgz and no package registry lists (#2371); the profile validator's package set pins it from there by sha256."
 pinned_corpus ehdsi-imaging "MyHealth@EU Imaging" \
   "the MyHealth@EU Imaging FHIR IG myhealth.eu.fhir.imaging" \
   "The MyHealth@EU imaging report and study on FHIR in its 9.1.1 CI build,

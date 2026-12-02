@@ -63,9 +63,8 @@ const LEFT_OUT: [(&str, &str); 5] = [
     ),
 ];
 
-/// The MyHealth@EU Imaging 9.1.1 CI build, relative to `docs/specs/`,
-/// committed outside the fetched package set because its dependency
-/// `hl7.fhir.eu.imaging` 1.0.0-alpha is published nowhere.
+/// The MyHealth@EU Imaging 9.1.1 CI build the component reads, relative to
+/// `docs/specs/`.
 const IMAGING: &str = "ehdsi-imaging/myhealth.eu.fhir.imaging-9.1.1.tgz";
 
 /// The imaging guide's required binding on an element the component writes
