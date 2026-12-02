@@ -163,10 +163,7 @@ async fn over_summary(
     .with_facade(facade)
     .with_auth(crate::facade::auth::authority(world.trusted.clone()).await);
     let response = crate::facade::raw(
-        ferrobridge_server::router(
-            std::sync::Arc::new(state),
-            &crate::facade::server_settings(),
-        ),
+        ferrobridge_server::router(std::sync::Arc::new(state), &summary::summary_settings()),
         crate::facade::auth::bearing(
             http::Request::get(path).body(axum::body::Body::empty())?,
             token,
