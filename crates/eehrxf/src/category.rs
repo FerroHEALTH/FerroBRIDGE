@@ -112,6 +112,37 @@ impl Category {
         }
     }
 
+    /// Returns the LOINC codes the draft `EEHRxF` implementing act
+    /// (initiative 17512, 2026-11-23) gives as examples of the category's
+    /// Annex III Table 1 `documentCategory`, or none where the category's
+    /// annex has no `documentCategory` element.
+    ///
+    /// Table 1 binds `documentCategory` to LOINC 1..1 and names examples, not
+    /// fixed values; a caller may write another LOINC code.
+    #[must_use]
+    pub const fn document_category_examples(self) -> &'static [&'static str] {
+        match self {
+            // NOTE: draft EEHRxF Annex IV header.documentCategory: "e.g. 60591-5 Patient summary document".
+            #[cfg(feature = "patient-summary")]
+            Self::PatientSummary => &["60591-5"],
+            // NOTE: draft EEHRxF Annexes V and VI carry no documentCategory element.
+            #[cfg(feature = "prescription")]
+            Self::Prescription => &[],
+            #[cfg(feature = "dispensation")]
+            Self::Dispensation => &[],
+            // NOTE: draft EEHRxF Annex VII header.documentCategory: "e.g. 18748-4 Diagnostic imaging study".
+            #[cfg(feature = "imaging")]
+            Self::Imaging => &["18748-4"],
+            // NOTE: draft EEHRxF Annex VIII header.documentCategory: "e.g. 11502-2 'Laboratory report' or
+            // 70004-7 'Diagnostic study note'".
+            #[cfg(feature = "laboratory")]
+            Self::Laboratory => &["11502-2", "70004-7"],
+            // NOTE: draft EEHRxF Annex IX header.documentCategory: "e.g. 34105-7 Hospital discharge summary".
+            #[cfg(feature = "discharge")]
+            Self::Discharge => &["34105-7"],
+        }
+    }
+
     /// Returns the category this build carries that `code` names, a code
     /// [`Category::code`] gives, compared exactly.
     #[must_use]

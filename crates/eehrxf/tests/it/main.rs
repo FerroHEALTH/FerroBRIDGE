@@ -40,6 +40,9 @@ mod displays;
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod document;
 #[cfg(test)]
+#[cfg(all(feature = "fhir-r4", feature = "patient-summary"))]
+mod document_category;
+#[cfg(test)]
 mod draft;
 #[cfg(test)]
 #[cfg(all(

@@ -347,6 +347,13 @@ pub enum DocumentError {
         /// The canonical URL of the code system the form writes.
         system: &'static str,
     },
+    /// A document of a priority category whose annex names no
+    /// `documentCategory` (draft `EEHRxF` Annexes V and VI) carries one.
+    #[error("a document of {category} carries a documentCategory its annex does not name")]
+    UnnamedCategory {
+        /// The priority category's code.
+        category: &'static str,
+    },
 }
 
 /// A document as it is assembled.
@@ -718,7 +725,9 @@ impl Document {
     /// for an entry that carries no value of an element the form's entry
     /// profile requires ([`form::EntryRule`]). With metadata set
     /// ([`Document::with_metadata`]), [`DocumentError::DataGroup`] for a data
-    /// group with no subject. For a narrative-only document ([`Document::narrative_only`]),
+    /// group with no subject, [`DocumentError::MissingMetadata`] for no
+    /// `documentCategory` the priority category's annex names and
+    /// [`DocumentError::UnnamedCategory`] for one it does not name. For a narrative-only document ([`Document::narrative_only`]),
     /// [`DocumentError::NarrativeOnly`] for a section with an entry.
     pub fn into_bundle(mut self) -> Result<Bundle, DocumentError> {
         self.hold_representation()?;
