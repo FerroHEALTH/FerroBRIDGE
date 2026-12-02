@@ -346,13 +346,14 @@ const fn action(interaction: Interaction, reached: &Reached) -> Action {
     }
 }
 
-/// Returns how an access answered with `status` ended.
-///
-/// FHIR R4 `audit-event-outcome` leaves the meaning of each failure to the
-/// recording application: a refusal the caller can correct is minor, a
-/// failure of the bridge or the CDR serious (no specification governs the
-/// split: our own design).
+/// Returns how an access answered with `status` ended, as FHIR R4
+/// `audit-event-outcome` relates its codes to HTTP statuses: `4` "often
+/// equivalent to an HTTP 400 response", a refusal the caller can correct,
+/// and `8` "often equivalent to an HTTP 500 response", a failure of the
+/// bridge or the CDR.
 fn outcome(status: StatusCode) -> Outcome {
+    // NOTE: FHIR R4 audit-event-outcome, `0` is an operation that completed; a `304` to a
+    // conditional read completed, so a redirection is a success.
     if status.is_success() || status.is_redirection() {
         Outcome::Success
     } else if status.is_client_error() {

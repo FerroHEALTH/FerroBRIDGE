@@ -19,10 +19,10 @@ uses it:
 
 ```toml
 [dependencies]
-ferrobridge-validator = "0.29"
+ferrobridge-validator = "0.30"
 ```
 
-Name a patch (`"0.29.N"`) when you need the first release that carries what
+Name a patch (`"0.30.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## What it does
