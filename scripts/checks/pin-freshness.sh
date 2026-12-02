@@ -132,10 +132,11 @@ initiative_newest() {
 }
 
 # One "package<TAB>version<TAB>tarball URL<TAB>sha256" record per profile
-# package row of the matrix on stdin that pins a MyHealth@EU CI build.
+# package row of the matrix on stdin that pins a build its publisher
+# overwrites in place: a MyHealth@EU CI build or an HL7 Europe Xt-EHR preview.
 ci_build_pins() {
   awk -F'|' '
-    NF >= 4 && $3 ~ /tarball `https:\/\/build-fhir\.ehdsi\.eu\// {
+    NF >= 4 && ($3 ~ /tarball `https:\/\/build-fhir\.ehdsi\.eu\// || $3 ~ /tarball `https:\/\/hl7\.eu\/fhir\/[a-z0-9-]+\/xtehr\//) {
       k = $2; v = $3
       gsub(/[ `]/, "", k); gsub(/`/, "", v)
       n = split(v, t, /[[:space:]]+/)
@@ -408,6 +409,10 @@ self_test() {
   got="$(ci_build_pins <<< '| `myhealth.eu.fhir.core` | 1.0.1 files `134` digest `ab` tarball `https://build-fhir.ehdsi.eu/core/package.tgz` sha256 `cd` | x |
 | `hl7.fhir.eu.base` | 2.0.1 files `75` digest `ef` | y |' | tr '\t' ' ')"
   expect "myhealth.eu.fhir.core 1.0.1 https://build-fhir.ehdsi.eu/core/package.tgz cd" "$got" "the CI build pins of the matrix"
+  # shellcheck disable=SC2016 # the backticks are the matrix's own text
+  got="$(ci_build_pins <<< '| `hl7.fhir.eu.imaging` | 1.0.0-alpha files `186` digest `ab` tarball `https://hl7.eu/fhir/imaging/xtehr/package.tgz` sha256 `cd` | x |
+| `hl7.eu.fhir.xshare-yb` | 0.3.0 files `13` digest `ab` tarball `https://hl7.eu/fhir/ig/xshare-yb/0.3.0/package.tgz` sha256 `cd` | y |' | tr '\t' ' ')"
+  expect "hl7.fhir.eu.imaging 1.0.0-alpha https://hl7.eu/fhir/imaging/xtehr/package.tgz cd" "$got" "an Xt-EHR preview pin of the matrix"
   got="$(ci_guides <<< '<a href="https://build-fhir.ehdsi.eu/hdr">x</a><a href="https://build-fhir.ehdsi.eu/core/">y</a><a href="https://example.org/z">' | paste -sd ' ' -)"
   expect "core hdr" "$got" "the guides of the CI index"
   got="$(package_list_current <<< '{"list":[{"version":"0.2.0"}]}' || echo none)"
@@ -658,9 +663,9 @@ while IFS=$'\t' read -r label initiative; do
   verdict "$label" "$pinned" "$latest" "$url"
   [[ "$pinned" = "$latest" ]] || stale=1
 done <<< "$WATCHED_INITIATIVES"
-# Each MyHealth@EU CI build, read against the build its URL serves now: the
-# version and date of its package.manifest.json, and the sha256 of its bytes,
-# since the publisher overwrites a build in place.
+# Each MyHealth@EU CI build and HL7 Europe Xt-EHR preview, read against the
+# build its URL serves now: the version and date of its package.manifest.json,
+# and the sha256 of its bytes, since the publisher overwrites a build in place.
 readonly CI_INDEX=https://build-fhir.ehdsi.eu/
 while IFS=$'\t' read -r package version url sum; do
   [[ -n "$package" ]] || continue

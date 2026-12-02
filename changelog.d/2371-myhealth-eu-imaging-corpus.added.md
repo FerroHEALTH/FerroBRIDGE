@@ -1,0 +1,1 @@
+- The exchange-format lane measures each imaging report against the MyHealth@EU Imaging guide 9.1.1 as a conformance corpus of its own, with the guide's dependencies `hl7.fhir.eu.imaging` 1.0.0-alpha and `hl7.fhir.eu.base` 2.0.0-gamma pinned by sha256 from the HL7 Europe site, and a README badge (#2371).

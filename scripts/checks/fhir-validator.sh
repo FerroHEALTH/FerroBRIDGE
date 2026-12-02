@@ -58,7 +58,8 @@
 # conformance/myhealth-eu-*/. It reads the component's own documents, those
 # the eehrxf suites write (`eehrxf-*.json`): each laboratory report against the guide's
 # laboratory Bundle profile, each discharge report against its discharge
-# Bundle profile, each vaccination history against the Vaccination guide's
+# Bundle profile, each imaging report against its imaging Bundle profile
+# (#2371), each vaccination history against the Vaccination guide's
 # Bundle profile it claims, every document entry of a type the Core guide profiles
 # against that Core profile, in a run that also loads the HL7 Europe guide of
 # the document's category so an extension that guide defines resolves (#2372),
@@ -172,6 +173,10 @@ readonly HDR_IG="hl7.fhir.eu.hdr#1.0.0"
 # The laboratory report in the MyHealth@EU form, the profile an HL7 Europe
 # laboratory report claims in the MyHealth@EU Laboratory corpus.
 readonly MYHEALTHEU_LAB_BUNDLE="http://fhir.ehdsi.eu/laboratory/StructureDefinition/Bundle-lab-myhealtheu"
+
+# The imaging report in the MyHealth@EU form, the profile an HL7 Europe
+# imaging report claims in the MyHealth@EU Imaging corpus.
+readonly MYHEALTHEU_IMAGING_BUNDLE="http://fhir.ehdsi.eu/imaging/StructureDefinition/bundle-img-myhealtheu"
 
 # The MyHealth@EU vaccination history a run validates over the MyHealth@EU
 # Vaccination guide, a preview (#2168).
@@ -548,8 +553,8 @@ myhealth_eu() {
     return 1
   }
   bash scripts/vendor/hl7-validator-agreement.sh --fetch
-  local core lab hdr mvc
-  for pkg in core laboratory hdr mvc-package; do
+  local core lab hdr img mvc
+  for pkg in core laboratory hdr imaging mvc-package; do
     ver="$(ci_build_version "myhealth.eu.fhir.$pkg")"
     [[ -n "$ver" ]] || {
       echo "::error::docs/VERSIONS.md pins no MyHealth@EU CI build of myhealth.eu.fhir.$pkg" >&2
@@ -559,18 +564,20 @@ myhealth_eu() {
       core) core="myhealth.eu.fhir.core#$ver" ;;
       laboratory) lab="myhealth.eu.fhir.laboratory#$ver" ;;
       hdr) hdr="myhealth.eu.fhir.hdr#$ver" ;;
+      imaging) img="myhealth.eu.fhir.imaging#$ver" ;;
       *) mvc="myhealth.eu.fhir.mvc-package#$ver" ;;
     esac
   done
-  mkdir -p "$out/core" "$out/laboratory" "$out/hdr" "$out/euvac"
+  mkdir -p "$out/core" "$out/laboratory" "$out/hdr" "$out/imaging" "$out/euvac"
   : > "$out/core.guides.tsv"
   local profiles
   profiles="$(jq -s -c '[.[] | select(.resourceType == "StructureDefinition" and .kind == "resource" and .derivation == "constraint")]
     | group_by(.type) | map(select(length == 1) | {key: .[0].type, value: .[0].url}) | from_entries' \
     "docs/specs/fhir-packages/$core/package/"StructureDefinition-*.json)"
-  local lab_slices hdr_slices
+  local lab_slices hdr_slices img_slices
   lab_slices="$(profile_slices "docs/specs/fhir-packages/$lab/package" "$MYHEALTHEU_LAB_BUNDLE")"
   hdr_slices="$(profile_slices "docs/specs/fhir-packages/$hdr/package" "$MYHEALTHEU_HDR_BUNDLE")"
+  img_slices="$(profile_slices "docs/specs/fhir-packages/$img/package" "$MYHEALTHEU_IMAGING_BUNDLE")"
   local dir seen=""
   while IFS= read -r dir; do
     for doc in "$dir"/eehrxf-*.json; do
@@ -581,12 +588,13 @@ myhealth_eu() {
         return 1
       fi
       seen+="$stem"$'\n'
-      measure_document "$doc" "$stem" "$out" "$profiles" "$lab_slices" "$hdr_slices"
+      measure_document "$doc" "$stem" "$out" "$profiles" "$lab_slices" "$hdr_slices" "$img_slices"
     done
   done < <(lanes "$documents")
   measure_core myhealth-eu-core "$out" "$out/core" "$core" "$REMAINING" || return 1
   measure_guide myhealth-eu-laboratory "$out" "$out/laboratory" "$lab" || return 1
   measure_guide myhealth-eu-hdr "$out" "$out/hdr" "$hdr" || return 1
+  measure_guide myhealth-eu-imaging "$out" "$out/imaging" "$img" || return 1
   measure_guide myhealth-eu-euvac "$out" "$out/euvac" "$EUVAC_IG" || return 1
   mvc_codes "$out/core" "docs/specs/fhir-packages/$core/package" "docs/specs/fhir-packages/$mvc/package" "$out"
 }
@@ -629,18 +637,20 @@ retag() {
           then .resource.meta.profile = [$slices[$t]] else . end)' "$1"
 }
 
-# measure_document DOC STEM OUT PROFILES LAB HDR: writes the cases the
+# measure_document DOC STEM OUT PROFILES LAB HDR IMG: writes the cases the
 # document DOC gives each MyHealth@EU corpus under OUT, its Core entries held
-# to the profile PROFILES names for their type, an HL7 Europe laboratory or
-# discharge report retagged by the slices LAB or HDR.
+# to the profile PROFILES names for their type, an HL7 Europe laboratory,
+# discharge or imaging report retagged by the slices LAB, HDR or IMG.
 measure_document() {
-  local doc="$1" stem="$2" out="$3" profiles="$4" lab_slices="$5" hdr_slices="$6" line
+  local doc="$1" stem="$2" out="$3" profiles="$4" lab_slices="$5" hdr_slices="$6" img_slices="$7" line
   if jq -e --arg b "$LAB_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
     retag "$doc" "$MYHEALTHEU_LAB_BUNDLE" "$lab_slices" > "$out/laboratory/$stem.json"
   elif jq -e --arg b "$HDR_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
     retag "$doc" "$MYHEALTHEU_HDR_BUNDLE" "$hdr_slices" > "$out/hdr/$stem.json"
   elif jq -e --arg b "$MYHEALTHEU_HDR_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
     cp "$doc" "$out/hdr/$stem.json"
+  elif jq -e --arg b "$IMAGING_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
+    retag "$doc" "$MYHEALTHEU_IMAGING_BUNDLE" "$img_slices" > "$out/imaging/$stem.json"
   elif jq -e --arg b "$EUVAC_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
     cp "$doc" "$out/euvac/$stem.json"
   fi
@@ -902,20 +912,27 @@ self_test() {
     echo "::error::self-test: a reviewed extensible miss passes, an unreviewed one and a required miss fail: got $verdicts" >&2
     wrong=1
   fi
-  mkdir -p "$scratch/core/core"
+  mkdir -p "$scratch/core/core" "$scratch/core/imaging"
   : > "$scratch/core/core.guides.tsv"
   jq -n --arg b "$IMAGING_BUNDLE" '{resourceType: "Bundle", meta: {profile: [$b]}, entry: [
       {resource: {resourceType: "Composition", section: [{extension: [{url: "urn:category-extension"}]}]}},
       {resource: {resourceType: "Endpoint"}}]}' > "$scratch/imaging.json"
   jq -n '{resourceType: "Bundle", meta: {profile: ["urn:no-category"]}, entry: [{resource: {resourceType: "Patient"}}]}' \
     > "$scratch/other.json"
-  measure_document "$scratch/imaging.json" imaging "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}'
-  measure_document "$scratch/other.json" other "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}'
+  measure_document "$scratch/imaging.json" imaging "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}' '{}'
+  measure_document "$scratch/other.json" other "$scratch/core" '{"Composition":"urn:core-c","Patient":"urn:core-p"}' '{}' '{}' '{}'
   local guided
   guided="$(tr '\t' '=' < "$scratch/core/core.guides.tsv" | tr '\n' ' ')"
   cases=$((cases + 1))
   if [[ "$guided" != "imaging.0.Composition.json=$IMAGING_IG other.0.Patient.json= " ]]; then
     echo "::error::self-test: a Core entry is measured with its document's category guide: got $guided" >&2
+    wrong=1
+  fi
+  local retagged
+  retagged="$(jq -r '.meta.profile | join(" ")' "$scratch/core/imaging/imaging.json" 2> /dev/null || echo none)"
+  cases=$((cases + 1))
+  if [[ "$retagged" != "$MYHEALTHEU_IMAGING_BUNDLE" ]] || [[ -e "$scratch/core/imaging/other.json" ]]; then
+    echo "::error::self-test: an HL7 Europe imaging report is measured against the MyHealth@EU Imaging Bundle and no other document is: got $retagged" >&2
     wrong=1
   fi
   if [[ "$wrong" -ne 0 ]]; then
