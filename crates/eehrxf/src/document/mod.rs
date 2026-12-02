@@ -118,6 +118,11 @@ pub const PATIENT_SUMMARY: &str = "60591-5";
 /// (<https://hl7.org/fhir/R4/valueset-list-empty-reason.html>).
 pub const EMPTY_REASON: &str = "http://terminology.hl7.org/CodeSystem/list-empty-reason";
 
+/// The code system HL7 Data Absent Reason
+/// (<https://hl7.org/fhir/R4/codesystem-data-absent-reason.html>), which
+/// draft `EEHRxF` Annex IV binds a patient summary section's empty reason to.
+pub const DATA_ABSENT_REASON: &str = "http://terminology.hl7.org/CodeSystem/data-absent-reason";
+
 /// The identifier system of a document identifier written as a URN, RFC 3986
 /// (<https://hl7.org/fhir/R4/identifier-registry.html>).
 pub const URN_SYSTEM: &str = "urn:ietf:rfc:3986";
@@ -235,13 +240,14 @@ pub enum DocumentError {
         codes: Vec<String>,
     },
     /// A section with no entry carries no empty reason, which the form's
-    /// `Composition` profile requires of it ([`form::SectionRule::Reasoned`]).
-    #[error("the section {slice} holds no entry and no empty reason, which {invariant} requires")]
+    /// `Composition` profile or an annex requires of it
+    /// ([`form::SectionRule::Reasoned`]).
+    #[error("the section {slice} holds no entry and no empty reason, which {rule} requires")]
     Unreasoned {
         /// The section slice.
         slice: &'static str,
-        /// The key of the profile invariant.
-        invariant: &'static str,
+        /// The key of the profile invariant, or the annex, that requires it.
+        rule: &'static str,
     },
     /// The document holds no section of a slice the form's `Composition`
     /// profile requires ([`form::SectionRule::Required`]).
@@ -331,6 +337,15 @@ pub enum DocumentError {
     MissingMetadata {
         /// The Annex III element.
         element: &'static str,
+    },
+    /// A section's empty reason codes nothing of the code system its form
+    /// writes ([`form::Form::reasons`]).
+    #[error("the empty reason of the section {slice} is no code of {system}")]
+    ReasonSystem {
+        /// The section slice.
+        slice: &'static str,
+        /// The canonical URL of the code system the form writes.
+        system: &'static str,
     },
 }
 
@@ -830,6 +845,13 @@ fn composition_section(section: &Section) -> CompositionSection {
                 Emptied::Coded(reason) => CodeableConcept {
                     coding: vec![coding(Code {
                         system: EMPTY_REASON,
+                        code: reason.code(),
+                    })],
+                    ..CodeableConcept::default()
+                },
+                Emptied::Absent(reason) => CodeableConcept {
+                    coding: vec![coding(Code {
+                        system: DATA_ABSENT_REASON,
                         code: reason.code(),
                     })],
                     ..CodeableConcept::default()

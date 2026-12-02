@@ -17,7 +17,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use eehrxf::document::form::{PATIENT_SUMMARY_FORM, SLOTS, SectionRule, slot};
-use eehrxf::document::section::{EmptyReason, Section};
+use eehrxf::document::section::{DataAbsentReason, Section};
 use eehrxf::document::{Document, DocumentError, LOINC, PATIENT_SUMMARY};
 use eehrxf::mapping::Mapping;
 use fhir_types::r4::bundle::Bundle;
@@ -201,7 +201,7 @@ pub(crate) fn document_mapped(mapping: &Mapping, runs: usize) -> Result<Bundle, 
             slot(slice).ok_or("a required slot")?,
             vec![String::from("Nothing recorded.")],
         )
-        .empty_because(EmptyReason::NilKnown);
+        .absent_because(DataAbsentReason::Unknown);
         document.with_section(section)?;
     }
     document.with_metadata(annex_iii("60591-5"));
@@ -448,7 +448,7 @@ fn the_form_holds_every_section_whose_profile_slice_carries_ips_comp_1()
         .iter()
         .filter_map(|rule| match rule {
             SectionRule::Reasoned {
-                invariant: "ips-comp-1",
+                rule: "ips-comp-1",
                 slices,
             } => Some(slices.iter().map(|slice| (*slice).to_owned())),
             _ => None,
@@ -478,7 +478,7 @@ fn an_empty_section_ips_comp_1_constrains_is_refused_without_a_reason() -> Resul
                 refused,
                 Err(DocumentError::Unreasoned {
                     slice: refused_slice,
-                    invariant: "ips-comp-1",
+                    rule: "ips-comp-1",
                 }) if refused_slice == slice
             ),
             "{slice}: {refused:?}"
@@ -527,7 +527,7 @@ fn a_patient_summary_lacking_a_required_section_is_refused() -> Result<(), Box<d
         let held = slot(slice).ok_or("a slot")?;
         document.with_section(
             Section::new(held, vec![String::from("Nothing recorded.")])
-                .empty_because(EmptyReason::NilKnown),
+                .absent_because(DataAbsentReason::Unknown),
         )?;
     }
     let refused = document.into_bundle();

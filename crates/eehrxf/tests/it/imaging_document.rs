@@ -440,7 +440,7 @@ fn the_form_holds_every_section_to_eu_imaging_composition_1() -> Result<(), Box<
         .iter()
         .filter_map(|rule| match rule {
             SectionRule::Reasoned {
-                invariant: "eu-imaging-composition-1",
+                rule: "eu-imaging-composition-1",
                 slices,
             } => Some(slices.iter().copied()),
             _ => None,
@@ -467,7 +467,7 @@ fn an_empty_imaging_section_without_a_reason_is_refused() -> Result<(), Box<dyn 
                 refused,
                 Err(DocumentError::Unreasoned {
                     slice: refused_slice,
-                    invariant: "eu-imaging-composition-1",
+                    rule: "eu-imaging-composition-1",
                 }) if refused_slice == slice
             ),
             "{slice}: {refused:?}"
@@ -505,7 +505,7 @@ fn an_empty_required_imaging_section_without_a_reason_is_refused() -> Result<(),
             refused,
             Err(DocumentError::Unreasoned {
                 slice: "order",
-                invariant: "eu-imaging-composition-1",
+                rule: "eu-imaging-composition-1",
             })
         ),
         "{refused:?}"

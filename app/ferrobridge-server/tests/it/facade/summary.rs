@@ -663,7 +663,8 @@ async fn the_myhealth_eu_profile_adds_the_codings_its_core_bindings_take()
 }
 
 #[tokio::test]
-async fn an_empty_record_answers_the_eps_medical_devices_nilknown() -> Result<(), Box<dyn Error>> {
+async fn an_empty_record_answers_the_eps_medical_devices_with_a_data_absent_reason()
+-> Result<(), Box<dyn Error>> {
     let term = MockServer::start().await;
     let Some(harness) = harness(&term).await? else {
         return Ok(());
@@ -679,8 +680,14 @@ async fn an_empty_record_answers_the_eps_medical_devices_nilknown() -> Result<()
     .await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let devices = section(&body, "46264-8").ok_or("the medical devices")?;
+    // NOTE: draft EEHRxF Annex IV binds medicalDevicesAndImplants.emptyReason to HL7 Data Absent Reason.
     assert_eq!(
-        devices["emptyReason"]["coding"][0]["code"], "nilknown",
+        devices["emptyReason"]["coding"][0]["system"],
+        "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+        "{devices}"
+    );
+    assert_eq!(
+        devices["emptyReason"]["coding"][0]["code"], "unknown",
         "the medical devices are fed by the project and empty in the record: {devices}"
     );
     assert_eq!(0, of_kind(&body, "DeviceUseStatement").len());

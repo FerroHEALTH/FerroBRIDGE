@@ -15,7 +15,7 @@
 //! `Bundle.entry:immunisation` slice requires at least one
 //! `vaccination-myhealtheu-euvac`.
 
-use crate::document::form::{Authorship, Code, Form, Kind, SectionRule, Slot};
+use crate::document::form::{Authorship, Code, Form, Kind, ReasonSystem, SectionRule, Slot};
 use crate::document::language::{EHDSI_LANGUAGE, Language};
 use crate::document::{LOINC, MYHEALTHEU_PATIENT};
 
@@ -58,6 +58,7 @@ pub const VACCINATION_HISTORY_FORM: Form = Form {
         required: false,
         binding: Some(EHDSI_LANGUAGE),
     },
+    reasons: ReasonSystem::ListEmptyReason,
     // NOTE: composition-euvac-myhealtheu section:immunisations 1..1, and bundle-euvac-myhealtheu
     // entry:immunisation 1..* holds the Immunization resources that section lists.
     rules: &[

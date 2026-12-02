@@ -5,6 +5,7 @@
 //! the companions and authorship each form names.
 
 use super::language::Language;
+use super::{DATA_ABSENT_REASON, EMPTY_REASON};
 #[cfg(feature = "patient-summary")]
 use super::{
     EPS_BUNDLE, EPS_PATIENT, IPS_BUNDLE, IPS_COMPOSITION, IPS_PATIENT, LOINC, PATIENT_SUMMARY,
@@ -174,16 +175,41 @@ pub enum Authorship {
     Record,
 }
 
+/// The code system a form's sections write their empty reason in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReasonSystem {
+    /// FHIR R4 `list-empty-reason`, the code system the guide's `preferred`
+    /// binding names; a mapping run's reason is kept whole, whatever it
+    /// codes.
+    ListEmptyReason,
+    /// HL7 Data Absent Reason, which a mapping run's reason must code too:
+    /// the binding draft `EEHRxF` Annex IV gives a patient summary section's
+    /// `emptyReason`.
+    DataAbsentReason,
+}
+
+impl ReasonSystem {
+    /// Returns the code system's canonical URL.
+    #[must_use]
+    pub const fn system(self) -> &'static str {
+        match self {
+            Self::ListEmptyReason => EMPTY_REASON,
+            Self::DataAbsentReason => DATA_ABSENT_REASON,
+        }
+    }
+}
+
 /// A rule of a form's `Composition` profile over the sections a document
 /// holds, which [`super::Document::into_bundle`] holds the document to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SectionRule {
-    /// The profile invariant `invariant`: a section of one of `slices` holds
-    /// an entry or an empty reason.
+    /// The rule `rule`, a profile invariant or an annex of the draft
+    /// `EEHRxF` implementing act: a section of one of `slices` holds an entry
+    /// or an empty reason.
     Reasoned {
-        /// The key of the profile invariant.
-        invariant: &'static str,
+        /// The key of the profile invariant, or the annex, that requires it.
+        rule: &'static str,
         /// The section slices the invariant constrains.
         slices: &'static [&'static str],
     },
@@ -254,6 +280,8 @@ pub struct Form {
     pub encounter: Option<&'static str>,
     /// What the form's profiles ask of the document's language.
     pub language: Language,
+    /// The code system the sections write their empty reason in.
+    pub reasons: ReasonSystem,
     /// The rules of the `Composition` and `Bundle` profiles over the
     /// sections.
     pub rules: &'static [SectionRule],
@@ -282,11 +310,26 @@ pub const PATIENT_SUMMARY_FORM: Form = Form {
     report: None,
     encounter: None,
     language: Language::OPTIONAL,
-    // NOTE: composition-eu-eps `ips-comp-1` (error) on these three slices: an entry or an emptyReason.
+    // NOTE: draft EEHRxF Annex IV binds each section's emptyReason to HL7 Data Absent Reason; the Regulation's
+    // act leads over the `preferred` list-empty-reason binding of composition-eu-eps.
+    reasons: ReasonSystem::DataAbsentReason,
+    // NOTE: composition-eu-eps `ips-comp-1` (error) on three slices, and draft EEHRxF Annex IV ("shall be present
+    // when no ... entries are present") on six: an entry or an emptyReason.
     rules: &[
         SectionRule::Reasoned {
-            invariant: "ips-comp-1",
+            rule: "ips-comp-1",
             slices: &["sectionProblems", "sectionAllergies", "sectionMedications"],
+        },
+        SectionRule::Reasoned {
+            rule: "draft EEHRxF Annex IV",
+            slices: &[
+                "sectionAllergies",
+                "sectionProblems",
+                "sectionMedications",
+                "sectionMedicalDevices",
+                "sectionProceduresHx",
+                "sectionImmunizations",
+            ],
         },
         SectionRule::Required {
             slices: &[
@@ -318,10 +361,12 @@ pub const IPS_PATIENT_SUMMARY_FORM: Form = Form {
     report: None,
     encounter: None,
     language: Language::OPTIONAL,
+    // NOTE: Composition-uv-ips 2.0.1 binds emptyReason `preferred` to list-empty-reason; Annex IV binds the EU form.
+    reasons: ReasonSystem::ListEmptyReason,
     // NOTE: Composition-uv-ips 2.0.1 `ips-comp-1` (error) and `min` 1 on these three slices.
     rules: &[
         SectionRule::Reasoned {
-            invariant: "ips-comp-1",
+            rule: "ips-comp-1",
             slices: &["sectionProblems", "sectionAllergies", "sectionMedications"],
         },
         SectionRule::Required {

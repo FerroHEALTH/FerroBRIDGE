@@ -15,7 +15,8 @@ use fhir_types::r4::meta::Meta;
 use fhir_types::r4::reference::Reference;
 use fhir_types::r4::resource::Resource;
 
-use crate::document::form::{Authorship, Companion, Kind, SectionRule};
+use crate::document::form::{Authorship, Companion, Kind, ReasonSystem, SectionRule};
+use crate::document::section::Emptied;
 use crate::document::{
     Document, DocumentError, REPORT_ID, URN_SYSTEM, codec, coding, reference, text,
 };
@@ -92,11 +93,13 @@ impl Document {
     /// [`SectionRule::Reasoned`] rule names that holds no entry carries an
     /// empty reason, every slice of a [`SectionRule::Required`] rule names a
     /// section, and a [`SectionRule::OneOf`] rule's slices name one of the
-    /// sections.
+    /// sections. A section's empty reason, when the document writes it, is
+    /// a code of the form's [`ReasonSystem`].
     pub(super) fn hold_section_rules(&self) -> Result<(), DocumentError> {
+        self.hold_reason_systems()?;
         for rule in self.form.rules {
             match *rule {
-                SectionRule::Reasoned { invariant, slices } => {
+                SectionRule::Reasoned { rule, slices } => {
                     if let Some(section) = self.sections.iter().find(|section| {
                         slices.contains(&section.slot.slice)
                             && section.entries.is_empty()
@@ -104,7 +107,7 @@ impl Document {
                     }) {
                         return Err(DocumentError::Unreasoned {
                             slice: section.slot.slice,
-                            invariant,
+                            rule,
                         });
                     }
                 }
@@ -136,6 +139,40 @@ impl Document {
                         return Err(DocumentError::Absent { slices, invariant });
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Holds the empty reason of every section with no entry to the form's
+    /// [`ReasonSystem`]: a caller's code is of that system, and so is one
+    /// coding of a mapping run's reason under
+    /// [`ReasonSystem::DataAbsentReason`], the binding draft `EEHRxF` Annex IV
+    /// gives; under [`ReasonSystem::ListEmptyReason`], a `preferred` binding,
+    /// a run's reason is kept whole.
+    fn hold_reason_systems(&self) -> Result<(), DocumentError> {
+        let system = self.form.reasons.system();
+        for section in &self.sections {
+            if !section.entries.is_empty() {
+                continue;
+            }
+            let held = match (&section.empty, self.form.reasons) {
+                (None, _)
+                | (Some(Emptied::Coded(_) | Emptied::Mapped(_)), ReasonSystem::ListEmptyReason)
+                | (Some(Emptied::Absent(_)), ReasonSystem::DataAbsentReason) => true,
+                (Some(Emptied::Coded(_)), ReasonSystem::DataAbsentReason)
+                | (Some(Emptied::Absent(_)), ReasonSystem::ListEmptyReason) => false,
+                (Some(Emptied::Mapped(reason)), ReasonSystem::DataAbsentReason) => {
+                    reason.coding.iter().any(|coding| {
+                        coding.system.as_ref().and_then(|uri| uri.value.as_deref()) == Some(system)
+                    })
+                }
+            };
+            if !held {
+                return Err(DocumentError::ReasonSystem {
+                    slice: section.slot.slice,
+                    system,
+                });
             }
         }
         Ok(())

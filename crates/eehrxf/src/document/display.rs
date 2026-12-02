@@ -15,7 +15,7 @@
 //! of those guides. A code none of them names carries no display rather
 //! than one written from memory.
 
-use super::{EMPTY_REASON, LOINC};
+use super::{DATA_ABSENT_REASON, EMPTY_REASON, LOINC};
 use crate::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 
 /// The LOINC displays, by code, in code order.
@@ -86,6 +86,26 @@ const EMPTY_REASON_DISPLAYS: &[(&str, &str)] = &[
     ("closed", "Closed"),
 ];
 
+/// The displays of the HL7 Data Absent Reason code system 4.0.1
+/// (<https://hl7.org/fhir/R4/codesystem-data-absent-reason.html>), by code.
+const DATA_ABSENT_REASON_DISPLAYS: &[(&str, &str)] = &[
+    ("unknown", "Unknown"),
+    ("asked-unknown", "Asked But Unknown"),
+    ("temp-unknown", "Temporarily Unknown"),
+    ("not-asked", "Not Asked"),
+    ("asked-declined", "Asked But Declined"),
+    ("masked", "Masked"),
+    ("not-applicable", "Not Applicable"),
+    ("unsupported", "Unsupported"),
+    ("as-text", "As Text"),
+    ("error", "Error"),
+    ("not-a-number", "Not a Number (NaN)"),
+    ("negative-infinity", "Negative Infinity (NINF)"),
+    ("positive-infinity", "Positive Infinity (PINF)"),
+    ("not-performed", "Not Performed"),
+    ("not-permitted", "Not Permitted"),
+];
+
 /// The displays of HL7 Europe's `EEHRxFDocumentPriorityCategoryCS`
 /// (`hl7.fhir.eu.health-data-api` 1.0.0-ballot), by code, under either of
 /// its canonical URLs.
@@ -111,6 +131,7 @@ pub fn display(system: &str, code: &str) -> Option<&'static str> {
     let displays = match system {
         LOINC => LOINC_DISPLAYS,
         EMPTY_REASON => EMPTY_REASON_DISPLAYS,
+        DATA_ABSENT_REASON => DATA_ABSENT_REASON_DISPLAYS,
         // NOTE: HL7 Europe Imaging Report 1.0.0-alpha names EEHRxFDocumentPriorityCategoryCS by its earlier
         // canonical; one code system, so the 1.0.0-ballot concept displays apply under both URLs.
         PRIORITY_SYSTEM | XTEHR_PRIORITY_SYSTEM => PRIORITY_DISPLAYS,

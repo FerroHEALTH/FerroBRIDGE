@@ -26,7 +26,7 @@ use eehrxf::crosswalk::patient_summary::{
     PATIENT_SUMMARY, PATIENT_SUMMARY_TEMPLATE, SOURCES, Source,
 };
 use eehrxf::document::form::{IPS_PATIENT_SUMMARY_FORM, slot};
-use eehrxf::document::section::{EmptyReason, Section};
+use eehrxf::document::section::{DataAbsentReason, EmptyReason, Section};
 use eehrxf::document::{Document, DocumentError, EPS_BUNDLE, IPS_BUNDLE};
 use eehrxf::mapping::Mapping;
 use eehrxf::mappings::EPS;
@@ -722,7 +722,7 @@ fn section_of(
     );
     Ok(match added {
         Some(url) => section.with_entry(url.clone()),
-        None => section.empty_because(EmptyReason::NilKnown),
+        None => section.absent_because(DataAbsentReason::Unknown),
     })
 }
 
