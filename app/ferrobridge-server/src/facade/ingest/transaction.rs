@@ -68,10 +68,13 @@ const fn change_of(preceding: Option<&ObjectVersionId>) -> commit::Change {
 /// Returns the consumed-source key of each mapped entry, in order.
 ///
 /// An entry mapped from a resource is keyed by its `resourceType`, `id` and
-/// `meta.versionId`, as a single create is; an entry of a message is keyed by
-/// the message and its position ([`SourceVersion::of_message_entry`]). An
-/// entry with no id has no key, so the Bundle it rides in cannot be
-/// recognised when it is sent again.
+/// `meta.versionId`, unless it is a `POST`, which ignores both
+/// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2) and has no
+/// key ([`Inbound::created`]); an entry of a message is keyed by the message
+/// and its position ([`SourceVersion::of_message_entry`]). An entry with no
+/// key cannot be recognised when its Bundle is sent again.
+///
+/// [`Inbound::created`]: crate::facade::request::Inbound::created
 fn sources_of(
     mapped: &[Mapped],
     provenance: &Provenance,
@@ -250,10 +253,11 @@ impl Ingest<'_> {
     /// only some of whose entries were consumed is refused, because a
     /// transaction is all or nothing (<https://hl7.org/fhir/R4/http.html#transaction>).
     ///
-    /// An entry mapped from a resource whose `id` the map consumed at another
+    /// A `POST` entry carries no key, so it always creates
+    /// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2). A keyed
+    /// entry mapped from a resource whose `id` the map consumed at another
     /// `meta.versionId`, and whose exact key it holds no record of, revises
-    /// the composition that version produced, as a single create of it does
-    /// ([`Ingest::recognise`]): it goes into the CONTRIBUTION as a
+    /// the composition that version produced: it goes into the CONTRIBUTION as a
     /// modification following the composition's latest version, beside the
     /// creations of the other entries, and binds to the resource id it
     /// already has. No specification governs the redelivery rule: our own

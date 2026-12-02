@@ -19,7 +19,7 @@
 pub(crate) mod binding;
 mod claim;
 mod ehr_status;
-mod entries;
+pub(crate) mod entries;
 pub(crate) mod linked;
 mod pairing;
 mod plan;
@@ -45,6 +45,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::cdr::CdrClient;
@@ -473,6 +474,9 @@ pub struct Ingest<'a> {
     composer: Option<Composer>,
     /// Whom the identity source is asked for on behalf of.
     on_behalf: ihe_atna::user::OnBehalfOf,
+    /// The positions of the Bundle entries a conditional create already
+    /// answered, which the Bundle path neither maps nor commits.
+    matched: BTreeSet<usize>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -511,6 +515,7 @@ impl<'a> Ingest<'a> {
             provider: None,
             composer: None,
             on_behalf: ihe_atna::user::OnBehalfOf::System,
+            matched: BTreeSet::new(),
         }
     }
 
@@ -519,6 +524,18 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_on_behalf(mut self, on_behalf: ihe_atna::user::OnBehalfOf) -> Self {
         self.on_behalf = on_behalf;
+        self
+    }
+
+    /// Returns this ingest passing over the Bundle entries at `matched`,
+    /// whose `request.ifNoneExist` found one resource, so neither is mapped
+    /// nor committed (<https://hl7.org/fhir/R4/http.html#ccreate>).
+    ///
+    /// Every entry stays readable by its `fullUrl`, so another entry's
+    /// subject reference to a matched entry still resolves.
+    #[must_use]
+    pub fn with_matched(mut self, matched: BTreeSet<usize>) -> Self {
+        self.matched = matched;
         self
     }
 

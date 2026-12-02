@@ -567,11 +567,12 @@ async fn compositions(client: &CdrClient) -> Result<usize, Box<dyn Error>> {
 }
 
 #[tokio::test]
-async fn a_transaction_commits_once_and_reads_each_entry_back_from_a_real_cdr()
+async fn a_transaction_reads_each_entry_back_and_if_none_exist_guards_its_re_send_on_a_real_cdr()
 -> Result<(), Box<dyn Error>> {
     // A committed transaction answers a `transaction-response` Bundle
-    // (<https://hl7.org/fhir/R4/http.html#transaction-response>); the re-sent
-    // Bundle rule is FerroBRIDGE's own design.
+    // (<https://hl7.org/fhir/R4/http.html#transaction-response>); a POST entry's
+    // id is ignored (§3.1.0.11.2), so only `ifNoneExist` (§3.1.0.8.1) keeps a
+    // re-sent Bundle from creating again.
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -651,21 +652,57 @@ async fn a_transaction_commits_once_and_reads_each_entry_back_from_a_real_cdr()
         );
     }
 
-    let second = call(app(&facade), post(&bundle)?).await?;
+    let second = call(app(&facade), post(&guarded(&bundle, &locations)?)?).await?;
     assert_eq!(StatusCode::OK, second.0, "{}", second.1);
-    let resent: Vec<Option<&str>> = (0..2)
-        .map(|index| second.1["entry"][index]["response"]["location"].as_str())
-        .collect();
-    let expected: Vec<Option<&str>> = locations.iter().map(|at| Some(at.as_str())).collect();
-    assert_eq!(
-        expected, resent,
-        "the re-sent Bundle names the resources its first delivery created"
-    );
+    assert_found(&second.1, &locations)?;
     assert_eq!(
         2,
         compositions(&client).await?,
-        "the re-sent Bundle commits no third composition"
+        "a re-send whose entries each match one resource commits nothing"
     );
+
+    let third = call(app(&facade), post(&bundle)?).await?;
+    assert_eq!(StatusCode::OK, third.0, "{}", third.1);
+    assert_eq!(
+        4,
+        compositions(&client).await?,
+        "a re-send without ifNoneExist creates again"
+    );
+    Ok(())
+}
+
+/// Returns `bundle` with each entry's `request.ifNoneExist` naming, by
+/// `_id`, the resource the matching location of `locations` created.
+fn guarded(
+    bundle: &serde_json::Value,
+    locations: &[String],
+) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut guarded = bundle.clone();
+    for (index, location) in locations.iter().enumerate() {
+        let id = location
+            .split("/_history/")
+            .next()
+            .and_then(|path| path.rsplit('/').next())
+            .ok_or(format!("{location} names an id"))?;
+        guarded["entry"][index]["request"]["ifNoneExist"] = serde_json::json!(format!("_id={id}"));
+    }
+    Ok(guarded)
+}
+
+/// Asserts that each entry of the `transaction-response` `body` answers
+/// `200 OK` naming the resource the matching location of `locations` created.
+fn assert_found(body: &serde_json::Value, locations: &[String]) -> Result<(), Box<dyn Error>> {
+    for (index, location) in locations.iter().enumerate() {
+        let response = &body["entry"][index]["response"];
+        assert_eq!(Some("200 OK"), response["status"].as_str(), "{body}");
+        let found = response["location"]
+            .as_str()
+            .ok_or(format!("entry {index} names the resource it found: {body}"))?;
+        assert!(
+            location.starts_with(&format!("{found}/_history/")),
+            "{found} is the resource {location} names"
+        );
+    }
     Ok(())
 }
 

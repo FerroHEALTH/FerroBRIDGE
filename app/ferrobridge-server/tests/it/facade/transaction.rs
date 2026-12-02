@@ -25,7 +25,6 @@ use super::call;
 use super::condition;
 use super::condition_at;
 use super::condition_source_at;
-use super::first_issue;
 use super::harness;
 use super::post_condition;
 use super::post_transaction;
@@ -35,7 +34,6 @@ use super::stub::mount_echo;
 use super::stub::mount_echo_after;
 use super::stub::mount_ehr;
 use super::transaction_of;
-use super::writes;
 
 #[tokio::test]
 async fn a_transaction_with_one_failing_entry_commits_nothing_and_names_it()
@@ -178,9 +176,28 @@ async fn each_transaction_entry_answers_the_location_and_etag_a_create_answers()
     Ok(())
 }
 
+/// Returns how many contributions the stub CDR received.
+async fn contributions(harness: &super::Harness) -> usize {
+    harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await
+}
+
+/// Returns the `response.status` of every entry of a `transaction-response`.
+fn statuses(body: &serde_json::Value) -> Vec<&str> {
+    body["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["response"]["status"].as_str())
+        .collect()
+}
+
 #[tokio::test]
-async fn a_transaction_sent_twice_commits_once_and_answers_the_same_ids()
--> Result<(), Box<dyn Error>> {
+async fn a_transaction_of_post_entries_sent_twice_creates_twice() -> Result<(), Box<dyn Error>> {
+    // A POST entry's id "is ignored; the server generates an id for the
+    // resource" (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2),
+    // so the same Bundle sent again is a second create.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_contribution(&harness.cdr).await;
@@ -189,24 +206,9 @@ async fn a_transaction_sent_twice_commits_once_and_answers_the_same_ids()
     let (second_status, second) = post_transaction(&harness, &bundle).await?;
     assert_eq!(StatusCode::OK, first_status, "{first}");
     assert_eq!(StatusCode::OK, second_status, "{second}");
-    assert_eq!(
-        1,
-        harness
-            .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
-            .await,
-        "a re-sent transaction commits nothing"
-    );
-    let first_location = first["entry"][0]["response"]["location"].as_str();
-    assert!(first_location.is_some(), "{first}");
-    assert_eq!(
-        first_location,
-        second["entry"][0]["response"]["location"].as_str(),
-        "the re-sent transaction names the resource its first delivery created: {second}"
-    );
-    assert_eq!(
-        Some("200 OK"),
-        second["entry"][0]["response"]["status"].as_str()
-    );
+    assert_eq!(vec!["201 Created"], statuses(&first), "{first}");
+    assert_eq!(vec!["201 Created"], statuses(&second), "{second}");
+    assert_eq!(2, contributions(&harness).await, "each delivery commits");
     Ok(())
 }
 
@@ -217,21 +219,12 @@ const HELD: Duration = Duration::from_millis(800);
 /// well inside [`HELD`].
 const STAGGER: Duration = Duration::from_millis(150);
 
-/// Returns the `location` of every issue of an `OperationOutcome` body.
-fn issue_locations(body: &serde_json::Value) -> Vec<&str> {
-    body["issue"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|issue| issue["location"][0].as_str())
-        .collect()
-}
-
 #[tokio::test]
-async fn two_overlapping_deliveries_of_one_transaction_commit_once() -> Result<(), Box<dyn Error>> {
-    // No specification governs the redelivery rule: our own design. The CDR
-    // holds the first commit's answer, so the second delivery starts while the
-    // first holds its claim, and is refused with nothing committed.
+async fn two_overlapping_deliveries_of_one_post_transaction_each_create()
+-> Result<(), Box<dyn Error>> {
+    // A POST entry carries no key (R4 http.html#transaction, §3.1.0.11.2), so
+    // a second delivery that starts while the CDR holds the first commit's
+    // answer claims nothing and commits as well.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_echo_after(&harness.cdr, ECHOED, Echo::Sent, HELD).await;
@@ -243,45 +236,10 @@ async fn two_overlapping_deliveries_of_one_transaction_commit_once() -> Result<(
     let (first_status, first) = first?;
     let (second_status, second) = second?;
     assert_eq!(StatusCode::OK, first_status, "{first}");
-    assert_eq!(
-        Some("201 Created"),
-        first["entry"][0]["response"]["status"].as_str(),
-        "{first}"
-    );
-    assert_eq!(StatusCode::CONFLICT, second_status, "{second}");
-    assert_eq!(Some("duplicate"), first_issue(&second)["code"].as_str());
-    assert_eq!(
-        vec!["urn:uuid:0000-good"],
-        issue_locations(&second),
-        "{second}"
-    );
-    assert_eq!(
-        1,
-        harness
-            .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
-            .await,
-        "the overlapping delivery commits nothing"
-    );
-
-    let (third_status, third) = post_transaction(&harness, &bundle).await?;
-    assert_eq!(StatusCode::OK, third_status, "{third}");
-    assert_eq!(
-        Some("200 OK"),
-        third["entry"][0]["response"]["status"].as_str(),
-        "sent after the first delivery settled, the Bundle answers as re-sent: {third}"
-    );
-    assert_eq!(
-        first["entry"][0]["response"]["location"].as_str(),
-        third["entry"][0]["response"]["location"].as_str(),
-        "{third}"
-    );
-    assert_eq!(
-        1,
-        harness
-            .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
-            .await,
-        "the delivery after the first settled commits nothing either"
-    );
+    assert_eq!(StatusCode::OK, second_status, "{second}");
+    assert_eq!(vec!["201 Created"], statuses(&first), "{first}");
+    assert_eq!(vec!["201 Created"], statuses(&second), "{second}");
+    assert_eq!(2, contributions(&harness).await, "each delivery commits");
     Ok(())
 }
 
@@ -323,8 +281,10 @@ async fn two_overlapping_creates_of_one_resource_each_commit() -> Result<(), Box
 }
 
 #[tokio::test]
-async fn a_partly_consumed_transaction_is_refused_naming_the_consumed_entries()
+async fn a_transaction_re_sent_with_a_further_entry_creates_every_entry()
 -> Result<(), Box<dyn Error>> {
+    // A POST entry's id is ignored (R4 http.html#transaction, §3.1.0.11.2),
+    // so no entry of the second Bundle reads as consumed by the first.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_contribution(&harness.cdr).await;
@@ -344,29 +304,23 @@ async fn a_partly_consumed_transaction_is_refused_naming_the_consumed_entries()
         ]),
     )
     .await?;
-    assert_eq!(StatusCode::CONFLICT, status, "{body}");
-    assert_eq!(Some("duplicate"), first_issue(&body)["code"].as_str());
-    let named: Vec<&str> = body["issue"]
-        .as_array()
-        .ok_or("the refusal carries issues")?
-        .iter()
-        .filter_map(|issue| issue["location"][0].as_str())
-        .collect();
-    assert_eq!(vec!["urn:uuid:0000-old"], named, "{body}");
+    assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!(
-        1,
-        harness
-            .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
-            .await,
-        "a refused transaction commits nothing"
+        vec!["201 Created", "201 Created"],
+        statuses(&body),
+        "{body}"
     );
+    assert_eq!(2, contributions(&harness).await);
     Ok(())
 }
 
 #[tokio::test]
-async fn a_transaction_carrying_one_resource_twice_is_refused() -> Result<(), Box<dyn Error>> {
-    // "A resource can only appear in a transaction once (by identity)"
-    // (<https://hl7.org/fhir/R4/http.html#transaction>).
+async fn a_transaction_carrying_two_post_entries_of_one_id_creates_both()
+-> Result<(), Box<dyn Error>> {
+    // "A resource can only appear in a transaction once (by identity)", and a
+    // POST entry's identity is its fullUrl, its id ignored
+    // (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2), so two
+    // entries with distinct fullUrls are two resources.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_contribution(&harness.cdr).await;
@@ -378,27 +332,22 @@ async fn a_transaction_carrying_one_resource_twice_is_refused() -> Result<(), Bo
         ]),
     )
     .await?;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
-    assert_eq!(Some("duplicate"), first_issue(&body)["code"].as_str());
+    assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!(
-        Some("urn:uuid:0000-two"),
-        first_issue(&body)["location"][0].as_str()
+        vec!["201 Created", "201 Created"],
+        statuses(&body),
+        "{body}"
     );
-    assert_eq!(
-        0,
-        harness
-            .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
-            .await
-    );
+    assert_eq!(1, contributions(&harness).await, "one contribution");
     Ok(())
 }
 
 #[tokio::test]
-async fn a_transaction_carrying_one_id_at_two_versions_is_refused_naming_both()
+async fn a_transaction_carrying_one_id_at_two_versions_in_post_entries_creates_both()
 -> Result<(), Box<dyn Error>> {
-    // "A resource can only appear in a transaction once (by identity)", and
-    // an overlap of identities fails the transaction
-    // (<https://hl7.org/fhir/R4/http.html#transaction>).
+    // A POST entry ignores the id and meta.versionId (R4 http.html#create,
+    // §3.1.0.8; http.html#transaction, §3.1.0.11.2), so two versions of one id
+    // are two creates and no source key is recorded.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_contribution(&harness.cdr).await;
@@ -410,18 +359,12 @@ async fn a_transaction_carrying_one_id_at_two_versions_is_refused_naming_both()
         ]),
     )
     .await?;
-    assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
-    let issue = first_issue(&body);
-    assert_eq!(Some("invalid"), issue["code"].as_str());
+    assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!(
-        Some(vec!["urn:uuid:0000-one", "urn:uuid:0000-two"]),
-        issue["location"].as_array().map(|locations| locations
-            .iter()
-            .filter_map(serde_json::Value::as_str)
-            .collect()),
+        vec!["201 Created", "201 Created"],
+        statuses(&body),
         "{body}"
     );
-    assert_eq!((0, 0, 0), writes(&harness).await, "nothing is committed");
     assert_eq!(
         None,
         harness.store.consumed(&condition_source_at("1")?).await?

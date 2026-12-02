@@ -1021,8 +1021,10 @@ expression is a load error: the reference CDR's connector let `where()` and
   R4 create: "If an id is provided, the server SHALL ignore it" and the
   server "SHALL ignore the existing versionId and lastUpdated values"
   (<https://hl7.org/fhir/R4/http.html#create>), so every create commits a
-  new composition; a client that must not duplicate a record sends
-  `If-None-Exist`, honoured as R4 defines it
+  new composition, and a transaction `POST` entry follows the same rule (R4
+  http.html §3.1.0.11.2: its id "is ignored; the server generates an id"); a
+  client that must not duplicate a record sends `If-None-Exist`, or
+  `request.ifNoneExist` on a transaction entry, honoured as R4 defines it
   (<https://hl7.org/fhir/R4/http.html#ccreate>); a `PUT` without `If-Match` on a resource the map knows is a
   version conflict check against the CDR's `ETag`. The reference CDR's
   connector created a new composition on every `POST` and had no update path.

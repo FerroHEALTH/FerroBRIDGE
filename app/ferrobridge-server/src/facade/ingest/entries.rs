@@ -139,6 +139,23 @@ pub(super) fn nothing_mapped(partition: &Partition) -> Refused {
     Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues)
 }
 
+/// Returns whether a Bundle entry is a create: a `request.method` of `POST`,
+/// or no `request`, which the transaction's permission check also reads as a
+/// create.
+///
+/// A transaction entry is "processed separately as if they were an individual
+/// interaction", and a `POST` (create) "SHALL ignore" the resource `id` and
+/// `meta.versionId` (<https://hl7.org/fhir/R4/http.html#transaction>,
+/// §3.1.0.11; <https://hl7.org/fhir/R4/http.html#create>, §3.1.0.8), so such
+/// an entry carries no source key.
+pub(crate) fn creates(entry: &Value) -> bool {
+    entry
+        .get("request")
+        .and_then(|request| request.get("method"))
+        .and_then(Value::as_str)
+        .is_none_or(|method| method == "POST")
+}
+
 impl Ingest<'_> {
     /// Maps every entry, collecting the refusals rather than stopping at the
     /// first.
@@ -159,6 +176,10 @@ impl Ingest<'_> {
             .collect();
         let mut results = Vec::with_capacity(entries.len());
         for (index, entry) in entries.iter().enumerate() {
+            if self.matched.contains(&index) {
+                continue;
+            }
+            let created = *provenance == Provenance::EachResource && creates(entry);
             let full_url = entry
                 .get("fullUrl")
                 .and_then(Value::as_str)
@@ -166,7 +187,7 @@ impl Ingest<'_> {
             let resource = entry.get("resource");
             let result = match resource {
                 Some(resource) => {
-                    self.map_one(resource, &full_url, index, &locals, provenance)
+                    self.map_one(resource, (&full_url, index, created), &locals, provenance)
                         .await
                 }
                 None => Err(Issue::error(IssueType::Required)
@@ -263,8 +284,7 @@ impl Ingest<'_> {
     async fn map_one(
         &self,
         resource: &Value,
-        full_url: &str,
-        position: usize,
+        (full_url, position, created): (&str, usize, bool),
         locals: &BTreeMap<&str, &Value>,
         provenance: &Provenance,
     ) -> Result<Mapping, Issue> {
@@ -273,6 +293,7 @@ impl Ingest<'_> {
                 .diagnosing(chain(&error))
                 .at(String::from(full_url))
         })?;
+        let inbound = if created { inbound.created() } else { inbound };
         if !self.programs.supports(inbound.resource_type()) {
             return Ok(Mapping::Unmapped(
                 Skipped {
