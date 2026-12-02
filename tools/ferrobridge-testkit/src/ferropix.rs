@@ -18,7 +18,8 @@ use testcontainers::runners::AsyncRunner as _;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt as _};
 
 use crate::containers::{
-    FERROPIX, HarnessError, POSTGRES, POSTGRES_PORT, await_readiness, log_of, postgres_health_check,
+    FERROPIX, HarnessError, INITDB_ARGS, NON_DURABLE, POSTGRES, POSTGRES_PORT, await_readiness,
+    log_of, postgres_health_check,
 };
 
 /// The directory the configuration and its files are copied to.
@@ -116,6 +117,8 @@ pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
         .with_exposed_port(POSTGRES_PORT.tcp())
         .with_health_check(postgres_health_check(ROLE, ROLE))
         .with_env_var("POSTGRES_PASSWORD", "postgres")
+        .with_env_var(INITDB_ARGS.0, INITDB_ARGS.1)
+        .with_cmd(std::iter::once("postgres").chain(NON_DURABLE))
         .with_copy_to(
             "/docker-entrypoint-initdb.d/ferropix.sql",
             CopyDataSource::Data(INIT.as_bytes().to_vec()),

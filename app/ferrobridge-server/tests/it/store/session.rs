@@ -38,3 +38,28 @@ async fn every_session_of_the_store_holds_its_timeouts() -> Result<(), Box<dyn s
     assert_eq!(shown, ["1234ms", "567ms", "89s"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_harness_cluster_runs_with_the_non_durable_settings()
+-> Result<(), Box<dyn std::error::Error>> {
+    // PostgreSQL 19 §14.5 "Non-Durable Settings": a throwaway test cluster
+    // turns off fsync, synchronous_commit and full_page_writes.
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = ferrobridge_server::store::Store::open(&settings(postgres.url())?).await?;
+    let mut shown = Vec::new();
+    for statement in [
+        "SHOW fsync",
+        "SHOW synchronous_commit",
+        "SHOW full_page_writes",
+    ] {
+        let value: String = sqlx::query_scalar(statement)
+            .fetch_one(store.pool())
+            .await?;
+        shown.push(value);
+    }
+    assert_eq!(shown, ["off", "off", "off"]);
+    Ok(())
+}
