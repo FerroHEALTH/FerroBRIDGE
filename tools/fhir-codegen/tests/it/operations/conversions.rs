@@ -41,6 +41,7 @@ fn a_lookup_response_round_trips_through_parameters() {
             value: Some(ParametersParameterValue::Boolean(false.into())),
             description: None,
             subproperty: Vec::new(),
+            designation: Vec::new(),
         }],
         code: None,
         system: None,
@@ -242,3 +243,98 @@ macro_rules! designation_extension_round_trips {
 designation_extension_round_trips!(a_designation_extension_round_trips_on_r4, r4);
 designation_extension_round_trips!(a_designation_extension_round_trips_on_r4b, r4b);
 designation_extension_round_trips!(a_designation_extension_round_trips_on_r5, r5);
+
+/// A synthetic `$lookup` answer in the shapes the tx-ecosystem IG's ICD-11 page
+/// gives (`icd-11.md` at 9c2bbce): a `postcoordination` property whose `value`
+/// subproperty names a cluster member and carries the member's own
+/// `postcoordination` subproperty, with no value, holding its axis, and a
+/// `source` property with a designation. Every id is invented.
+fn icd_11_shapes() -> serde_json::Value {
+    let coding = |system: &str, code: &str| serde_json::json!({ "system": system, "code": code });
+    serde_json::json!({
+        "resourceType": "Parameters",
+        "parameter": [
+            { "name": "name", "valueString": "Synthetic" },
+            { "name": "display", "valueString": "Synthetic root" },
+            {
+                "name": "property",
+                "part": [
+                    { "name": "code", "valueCode": "postcoordination" },
+                    {
+                        "name": "subproperty",
+                        "part": [
+                            { "name": "code", "valueCode": "value" },
+                            { "name": "value", "valueCoding": coding("http://example.org/cs", "member-1") },
+                            {
+                                "name": "subproperty",
+                                "part": [
+                                    { "name": "code", "valueCode": "postcoordination" },
+                                    {
+                                        "name": "subproperty",
+                                        "part": [
+                                            { "name": "code", "valueCode": "axis" },
+                                            { "name": "value", "valueCoding": coding("http://example.org/schema", "axis-1") }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "property",
+                "part": [
+                    { "name": "code", "valueCode": "source" },
+                    { "name": "value", "valueCoding": coding("http://example.org/entity", "entity-1") },
+                    {
+                        "name": "designation",
+                        "part": [
+                            { "name": "language", "valueCode": "en" },
+                            { "name": "use", "valueCoding": coding("http://example.org/use", "title") },
+                            { "name": "value", "valueString": "Synthetic entity" }
+                        ]
+                    }
+                ]
+            }
+        ]
+    })
+}
+
+macro_rules! icd_11_shapes_round_trip {
+    ($test:ident, $version:ident) => {
+        #[test]
+        fn $test() {
+            use fhir_types::$version::operations::code_system_lookup::CodeSystemLookupResponse;
+            use fhir_types::$version::parameters::Parameters;
+
+            let wire = icd_11_shapes();
+            let parameters: Parameters = serde_json::from_value(wire.clone()).expect("decodes");
+            let response = CodeSystemLookupResponse::from_parameters(&parameters).expect("reads");
+            let member = &response.property[0].subproperty[0];
+            let own = &member.subproperty[0];
+            assert!(
+                own.value.is_none(),
+                "a postcoordination subproperty carries no value"
+            );
+            assert_eq!(own.subproperty.len(), 1, "the member's axis, a third level");
+            assert_eq!(own.subproperty[0].code.value.as_deref(), Some("axis"));
+            let designation = &response.property[1].designation[0];
+            assert_eq!(
+                designation
+                    .language
+                    .as_ref()
+                    .and_then(|c| c.value.as_deref()),
+                Some("en")
+            );
+            assert_eq!(designation.value.value.as_deref(), Some("Synthetic entity"));
+
+            let written = serde_json::to_value(response.into_parameters()).expect("encodes");
+            assert_eq!(written, wire);
+        }
+    };
+}
+
+icd_11_shapes_round_trip!(the_icd_11_lookup_shapes_round_trip_on_r4, r4);
+icd_11_shapes_round_trip!(the_icd_11_lookup_shapes_round_trip_on_r4b, r4b);
+icd_11_shapes_round_trip!(the_icd_11_lookup_shapes_round_trip_on_r5, r5);

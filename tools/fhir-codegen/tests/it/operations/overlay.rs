@@ -365,9 +365,80 @@ fn a_lookup_subproperty_nests_a_subproperty_with_its_own_parts_on_every_version(
             names(subproperty),
             "{module}: the parent's parts"
         );
+        let value = |field: &fhir_codegen::operations::ContractField| {
+            field
+                .parts
+                .iter()
+                .find(|f| f.fhir_name == "value")
+                .map(|f| f.min)
+        };
+        assert_eq!(
+            value(nested),
+            Some(0),
+            "{module}: a postcoordination subproperty has no value"
+        );
+        let axis = nested
+            .parts
+            .iter()
+            .find(|f| f.fhir_name == "subproperty")
+            .unwrap_or_else(|| panic!("{module}: property.subproperty.subproperty.subproperty"));
+        assert_eq!(axis.source, ParameterSource::Ecosystem, "{module}");
+        assert_eq!(
+            names(axis),
+            names(subproperty),
+            "{module}: the axis's parts"
+        );
+        assert_eq!(
+            value(axis),
+            value(subproperty),
+            "{module}: the axis's value as declared"
+        );
         assert!(
-            nested.parts.iter().all(|f| f.fhir_name != "subproperty"),
-            "{module}: one level down only"
+            axis.parts.iter().all(|f| f.fhir_name != "subproperty"),
+            "{module}: the member's axes are the last level"
+        );
+    }
+}
+
+// NOTE: tx-ecosystem IG icd-11.md at 9c2bbce, The Foundation link: `source.details` carries designations
+// with the language, use and value parts of a `$lookup`'s own (#2588).
+#[test]
+fn a_lookup_property_carries_a_designation_on_every_version() {
+    use fhir_codegen::ecosystem::ParameterSource;
+    for (package, module) in [(&*R4, "r4"), (&*R4B, "r4b"), (&*R5, "r5"), (&*R6, "r6")] {
+        let contracts = overlaid(package, module);
+        let lookup = find(&contracts, "CodeSystem", "lookup");
+        let output = |name: &str| {
+            lookup
+                .outputs
+                .iter()
+                .find(|f| f.fhir_name == name)
+                .unwrap_or_else(|| panic!("{module}: {name}"))
+        };
+        let designation = output("property")
+            .parts
+            .iter()
+            .find(|f| f.fhir_name == "designation")
+            .unwrap_or_else(|| panic!("{module}: property.designation"));
+        assert_eq!(designation.source, ParameterSource::Ecosystem, "{module}");
+        assert_eq!(designation.min, 0, "{module}");
+        let parts = |field: &fhir_codegen::operations::ContractField| -> Vec<(String, u32)> {
+            field
+                .parts
+                .iter()
+                .filter(|f| ["language", "use", "value"].contains(&f.fhir_name.as_str()))
+                .map(|f| (f.fhir_name.clone(), f.min))
+                .collect()
+        };
+        assert_eq!(
+            parts(designation),
+            parts(output("designation")),
+            "{module}: the top-level designation's parts"
+        );
+        assert_eq!(
+            designation.parts.len(),
+            3,
+            "{module}: language, use and value alone"
         );
     }
 }
