@@ -13,18 +13,18 @@ script with `--stamp`, and record the count and digest it prints.
 - Version: 1.0.1
 - Source: the guide's canonical site, http://fhir.ehdsi.eu/core
 - Tarball: https://build-fhir.ehdsi.eu/core/package.tgz
-- SHA-1 (tarball): dd600b7952e7bbf148520eb70b2ab3a2b58819eb
-- SHA-256 (tarball): 5952fc7b1c1e737b42db4d5624b70d0e24ea232a01ee2c11d874f68a7d0ebe47
+- SHA-1 (tarball): 883ed60d5c13d9ba361928955af9253e92c53d25
+- SHA-256 (tarball): c04dc85a1f7105ae33ccd801a823b1b43b73dbbea0a90729799f30165be2aeaa
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: MyHealth@EU (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged
 - Files: 134
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `bc741837f7d90980adfc5db810dc1f0029bedd204024c5fe10473eed74c8e2b6`
-- Built: 20261123135649 (the `date` field of `package/package.json`), a CI build
-- Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.0, `hl7.fhir.uv.ips` 2.0.1, `hl7.fhir.uv.xver-r5.r4` 0.1.0, `hl7.fhir.eu.base` 2.0.1, `myhealth.eu.fhir.mvc-package` 9.1.0, `xtehr.eu.ehds.models` 1.0.0, `hl7.fhir.eu.extensions.r4` 1.3.1, `ihe.pharm.mpd.r4` 1.0.0-comment-2
+  `PROVENANCE.md` excluded): `27ab6d6bcee4911f1d00aa116e285f67a6ba843c203cebaf1c4f5d19a38db469`
+- Built: 20261202162252 (the `date` field of `package/package.json`), a CI build
+- Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.1, `hl7.fhir.uv.ips` 2.0.1, `hl7.fhir.uv.xver-r5.r4` 0.1.0, `hl7.fhir.eu.base` 2.0.1, `myhealth.eu.fhir.mvc-package` 9.1.0, `xtehr.eu.ehds.models` 1.0.0, `hl7.fhir.eu.extensions.r4` 1.3.1, `ihe.pharm.mpd.r4` 1.0.0-comment-2
 - FHIR versions (`fhirVersions` of `package/package.json`): 4.0.1
-- Stamped: 2026-11-24
+- Stamped: 2026-12-02
 
 Each declared dependency is fetched beside this tree at the version named,
 except `hl7.fhir.r4.core` 4.0.1, which is read from the committed
