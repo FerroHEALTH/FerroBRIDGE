@@ -299,10 +299,13 @@ async fn answer(
 /// Returns the version a write must follow, from `If-Match` or from the CDR,
 /// with the composition the CDR holds as that version.
 ///
-/// A missing `If-Match` checks the CDR's current `ETag` (no specification
-/// governs this: our own design): the facade reads the latest version and uses
-/// it, so a concurrent writer still produces the `412` the CDR answers. The
-/// composition is what the update replaces one entry of.
+/// R4 makes the version-aware update the client's choice through `If-Match`,
+/// and a server "can require that clients provide an If-Match header by
+/// returning 400" (<https://hl7.org/fhir/R4/http.html#concurrency>, §3.1.0.5).
+/// This server does not require it: a missing `If-Match` reads the CDR's
+/// latest version and follows it, so a concurrent writer still produces the
+/// `412` the CDR answers. The composition is what the update replaces one
+/// entry of.
 async fn precondition(
     client: &CdrClient,
     headers: &HeaderMap,

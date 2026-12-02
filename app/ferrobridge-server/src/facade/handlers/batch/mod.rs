@@ -205,9 +205,10 @@ pub(crate) async fn batch(
 /// "Each entry SHALL carry request details", and "if the HTTP command is a
 /// PUT or POST, then the entry SHALL contain a resource for the body of the
 /// action" (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11). A
-/// Bundle that breaks either is no batch the server can process, so it is
-/// refused whole rather than entry by entry (no specification governs the
-/// refusal's status: our own design).
+/// missing `request` breaks the R4 `Bundle` invariant `bdl-3`, so the Bundle
+/// fails basic validation and is refused whole with the `400` R4 gives a
+/// resource that "failed basic FHIR validation rules"
+/// (<https://hl7.org/fhir/R4/http.html#create>, §3.1.0.8).
 fn read_entries(bundle: &Value) -> Result<Vec<Entry<'_>>, Refusal> {
     let mut entries = Vec::new();
     let mut issues = Vec::new();

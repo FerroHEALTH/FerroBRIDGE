@@ -689,10 +689,11 @@ pub(crate) fn guard(headers: &HeaderMap, uri: &Uri, body: Body) -> Result<(), Re
 
 /// Checks that some loaded program maps `resource_type`.
 ///
-/// A type with no loaded context is `not-supported`
-/// (no specification governs this: our own design), and it is absent from the
-/// `CapabilityStatement`, so the wire answer is a `404` whose issue code says
-/// why.
+/// A type with no loaded context is `not-supported`, and it is absent from
+/// the `CapabilityStatement`, so the wire answer is a `404`, which R4 lists
+/// for a "resource type not supported"
+/// (<https://hl7.org/fhir/R4/http.html#create>, §3.1.0.8), whose issue code
+/// says why.
 pub(crate) fn supported(facade: &Facade, resource_type: &str) -> Result<(), Refusal> {
     if facade.programs().supports(resource_type) {
         return Ok(());

@@ -12,8 +12,9 @@
 //! parameter. A type only a `reference` mapping creates names `read` and
 //! `vread` alone, because the facade answers it once the resource referencing
 //! it is answered. A type no program maps or creates is absent here and
-//! answers `404` with `not-supported` on the wire (no specification governs
-//! this: our own design).
+//! answers `404` with `not-supported` on the wire, the status R4 gives a
+//! "resource type not supported" (<https://hl7.org/fhir/R4/http.html#create>,
+//! §3.1.0.8).
 //!
 //! The statement declares `updateCreate: false`, because a `PUT` to an
 //! unknown id is a `404` rather than a create, `conditionalCreate` true,
