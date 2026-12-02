@@ -492,7 +492,7 @@ impl Ingest<'_> {
 /// The standing `uid` names the version the update follows, so the spliced
 /// composition leaves it out, as a built one carries none (no specification
 /// governs this: our own design).
-fn splice(
+pub(super) fn splice(
     program: &Loaded,
     built: &CanonicalComposition,
     revision: &Revision<'_>,

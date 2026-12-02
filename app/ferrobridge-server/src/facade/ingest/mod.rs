@@ -19,7 +19,7 @@
 pub(crate) mod binding;
 mod claim;
 mod ehr_status;
-pub(crate) mod entries;
+mod entries;
 pub(crate) mod linked;
 mod pairing;
 mod plan;
@@ -45,6 +45,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -63,6 +64,7 @@ use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claims;
+use crate::identity::record::CompositionBinding;
 use crate::identity::record::ConsumedSource;
 use crate::identity::store::Store;
 use crate::terminology::Translator;
@@ -224,6 +226,18 @@ impl Written {
         self.losses = losses;
         self
     }
+}
+
+/// A transaction entry that updates a resource the identity map binds.
+///
+/// It is the `PUT` of `[type]/[id]`, or a conditional update whose search
+/// found one resource (<https://hl7.org/fhir/R4/http.html#update>, §3.1.0.4).
+#[derive(Debug, Clone)]
+pub struct Update {
+    /// The logical id the entry updates.
+    pub id: FhirResourceId,
+    /// Where the identity map binds that id.
+    pub binding: CompositionBinding,
 }
 
 /// The composition version one update follows, and the entry of it the
@@ -477,6 +491,9 @@ pub struct Ingest<'a> {
     /// The positions of the Bundle entries a conditional create already
     /// answered, which the Bundle path neither maps nor commits.
     matched: BTreeSet<usize>,
+    /// The Bundle entries that update a resource the identity map binds, by
+    /// position; every other mapped entry creates.
+    updates: BTreeMap<usize, Update>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -516,6 +533,7 @@ impl<'a> Ingest<'a> {
             composer: None,
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
+            updates: BTreeMap::new(),
         }
     }
 
@@ -536,6 +554,17 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_matched(mut self, matched: BTreeSet<usize>) -> Self {
         self.matched = matched;
+        self
+    }
+
+    /// Returns this ingest committing the Bundle entries at the positions
+    /// `updates` names as updates of the resources it names, each a later
+    /// version of that resource's composition inside the Bundle's
+    /// CONTRIBUTION (<https://hl7.org/fhir/R4/http.html#transaction>,
+    /// §3.1.0.11).
+    #[must_use]
+    pub fn with_updates(mut self, updates: BTreeMap<usize, Update>) -> Self {
+        self.updates = updates;
         self
     }
 

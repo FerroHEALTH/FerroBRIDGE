@@ -29,7 +29,6 @@ use crate::facade::outcome::IssueType;
 use crate::facade::status;
 use crate::identity::ExternalResourceId;
 use crate::identity::ehr;
-use crate::identity::record::ConsumedSource;
 use crate::identity::record::SourceVersion;
 
 use super::Commit;
@@ -44,9 +43,12 @@ use super::Placed;
 use super::Provenance;
 use super::Recorded;
 use super::Refused;
+use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
+use super::Update;
 use super::binding::resource_source;
+use super::binding::strict_read;
 use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::entries::nothing_mapped;
@@ -55,6 +57,7 @@ use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
 use super::refusal::stored_identifier;
+use super::single::splice;
 
 /// Returns the change a version that follows `preceding` makes: a creation
 /// when it follows nothing, a modification otherwise.
@@ -253,15 +256,14 @@ impl Ingest<'_> {
     /// only some of whose entries were consumed is refused, because a
     /// transaction is all or nothing (<https://hl7.org/fhir/R4/http.html#transaction>).
     ///
-    /// A `POST` entry carries no key, so it always creates
-    /// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2). A keyed
-    /// entry mapped from a resource whose `id` the map consumed at another
-    /// `meta.versionId`, and whose exact key it holds no record of, revises
-    /// the composition that version produced: it goes into the CONTRIBUTION as a
-    /// modification following the composition's latest version, beside the
-    /// creations of the other entries, and binds to the resource id it
-    /// already has. No specification governs the redelivery rule: our own
-    /// design.
+    /// An entry mapped from a FHIR resource carries no key: a `POST` entry's
+    /// id "is ignored" and a `PUT` entry names the facade's own id
+    /// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2). An
+    /// entry [`Ingest::with_updates`] names updates the resource it names: it
+    /// goes into the CONTRIBUTION as a modification following that
+    /// composition's latest version, the standing composition with the
+    /// entry's item replaced (as [`Ingest::revise_resource`] splices it),
+    /// beside the creations of the other entries, and keeps its resource id.
     ///
     /// The commit is two steps. The contribution uid the CDR answers is
     /// recorded against every keyed entry ([`CommittedSource`]) before any
@@ -285,9 +287,10 @@ impl Ingest<'_> {
     /// to commit, and an EHR that cannot be resolved; a `409` naming every
     /// entry another in-flight delivery holds; a `409` naming every
     /// entry already consumed or committed when not all were; a `409` for an
-    /// entry the map binds to more than one composition or to one in another
-    /// EHR, and a `422` for two entries that revise one composition; the
-    /// CDR's refusal of a revised composition's read; the CDR's
+    /// update of a composition in another EHR, a `422` for two entries that
+    /// update one composition, and a `404` for an update whose composition no
+    /// longer holds its entry; the CDR's refusal of an updated composition's
+    /// read; the CDR's
     /// refusal of the contribution through the status table, naming every
     /// mapped entry; a `500` naming the contribution when it cannot be read
     /// back or its versions cannot bind the entries; and a `500` when the
@@ -335,15 +338,13 @@ impl Ingest<'_> {
             .map_err(|contended| contended_entries(&partition.mapped, &sources, &contended))?;
         let mut known = Vec::with_capacity(sources.len());
         let mut committed = Vec::with_capacity(sources.len());
-        let mut revised = Vec::with_capacity(sources.len());
         for source in &sources {
             let recorded = match source {
-                Some(source) => self.recorded(source, provenance).await?,
+                Some(source) => self.recorded(source).await?,
                 None => Recorded::default(),
             };
             known.push(recorded.consumed);
             committed.push(recorded.committed);
-            revised.push(recorded.revised);
         }
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
@@ -364,7 +365,14 @@ impl Ingest<'_> {
             .await
             .map_err(|error| ehr_refusal(&error))?
             .id;
-        let preceding = self.preceding(&ehr_id, &partition.mapped, &revised).await?;
+        let targets: Vec<Option<Update>> = partition
+            .mapped
+            .iter()
+            .map(|entry| self.updates.get(&entry.position).cloned())
+            .collect();
+        let preceding = self
+            .preceding(&ehr_id, &mut partition.mapped, &targets)
+            .await?;
         let offered: Vec<SubjectIdentifier> = partition
             .mapped
             .iter()
@@ -386,7 +394,7 @@ impl Ingest<'_> {
             )
             .await?;
         let mut placed = self
-            .place(&partition.mapped, &sources, &ehr_id, versions)
+            .place(&partition.mapped, (&sources, &targets), &ehr_id, versions)
             .await?;
         for (place, prior) in placed.iter_mut().zip(&preceding) {
             place.change = Some(change_of(prior.as_ref()));
@@ -399,27 +407,29 @@ impl Ingest<'_> {
     }
 
     /// Returns the version each mapped entry's commit follows: the latest
-    /// version of the composition `revised` names for it, or nothing for an
-    /// entry that creates one.
+    /// version of the composition `targets` names for it, or nothing for an
+    /// entry that creates one, and splices each updating entry into the
+    /// composition that version holds.
     ///
-    /// A revised composition must live in the Bundle's EHR, and one
+    /// An updated composition must live in the Bundle's EHR, and one
     /// composition takes one new version per contribution, since each
     /// `UpdateVersion` names the one version it follows
     /// (`ehr-codegen.openapi.yaml`, `UpdateVersion.preceding_version_uid`).
     async fn preceding(
         &self,
         ehr_id: &EhrId,
-        mapped: &[Mapped],
-        revised: &[Option<ConsumedSource>],
+        mapped: &mut [Mapped],
+        targets: &[Option<Update>],
     ) -> Result<Vec<Option<ObjectVersionId>>, Refused> {
         let mut containers = BTreeSet::new();
-        let mut preceding = Vec::with_capacity(revised.len());
-        for (entry, revision) in mapped.iter().zip(revised) {
-            let Some(known) = revision else {
+        let mut preceding = Vec::with_capacity(targets.len());
+        for (entry, target) in mapped.iter_mut().zip(targets) {
+            let Some(update) = target else {
                 preceding.push(None);
                 continue;
             };
-            if known.ehr_id != ehr_id.as_str() {
+            let binding = &update.binding;
+            if binding.ehr_id != ehr_id.as_str() {
                 return Err(Refused::new(
                     StatusCode::CONFLICT,
                     Issue::error(IssueType::Conflict)
@@ -429,21 +439,21 @@ impl Ingest<'_> {
                         .at(entry.full_url.clone()),
                 ));
             }
-            if !containers.insert(known.versioned_object_uid.clone()) {
+            if !containers.insert(binding.versioned_object_uid.clone()) {
                 return Err(Refused::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     Issue::error(IssueType::Duplicate)
                         .diagnosing(
-                            "another entry of this transaction revises the same composition, and a contribution carries one version of it",
+                            "another entry of this transaction updates the same composition, and a contribution carries one version of it",
                         )
                         .at(entry.full_url.clone()),
                 ));
             }
-            let container = known
-                .container()
+            let container = binding
+                .container(&update.id)
                 .map_err(|error| stored_identifier(&error))?;
-            let (latest, _composition) = self
-                .read(ehr_id, &UidBasedId::HierObjectId(container))
+            let (latest, standing) = self
+                .read(ehr_id, &UidBasedId::HierObjectId(container.clone()))
                 .await?;
             let latest = latest.ok_or_else(|| {
                 Refused::new(
@@ -452,6 +462,19 @@ impl Ingest<'_> {
                         .diagnosing("the CDR answered a composition with no ETag"),
                 )
             })?;
+            let spliced = splice(
+                &entry.program,
+                &entry.built,
+                &Revision {
+                    ehr_id,
+                    container: &container,
+                    preceding: &latest,
+                    standing: &standing,
+                    entry_path: &binding.entry_path,
+                },
+            )?;
+            *entry.composition = strict_read(&spliced)?;
+            entry.built = spliced;
             preceding.push(Some(latest));
         }
         Ok(preceding)

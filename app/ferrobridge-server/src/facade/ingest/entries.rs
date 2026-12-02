@@ -139,23 +139,6 @@ pub(super) fn nothing_mapped(partition: &Partition) -> Refused {
     Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues)
 }
 
-/// Returns whether a Bundle entry is a create: a `request.method` of `POST`,
-/// or no `request`, which the transaction's permission check also reads as a
-/// create.
-///
-/// A transaction entry is "processed separately as if they were an individual
-/// interaction", and a `POST` (create) "SHALL ignore" the resource `id` and
-/// `meta.versionId` (<https://hl7.org/fhir/R4/http.html#transaction>,
-/// §3.1.0.11; <https://hl7.org/fhir/R4/http.html#create>, §3.1.0.8), so such
-/// an entry carries no source key.
-pub(crate) fn creates(entry: &Value) -> bool {
-    entry
-        .get("request")
-        .and_then(|request| request.get("method"))
-        .and_then(Value::as_str)
-        .is_none_or(|method| method == "POST")
-}
-
 impl Ingest<'_> {
     /// Maps every entry, collecting the refusals rather than stopping at the
     /// first.
@@ -179,7 +162,9 @@ impl Ingest<'_> {
             if self.matched.contains(&index) {
                 continue;
             }
-            let created = *provenance == Provenance::EachResource && creates(entry);
+            // NOTE: R4 http.html §3.1.0.11.2, a POST entry's id "is ignored", and a PUT
+            // entry names the facade's own id in `request.url`, so no FHIR entry keys a source.
+            let created = *provenance == Provenance::EachResource;
             let full_url = entry
                 .get("fullUrl")
                 .and_then(Value::as_str)
