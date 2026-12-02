@@ -20,7 +20,7 @@ use std::error::Error;
 use std::io::Read;
 use std::path::PathBuf;
 
-use eehrxf::category::PRIORITY_SYSTEM;
+use eehrxf::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 use eehrxf::document::discharge::{DISCHARGE_SUMMARY, HDR_SLOTS};
 use eehrxf::document::display::display;
 use eehrxf::document::form::{SLOTS, Slot};
@@ -253,11 +253,13 @@ fn every_priority_category_carries_its_health_data_api_display() -> Result<(), B
     assert!(!concepts.is_empty(), "the code system names its categories");
     for concept in concepts {
         let code = concept["code"].as_str().ok_or("a code")?;
-        assert_eq!(
-            display(PRIORITY_SYSTEM, code),
-            concept["display"].as_str(),
-            "{code}"
-        );
+        for system in [PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM] {
+            assert_eq!(
+                display(system, code),
+                concept["display"].as_str(),
+                "{code} under {system}"
+            );
+        }
     }
     Ok(())
 }

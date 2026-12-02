@@ -318,6 +318,10 @@ mappings:
                               value: "http://hl7.eu/fhir/imaging/CodeSystem/codesystem-missing-dicom-terminology"
                             - path: "code"
                               value: "0020000D"
+                            # NOTE: DICOM PS3.6 §6 names tag (0020,000D) "Study Instance UID"; the fragment code system
+                            # defines no 0020000D, and a receiver with no terminology server needs the display.
+                            - path: "display"
+                              value: "Study Instance UID"
 
               - name: "description"
                 with:
