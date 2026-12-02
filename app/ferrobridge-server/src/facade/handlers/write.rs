@@ -116,39 +116,30 @@ pub(crate) async fn create(
 }
 
 /// `PUT [base]/{type}/{id}`.
+///
+/// `updateCreate` is false in the `CapabilityStatement`, so a `PUT` to an id no
+/// mapping knows is a `404` rather than a create
+/// (<https://hl7.org/fhir/R4/http.html#update>), and a resource a mapping
+/// creates is content of its parent's entry, so it is refused with `405`
+/// ([`entry_plan::bound`], the rule a transaction's update follows).
 pub(crate) async fn update(
     cx: Context<'_>,
     (resource_type, id): (&str, &str),
     body: &[u8],
 ) -> Result<axum::response::Response, Refusal> {
-    crate::facade::handlers::guard(cx.headers, cx.uri, Body::Present)?;
-    crate::facade::handlers::supported(cx.facade, resource_type)?;
+    writable(cx, resource_type)?;
     let internal = read::internal_id(id)?;
-    let binding = read::binding(cx.facade, resource_type, &internal).await?.ok_or_else(|| {
-        // NOTE: `updateCreate` is false in the CapabilityStatement, so a PUT
-        // to an unknown id is a 404 rather than a create
-        // (<https://hl7.org/fhir/R4/http.html#update>).
-        reply::refusal(
-            StatusCode::NOT_FOUND,
-            Issue::error(IssueType::NotFound).diagnosing(format!(
-                "no mapping knows {resource_type}/{id}; this server does not create a resource on update"
-            )),
-        )
-    })?;
-    if let Some(ref created) = binding.created {
-        // NOTE: no specification governs this: our own design, a created
-        // resource is content of its parent's entry, so only the parent is revised.
-        return Err(reply::refusal(
-            StatusCode::METHOD_NOT_ALLOWED,
-            Issue::error(IssueType::NotSupported).diagnosing(format!(
-                "{resource_type}/{id} is created by the mapping of {}/{}; update that resource instead",
-                created.parent_type, created.parent_id
-            )),
-        ));
-    }
+    let update = entry_plan::bound(cx.facade, resource_type, internal, None).await?;
     let inbound = read::parse(body, resource_type)?;
     same_id(&inbound, id)?;
-    update_bound(cx, &inbound, (&internal, &binding)).await
+    update_bound(cx, &inbound, (&update.id, &update.binding)).await
+}
+
+/// Checks a write's request and that some loaded program maps
+/// `resource_type`.
+fn writable(cx: Context<'_>, resource_type: &str) -> Result<(), Refusal> {
+    crate::facade::handlers::guard(cx.headers, cx.uri, Body::Present)?;
+    crate::facade::handlers::supported(cx.facade, resource_type)
 }
 
 /// `PUT [base]/{type}?[search parameters]`, the conditional update.
@@ -164,8 +155,7 @@ pub(crate) async fn conditional_update(
     resource_type: &str,
     body: &[u8],
 ) -> Result<axum::response::Response, Refusal> {
-    crate::facade::handlers::guard(cx.headers, cx.uri, Body::Present)?;
-    crate::facade::handlers::supported(cx.facade, resource_type)?;
+    writable(cx, resource_type)?;
     let Some(query) = cx.uri.query().filter(|query| !query.is_empty()) else {
         return Err(reply::refusal(
             StatusCode::BAD_REQUEST,

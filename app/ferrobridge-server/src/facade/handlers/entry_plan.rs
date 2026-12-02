@@ -300,7 +300,7 @@ async fn update(facade: &Facade, request: &Request<'_>) -> Result<Option<Update>
                 ));
             }
             let id = read::internal_id(id)?;
-            bound(facade, resource_type, id, &request.at("request"))
+            bound(facade, resource_type, id, Some(&request.at("request")))
                 .await
                 .map(Some)
         }
@@ -387,7 +387,7 @@ pub(super) async fn conditional_update(
                 ))
                 .at(sites.id.clone()),
         )),
-        (Some(found), _) => bound(facade, resource_type, found, &sites.search)
+        (Some(found), _) => bound(facade, resource_type, found, Some(&sites.search))
             .await
             .map(|update| Resolved::Update(Box::new(update))),
     }
@@ -400,12 +400,12 @@ pub(super) async fn conditional_update(
 ///
 /// Returns the `404` of an id no mapping knows, as the single update answers
 /// it (`updateCreate` is false), and the `405` of a resource a mapping
-/// creates, naming `at`.
-async fn bound(
+/// creates, naming `at` when it is given.
+pub(super) async fn bound(
     facade: &Facade,
     resource_type: &str,
     id: FhirResourceId,
-    at: &str,
+    at: Option<&str>,
 ) -> Result<Update, Refusal> {
     let binding = read::binding(facade, resource_type, &id)
         .await?
@@ -413,17 +413,17 @@ async fn bound(
     if let Some(ref created) = binding.created {
         // NOTE: a created resource is content of its parent's entry, as the single update of
         // it refuses (R4 http.html §3.1.0.4.2, "405 Method Not allowed").
-        return Err(reply::refusal(
-            StatusCode::METHOD_NOT_ALLOWED,
-            Issue::error(IssueType::NotSupported)
-                .diagnosing(format!(
-                    "{resource_type}/{} is created by the mapping of {}/{}; update that resource instead",
-                    id.as_str(),
-                    created.parent_type,
-                    created.parent_id
-                ))
-                .at(String::from(at)),
+        let issue = Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "{resource_type}/{} is created by the mapping of {}/{}; update that resource instead",
+            id.as_str(),
+            created.parent_type,
+            created.parent_id
         ));
+        let issue = match at {
+            Some(at) => issue.at(String::from(at)),
+            None => issue,
+        };
+        return Err(reply::refusal(StatusCode::METHOD_NOT_ALLOWED, issue));
     }
     Ok(Update { id, binding })
 }
