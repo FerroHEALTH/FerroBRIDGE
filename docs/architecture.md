@@ -1016,7 +1016,12 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **Transaction is all-or-nothing, batch is per entry**, as R4 defines them. A
   transaction Bundle that cannot be mapped in full is refused with one
   `OperationOutcome` naming every failing entry and nothing is committed; a
-  batch returns a per-entry outcome and counts failures.
+  batch returns a per-entry outcome and counts failures. Each transaction
+  entry is the interaction its `request` names (R4 http.html §3.1.0.11): a
+  `POST` creates, a `PUT` updates the id its URL names, or the one resource
+  its query finds (§3.1.0.4.3), inside the one CONTRIBUTION, a `GET` is
+  answered after the writes (§3.1.0.11.2), and `DELETE`, `PATCH` and `HEAD`
+  are refused with `405`.
 - **Create ignores the body `id` and is conditional through `If-None-Exist`.**
   R4 create: "If an id is provided, the server SHALL ignore it" and the
   server "SHALL ignore the existing versionId and lastUpdated values"

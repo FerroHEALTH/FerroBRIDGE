@@ -244,27 +244,13 @@ fn read_entries(bundle: &Value) -> Result<Vec<Entry<'_>>, Refusal> {
             );
             continue;
         }
-        let conditions = [
-            (header::IF_MATCH, "ifMatch"),
-            (header::IF_NONE_MATCH, "ifNoneMatch"),
-            (header::IF_MODIFIED_SINCE, "ifModifiedSince"),
-            (HeaderName::from_static("if-none-exist"), "ifNoneExist"),
-        ]
-        .into_iter()
-        .filter_map(|(name, member)| {
-            request
-                .and_then(|request| request.get(member))
-                .and_then(Value::as_str)
-                .map(|value| (name, value))
-        })
-        .collect();
         entries.push(Entry {
             position,
             method,
             url,
             resource,
             full_url: entry.get("fullUrl").and_then(Value::as_str),
-            conditions,
+            conditions: conditions_of(request),
         });
     }
     if issues.is_empty() {
@@ -276,6 +262,81 @@ fn read_entries(bundle: &Value) -> Result<Vec<Entry<'_>>, Refusal> {
             &[],
         )))
     }
+}
+
+/// Returns the conditional headers an entry's `request` carries, by header
+/// name (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.request>).
+fn conditions_of(request: Option<&Value>) -> Vec<(HeaderName, &str)> {
+    [
+        (header::IF_MATCH, "ifMatch"),
+        (header::IF_NONE_MATCH, "ifNoneMatch"),
+        (header::IF_MODIFIED_SINCE, "ifModifiedSince"),
+        (HeaderName::from_static("if-none-exist"), "ifNoneExist"),
+    ]
+    .into_iter()
+    .filter_map(|(name, member)| {
+        request
+            .and_then(|request| request.get(member))
+            .and_then(Value::as_str)
+            .map(|value| (name, value))
+    })
+    .collect()
+}
+
+/// Checks that the `GET` of `url` names a read, a vread or a search, so a
+/// transaction refuses one that names none before it commits anything.
+///
+/// # Errors
+///
+/// Returns the refusal the route of `url` would answer outside a Bundle.
+pub(super) fn readable(url: &str, base_url: &str) -> Result<(), Refusal> {
+    let relative = relative(url, base_url)?;
+    let path = relative.split_once('?').map_or(relative, |(path, _)| path);
+    call_of(&Method::GET, path).map(|_call| ())
+}
+
+/// Answers the `GET` entry at `position` of a transaction, after its writes
+/// committed, as the read, vread or search its `request` names.
+///
+/// A transaction processes "any GET or HEAD interactions" after its `DELETE`,
+/// `POST` and `PUT` interactions (<https://hl7.org/fhir/R4/http.html#transaction>,
+/// §3.1.0.11.2), and its response entry carries what the interaction
+/// answered (§3.1.0.11.3).
+pub(super) async fn answer_read(
+    facade: &Facade,
+    access: &Access,
+    headers: &HeaderMap,
+    (entry, position): (&Value, usize),
+) -> BundleEntry {
+    let request = entry.get("request");
+    let read = Entry {
+        position,
+        method: Method::GET,
+        url: request
+            .and_then(|request| request.get("url"))
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        resource: None,
+        full_url: entry.get("fullUrl").and_then(Value::as_str),
+        conditions: conditions_of(request),
+    };
+    let started = Instant::now();
+    let (call, response) =
+        Box::pin(process(facade, access, headers, &read, &BTreeSet::new())).await;
+    guard::audit_entry(
+        access,
+        &AuditedEntry {
+            position,
+            method: &read.method,
+            interaction: call.map_or(Interaction::Unclassified, Call::interaction),
+            resource_type: call.map(Call::resource_type),
+            id: call.and_then(Call::id),
+            status: response.status(),
+        },
+        started,
+        ferrohealth_server::request_id::of_client(headers).unwrap_or_default(),
+    );
+    response_entry::entry_of(response, &facade.settings().base_url).await
 }
 
 /// Returns `entries` in the order a server executes a batch: every `DELETE`,

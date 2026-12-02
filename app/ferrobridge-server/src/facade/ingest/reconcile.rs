@@ -224,7 +224,7 @@ impl Ingest<'_> {
         let placed = self
             .place(
                 &mapped,
-                &[Some(source)],
+                (&[Some(source)], &[None]),
                 &ehr_id,
                 vec![(version.clone(), stored.clone())],
             )
@@ -271,7 +271,12 @@ impl Ingest<'_> {
             )
             .await?;
         let placed = self
-            .place(&partition.mapped, sources, &ehr_id, versions)
+            .place(
+                &partition.mapped,
+                (sources, &vec![None; sources.len()]),
+                &ehr_id,
+                versions,
+            )
             .await?;
         Ok(Ingested {
             ehr_id,
@@ -309,18 +314,8 @@ impl Ingest<'_> {
     }
 
     /// Returns what the identity map records of one Bundle entry's `source`:
-    /// the exact source consumed, the contribution that committed it, and,
-    /// when neither, the composition another version of its `id` produced.
-    ///
-    /// Only an entry mapped from a resource has versions of one `id`; the
-    /// entries of one message share its control id and are no versions of
-    /// each other. The by-id lookup is the one a single create runs
-    /// ([`Ingest::recognise`]).
-    pub(super) async fn recorded(
-        &self,
-        source: &SourceVersion,
-        provenance: &Provenance,
-    ) -> Result<Recorded, Refused> {
+    /// the exact source consumed, and the contribution that committed it.
+    pub(super) async fn recorded(&self, source: &SourceVersion) -> Result<Recorded, Refused> {
         let consumed = self
             .store
             .consumed(source)
@@ -331,22 +326,9 @@ impl Ingest<'_> {
             .committed(source)
             .await
             .map_err(|error| store_refusal(&error))?;
-        if consumed.is_some() || committed.is_some() || *provenance != Provenance::EachResource {
-            return Ok(Recorded {
-                consumed,
-                committed,
-                revised: None,
-            });
-        }
-        let versions = self
-            .store
-            .consumed_versions(source)
-            .await
-            .map_err(|error| store_refusal(&error))?;
         Ok(Recorded {
-            consumed: None,
-            committed: None,
-            revised: one_composition(source, &versions)?,
+            consumed,
+            committed,
         })
     }
 

@@ -169,8 +169,7 @@ else, and no identifier value in clear: a patient identifier and every
 lookup key, and the person of an EHR is sealed, which a test proves by
 scanning the tables for the value.
 
-That last table is what recognises a re-sent HL7 v2 message and a re-sent
-keyed transaction entry (one that is no `POST`). A create keys nothing on the
+That last table is what recognises a re-sent HL7 v2 message. A create keys nothing on the
 body, whether a single create or a transaction `POST` entry: R4 says "If an id
 is provided, the server SHALL ignore it"
 (<https://hl7.org/fhir/R4/http.html#create>) and that a `POST` entry's id "is
@@ -326,20 +325,31 @@ carries it, and the facade never fetches a referenced resource from anywhere.
 Any failure answers one `OperationOutcome` naming every failing entry, and
 nothing is committed.
 
+Each entry of a transaction is the interaction its `request` names, as R4
+processes it "as if they were an individual interaction" (http.html
+§3.1.0.11), and every write goes into the one contribution:
+
+| Entry `request` | Runs as |
+|---|---|
+| `POST [type]` | create, ignoring the resource `id` and `meta.versionId`; with `ifNoneExist`, one match creates nothing and answers `200 OK` naming the resource, several refuse the Bundle with `412` |
+| `PUT [type]/[id]` | update of that id: a later version of its composition, the entry's item replaced and every other entry as it stood; the body names the same `id` (`400` otherwise), an unknown id is `404` |
+| `PUT [type]?…` | conditional update (§3.1.0.4.3): one match updates it, no match and no body `id` creates, no match with a body `id` is `404`, several matches `412` |
+| `GET [type]/[id]`, `GET [type]/[id]/_history/[vid]`, `GET [type]?…` | read, vread or search, answered after the writes committed (§3.1.0.11.2) |
+| `DELETE`, `PATCH`, `HEAD` | refused with `405`, and nothing is committed |
+
+An entry with no `request` is refused with `400` (the `Bundle` invariant
+`bdl-3`), and so are two entries that update one resource (§3.1.0.11.2: "If
+any resource identities ... overlap ... the transaction SHALL fail"). A
+Bundle with no entry answers an empty `transaction-response`.
+
 A committed transaction answers `200` with a `transaction-response` Bundle,
-one entry per request entry in the same order. Each entry's `response` carries
-`201 Created`, the `location` `[base]/[type]/[id]/_history/[vid]` and the
-`etag` `W/"[vid]"`, the values a single create answers, and an
-`outcome` naming each loss the entry's mapping declared, as a single write
-answers it under `return=OperationOutcome`. Send the same Bundle
-again and nothing is committed: each entry answers `200 OK` with the location
-of the resource the first delivery created. A Bundle only some of whose
-entries an earlier delivery consumed is refused with `409`, naming those
-entries, and a Bundle that carries one resource twice is refused with `422`.
-A delivery that arrives while another delivery of the same Bundle or resource
-is still in flight is refused with `409` and commits nothing; retry it after
-the first one answers. The redelivery rule is on the
-[failure and identity](../operate/failure-and-identity.md) page.
+one entry per request entry in the same order. A created entry's `response`
+carries `201 Created`, an updated one `200 OK`, each with the `location`
+`[base]/[type]/[id]/_history/[vid]` and the `etag` `W/"[vid]"` a single write
+answers, and an `outcome` naming each loss the entry's mapping declared, as a
+single write answers it under `return=OperationOutcome`. Sending the same
+Bundle again creates again; give its `POST` entries `ifNoneExist` to make the
+re-send commit nothing.
 
 An entry whose mapping links a resource as a composition of its own (a
 FHIRconnect linked mapping) is refused with `422` and `not-supported`: the
