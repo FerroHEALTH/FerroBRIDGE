@@ -129,6 +129,10 @@ impl DocumentMetadata {
     /// Art 14(1) priority category `priority`, or none for a document
     /// outside them, such as a vaccination history, keeping the status the
     /// document writes.
+    ///
+    /// [`Category::document_category_examples`] gives the codes the annex of
+    /// `priority` names. A prescription or a dispensation takes a concept
+    /// with no coding, since Annexes V and VI name no `documentCategory`.
     #[must_use]
     pub const fn new(
         version: String,
@@ -190,6 +194,27 @@ impl DocumentMetadata {
             });
         }
         Ok(metadata)
+    }
+
+    /// Holds the Annex III `documentCategory` to the annex of the priority
+    /// category: at least one coding where the annex names the element
+    /// (Table 1, 1..1), and none where it does not (Annexes V and VI), so a
+    /// prescription or a dispensation is described by its priority category
+    /// alone ([`Category::document_category_examples`]).
+    fn hold_category(&self) -> Result<(), DocumentError> {
+        let Some(priority) = self.priority else {
+            return Ok(());
+        };
+        let named = !priority.document_category_examples().is_empty();
+        match (named, self.category.coding.is_empty()) {
+            (true, true) => Err(DocumentError::MissingMetadata {
+                element: "documentCategory",
+            }),
+            (false, false) => Err(DocumentError::UnnamedCategory {
+                category: priority.code(),
+            }),
+            (true, false) | (false, true) => Ok(()),
+        }
     }
 
     /// Sets the status, a code of FHIR R4 `composition-status`.
@@ -261,7 +286,9 @@ impl DocumentMetadata {
     ///
     /// [`DocumentError::Dangling`] when `bundle` holds no `Composition`
     /// first, [`DocumentError::MissingMetadata`] when it carries no
-    /// identifier, type, date, title or custodian, and
+    /// identifier, type, date, title or custodian or the metadata no
+    /// `documentCategory` its annex names, [`DocumentError::UnnamedCategory`]
+    /// for a `documentCategory` its annex does not name, and
     /// [`DocumentError::TooMany`] for more than one service specialty or
     /// legal authentication.
     pub fn describe(&self, bundle: &Bundle, id: &str) -> Result<DocumentReference, DocumentError> {
@@ -291,8 +318,11 @@ impl DocumentMetadata {
     ///
     /// [`DocumentError::TooMany`] for more than one service specialty or
     /// legal authentication, [`DocumentError::TooLarge`] for a
-    /// PDF whose size an R4 `unsignedInt` cannot hold, and
-    /// [`DocumentError::MissingMetadata`] for a header with no custodian.
+    /// PDF whose size an R4 `unsignedInt` cannot hold,
+    /// [`DocumentError::MissingMetadata`] for a header with no custodian or
+    /// metadata with no `documentCategory` its annex names, and
+    /// [`DocumentError::UnnamedCategory`] for a `documentCategory` its annex
+    /// does not name.
     pub fn describe_pdf(
         &self,
         header: &Header,
@@ -343,8 +373,11 @@ impl DocumentMetadata {
     /// # Errors
     ///
     /// [`DocumentError::TooMany`] for more than one service specialty or
-    /// legal authentication, and
-    /// [`DocumentError::MissingMetadata`] for a header with no custodian.
+    /// legal authentication,
+    /// [`DocumentError::MissingMetadata`] for a header with no custodian or
+    /// metadata with no `documentCategory` its annex names, and
+    /// [`DocumentError::UnnamedCategory`] for a `documentCategory` its annex
+    /// does not name.
     pub fn describe_at(
         &self,
         header: &Header,
@@ -363,6 +396,7 @@ impl DocumentMetadata {
         claimed: Option<&'static str>,
         mut attachment: Attachment,
     ) -> Result<DocumentReference, DocumentError> {
+        self.hold_category()?;
         let practice_setting = at_most_one("serviceSpecialty", &self.specialties)?.cloned();
         let legal = at_most_one("legalAuthentication", &self.legal)?;
         let custodian = header
@@ -728,6 +762,7 @@ impl Document {
         let Some(metadata) = &self.metadata else {
             return Ok(());
         };
+        metadata.hold_category()?;
         if composition.author.is_empty() {
             return Err(DocumentError::MissingMetadata { element: "author" });
         }

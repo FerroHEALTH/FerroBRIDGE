@@ -44,17 +44,13 @@ fn category(code: &str) -> CodeableConcept {
     }
 }
 
-/// The Art 14(1) priority category of the LOINC document category `code`.
+/// The Art 14(1) priority category whose annex names the LOINC document
+/// category `code`.
 fn priority(code: &str) -> Option<Category> {
-    match code {
-        #[cfg(feature = "laboratory")]
-        "11502-2" => Some(Category::Laboratory),
-        #[cfg(feature = "imaging")]
-        "18748-4" => Some(Category::Imaging),
-        #[cfg(feature = "discharge")]
-        "34105-7" => Some(Category::Discharge),
-        _ => None,
-    }
+    Category::ENABLED
+        .iter()
+        .copied()
+        .find(|category| category.document_category_examples().contains(&code))
 }
 
 /// The metadata of a synthetic composition in the category `code`.

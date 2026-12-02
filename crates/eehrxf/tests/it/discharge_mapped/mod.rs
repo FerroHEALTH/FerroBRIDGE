@@ -459,7 +459,7 @@ fn a_narrative_only_discharge_report_is_written_for_the_corpus() -> Result<(), B
             vec![format!("A synthetic {} narrative.", slot.title)],
         ))?;
     }
-    document.with_metadata(annex_iii("18842-5"));
+    document.with_metadata(annex_iii("34105-7"));
     document.narrative_only();
     let bundle = serde_json::to_value(document.into_bundle()?)?;
     assert!(
@@ -503,7 +503,7 @@ fn sent(mapping: &Mapping, composition: &str, identifier: &str) -> Result<String
                 .with_left_out(left_out),
         )?;
     }
-    document.with_metadata(annex_iii("18842-5"));
+    document.with_metadata(annex_iii("34105-7"));
     Ok(serde_json::to_string(&document.into_bundle()?)?)
 }
 
@@ -566,7 +566,7 @@ async fn sent_myhealtheu(
                 .with_left_out(left_out),
         )?;
     }
-    document.with_metadata(annex_iii("18842-5"));
+    document.with_metadata(annex_iii("34105-7"));
     Ok(serde_json::to_string(&document.into_bundle()?)?)
 }
 

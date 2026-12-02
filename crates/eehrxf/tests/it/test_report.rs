@@ -15,7 +15,7 @@
 
 use std::error::Error;
 
-use eehrxf::category::{Category, PRIORITY_SYSTEM};
+use eehrxf::category::Category;
 use eehrxf::crosswalk::test_report::{NON_LABORATORY_PROFILE, TEST_REPORT_ROWS};
 use eehrxf::document::Document;
 use eehrxf::document::language::DocumentLanguage;
@@ -247,10 +247,11 @@ fn document_of(
     let slot = TEST_REPORT_SLOTS.first().ok_or("the results slot")?;
     document.with_section(Section::new(slot, vec![String::from("The test result.")]))?;
     let source: Value = serde_json::from_str(composition)?;
+    // NOTE: draft EEHRxF Annex VIII header.documentCategory names 70004-7 'Diagnostic study note'.
     let category = CodeableConcept {
         coding: vec![Coding {
-            system: Some(PRIORITY_SYSTEM.into()),
-            code: Some(Category::Laboratory.code().into()),
+            system: Some("http://loinc.org".into()),
+            code: Some("70004-7".into()),
             ..Coding::default()
         }],
         ..CodeableConcept::default()
