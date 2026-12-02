@@ -137,6 +137,9 @@ struct Found {
     total: usize,
     /// What the request asked of the search.
     read: params::Read,
+    /// The warnings the searchset's `OperationOutcome` carries beside the
+    /// ignored parameters, such as a document left out undescribed.
+    warnings: Vec<String>,
 }
 
 impl Found {
@@ -148,12 +151,25 @@ impl Found {
             .skip(read.offset)
             .take(read.count)
             .collect();
-        Self { page, total, read }
+        Self {
+            page,
+            total,
+            read,
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Returns this page with `warnings` for the searchset's
+    /// `OperationOutcome` (ITI TF-2: 3.67.4.2.2).
+    fn with_warnings(mut self, warnings: Vec<String>) -> Self {
+        self.warnings.extend(warnings);
+        self
     }
 
     /// Returns the `searchset` Bundle of this page of `resource_type`
     /// (<https://hl7.org/fhir/R4/bundle.html>), with an `OperationOutcome`
-    /// entry naming the ignored parameters (ITI TF-2: 3.67.4.2.2).
+    /// entry naming the ignored parameters and the warnings (ITI TF-2:
+    /// 3.67.4.2.2).
     fn searchset(&self, facade: &Facade, resource_type: &str) -> Result<Object, Refusal> {
         let base = facade.settings().base_url.trim_end_matches('/');
         let link = |offset: usize| {
@@ -183,8 +199,8 @@ impl Found {
                 })
             })
             .collect();
-        if !self.read.ignored.is_empty() {
-            let issues: Vec<serde_json::Value> = self
+        if !self.read.ignored.is_empty() || !self.warnings.is_empty() {
+            let mut issues: Vec<serde_json::Value> = self
                 .read
                 .ignored
                 .iter()
@@ -197,6 +213,13 @@ impl Found {
                     })
                 })
                 .collect();
+            issues.extend(self.warnings.iter().map(|text| {
+                serde_json::json!({
+                    "severity": "warning",
+                    "code": "incomplete",
+                    "diagnostics": text,
+                })
+            }));
             entries.push(serde_json::json!({
                 "resource": {"resourceType": "OperationOutcome", "issue": issues},
                 "search": {"mode": "outcome"},

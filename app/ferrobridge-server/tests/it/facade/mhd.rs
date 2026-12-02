@@ -474,8 +474,10 @@ async fn binary_read_is_neither_claimed_nor_served() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
-async fn a_composition_with_no_category_is_refused_naming_it() -> Result<(), Box<dyn Error>> {
-    // Draft EEHRxF Annex III Table 1: documentCategory is required.
+async fn a_composition_with_no_category_is_left_out_of_a_search_and_named()
+-> Result<(), Box<dyn Error>> {
+    // Draft EEHRxF Annex III Table 1: documentCategory is required; ITI TF-2: 3.67.4.2.2 answers
+    // 200 with the warnings in an OperationOutcome.
     let harness = responder_over(
         concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/document"),
         "ferrobridge_document.context",
@@ -486,12 +488,64 @@ async fn a_composition_with_no_category_is_refused_naming_it() -> Result<(), Box
         &format!("/fhir/DocumentReference?patient={SUBJECT}"),
     )
     .await?;
-    assert_eq!(StatusCode::INTERNAL_SERVER_ERROR, status, "{body}");
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some(0), body["total"].as_u64(), "{body}");
+    let entries = body["entry"].as_array().ok_or("the entries")?;
+    assert_eq!(1, entries.len(), "{body}");
+    let outcome = &entries[0];
+    assert_eq!(
+        Some("outcome"),
+        outcome["search"]["mode"].as_str(),
+        "{body}"
+    );
+    let issue = &outcome["resource"]["issue"][0];
+    assert_eq!(Some("warning"), issue["severity"].as_str(), "{body}");
+    assert_eq!(Some("incomplete"), issue["code"].as_str(), "{body}");
     assert!(
-        body["issue"][0]["diagnostics"]
+        issue["diagnostics"]
             .as_str()
             .is_some_and(|text| text.starts_with("Composition/") && text.contains("category")),
         "{body}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_composition_with_no_category_is_refused_on_read_naming_it() -> Result<(), Box<dyn Error>>
+{
+    let harness = responder_over(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/document"),
+        "ferrobridge_document.context",
+    )
+    .await?;
+    let (_, body) = get(
+        &harness,
+        &format!("/fhir/DocumentReference?patient={SUBJECT}"),
+    )
+    .await?;
+    let id = body["entry"][0]["resource"]["issue"][0]["diagnostics"]
+        .as_str()
+        .and_then(|text| text.strip_prefix("Composition/"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .ok_or("the left-out Composition's id")?
+        .to_owned();
+    let (status, read) = get(&harness, &format!("/fhir/DocumentReference/{id}")).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{read}");
+    assert_eq!(
+        Some("OperationOutcome"),
+        read["resourceType"].as_str(),
+        "{read}"
+    );
+    assert_eq!(
+        Some("required"),
+        read["issue"][0]["code"].as_str(),
+        "{read}"
+    );
+    assert!(
+        read["issue"][0]["diagnostics"]
+            .as_str()
+            .is_some_and(|text| text.contains("documentCategory")),
+        "{read}"
     );
     Ok(())
 }

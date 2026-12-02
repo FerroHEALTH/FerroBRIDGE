@@ -8,7 +8,8 @@
 //! writes from the document and the composition it carries: draft `EEHRxF`
 //! Annex III Table 1 on the MyHealth@EU `DocumentReference-minimal` shape,
 //! its `id` the Composition's, its document category the Composition's first
-//! `category`. Its `content.attachment.url` is the full URL of the document,
+//! `category`; a document with none is left out of a search with a warning
+//! and refused on read with `422`. Its `content.attachment.url` is the full URL of the document,
 //! `[base]/Composition/[id]/$document`, which Retrieve Document [ITI-68]
 //! reads (ITI TF-2: 3.67.4.2.2.1).
 
@@ -19,9 +20,11 @@ use fhir_types::codec::Object;
 use fhir_types::codec::Path;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::codeable_concept::CodeableConcept;
+use http::StatusCode;
 use serde_json::Value;
 
 use eehrxf::category::Category;
+use eehrxf::document::DocumentError;
 use eehrxf::document::metadata::DocumentMetadata;
 
 use super::DOCUMENT_REFERENCE;
@@ -35,6 +38,9 @@ use crate::facade::Facade;
 use crate::facade::handlers;
 use crate::facade::handlers::read::COMPOSITION;
 use crate::facade::handlers::read::Located;
+use crate::facade::outcome::Issue;
+use crate::facade::outcome::IssueType;
+use crate::facade::reply;
 use crate::facade::reply::Refusal;
 
 /// The `rest.resource.documentation` of `DocumentReference`.
@@ -168,8 +174,16 @@ pub(super) async fn read(
     )
     .await?;
     let assembled = handlers::read::assembled(facade, access, client, id).await?;
-    let (described, _) = describe(facade, id, &assembled.bundle, &assembled.composition)?;
-    Ok(described)
+    match describe(facade, id, &assembled.bundle, &assembled.composition) {
+        Ok((described, _)) => Ok(described),
+        // NOTE: ITI TF-2: 3.67.4.2.2 has the responder report an error by an HTTP error code with an
+        // OperationOutcome; which code a read takes is our own design.
+        Err(Undescribed::Incomplete(text)) => Err(reply::refusal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::Required).diagnosing(text),
+        )),
+        Err(Undescribed::Failed(refusal)) => Err(refusal),
+    }
 }
 
 /// Find Document References [ITI-67]: the descriptions of every document
@@ -190,6 +204,7 @@ pub(super) async fn search(
     )
     .await?;
     let mut found = Vec::new();
+    let mut left_out = Vec::new();
     for ehr_id in &ehrs {
         for listed in listing::listed(facade, client, listing::Scope::Ehr(ehr_id)).await? {
             let bundle = handlers::read::assemble(
@@ -207,7 +222,16 @@ pub(super) async fn search(
             )
             .await?;
             let (described, json) =
-                describe(facade, listed.id.as_str(), &bundle, &listed.composition)?;
+                match describe(facade, listed.id.as_str(), &bundle, &listed.composition) {
+                    Ok(described) => described,
+                    // NOTE: ITI TF-2: 3.67.4.2.2: the answer is 200 with the warnings in an
+                    // OperationOutcome, so an undescribable document is named there and left out.
+                    Err(Undescribed::Incomplete(text)) => {
+                        left_out.push(text);
+                        continue;
+                    }
+                    Err(Undescribed::Failed(refusal)) => return Err(refusal),
+                };
             let document = serde_json::to_value(&bundle)
                 .map_err(|error| super::internal(format!("a document does not encode: {error}")))?;
             if matches_all(&request, &json, &document) {
@@ -215,25 +239,41 @@ pub(super) async fn search(
             }
         }
     }
-    Ok(Found::paged(found, request))
+    Ok(Found::paged(found, request).with_warnings(left_out))
+}
+
+/// Why a document has no description.
+#[derive(Debug)]
+enum Undescribed {
+    /// The document lacks an element draft `EEHRxF` Annex III requires of
+    /// its description, named in the text.
+    Incomplete(String),
+    /// This server failed to write the description.
+    Failed(Refusal),
 }
 
 /// Returns the description of `bundle`, the document of `Composition/[id]`
 /// carrying `composition`, and its JSON for matching.
 ///
 /// A document category is required (draft `EEHRxF` Annex III Table 1
-/// `documentCategory`), so a Composition with no `category` cannot be
-/// described and answers `500` naming it.
+/// `documentCategory`), so a Composition with no `category`, or metadata
+/// `eehrxf` refuses as incomplete, is [`Undescribed::Incomplete`]; a failure
+/// to read or write the resources is [`Undescribed::Failed`].
 fn describe(
     facade: &Facade,
     id: &str,
     bundle: &Object,
     composition: &openehr_mapping_core::composition::CanonicalComposition,
-) -> Result<(Object, Value), Refusal> {
-    let undescribed = |text: String| {
-        super::internal(format!(
-            "Composition/{id} cannot be described as a DocumentReference: {text}"
-        ))
+) -> Result<(Object, Value), Undescribed> {
+    let text = |text: String| {
+        format!("Composition/{id} cannot be described as a DocumentReference: {text}")
+    };
+    let undescribed = |detail: String| Undescribed::Failed(super::internal(text(detail)));
+    let incomplete = |error: &DocumentError| match error {
+        DocumentError::MissingMetadata { .. } | DocumentError::UnnamedCategory { .. } => {
+            Undescribed::Incomplete(text(ferrohealth_server::run::chain(error)))
+        }
+        other => undescribed(ferrohealth_server::run::chain(other)),
     };
     let category = bundle
         .get("entry")
@@ -246,7 +286,11 @@ fn describe(
         .and_then(fhir_types::codec::Value::as_array)
         .and_then(|categories| categories.first())
         .and_then(fhir_types::codec::Value::as_object)
-        .ok_or_else(|| undescribed(String::from("its Composition carries no category")))?;
+        .ok_or_else(|| {
+            Undescribed::Incomplete(text(String::from(
+                "its Composition carries no category, which draft EEHRxF Annex III Table 1 documentCategory requires",
+            )))
+        })?;
     let category = CodeableConcept::from_json(category, &mut Path::root("CodeableConcept"))
         .map_err(|error| undescribed(error.to_string()))?;
     let typed = Bundle::from_json(bundle, &mut Path::root("Bundle"))
@@ -263,10 +307,10 @@ fn describe(
         })
     });
     let metadata = DocumentMetadata::from_composition(composition.value(), category, priority)
-        .map_err(|error| undescribed(ferrohealth_server::run::chain(&error)))?;
+        .map_err(|error| incomplete(&error))?;
     let mut described = metadata
         .describe(&typed, id)
-        .map_err(|error| undescribed(ferrohealth_server::run::chain(&error)))?;
+        .map_err(|error| incomplete(&error))?;
     let url = format!(
         "{}/{COMPOSITION}/{id}/$document",
         facade.settings().base_url.trim_end_matches('/')

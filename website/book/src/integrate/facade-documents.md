@@ -68,7 +68,10 @@ sequenceDiagram
   III Table 1 description `eehrxf` writes of the document `$document`
   assembles, its document category the Composition's first `category`, and
   its `content.attachment.url` the full `$document` URL. A Composition with
-  no `category` cannot be described and answers `500` naming it.
+  no `category` cannot be described: a search leaves it out and names it in
+  a warning of the searchset's `OperationOutcome` (ITI TF-2: 3.67.4.2.2),
+  and a read of its `DocumentReference` answers `422` with an
+  `OperationOutcome` naming the missing `documentCategory`.
 - **Find Document References [ITI-67]** takes every parameter the Responder
   SHALL process (ITI TF-2: 3.67.4.1.2.1) by `GET` and by `POST _search`, and
   matches each against the element the description fills; an element the
