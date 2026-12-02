@@ -80,8 +80,11 @@ async fn a_transaction_entry_answers_its_declared_losses_in_its_outcome()
 }
 
 #[tokio::test]
-async fn a_transaction_sent_again_answers_no_losses_for_what_it_did_not_commit()
+async fn a_transaction_sent_again_commits_again_and_answers_its_losses_again()
 -> Result<(), Box<dyn Error>> {
+    // A POST entry's id is ignored and the server generates one
+    // (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2), so the
+    // second delivery commits too and declares what its mapping lost.
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
@@ -94,8 +97,8 @@ async fn a_transaction_sent_again_answers_no_losses_for_what_it_did_not_commit()
         "{first}"
     );
     assert!(
-        second["entry"][0]["response"]["outcome"].is_null(),
-        "a redelivery commits nothing, so it declares nothing: {second}"
+        second["entry"][0]["response"]["outcome"].is_object(),
+        "a redelivery commits again, so it declares its losses again: {second}"
     );
     Ok(())
 }

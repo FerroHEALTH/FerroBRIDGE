@@ -144,9 +144,10 @@ v1.0.0, Engine, ID-Management). The facade derives each id from the
 composition's versioned object id and the entry path, so a new version of a
 composition reads back under the same id with a new `meta.versionId`. The
 identity map in the state store records each external id, each patient's EHR
-and each source resource's version, which makes a re-sent transaction commit
-nothing. A single create ignores the body's `id`, as R4 requires, and a
-client that must not duplicate a record sends `If-None-Exist`. The engine chapter's text is a set of recommendations, so the exact
+and each source resource's version, which makes a re-sent HL7 v2 message commit
+nothing. A create, single or a transaction `POST` entry, ignores the body's
+`id`, as R4 requires, and a client that must not duplicate a record sends
+`If-None-Exist` or `request.ifNoneExist`. The engine chapter's text is a set of recommendations, so the exact
 derivation, the replay rule and the status each CDR answer becomes are
 FerroBRIDGE's own design ([Failure and identity
 behaviour](../operate/failure-and-identity.md)).

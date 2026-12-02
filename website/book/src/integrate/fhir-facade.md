@@ -169,14 +169,15 @@ else, and no identifier value in clear: a patient identifier and every
 lookup key, and the person of an EHR is sealed, which a test proves by
 scanning the tables for the value.
 
-That last table is what recognises a re-sent transaction. A transaction entry
-re-sent with the same `id` and `meta.versionId` commits nothing, and one with
-a known `id` and a new `meta.versionId` commits a later version inside the
-Bundle's contribution. A single create keys nothing on the body: R4 says "If an
-id is provided, the server SHALL ignore it"
-(<https://hl7.org/fhir/R4/http.html#create>), so every create commits a new
-composition, and a client that must not duplicate a record sends
-`If-None-Exist`. The Operate page on failure and identity states the
+That last table is what recognises a re-sent HL7 v2 message and a re-sent
+keyed transaction entry (one that is no `POST`). A create keys nothing on the
+body, whether a single create or a transaction `POST` entry: R4 says "If an id
+is provided, the server SHALL ignore it"
+(<https://hl7.org/fhir/R4/http.html#create>) and that a `POST` entry's id "is
+ignored; the server generates an id"
+(<https://hl7.org/fhir/R4/http.html#transaction>), so every create commits a
+new composition, and a client that must not duplicate a record sends
+`If-None-Exist`, or `request.ifNoneExist` on a transaction entry. The Operate page on failure and identity states the
 full rule.
 
 ### Resources the mapping creates

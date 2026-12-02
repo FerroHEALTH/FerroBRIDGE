@@ -80,7 +80,10 @@ pub(crate) async fn if_none_exist(
 }
 
 /// Returns the logical ids `query` matches, in order.
-async fn search(
+///
+/// A transaction entry's `request.ifNoneExist` is the same search
+/// (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.request.ifNoneExist>).
+pub(crate) async fn search(
     facade: &Facade,
     resource_type: &str,
     query: &str,

@@ -119,10 +119,12 @@ pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Compositi
 /// the entries of one message do, it must also carry the entry's content
 /// ([`same_content`]: the CDR-assigned `uid` and every time the run filled
 /// from its clock are masked, so a re-sent Bundle mapped at another instant
-/// still matches). A version that matches more than one entry, or an entry
-/// two versions match or none, refuses the whole answer, and so does a
-/// version that matches no entry under [`Scope::Whole`]. No specification
-/// governs the matching: our own design.
+/// still matches). Entries that name one item and carry one content, as two
+/// `POST` entries of one resource do, are interchangeable, so each version
+/// such entries match takes the first of them still unplaced. A version that
+/// matches no entry under [`Scope::Whole`], or an entry two versions match or
+/// none, refuses the whole answer. No specification governs the matching:
+/// our own design.
 pub(super) fn pair(
     contribution: &ContributionUid,
     mapped: &[Mapped],
@@ -151,15 +153,22 @@ pub(super) fn pair(
         if matching.is_empty() && scope == Scope::Part {
             continue;
         }
-        let [index] = matching.as_slice() else {
-            return Err(unbound(
-                contribution,
-                &format!(
-                    "its version {} matches {} of the entries sent, where it must match one",
-                    version.value(),
-                    matching.len()
-                ),
-            ));
+        let interchangeable = matching
+            .iter()
+            .find(|index| placed.get(**index).is_some_and(Option::is_none));
+        let index = match (matching.as_slice(), interchangeable) {
+            ([only], _) => only,
+            ([_, _, ..], Some(first)) => first,
+            _ => {
+                return Err(unbound(
+                    contribution,
+                    &format!(
+                        "its version {} matches {} of the entries sent, where it must match one",
+                        version.value(),
+                        matching.len()
+                    ),
+                ));
+            }
         };
         let slot = placed.get_mut(*index).ok_or_else(|| {
             unbound(

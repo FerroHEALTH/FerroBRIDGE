@@ -88,9 +88,8 @@ async fn if_none_exist_answers_four_hundred_and_twelve_when_several_match()
                 .expect("the first create recorded a binding"),
         )
         .await?;
-    // A resource the map already consumed resolves to an update before any
-    // conditional create runs, so this case sends a source id the map does
-    // not know.
+    // A create ignores the body id (R4 http.html#create), so the sender id
+    // plays no part; the search alone decides.
     let mut fresh = condition();
     fresh["id"] = serde_json::json!("a-sender-id-the-map-has-not-seen");
     let request = Request::post("/fhir/Condition")
@@ -223,5 +222,134 @@ async fn if_none_exist_on_every_code_of_a_system_is_refused() -> Result<(), Box<
     assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
     assert_eq!(Some("not-supported"), first_issue(&body)["code"].as_str());
     assert_eq!((0, 0, 0), writes(&harness).await);
+    Ok(())
+}
+
+/// Returns a transaction whose entries are the synthetic Condition, the first
+/// carrying `request.ifNoneExist` of `if_none_exist`.
+fn conditional_transaction(if_none_exist: &str, entries: usize) -> serde_json::Value {
+    let resources: Vec<(String, serde_json::Value)> = (0..entries)
+        .map(|position| (format!("urn:uuid:0000-entry-{position}"), condition()))
+        .collect();
+    let borrowed: Vec<(&str, serde_json::Value)> = resources
+        .iter()
+        .map(|(full_url, resource)| (full_url.as_str(), resource.clone()))
+        .collect();
+    let mut bundle = transaction_of(&borrowed);
+    bundle["entry"][0]["request"]["ifNoneExist"] = serde_json::json!(if_none_exist);
+    bundle
+}
+
+/// Returns how many contributions the stub CDR received.
+async fn contributions(harness: &super::Harness) -> usize {
+    harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await
+}
+
+#[tokio::test]
+async fn a_transaction_entry_whose_if_none_exist_matches_one_resource_creates_nothing()
+-> Result<(), Box<dyn Error>> {
+    // "One Match: The server ignores the post and returns 200 OK"
+    // (<https://hl7.org/fhir/R4/http.html#ccreate>, §3.1.0.8.1), the entry
+    // processed as its own interaction (http.html#transaction, §3.1.0.11).
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    let (status, body) =
+        post_transaction(&harness, &conditional_transaction(&format!("_id={id}"), 1)).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some("transaction-response"), body["type"].as_str());
+    let response = &body["entry"][0]["response"];
+    assert_eq!(Some("200 OK"), response["status"].as_str(), "{body}");
+    assert!(
+        response["location"]
+            .as_str()
+            .is_some_and(|location| location.ends_with(&format!("/Condition/{id}"))),
+        "{body}"
+    );
+    assert_eq!(0, contributions(&harness).await, "nothing is committed");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_transaction_answers_a_matched_entry_in_its_place_beside_a_created_one()
+-> Result<(), Box<dyn Error>> {
+    // The transaction-response "contains one entry for each entry in the
+    // request, in the same order" (<https://hl7.org/fhir/R4/http.html#transaction-response>).
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    mount_echo(&harness.cdr, ECHOED, Echo::Minimal).await;
+    let (status, body) =
+        post_transaction(&harness, &conditional_transaction(&format!("_id={id}"), 2)).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        Some("200 OK"),
+        body["entry"][0]["response"]["status"].as_str(),
+        "{body}"
+    );
+    assert_eq!(
+        Some("201 Created"),
+        body["entry"][1]["response"]["status"].as_str(),
+        "{body}"
+    );
+    assert_eq!(1, contributions(&harness).await, "the second entry commits");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_transaction_entry_whose_if_none_exist_matches_nothing_creates()
+-> Result<(), Box<dyn Error>> {
+    // "No matches: The server processes the create as above" (§3.1.0.8.1).
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Minimal).await;
+    let (status, body) =
+        post_transaction(&harness, &conditional_transaction("_id=notrecordedyet", 1)).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        Some("201 Created"),
+        body["entry"][0]["response"]["status"].as_str(),
+        "{body}"
+    );
+    assert_eq!(1, contributions(&harness).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_transaction_entry_whose_if_none_exist_matches_several_refuses_the_bundle()
+-> Result<(), Box<dyn Error>> {
+    // "Multiple matches: The server returns a 412 Precondition Failed error"
+    // (§3.1.0.8.1), and a transaction rejects all its actions (§3.1.0.11.2).
+    let harness = harness().await;
+    let first = create_one(&harness).await?;
+    let second = ferrobridge_server::identity::FhirResourceId::new("secondmatch")?;
+    harness
+        .store
+        .record_binding(
+            "Condition",
+            &second,
+            &harness
+                .store
+                .binding_of(
+                    "Condition",
+                    &ferrobridge_server::identity::FhirResourceId::new(&first)?,
+                )
+                .await?
+                .ok_or("the first create recorded a binding")?,
+        )
+        .await?;
+    let (status, body) = post_transaction(
+        &harness,
+        &conditional_transaction(&format!("_id={first},secondmatch"), 2),
+    )
+    .await?;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "{body}");
+    assert_eq!(Some("duplicate"), first_issue(&body)["code"].as_str());
+    assert_eq!(
+        Some("Bundle.entry[0].request.ifNoneExist"),
+        first_issue(&body)["location"][0].as_str(),
+        "{body}"
+    );
+    assert_eq!(0, contributions(&harness).await, "nothing is committed");
     Ok(())
 }

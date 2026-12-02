@@ -86,15 +86,27 @@ reads it.
 
 ## A re-sent transaction commits once
 
-Every entry the facade commits records the source it consumed. A resource is
-keyed by its `resourceType`, `id` and `meta.versionId`, the same key a single
-create uses. A message is keyed by its type, its control id and the entry's
-position in the Bundle, so a redelivered message is recognised even when it is
-rebuilt with fresh resource ids. When every entry of a Bundle was consumed
-before, the Bundle commits nothing and answers the resources the first delivery
-created. When only some were, the Bundle is refused with `409` and nothing is
-committed. An entry without an `id` has no key, so its Bundle commits again
-each time it is sent. These rules are FerroBRIDGE's own design.
+Every keyed entry the facade commits records the source it consumed. An
+entry of an HL7 v2 message is keyed by the message type, its control id and
+the entry's position in the Bundle, so a redelivered message is recognised
+even when it is rebuilt with fresh resource ids. A FHIR transaction entry
+other than a `POST` is keyed by its `resourceType`, `id` and
+`meta.versionId`. When every entry of a Bundle was consumed before, the Bundle
+commits nothing and answers the resources the first delivery created. When
+only some were, the Bundle is refused with `409` and nothing is committed.
+These rules are FerroBRIDGE's own design.
+
+A `POST` entry of a FHIR transaction carries no key. FHIR R4 processes each
+entry "as if they were an individual interaction", a create ignores the
+resource `id` and `meta.versionId`, and for a `POST` "the full URL is treated
+as the id of the resource on the source, and is ignored; the server generates
+an id for the resource" (<https://hl7.org/fhir/R4/http.html#transaction>,
+§3.1.0.11 and §3.1.0.11.2). A transaction of `POST` entries sent again
+therefore creates again. To make an entry idempotent, give it
+`request.ifNoneExist`, the conditional create of §3.1.0.8.1, with the same
+`_id` and `identifier` search `If-None-Exist` takes: one match creates nothing
+for that entry, which answers `200 OK` with the found resource as its
+`location`; more than one match refuses the whole Bundle with `412`.
 
 The CDR does not say in which order it lists the versions of a contribution.
 After the commit, FerroBRIDGE reads each version back and matches it to the
@@ -129,14 +141,6 @@ read from the composition the CDR stored at its version, on the first
 delivery and on a retry alike, so a retry binds the id the first delivery
 would have bound.
 
-A single create shares that rule. When you `POST` a resource whose `id` and
-`meta.versionId` a transaction committed and did not finish binding, the
-facade reads the recorded contribution back, finds the version whose
-`FEEDER_AUDIT` names the resource, binds it, commits nothing, and answers
-`200 OK` with the composition the first delivery produced. The other versions
-of that contribution belong to the transaction's other entries and are passed
-over.
-
 ## A single create always creates
 
 A single create (`POST [base]/{type}`), and a `POST` entry of a `batch`, which
@@ -156,9 +160,9 @@ nothing and answers `200 OK`; more than one match answers `412`. To change a
 resource the facade already holds, send an update, `PUT [base]/{type}/{id}`,
 with the id the facade issued.
 
-A transaction entry is keyed by its `resourceType`, `id` and
-`meta.versionId`. An entry whose exact key the map consumed, or a transaction
-committed, is recognised: the facade commits nothing and answers `200 OK` with
+A keyed transaction entry (one that is no `POST`) follows the identity map.
+An entry whose exact key the map consumed, or a transaction committed, is
+recognised: the facade commits nothing and answers `200 OK` with
 the composition the first delivery produced. An entry whose
 `id` the map consumed at another `meta.versionId` commits a later version of
 that composition inside the Bundle's contribution: its `UpdateVersion` names
@@ -177,8 +181,8 @@ the identity map, it claims the key of every entry it carries, and it holds
 those claims until it answers, whether it commits, is refused, or fails. A
 second delivery that finds any of its keys claimed commits nothing and answers
 `409 Conflict` with an `OperationOutcome` whose `duplicate` issues name each
-entry another delivery holds. A single create carries no key, so it claims
-nothing. Retry after the first delivery has answered: the retry is then
+entry another delivery holds. A single create and a transaction `POST` entry
+carry no key, so they claim nothing. Retry after the first delivery has answered: the retry is then
 recognised as a re-sent Bundle, as described above. The claims live in the server process, so they order deliveries that reach
 the same FerroBRIDGE instance; across replicas the identity map records each
 binding once and every replica keeps the one that stands.
