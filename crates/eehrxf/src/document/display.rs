@@ -16,7 +16,7 @@
 //! than one written from memory.
 
 use super::{EMPTY_REASON, LOINC};
-use crate::category::PRIORITY_SYSTEM;
+use crate::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 
 /// The LOINC displays, by code, in code order.
 const LOINC_DISPLAYS: &[(&str, &str)] = &[
@@ -87,7 +87,8 @@ const EMPTY_REASON_DISPLAYS: &[(&str, &str)] = &[
 ];
 
 /// The displays of HL7 Europe's `EEHRxFDocumentPriorityCategoryCS`
-/// (`hl7.fhir.eu.health-data-api` 1.0.0-ballot), by code.
+/// (`hl7.fhir.eu.health-data-api` 1.0.0-ballot), by code, under either of
+/// its canonical URLs.
 const PRIORITY_DISPLAYS: &[(&str, &str)] = &[
     ("Patient-Summaries", "patient summaries"),
     ("Electronic-Prescriptions", "electronic prescriptions"),
@@ -110,7 +111,9 @@ pub fn display(system: &str, code: &str) -> Option<&'static str> {
     let displays = match system {
         LOINC => LOINC_DISPLAYS,
         EMPTY_REASON => EMPTY_REASON_DISPLAYS,
-        PRIORITY_SYSTEM => PRIORITY_DISPLAYS,
+        // NOTE: HL7 Europe Imaging Report 1.0.0-alpha names EEHRxFDocumentPriorityCategoryCS by its earlier
+        // canonical; one code system, so the 1.0.0-ballot concept displays apply under both URLs.
+        PRIORITY_SYSTEM | XTEHR_PRIORITY_SYSTEM => PRIORITY_DISPLAYS,
         _ => return None,
     };
     displays
