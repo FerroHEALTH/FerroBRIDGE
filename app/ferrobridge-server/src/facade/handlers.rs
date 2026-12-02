@@ -363,6 +363,19 @@ pub async fn update_route(
         .unwrap_or_else(Refusal::into_response)
 }
 
+/// `PUT [base]/{type}?[search parameters]`, the conditional update
+/// (<https://hl7.org/fhir/R4/http.html#cond-update>).
+pub async fn conditional_update_route(
+    entry: Entry,
+    Path(resource_type): Path<String>,
+    body: Bytes,
+) -> Response {
+    let cx = entry.context();
+    write::conditional_update(cx, &resource_type, &body)
+        .await
+        .unwrap_or_else(Refusal::into_response)
+}
+
 /// `DELETE [base]/{type}/{id}` and `GET [base]/{type}/{id}/_history`, the
 /// two interactions only a party type serves, ITS-REST 1.1.0 Demographic API,
 /// DEVELOPMENT; the method tells them apart.

@@ -51,6 +51,7 @@ use eehrxf::document::laboratory::LAB_SLOTS;
 use eehrxf::document::metadata::{COMPOSITION_VERSION, DOCUMENT_REFERENCE_VERSION, PDF};
 use eehrxf::draft::{Annex, AnnexCrosswalk, Row, SHIPPED, Verdict};
 use ferrobridge_testkit::conformance::{self, Case, Corpus, Count};
+use ferrobridge_validator::canonical::compare_versions;
 use serde_json::{Value, json};
 
 use common::COMMON;
@@ -612,17 +613,25 @@ fn an_element_id_finds_its_section_slice() {
 }
 
 /// The JSON snapshot of the profile `url` among the fetched profile packages.
+///
+/// Several fetched packages can define one canonical URL, such as
+/// `CompositionEuImaging` in HL7 Europe Imaging Report 1.0.0-ballot and
+/// 1.0.0-alpha. A bare canonical resolves to the latest version (FHIR R4
+/// references.html §2.3.0.5), the rule the profile validator applies to a
+/// `meta.profile`, so the order the directory lists its packages in never
+/// picks the definition.
 fn snapshot(url: &str) -> Result<Value, Box<dyn Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/fhir-packages");
+    let mut found: Vec<(String, String, Value)> = Vec::new();
     for package in std::fs::read_dir(&root)? {
         let package = package?.path();
-        let guide = package
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("hl7.fhir.eu."));
-        if !guide {
+        let Some(name) = package.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("hl7.fhir.eu.") {
             continue;
         }
+        let name = name.to_owned();
         let directory = package.join("package");
         let Ok(files) = std::fs::read_dir(&directory) else {
             continue;
@@ -642,11 +651,24 @@ fn snapshot(url: &str) -> Result<Value, Box<dyn Error>> {
             }
             let definition: Value = serde_json::from_str(&text)?;
             if definition["url"] == url {
-                return Ok(definition);
+                let version = definition["version"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                found.push((version, name.clone(), definition));
             }
         }
     }
-    Err(format!("no fetched package defines {url}").into())
+    found.sort_by(|left, right| {
+        compare_versions(&left.0, &right.0).then_with(|| left.1.cmp(&right.1))
+    });
+    let Some((version, package, definition)) = found.pop() else {
+        return Err(format!("no fetched package defines {url}").into());
+    };
+    if let Some((_, other, _)) = found.iter().find(|(held, _, _)| *held == version) {
+        return Err(format!("{package} and {other} both define {url} at version {version}").into());
+    }
+    Ok(definition)
 }
 
 /// The profile of the category of `annex` whose root is `resource`.

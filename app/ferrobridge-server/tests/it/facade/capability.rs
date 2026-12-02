@@ -76,9 +76,9 @@ async fn the_capability_statement_names_exactly_the_loaded_programs() -> Result<
         "a vread answers past versions (R4 CapabilityStatement.rest.resource.readHistory)"
     );
     assert_eq!(
-        Some(false),
+        Some(true),
         condition["conditionalUpdate"].as_bool(),
-        "no PUT [type]?[search parameters] route is served (R4 http.html#cond-update)"
+        "PUT [type]?[search parameters] is served (R4 http.html#cond-update)"
     );
     let interactions: Vec<&str> = condition["interaction"]
         .as_array()
@@ -103,19 +103,21 @@ async fn the_capability_statement_names_exactly_the_loaded_programs() -> Result<
 }
 
 #[tokio::test]
-async fn a_conditional_update_the_statement_does_not_declare_is_not_served()
+async fn a_conditional_update_that_matches_nothing_and_names_an_id_writes_nothing()
 -> Result<(), Box<dyn Error>> {
-    // The statement declares `conditionalUpdate: false`, so `PUT
-    // [type]?[search parameters]` (R4 http.html#cond-update) reaches no
-    // handler and writes nothing.
+    // "No matches, id provided: The server treats the interaction as an Update
+    // as Create interaction (or rejects it, if it does not support Update as
+    // Create)" (R4 http.html#cond-update, §3.1.0.4.3); the statement declares
+    // `updateCreate: false`.
     let harness = harness().await;
     let request = Request::put("/fhir/Condition?identifier=a-sender-identifier")
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(condition().to_string()))?;
     let response = raw(harness.app(), request).await?;
-    assert!(
-        response.status().is_client_error(),
-        "a conditional update answers {}",
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        response.status(),
+        "a conditional update of an unknown id answers {}",
         response.status()
     );
     assert_nothing_written(&harness).await;

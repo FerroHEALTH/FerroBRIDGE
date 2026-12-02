@@ -20,7 +20,7 @@
 //! unknown id is a `404` rather than a create, `conditionalCreate` true,
 //! because `If-None-Exist` is honoured as R4 defines it
 //! (<https://hl7.org/fhir/R4/http.html#ccreate>), and `conditionalUpdate`
-//! false, because no `PUT [type]?[search parameters]` route is served
+//! true, because `PUT [type]?[search parameters]` is served as R4 defines it
 //! (<https://hl7.org/fhir/R4/http.html#cond-update>). `If-Match` on an update
 //! is the version-aware update of R4, which `conditionalUpdate` does not name
 //! (<https://hl7.org/fhir/R4/http.html#concurrency>).
@@ -597,7 +597,7 @@ fn resource(
         read_history: Some(true.into()),
         update_create: Some(false.into()),
         conditional_create: Some(true.into()),
-        conditional_update: Some(false.into()),
+        conditional_update: Some(true.into()),
         operation: std::iter::once(("validate", VALIDATE_DEFINITION))
             .chain(
                 (name == crate::facade::handlers::read::COMPOSITION)

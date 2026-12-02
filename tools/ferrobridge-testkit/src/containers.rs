@@ -524,6 +524,8 @@ pub async fn postgres() -> Result<Postgres, HarnessError> {
         .with_env_var("POSTGRES_USER", POSTGRES_ROLE)
         .with_env_var("POSTGRES_PASSWORD", POSTGRES_ROLE)
         .with_env_var("POSTGRES_DB", POSTGRES_ROLE)
+        .with_env_var(INITDB_ARGS.0, INITDB_ARGS.1)
+        .with_cmd(std::iter::once("postgres").chain(NON_DURABLE))
         .start()
         .await
         .map_err(|source| HarnessError::Container {
@@ -550,6 +552,32 @@ pub async fn postgres() -> Result<Postgres, HarnessError> {
     Ok(Postgres { container, url })
 }
 
+/// The server settings every throwaway PostgreSQL of the harness starts with.
+///
+/// PostgreSQL 19 §14.5, "Non-Durable Settings"
+/// (<https://www.postgresql.org/docs/19/non-durability.html>): "Turn off
+/// fsync", "Turn off `synchronous_commit`" and "Turn off `full_page_writes`"
+/// where a cluster "does not require such a guarantee". A test cluster lives
+/// for one case and no case restarts or crashes it, and dozens of them
+/// committing durably at once stall a shared runner for seconds.
+pub(crate) const NON_DURABLE: [&str; 6] = [
+    "-c",
+    "fsync=off",
+    "-c",
+    "synchronous_commit=off",
+    "-c",
+    "full_page_writes=off",
+];
+
+/// The `initdb` arguments of a throwaway cluster, which the image's
+/// entrypoint reads from `POSTGRES_INITDB_ARGS`.
+///
+/// `initdb --no-sync` returns without waiting for the files to reach disk,
+/// which its documentation calls "useful for testing, but should not be used
+/// when creating a production installation"
+/// (<https://www.postgresql.org/docs/19/app-initdb.html>).
+pub(crate) const INITDB_ARGS: (&str, &str) = ("POSTGRES_INITDB_ARGS", "--no-sync");
+
 /// The shell line the TLS-only PostgreSQL starts with.
 ///
 /// The server key must belong to the server's own user with mode `0600`
@@ -567,7 +595,8 @@ const TLS_ENTRYPOINT: &str = "set -e; \
     exec docker-entrypoint.sh postgres -c ssl=on \
       -c ssl_cert_file=/run/ferrobridge-tls/server.crt \
       -c ssl_key_file=/run/ferrobridge-tls/server.key \
-      -c hba_file=/run/ferrobridge-tls/pg_hba.conf";
+      -c hba_file=/run/ferrobridge-tls/pg_hba.conf \
+      -c fsync=off -c synchronous_commit=off -c full_page_writes=off";
 
 /// Starts a PostgreSQL that accepts TCP connections over TLS only, with the
 /// server certificate of `material`, and returns it with the URL of its
@@ -591,6 +620,7 @@ pub async fn postgres_tls(material: &TlsMaterial) -> Result<Postgres, HarnessErr
         .with_env_var("POSTGRES_DB", POSTGRES_ROLE)
         .with_copy_to("/tls/server.key", material.server_key().to_vec())
         .with_copy_to("/tls/server.crt", material.server_certificate().to_vec())
+        .with_env_var(INITDB_ARGS.0, INITDB_ARGS.1)
         .with_cmd(["-c", TLS_ENTRYPOINT])
         .start()
         .await
