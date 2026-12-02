@@ -2482,7 +2482,8 @@ report. The open `/health/readiness` names each indicator and never its
 detail; `GET /operator/readiness` answers the detail behind the operator
 scope. Two gaps of the shared stack stay as product wiring until FerroSYS
 closes them (#1290): a refusal the edge answers leaves no request line, and
-the facade's `504` timeout and streamed `413` are set outside the stack. No
+the facade's `504`, which replaces the stack's `503` for a handler past
+its timeout, and the streamed `413` are set outside the stack. No
 specification governs process plumbing: our own design.
 
 **The state store.** The bridge keeps its own state in one PostgreSQL
