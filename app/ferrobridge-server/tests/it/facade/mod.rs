@@ -16,6 +16,7 @@ mod bound;
 mod budget;
 mod capability;
 mod conditional;
+mod conditional_update;
 mod consent;
 mod created;
 mod credentials;

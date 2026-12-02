@@ -93,6 +93,8 @@ enum Call<'a> {
     Create(&'a str),
     /// `PUT [type]/[id]`.
     Update(&'a str, &'a str),
+    /// `PUT [type]?…`, the conditional update.
+    ConditionalUpdate(&'a str),
 }
 
 impl<'a> Call<'a> {
@@ -103,7 +105,7 @@ impl<'a> Call<'a> {
             Self::Vread(..) => Interaction::Vread,
             Self::Search(_) => Interaction::Search,
             Self::Create(_) => Interaction::Create,
-            Self::Update(..) => Interaction::Update,
+            Self::Update(..) | Self::ConditionalUpdate(_) => Interaction::Update,
         }
     }
 
@@ -114,7 +116,8 @@ impl<'a> Call<'a> {
             | Self::Vread(resource_type, ..)
             | Self::Search(resource_type)
             | Self::Create(resource_type)
-            | Self::Update(resource_type, _) => resource_type,
+            | Self::Update(resource_type, _)
+            | Self::ConditionalUpdate(resource_type) => resource_type,
         }
     }
 
@@ -122,7 +125,7 @@ impl<'a> Call<'a> {
     const fn id(self) -> Option<&'a str> {
         match self {
             Self::Read(_, id) | Self::Vread(_, id, _) | Self::Update(_, id) => Some(id),
-            Self::Search(_) | Self::Create(_) => None,
+            Self::Search(_) | Self::Create(_) | Self::ConditionalUpdate(_) => None,
         }
     }
 }
@@ -425,6 +428,9 @@ async fn run(
         Call::Search(resource_type) => search::search_get(cx, resource_type).await,
         Call::Create(resource_type) => write::create(cx, resource_type, &body).await,
         Call::Update(resource_type, id) => super::update(cx, (resource_type, id), &body).await,
+        Call::ConditionalUpdate(resource_type) => {
+            write::conditional_update(cx, resource_type, &body).await
+        }
     }
 }
 
@@ -468,6 +474,7 @@ fn call_of<'a>(method: &Method, path: &'a str) -> Result<Call<'a>, Refusal> {
         ("GET", [resource_type]) => Some(Call::Search(resource_type)),
         ("POST", [resource_type]) => Some(Call::Create(resource_type)),
         ("PUT", [resource_type, id]) => Some(Call::Update(resource_type, id)),
+        ("PUT", [resource_type]) => Some(Call::ConditionalUpdate(resource_type)),
         ("GET" | "POST" | "PUT", _) => None,
         _ => {
             return Err(reply::refusal(
@@ -627,6 +634,12 @@ mod tests {
             Call::Update("Condition", "c-1"),
             call_of(&Method::PUT, "Condition/c-1").expect("an update")
         );
+        // R4 http.html §3.1.0.4.3: `PUT [type]?[search parameters]` is the
+        // conditional update, its query carried beside the path.
+        assert_eq!(
+            Call::ConditionalUpdate("Condition"),
+            call_of(&Method::PUT, "Condition").expect("a conditional update")
+        );
     }
 
     #[test]
@@ -639,7 +652,7 @@ mod tests {
         for (method, path) in [
             (Method::GET, "Condition/c-1/_history"),
             (Method::POST, "Condition/c-1"),
-            (Method::PUT, "Condition"),
+            (Method::PUT, "Condition/c-1/_history"),
             (Method::GET, ""),
         ] {
             let refused = call_of(&method, path).expect_err("not routed");

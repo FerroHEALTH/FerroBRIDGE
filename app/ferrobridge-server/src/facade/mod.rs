@@ -699,7 +699,9 @@ pub fn routes(
         .route(BASE_PATH, post(handlers::transaction_route))
         .route(
             &format!("{BASE_PATH}/{{resource_type}}"),
-            post(handlers::create_route).get(handlers::search_route),
+            post(handlers::create_route)
+                .get(handlers::search_route)
+                .put(handlers::conditional_update_route),
         )
         .route(
             &format!("{BASE_PATH}/{{resource_type}}/_search"),

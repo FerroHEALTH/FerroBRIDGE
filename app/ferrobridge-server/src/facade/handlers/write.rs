@@ -34,8 +34,10 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::Facade;
 use crate::facade::compartment;
+use crate::facade::guard;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::conditional;
+use crate::facade::handlers::entry_plan;
 use crate::facade::handlers::read;
 use crate::facade::handlers::render;
 use crate::facade::ingest;
@@ -146,25 +148,69 @@ pub(crate) async fn update(
     }
     let inbound = read::parse(body, resource_type)?;
     same_id(&inbound, id)?;
+    update_bound(cx, &inbound, (&internal, &binding)).await
+}
+
+/// `PUT [base]/{type}?[search parameters]`, the conditional update.
+///
+/// The search resolves the resource as R4 conditional update defines it
+/// (<https://hl7.org/fhir/R4/http.html#cond-update>, §3.1.0.4.3), with the
+/// rules a transaction's conditional update follows
+/// ([`entry_plan::conditional_update`]): one match is updated, no match and no
+/// `id` in the body is a create, and a create needs the create permission as
+/// `POST [base]/{type}` does.
+pub(crate) async fn conditional_update(
+    cx: Context<'_>,
+    resource_type: &str,
+    body: &[u8],
+) -> Result<axum::response::Response, Refusal> {
+    crate::facade::handlers::guard(cx.headers, cx.uri, Body::Present)?;
+    crate::facade::handlers::supported(cx.facade, resource_type)?;
+    let Some(query) = cx.uri.query().filter(|query| !query.is_empty()) else {
+        return Err(reply::refusal(
+            StatusCode::BAD_REQUEST,
+            Issue::error(IssueType::Invalid).diagnosing(format!(
+                "a PUT of [base]/{resource_type} is a conditional update and carries search parameters (R4 http.html §3.1.0.4.3); PUT [base]/{resource_type}/[id] updates by id"
+            )),
+        ));
+    };
+    let inbound = read::parse(body, resource_type)?;
+    let sites = entry_plan::Sites {
+        id: format!("{resource_type}.id"),
+        search: String::from("url"),
+    };
+    let carried = inbound
+        .id()
+        .map(crate::identity::ExternalResourceId::as_str);
+    match entry_plan::conditional_update(cx.facade, (resource_type, query), carried, &sites).await?
+    {
+        entry_plan::Resolved::Create => {
+            guard::admit(cx.access, guard::Interaction::Create, resource_type)?;
+            create(cx, resource_type, body).await
+        }
+        entry_plan::Resolved::Update(update) => {
+            update_bound(cx, &inbound, (&update.id, &update.binding)).await
+        }
+    }
+}
+
+/// Commits the update of the resource `bound` names with `inbound`.
+async fn update_bound(
+    cx: Context<'_>,
+    inbound: &Inbound,
+    bound: (&FhirResourceId, &CompositionBinding),
+) -> Result<axum::response::Response, Refusal> {
     let (program, client, resolved) = prepared(
         cx.facade,
         cx.access,
         Permission::Update,
-        &inbound,
+        inbound,
         cx.headers,
     )
     .await?;
     let program = &program;
     let ingest = ingest_for(cx.facade, cx.access, client, &resolved);
-    resend(
-        cx.facade,
-        &ingest,
-        program,
-        &inbound,
-        (&internal, &binding),
-        cx.headers,
-    )
-    .await
+    resend(cx.facade, &ingest, program, inbound, bound, cx.headers).await
 }
 
 /// Checks that the resource an update carries names the id its URL names.
