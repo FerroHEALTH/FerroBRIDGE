@@ -6,5 +6,6 @@
 06-patient-eu-core-conforming
 07-patient-eu-core-without-its-birth-date
 08-eps-bundle-conforming
+09-eps-bundle-without-its-patient-entry
 10-eps-bundle-patient-without-its-birth-date
 total 10

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Agreement with the HL7 FHIR Validator 7.0.4 on a shared corpus (#442):
+//! Agreement with the HL7 FHIR Validator 7.0.8 on a shared corpus (#442):
 //! the synthetic cases under `tests/agreement/cases/`, validated here and by
 //! the reference, whose outcomes `scripts/vendor/hl7-validator-agreement.sh`
 //! recorded under `tests/agreement/reference/`.
@@ -33,12 +33,7 @@ use crate::support::TestResult;
 
 /// The cases on which the two validators disagree, each with the reading of
 /// the specification that settles it.
-const ADJUDICATED: [(&str, &str); 1] = [(
-    "09-eps-bundle-without-its-patient-entry",
-    "both find the Composition's subject outside the document Bundle (documents.html §3.3.1); the \
-     reference places it at Bundle.entry[1] while the Composition is the first entry, and the \
-     FHIRPath indexer is 0-based (FHIRPath N1 §5.3.1), so Bundle.entry[0] here is the location",
-)];
+const ADJUDICATED: [(&str, &str); 0] = [];
 
 /// One finding, as both sides are compared: the location and the rule.
 type Finding = (String, String);
