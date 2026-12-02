@@ -89,9 +89,7 @@ reads it.
 Every keyed entry the facade commits records the source it consumed. An
 entry of an HL7 v2 message is keyed by the message type, its control id and
 the entry's position in the Bundle, so a redelivered message is recognised
-even when it is rebuilt with fresh resource ids. A FHIR transaction entry
-other than a `POST` is keyed by its `resourceType`, `id` and
-`meta.versionId`. When every entry of a Bundle was consumed before, the Bundle
+even when it is rebuilt with fresh resource ids. When every entry of a Bundle was consumed before, the Bundle
 commits nothing and answers the resources the first delivery created. When
 only some were, the Bundle is refused with `409` and nothing is committed.
 These rules are FerroBRIDGE's own design.
@@ -160,21 +158,15 @@ nothing and answers `200 OK`; more than one match answers `412`. To change a
 resource the facade already holds, send an update, `PUT [base]/{type}/{id}`,
 with the id the facade issued.
 
-A keyed transaction entry (one that is no `POST`) follows the identity map.
-An entry whose exact key the map consumed, or a transaction committed, is
-recognised: the facade commits nothing and answers `200 OK` with
-the composition the first delivery produced. An entry whose
-`id` the map consumed at another `meta.versionId` commits a later version of
-that composition inside the Bundle's contribution: its `UpdateVersion` names
-the composition's latest version as `preceding_version_uid` and its audit
-states a modification, beside the creations of the other entries. The entry
-answers `200 OK` in the `transaction-response`, keeps its resource id, and its
-`Location` names the new version. The commit is recorded before the binding
-and matched by `FEEDER_AUDIT` as for any entry, so a retry after a failed
-binding reads the contribution back and commits nothing. An entry the map
-binds to more than one composition, or to a composition in another EHR,
-refuses the Bundle with `409`, and two entries that revise one composition
-refuse it with `422`. `PUT` is unchanged.
+A `PUT` entry of a FHIR transaction carries no key either: it names the
+facade's own id in its `request.url`, and it updates that resource inside the
+Bundle's contribution. Its `UpdateVersion` names the composition's latest
+version as `preceding_version_uid` and its audit states a modification,
+beside the creations of the other entries; the entry answers `200 OK`, keeps
+its resource id, and its `Location` names the new version. An update of a
+composition in another EHR than the Bundle's subject refuses the Bundle with
+`409`, and two entries that update one composition refuse it with `422`,
+since a contribution carries one version of a composition.
 
 Two deliveries of one source that overlap commit once. Before a delivery reads
 the identity map, it claims the key of every entry it carries, and it holds

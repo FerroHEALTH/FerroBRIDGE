@@ -42,6 +42,7 @@ use super::Placed;
 use super::Provenance;
 use super::Refused;
 use super::RepresentationError;
+use super::Update;
 use super::Written;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
@@ -359,14 +360,18 @@ impl Ingest<'_> {
     pub(super) async fn place(
         &self,
         mapped: &[Mapped],
-        sources: &[Option<SourceVersion>],
+        (sources, targets): (&[Option<SourceVersion>], &[Option<Update>]),
         ehr_id: &EhrId,
         stored: Vec<(ObjectVersionId, Composition)>,
     ) -> Result<Vec<Placed>, Refused> {
         let mut placed = Vec::with_capacity(stored.len());
-        for ((entry, (version, held)), source) in mapped.iter().zip(stored).zip(sources) {
+        let keyed = sources.iter().zip(targets.iter().map(Option::as_ref));
+        for ((entry, (version, held)), (source, target)) in mapped.iter().zip(stored).zip(keyed) {
             let composition = canonical_of(&held, &entry.built)?;
-            let first = only_entry(&entry.program, &composition)?;
+            let first = match target {
+                Some(update) => updated_entry(&entry.program, &composition, update)?,
+                None => only_entry(&entry.program, &composition)?,
+            };
             let (id, _stood) = self
                 .write_entry(
                     &entry.program,
@@ -509,6 +514,30 @@ impl Ingest<'_> {
             .await
             .map_err(|error| store_refusal(&error))
     }
+}
+
+/// The entry of `composition` an update replaced: the one at the path the
+/// identity map binds the updated resource by.
+fn updated_entry(
+    program: &Loaded,
+    composition: &CanonicalComposition,
+    update: &Update,
+) -> Result<engine::entry::Entry, Refused> {
+    engine::entry::entry_named(
+        program.program(),
+        program.index(),
+        composition,
+        &update.binding.entry_path,
+    )?
+    .ok_or_else(|| {
+        Refused::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Issue::error(IssueType::Exception).diagnosing(format!(
+                "the committed composition no longer holds the entry {} was bound to",
+                update.id.as_str()
+            )),
+        )
+    })
 }
 
 /// The first entry of the program's archetype in `composition`.

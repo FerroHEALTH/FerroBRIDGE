@@ -46,6 +46,7 @@ mod summary_designation;
 mod terminology;
 pub(crate) mod tofhir;
 mod transaction;
+mod transaction_request;
 mod validate;
 mod vread;
 mod wire;

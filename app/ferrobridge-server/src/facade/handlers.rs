@@ -22,6 +22,7 @@
 mod batch;
 pub(crate) mod complete;
 mod conditional;
+mod entry_plan;
 pub(crate) mod read;
 pub(crate) mod render;
 pub(crate) mod search;

@@ -114,9 +114,6 @@ pub(super) struct Recorded {
     pub(super) consumed: Option<ConsumedSource>,
     /// The contribution that committed the exact source.
     pub(super) committed: Option<CommittedSource>,
-    /// What consumed another version of the source's `id`, whose composition
-    /// the entry revises.
-    pub(super) revised: Option<ConsumedSource>,
 }
 
 /// Where the composition a consumed source produced stands now.

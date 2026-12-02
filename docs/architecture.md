@@ -229,7 +229,7 @@ default branch.
 | `openehr-term` | 0.6.0 (Apache-2.0 AND CC-BY-SA-3.0) | the openEHR terminology; the server names its `audit_change_type` and `version_lifecycle_state` concepts (`codes`) for the `change_type` and `lifecycle_state` a commit carries |
 | `openehr-am` | 0.6.0 (Apache-2.0) | the generated AM 2.4 model: the AOM2 `OPERATIONAL_TEMPLATE` and `ARCHETYPE_HRID` types an ADL 2 template decodes into (section 3); taken directly because the bridge names those types |
 | `openehr-adl` | not taken in the first cut (0.1.1, BUSL-1.1) | the ADL 2 text parser, flattener and OPT2 generator; the bridge fetches an ADL 2 template as AOM2 canonical JSON, so it never parses ADL source (section 3); taken later only if a CDR serves ADL 2 templates as text alone |
-| `fhir-types` | 0.6.0 (the line starts one patch above the sibling terminology server's 0.1.97 of 2026-09-12 and moves with every change to the packaged content) | the FHIR model, generated here by `tools/fhir-codegen` from the vendored HL7 packages (section 4.1); the crate and its generator now live here and the sibling consumes the crate from crates.io |
+| `fhir-types` | 0.7.0 (the line starts one patch above the sibling terminology server's 0.1.97 of 2026-09-12 and moves with every change to the packaged content) | the FHIR model, generated here by `tools/fhir-codegen` from the vendored HL7 packages (section 4.1); the crate and its generator now live here and the sibling consumes the crate from crates.io |
 | openFHIR, the FHIRconnect reference engine | 3.0.1 (2026-09-09), read for behaviour only | never an oracle; section 4.4 records the 3.0.0 behaviour changes and what the bridge takes |
 | Eos, the OMOCL reference engine | 0.0.62 (2024-03-20), last commit 2026-03-09 | never an oracle; dormant, so its behaviour is prior art with no expected movement |
 | FHIR terminology operations | R4, R4B tolerant | `CodeSystem/$lookup`, `ConceptMap/$translate`, `ValueSet/$validate-code`, `ValueSet/$expand`, `CodeSystem/$subsumes`; a server may answer R4 or R4B; the reference server selects the version by path (section 6) |
@@ -1016,7 +1016,12 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **Transaction is all-or-nothing, batch is per entry**, as R4 defines them. A
   transaction Bundle that cannot be mapped in full is refused with one
   `OperationOutcome` naming every failing entry and nothing is committed; a
-  batch returns a per-entry outcome and counts failures.
+  batch returns a per-entry outcome and counts failures. Each transaction
+  entry is the interaction its `request` names (R4 http.html §3.1.0.11): a
+  `POST` creates, a `PUT` updates the id its URL names, or the one resource
+  its query finds (§3.1.0.4.3), inside the one CONTRIBUTION, a `GET` is
+  answered after the writes (§3.1.0.11.2), and `DELETE`, `PATCH` and `HEAD`
+  are refused with `405`.
 - **Create ignores the body `id` and is conditional through `If-None-Exist`.**
   R4 create: "If an id is provided, the server SHALL ignore it" and the
   server "SHALL ignore the existing versionId and lastUpdated values"

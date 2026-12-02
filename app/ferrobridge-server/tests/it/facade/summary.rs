@@ -49,7 +49,6 @@ use wiremock::matchers;
 
 use super::EHR_ID;
 use super::Harness;
-use super::app_over;
 use super::auth::Issuer;
 use super::auth::authority;
 use super::auth::bearing;
@@ -185,6 +184,29 @@ async fn mount_person_template(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
         .mount(cdr)
         .await;
     Ok(())
+}
+
+/// The facade suite's server settings with a request limit of two minutes.
+///
+/// Serving a summary validates it over the profile packages, and
+/// `ferrobridge_validator::set::PackageSet` decodes each resource on first
+/// use, so the first validation of a run decodes what the profiles reach;
+/// on a loaded machine that outlasts the suite's 5 s limit, which these
+/// tests do not test. No specification governs this: our own design.
+pub(crate) fn summary_settings() -> ferrohealth_server::section::ServerSection {
+    ferrohealth_server::section::ServerSection {
+        request_timeout: ferrohealth_config::units::Duration::from_millis(120_000),
+        ..super::server_settings()
+    }
+}
+
+/// The router over `facade` with [`summary_settings`].
+fn summary_app(facade: &Arc<Facade>) -> axum::Router {
+    let state = ferrobridge_server::state::AppState::with_health(
+        ferrohealth_health::registry::Registry::default(),
+    )
+    .with_facade(Arc::clone(facade));
+    ferrobridge_server::router(Arc::new(state), &summary_settings())
 }
 
 /// Returns a facade over `client`, the stub CDR's, serving the patient
@@ -412,7 +434,7 @@ async fn a_patient_s_summary_is_an_ips_document_with_coded_entries() -> Result<(
     mount_terminology(&term).await;
     mount_record(&harness.cdr, &[composition()?]).await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!("/fhir/Patient/{UID}/$summary"))?,
     )
     .await?;
@@ -501,7 +523,7 @@ async fn the_eps_profile_answers_the_hl7_europe_form() -> Result<(), Box<dyn Err
     mount_terminology(&term).await;
     mount_record(&harness.cdr, &[composition()?]).await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!(
             "/fhir/Patient/{UID}/$summary?profile={EPS_COMPOSITION}"
         ))?,
@@ -603,7 +625,7 @@ async fn the_myhealth_eu_profile_adds_the_codings_its_core_bindings_take()
     mount_terminology(&term).await;
     mount_record(&harness.cdr, &[composition()?]).await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!(
             "/fhir/Patient/{UID}/$summary?profile={MYHEALTH_EU_COMPOSITION}|1.0.1"
         ))?,
@@ -624,7 +646,7 @@ async fn the_myhealth_eu_profile_adds_the_codings_its_core_bindings_take()
         "the ICD-10 coding Core binds Condition.code to: {codings:?}"
     );
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!(
             "/fhir/Patient/{UID}/$summary?profile={EPS_COMPOSITION}"
         ))?,
@@ -649,7 +671,7 @@ async fn an_empty_record_answers_the_eps_medical_devices_nilknown() -> Result<()
     mount_terminology(&term).await;
     mount_record(&harness.cdr, &[]).await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!(
             "/fhir/Patient/{UID}/$summary?profile={EPS_COMPOSITION}"
         ))?,
@@ -675,7 +697,7 @@ async fn an_empty_record_answers_every_required_section_with_its_empty_reason()
     mount_terminology(&term).await;
     mount_record(&harness.cdr, &[]).await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!("/fhir/Patient/{UID}/$summary"))?,
     )
     .await?;
@@ -709,7 +731,7 @@ async fn a_patient_with_no_ehr_has_an_empty_record() -> Result<(), Box<dyn Error
         .mount(&harness.cdr)
         .await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!("/fhir/Patient/{UID}/$summary"))?,
     )
     .await?;
@@ -741,7 +763,7 @@ async fn a_document_that_breaks_its_profile_is_refused_with_422() -> Result<(), 
         .mount(&harness.cdr)
         .await;
     let (status, body) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get(&format!("/fhir/Patient/{UID}/$summary"))?,
     )
     .await?;
@@ -766,7 +788,7 @@ async fn a_profile_this_server_does_not_write_is_refused() -> Result<(), Box<dyn
         "identifier=http://example.org/fhir/sid/patients|SYN-PAT-2014",
     ] {
         let (status, body) = call(
-            app_over(&harness.facade),
+            summary_app(&harness.facade),
             get(&format!("/fhir/Patient/{UID}/$summary?{query}"))?,
         )
         .await?;
@@ -774,7 +796,7 @@ async fn a_profile_this_server_does_not_write_is_refused() -> Result<(), Box<dyn
         assert_eq!(body["issue"][0]["code"], "not-supported", "{query}");
     }
     let (status, _) = call(
-        app_over(&harness.facade),
+        summary_app(&harness.facade),
         get("/fhir/Condition/c-1/$summary")?,
     )
     .await?;
@@ -788,7 +810,7 @@ async fn the_statement_declares_the_operation_on_patient() -> Result<(), Box<dyn
     let Some(harness) = harness(&term).await? else {
         return Ok(());
     };
-    let (status, body) = call(app_over(&harness.facade), get("/fhir/metadata")?).await?;
+    let (status, body) = call(summary_app(&harness.facade), get("/fhir/metadata")?).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let patient = body["rest"][0]["resource"]
         .as_array()
@@ -827,7 +849,7 @@ async fn guarded(
         Some(log) => state.with_access_log(log),
         None => state,
     };
-    ferrobridge_server::router(Arc::new(state), &super::server_settings())
+    ferrobridge_server::router(Arc::new(state), &summary_settings())
 }
 
 /// The claims of a patient's token launched for `patient`.

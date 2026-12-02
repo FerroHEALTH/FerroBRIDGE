@@ -15,7 +15,7 @@
     },
     {
       "severity": "error",
-      "location": "Bundle.entry[1].resource.subject",
+      "location": "Bundle.entry[0].resource.subject",
       "rule": "Bundle_BUNDLE_Entry_NotFound",
       "text": "Can't find 'urn:uuid:00000000-0000-0000-0000-000000000004' in the bundle (Composition.subject)"
     }

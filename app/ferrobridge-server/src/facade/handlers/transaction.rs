@@ -12,15 +12,15 @@
 //! `contribution_create`). The mapping and the commit are
 //! [`crate::facade::ingest`]'s, run with [`UnmappedEntries::Refuse`] so an
 //! entry no program maps refuses the Bundle. A committed Bundle answers a
-//! `transaction-response` Bundle naming each entry's resource id and version,
-//! and a Bundle an earlier delivery already committed answers the same ids
-//! without a second commit. A `POST` entry ignores the resource `id` and
-//! `meta.versionId`, as a single create does
-//! (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2), so it
-//! creates; an entry whose `request.ifNoneExist` finds one resource is not
-//! created and answers `200 OK` naming that resource, and one that finds
-//! several refuses the Bundle with `412`
-//! (<https://hl7.org/fhir/R4/http.html#ccreate>, §3.1.0.8.1).
+//! `transaction-response` Bundle naming each entry's resource id and version.
+//! Each entry is the interaction its `request` names ([`entry_plan`]): a
+//! `POST` creates, ignoring the resource `id` and `meta.versionId`
+//! (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2), unless its
+//! `request.ifNoneExist` finds one resource, which it answers `200 OK`
+//! (§3.1.0.8.1); a `PUT` updates the resource its `request.url` names, a later
+//! version of that composition inside the same CONTRIBUTION (§3.1.0.4,
+//! §3.1.0.4.3); and a `GET` is answered once the writes committed, as
+//! §3.1.0.11.2 orders it.
 
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
@@ -38,20 +38,18 @@ use crate::facade::commit::Change;
 use crate::facade::compartment;
 use crate::facade::context::Context;
 use crate::facade::handlers::Body;
-use crate::facade::handlers::conditional;
+use crate::facade::handlers::entry_plan;
 use crate::facade::handlers::read;
 use crate::facade::ingest::Committed;
 use crate::facade::ingest::EntryOutcome;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::Provenance;
 use crate::facade::ingest::UnmappedEntries;
-use crate::facade::ingest::entries;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::request::Inbound;
-use crate::identity::FhirResourceId;
 
 /// The `Bundle.type` this route commits.
 const TRANSACTION: &str = "transaction";
@@ -102,13 +100,14 @@ pub(crate) async fn transaction(
         &resolved,
     );
     let base_url = &cx.facade.settings().base_url;
-    let matched = conditional_entries(cx.facade, bundle.document()).await?;
+    let plan = entry_plan::plan(cx.facade, bundle.document()).await?;
     let entries = bundle
         .document()
         .get("entry")
         .and_then(Value::as_array)
         .unwrap_or_default();
-    let mut response = if !entries.is_empty() && matched.len() == entries.len() {
+    let passed_over = plan.passed_over();
+    let mut response = if passed_over.len() == entries.len() {
         Bundle {
             r#type: RESPONSE.into(),
             ..Bundle::default()
@@ -116,7 +115,8 @@ pub(crate) async fn transaction(
     } else {
         let ingested =
             crate::facade::handlers::write::ingest_for(cx.facade, cx.access, client, &bundled)
-                .with_matched(matched.iter().map(|found| found.position).collect())
+                .with_matched(passed_over)
+                .with_updates(plan.updates)
                 .ingest_bundle(
                     bundle.document(),
                     UnmappedEntries::Refuse,
@@ -125,9 +125,23 @@ pub(crate) async fn transaction(
                 .await?;
         response_bundle(base_url, &ingested)
     };
-    for found in &matched {
-        let at = found.position.min(response.entry.len());
-        response.entry.insert(at, matched_entry(base_url, found));
+    let mut answered: Vec<(usize, BundleEntry)> = plan
+        .matched
+        .iter()
+        .map(|found| (found.position, entry_plan::matched_entry(base_url, found)))
+        .collect();
+    for position in plan.reads {
+        let Some(entry) = entries.get(position) else {
+            continue;
+        };
+        let read =
+            super::batch::answer_read(cx.facade, cx.access, cx.headers, (entry, position)).await;
+        answered.push((position, read));
+    }
+    answered.sort_by_key(|(position, _)| *position);
+    for (position, entry) in answered {
+        let at = position.min(response.entry.len());
+        response.entry.insert(at, entry);
     }
     let body = response.to_json().map_err(|error| {
         reply::refusal(
@@ -138,102 +152,6 @@ pub(crate) async fn transaction(
         )
     })?;
     Ok(reply::resource(StatusCode::OK, &body, &[]))
-}
-
-/// One transaction entry whose `request.ifNoneExist` found one resource.
-#[derive(Debug)]
-struct Matched {
-    /// The entry's position in the Bundle.
-    position: usize,
-    /// The resource type the entry creates.
-    resource_type: String,
-    /// The logical id of the resource the search found.
-    id: FhirResourceId,
-}
-
-/// Runs the `request.ifNoneExist` search of every create entry of `bundle`,
-/// before anything is mapped or committed.
-///
-/// "No matches: The server processes the create as above. One Match: The
-/// server ignores the post and returns 200 OK. Multiple matches: The server
-/// returns a 412 Precondition Failed error"
-/// (<https://hl7.org/fhir/R4/http.html#ccreate>, §3.1.0.8.1), and a
-/// transaction "SHALL either accept all actions ... or reject all resources"
-/// (§3.1.0.11.2), so several matches refuse the Bundle.
-///
-/// # Errors
-///
-/// Returns the `412` of an entry whose search matches several resources,
-/// naming it, and the `400` of a search this server cannot answer.
-async fn conditional_entries(facade: &Facade, bundle: &Value) -> Result<Vec<Matched>, Refusal> {
-    let entries = bundle
-        .get("entry")
-        .and_then(Value::as_array)
-        .unwrap_or_default();
-    let mut matched = Vec::new();
-    for (position, entry) in entries.iter().enumerate() {
-        let query = entry
-            .get("request")
-            .and_then(|request| request.get("ifNoneExist"))
-            .and_then(Value::as_str);
-        let resource_type = entry
-            .get("resource")
-            .and_then(|resource| resource.get("resourceType"))
-            .and_then(Value::as_str);
-        // NOTE: an entry with no resource refuses the Bundle in the mapping (R4
-        // http.html#transaction), and `ifNoneExist` belongs to a create alone.
-        let (Some(query), Some(resource_type), true) =
-            (query, resource_type, entries::creates(entry))
-        else {
-            continue;
-        };
-        let found = conditional::search(facade, resource_type, query).await?;
-        let mut found = found.into_iter();
-        match (found.next(), found.next()) {
-            (None, _) => {}
-            (Some(id), None) => matched.push(Matched {
-                position,
-                resource_type: String::from(resource_type),
-                id,
-            }),
-            (Some(_), Some(_)) => {
-                return Err(reply::refusal(
-                    StatusCode::PRECONDITION_FAILED,
-                    Issue::error(IssueType::Duplicate)
-                        .diagnosing(format!(
-                            "ifNoneExist matches more than one {resource_type}, so this server cannot decide which one the entry would duplicate"
-                        ))
-                        .at(format!("Bundle.entry[{position}].request.ifNoneExist")),
-                ));
-            }
-        }
-    }
-    Ok(matched)
-}
-
-/// Returns the response entry of an entry its `request.ifNoneExist` matched.
-///
-/// The server "ignores the post and returns 200 OK"
-/// (<https://hl7.org/fhir/R4/http.html#ccreate>), and the response names the
-/// resource found as its `location`
-/// (<https://hl7.org/fhir/R4/bundle-definitions.html#Bundle.entry.response.location>).
-fn matched_entry(base_url: &str, found: &Matched) -> BundleEntry {
-    BundleEntry {
-        response: Some(BundleEntryResponse {
-            status: "200 OK".into(),
-            location: Some(
-                format!(
-                    "{}/{}/{}",
-                    base_url.trim_end_matches('/'),
-                    found.resource_type,
-                    found.id.as_str()
-                )
-                .into(),
-            ),
-            ..BundleEntryResponse::default()
-        }),
-        ..BundleEntry::default()
-    }
 }
 
 /// Checks every entry of `bundle` against `access`, before anything is
