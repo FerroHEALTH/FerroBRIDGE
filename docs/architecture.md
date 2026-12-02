@@ -1121,11 +1121,14 @@ expression is a load error: the reference CDR's connector let `where()` and
   preferred system on the terminology server, and writes the IPS 2.0.1 form,
   or the HL7 Europe Patient Summary form that `profile` names. The document
   is validated in process by `ferrobridge-validator` over the configured
-  packages and an invalid one answers `422`, never served. A section the
-  project feeds and the record leaves empty is `nilknown`, a required section
-  no openEHR content feeds `unavailable`, and a `patient/` token launched for
-  another patient answers `404` with no CDR call. All of it is our own design
-  (`facade::summary`, decided for FerroHEALTH/FerroEHR#6419).
+  packages and an invalid one answers `422`, never served. In the IPS form a
+  section the project feeds and the record leaves empty is `nilknown`, a
+  required section no openEHR content feeds `unavailable`; the HL7 Europe
+  form writes the HL7 Data Absent Reason codes `unknown` and `unsupported`,
+  the code system draft EEHRxF Annex IV binds a patient summary section's
+  `emptyReason` to. A `patient/` token launched for another patient answers
+  `404` with no CDR call. Apart from the Annex IV binding, all of it is our
+  own design (`facade::summary`, decided for FerroHEALTH/FerroEHR#6419).
 - **`$validate` is a dry run that commits nothing.** `POST [base]/{type}/$validate`
   runs the full inbound path (program selection, mapping, composition build,
   the CDR's own template validation through a commit the bridge never

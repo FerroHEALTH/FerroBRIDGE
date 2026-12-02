@@ -22,8 +22,8 @@ use eehrxf::document::Document;
 use eehrxf::document::IPS_BUNDLE;
 use eehrxf::document::form::IPS_PATIENT_SUMMARY_FORM;
 use eehrxf::document::form::PATIENT_SUMMARY_FORM;
-use eehrxf::document::form::{Form, SectionRule};
-use eehrxf::document::section::{EmptyReason, Section};
+use eehrxf::document::form::{Form, ReasonSystem, SectionRule};
+use eehrxf::document::section::{DataAbsentReason, EmptyReason, Section};
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::terminology::Terminology;
 use eehrxf::terminology::ehn;
@@ -385,7 +385,7 @@ async fn the_problem_and_the_allergen_gain_the_myhealth_eu_codings() -> Result<(
 
 /// Returns the document of `form` over [`one_of_each`], bound for the
 /// MyHealth@EU Core profiles, and every other section the form requires
-/// `nilknown`.
+/// empty with the `unknown` reason of the form's code system.
 async fn document_of(form: &'static Form) -> Result<String, Box<dyn Error>> {
     let mut document = Document::of(
         form,
@@ -428,10 +428,11 @@ async fn document_of(form: &'static Form) -> Result<String, Box<dyn Error>> {
         .iter()
         .filter(|slot| required.contains(&slot.slice) && !placed.contains(&slot.slice))
     {
-        document.with_section(
-            Section::new(slot, vec![String::from("Nothing recorded.")])
-                .empty_because(EmptyReason::NilKnown),
-        )?;
+        let section = Section::new(slot, vec![String::from("Nothing recorded.")]);
+        document.with_section(match form.reasons {
+            ReasonSystem::ListEmptyReason => section.empty_because(EmptyReason::NilKnown),
+            ReasonSystem::DataAbsentReason => section.absent_because(DataAbsentReason::Unknown),
+        })?;
     }
     document.with_metadata(annex_iii("60591-5"));
     Ok(serde_json::to_string(&document.into_bundle()?)?)

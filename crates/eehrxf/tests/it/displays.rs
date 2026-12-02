@@ -26,7 +26,8 @@ use eehrxf::document::display::display;
 use eehrxf::document::form::{SLOTS, Slot};
 use eehrxf::document::imaging::{IMAGING_CATEGORIES, IMAGING_REPORT, IMAGING_SLOTS};
 use eehrxf::document::laboratory::{LAB_SLOTS, LABORATORY_REPORT};
-use eehrxf::document::{EMPTY_REASON, LOINC, PATIENT_SUMMARY};
+use eehrxf::document::section::DataAbsentReason;
+use eehrxf::document::{DATA_ABSENT_REASON, EMPTY_REASON, LOINC, PATIENT_SUMMARY};
 use flate2::read::GzDecoder;
 use serde_json::Value;
 
@@ -222,6 +223,52 @@ fn every_empty_reason_carries_its_r4_display() -> Result<(), Box<dyn Error>> {
             "{code}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn every_data_absent_reason_carries_its_r4_display() -> Result<(), Box<dyn Error>> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/CodeSystem-data-absent-reason.json",
+    );
+    let system: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    let mut pending: Vec<&Value> = system["concept"]
+        .as_array()
+        .ok_or("the concepts")?
+        .iter()
+        .collect();
+    let mut codes = BTreeSet::new();
+    while let Some(concept) = pending.pop() {
+        let code = concept["code"].as_str().ok_or("a code")?;
+        assert_eq!(
+            display(DATA_ABSENT_REASON, code),
+            concept["display"].as_str(),
+            "{code}"
+        );
+        codes.insert(code);
+        pending.extend(concept["concept"].as_array().into_iter().flatten());
+    }
+    assert_eq!(codes.len(), 15, "{codes:?}");
+    for reason in [
+        DataAbsentReason::Unknown,
+        DataAbsentReason::AskedUnknown,
+        DataAbsentReason::TempUnknown,
+        DataAbsentReason::NotAsked,
+        DataAbsentReason::AskedDeclined,
+        DataAbsentReason::Masked,
+        DataAbsentReason::NotApplicable,
+        DataAbsentReason::Unsupported,
+        DataAbsentReason::AsText,
+        DataAbsentReason::Error,
+        DataAbsentReason::NotANumber,
+        DataAbsentReason::NegativeInfinity,
+        DataAbsentReason::PositiveInfinity,
+        DataAbsentReason::NotPerformed,
+        DataAbsentReason::NotPermitted,
+    ] {
+        assert!(codes.remove(reason.code()), "{reason:?}");
+    }
+    assert!(codes.is_empty(), "codes with no variant: {codes:?}");
     Ok(())
 }
 

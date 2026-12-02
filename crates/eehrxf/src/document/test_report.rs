@@ -13,7 +13,7 @@
 //! is the report's code.
 
 use crate::document::LOINC;
-use crate::document::form::{Authorship, Code, Companion, Form, Kind, Slot};
+use crate::document::form::{Authorship, Code, Companion, Form, Kind, ReasonSystem, Slot};
 use crate::document::language::Language;
 
 /// The R4 `Bundle` definition the document claims.
@@ -68,6 +68,7 @@ pub const TEST_REPORT_FORM: Form = Form {
     }),
     encounter: None,
     language: Language::OPTIONAL,
+    reasons: ReasonSystem::ListEmptyReason,
     // NOTE: FHIR R4 Composition cmp-1 holds by the narrative every section carries.
     rules: &[],
     entries: &[],

@@ -30,11 +30,87 @@ impl EmptyReason {
     }
 }
 
+/// Why a section has no entry, a code of HL7 Data Absent Reason.
+///
+/// The code system
+/// (<https://hl7.org/fhir/R4/codesystem-data-absent-reason.html>) is the
+/// binding draft `EEHRxF` Annex IV gives every patient summary section's
+/// `emptyReason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum DataAbsentReason {
+    /// `unknown`: the value is expected to exist but is not known.
+    Unknown,
+    /// `asked-unknown`: the source was asked but does not know the value.
+    AskedUnknown,
+    /// `temp-unknown`: there is reason to expect, from the workflow, that the
+    /// value may become known.
+    TempUnknown,
+    /// `not-asked`: the workflow did not lead to the value being known.
+    NotAsked,
+    /// `asked-declined`: the source was asked but declined to answer.
+    AskedDeclined,
+    /// `masked`: the information is not available due to security, privacy
+    /// or related reasons.
+    Masked,
+    /// `not-applicable`: there is no proper value for this element.
+    NotApplicable,
+    /// `unsupported`: the source system was not capable of supporting the
+    /// element.
+    Unsupported,
+    /// `as-text`: the content of the data is represented in the narrative,
+    /// the value Annex IV asks of a section whose information is available
+    /// only as unstructured text.
+    AsText,
+    /// `error`: some system or workflow process error means that the
+    /// information is not available.
+    Error,
+    /// `not-a-number`: the numeric value is undefined or unrepresentable.
+    NotANumber,
+    /// `negative-infinity`: the numeric value is excessively low and
+    /// unrepresentable.
+    NegativeInfinity,
+    /// `positive-infinity`: the numeric value is excessively high and
+    /// unrepresentable.
+    PositiveInfinity,
+    /// `not-performed`: the value is not available because the observation
+    /// procedure was not performed.
+    NotPerformed,
+    /// `not-permitted`: the value is not permitted in this context.
+    NotPermitted,
+}
+
+impl DataAbsentReason {
+    /// Returns the code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::AskedUnknown => "asked-unknown",
+            Self::TempUnknown => "temp-unknown",
+            Self::NotAsked => "not-asked",
+            Self::AskedDeclined => "asked-declined",
+            Self::Masked => "masked",
+            Self::NotApplicable => "not-applicable",
+            Self::Unsupported => "unsupported",
+            Self::AsText => "as-text",
+            Self::Error => "error",
+            Self::NotANumber => "not-a-number",
+            Self::NegativeInfinity => "negative-infinity",
+            Self::PositiveInfinity => "positive-infinity",
+            Self::NotPerformed => "not-performed",
+            Self::NotPermitted => "not-permitted",
+        }
+    }
+}
+
 /// The reason a section has no entry, as the document holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Emptied {
     /// The `list-empty-reason` code the caller gave.
     Coded(EmptyReason),
+    /// The Data Absent Reason code the caller gave.
+    Absent(DataAbsentReason),
     /// The `emptyReason` a mapping run wrote, kept whole.
     Mapped(CodeableConcept),
 }
@@ -117,10 +193,22 @@ impl Section {
     /// Returns this section with `reason` as the reason it has no entry,
     /// which the document writes only while it has none (`cmp-2`). A
     /// [`super::form::SectionRule::Reasoned`] rule of the document's form
-    /// requires it of a section with no entry.
+    /// requires it of a section with no entry, and the form's
+    /// [`super::form::ReasonSystem`] must be `list-empty-reason`.
     #[must_use]
     pub fn empty_because(mut self, reason: EmptyReason) -> Self {
         self.empty = Some(Emptied::Coded(reason));
+        self
+    }
+
+    /// Returns this section with the Data Absent Reason `reason` as the
+    /// reason it has no entry, which the document writes only while it has
+    /// none (`cmp-2`), in a form whose [`super::form::ReasonSystem`] is Data
+    /// Absent Reason. [`DataAbsentReason::AsText`] is the reason of a section
+    /// whose information the source holds only as narrative text.
+    #[must_use]
+    pub fn absent_because(mut self, reason: DataAbsentReason) -> Self {
+        self.empty = Some(Emptied::Absent(reason));
         self
     }
 }

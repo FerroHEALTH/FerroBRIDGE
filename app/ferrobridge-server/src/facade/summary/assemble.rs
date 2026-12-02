@@ -22,8 +22,10 @@ use eehrxf::crosswalk::patient_summary::SOURCES;
 use eehrxf::document::Document;
 use eehrxf::document::DocumentError;
 use eehrxf::document::form::Form;
+use eehrxf::document::form::ReasonSystem;
 use eehrxf::document::form::SectionRule;
 use eehrxf::document::form::Slot;
+use eehrxf::document::section::DataAbsentReason;
 use eehrxf::document::section::EmptyReason;
 use eehrxf::document::section::MappedSection;
 use eehrxf::document::section::Section;
@@ -235,11 +237,17 @@ fn written(
     let Some(filled) = filled else {
         return required.then(|| {
             if fed.contains(&slot.slice) {
-                Section::new(slot, vec![String::from(NOTHING_RECORDED)])
-                    .empty_because(EmptyReason::NilKnown)
+                emptied(
+                    form,
+                    Section::new(slot, vec![String::from(NOTHING_RECORDED)]),
+                    true,
+                )
             } else {
-                Section::new(slot, vec![String::from(NOT_SUPPLIED)])
-                    .empty_because(EmptyReason::Unavailable)
+                emptied(
+                    form,
+                    Section::new(slot, vec![String::from(NOT_SUPPLIED)]),
+                    false,
+                )
             }
         });
     };
@@ -257,8 +265,24 @@ fn written(
     paragraphs.extend(filled.lines);
     Some(match filled.mapped {
         Some(mapped) if mapped.empty_reason.is_some() => mapped.into_section(paragraphs),
-        _ => Section::new(slot, paragraphs).empty_because(EmptyReason::NilKnown),
+        _ => emptied(form, Section::new(slot, paragraphs), true),
     })
+}
+
+/// `section` with the reason it holds no entry, in the code system of
+/// `form`: the record holds none when `fed`, and otherwise no content this
+/// server reads feeds the section.
+// NOTE: HL7 Data Absent Reason has no "nil known"; `unknown` and `unsupported` are its codes for a value not
+// known and one the source cannot carry (codesystem-data-absent-reason.html), the binding of draft EEHRxF Annex IV.
+fn emptied(form: &Form, section: Section, fed: bool) -> Section {
+    match (form.reasons, fed) {
+        (ReasonSystem::ListEmptyReason, true) => section.empty_because(EmptyReason::NilKnown),
+        (ReasonSystem::ListEmptyReason, false) => section.empty_because(EmptyReason::Unavailable),
+        (ReasonSystem::DataAbsentReason, true) => section.absent_because(DataAbsentReason::Unknown),
+        (ReasonSystem::DataAbsentReason, false) => {
+            section.absent_because(DataAbsentReason::Unsupported)
+        }
+    }
 }
 
 /// The slices the EPS project feeds, read from the crosswalk rows of its

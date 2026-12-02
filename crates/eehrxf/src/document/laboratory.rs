@@ -6,7 +6,9 @@
 //! and `DiagnosticReport-eu-lab` each name the other.
 
 use crate::crosswalk::laboratory::{LAB_COMPOSITION, LAB_DIAGNOSTIC_REPORT};
-use crate::document::form::{Authorship, Code, Companion, EHDSI_RESULTS, Form, Kind, Slot};
+use crate::document::form::{
+    Authorship, Code, Companion, EHDSI_RESULTS, Form, Kind, ReasonSystem, Slot,
+};
 use crate::document::language::Language;
 use crate::document::{EU_CORE_PATIENT, LOINC};
 
@@ -54,6 +56,7 @@ pub const LABORATORY_REPORT_FORM: Form = Form {
     }),
     encounter: None,
     language: Language::OPTIONAL,
+    reasons: ReasonSystem::ListEmptyReason,
     // NOTE: Composition-eu-lab 2.1.0 adds no section invariant; FHIR R4 cmp-1 holds by the narrative.
     rules: &[],
     entries: &[],

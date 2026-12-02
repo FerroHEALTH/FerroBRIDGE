@@ -16,7 +16,9 @@
 //! requires each order's authoring time and requester.
 
 use crate::crosswalk::discharge::HDR_COMPOSITION;
-use crate::document::form::{Authorship, Code, EntryRule, Form, Kind, SectionRule, Slot};
+use crate::document::form::{
+    Authorship, Code, EntryRule, Form, Kind, ReasonSystem, SectionRule, Slot,
+};
 use crate::document::language::{EHDSI_LANGUAGE, Language};
 use crate::document::{EU_CORE_PATIENT, LOINC, MYHEALTHEU_PATIENT};
 
@@ -114,6 +116,7 @@ pub const DISCHARGE_REPORT_FORM: Form = Form {
     report: None,
     encounter: Some(HDR_ENCOUNTER),
     language: Language::REQUIRED,
+    reasons: ReasonSystem::ListEmptyReason,
     // NOTE: composition-eu-hdr `cmp-hdr-2` (error): a discharge summary or a hospital course section.
     rules: &[SectionRule::OneOf {
         invariant: "cmp-hdr-2",

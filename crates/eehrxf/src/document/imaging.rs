@@ -14,7 +14,8 @@
 use crate::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 use crate::crosswalk::imaging::{IMAGING_COMPOSITION, IMAGING_DIAGNOSTIC_REPORT};
 use crate::document::form::{
-    Authorship, Code, Companion, EHDSI_PROCEDURE, EHDSI_RESULTS, Form, Kind, SectionRule, Slot,
+    Authorship, Code, Companion, EHDSI_PROCEDURE, EHDSI_RESULTS, Form, Kind, ReasonSystem,
+    SectionRule, Slot,
 };
 use crate::document::language::Language;
 use crate::document::{EU_CORE_PATIENT, LOINC};
@@ -102,11 +103,12 @@ pub const IMAGING_REPORT_FORM: Form = Form {
     }),
     encounter: None,
     language: Language::OPTIONAL,
+    reasons: ReasonSystem::ListEmptyReason,
     // NOTE: CompositionEuImaging `eu-imaging-composition-1` (error) on every section: an entry or an
     // emptyReason, the document writing neither sub-sections nor the `note` extension it also admits.
     rules: &[
         SectionRule::Reasoned {
-            invariant: "eu-imaging-composition-1",
+            rule: "eu-imaging-composition-1",
             slices: &[
                 "imagingstudy",
                 "order",
