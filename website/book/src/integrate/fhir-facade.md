@@ -579,8 +579,10 @@ Two answers come from the server itself, before or around the handler, and
 under `/fhir` both are an `OperationOutcome`: a body over
 `body_limit` answers `413` with the `too-long` issue, and a request that
 outlasts `request_timeout` answers `504` with the `timeout` issue. The
-`504` replaces the plain `408` other routes answer, because a `408` tells a
-client it may resend a write the CDR may already have committed. A handler
+`504` replaces the `503` problem other routes answer, because the facade is a
+gateway to the CDR and the write may already have reached it. A request whose
+body had not arrived when the time ran out answers `408` with the `timeout`
+issue: the handler never had the request, so a client may repeat it. A handler
 that fails unexpectedly answers `500` with the `exception` issue and the
 request id in `diagnostics`; the cause stays in the server log.
 
