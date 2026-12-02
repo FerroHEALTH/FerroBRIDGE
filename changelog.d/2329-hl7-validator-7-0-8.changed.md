@@ -1,0 +1,1 @@
+- The R4 profile validator's agreement corpus and the exchange-format lane run on HL7 FHIR Validator 7.0.8, which places a dangling `Composition.subject` at the entry that holds it; the agreement badge is 10/10 (#2329).
