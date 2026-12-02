@@ -56,6 +56,7 @@ for `spec.version`. The service base is `/fhir`.
 | `GET /fhir/{type}/{id}` | Read one resource back out of its composition |
 | `GET /fhir/{type}/{id}/_history/{vid}` | Vread: read the version a write's `Location` named |
 | `PUT /fhir/{type}/{id}` | Update, with `If-Match` |
+| `PUT /fhir/{type}?…` | Conditional update: update the one resource the search finds |
 | `POST /fhir` | A `transaction` Bundle, all or nothing, or a `batch` Bundle, each entry on its own |
 | `GET /fhir/{type}/{id}/_history` | The history of a party resource |
 | `DELETE /fhir/{type}/{id}` | Delete a party resource |
@@ -74,8 +75,8 @@ map, with `create`, `read`, `vread` and `update` per type, `transaction` and
 `batch` at system level, the `$validate` operation, `$document` on
 `Composition`, `$summary` on `Patient` with `[facade.summary]` on,
 `updateCreate: false`,
-`conditionalCreate` true, `conditionalUpdate` false (no `PUT [type]?[search]`
-is served; `If-Match` on an update is the version-aware update),
+`conditionalCreate` true, `conditionalUpdate` true (`PUT [type]?[search]`;
+`If-Match` on an update is the version-aware update),
 `versioning: versioned-update` and `readHistory: true` per type, and
 `fhirVersion: 4.0.1`. A type a search
 declaration answers also names `search-type` and, in `searchParam`, exactly
@@ -312,6 +313,16 @@ name the id the URL names: a body with no `id`, or another one, is `400`. A `PUT
 not know is a `404`: the facade does not upsert, and the
 `CapabilityStatement` says `updateCreate: false`.
 
+A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
+resource by the `_id` or `identifier` search the conditional create takes and
+follows R4 http.html §3.1.0.4.3. One match is updated, as an update of its id
+would be, and the body may carry no `id` or that match's `id` (another is
+`400`). No match and no `id` in the body is a create, which needs the create
+permission as `POST /fhir/{type}` does. No match with an `id` in the body is
+`404`, because the facade does not create on update. Several matches are
+`412`. A `PUT` of the type with no search parameters is `400`. The
+`CapabilityStatement` says `conditionalUpdate: true`.
+
 A `transaction` Bundle maps every entry first and commits the lot through one
 ITS-REST contribution so the CDR makes it atomic. The facade uses `fullUrl`
 in two places. It names each entry by its `fullUrl` in every refusal, or by
@@ -370,6 +381,7 @@ last, and the answer keeps the Bundle's order.
 | `GET [type]?…` | search |
 | `POST [type]` | create, with `ifNoneExist` as its `If-None-Exist` |
 | `PUT [type]/[id]` | update, with `ifMatch` as its `If-Match` |
+| `PUT [type]?…` | conditional update |
 
 Each entry's `response` carries the status the single interaction answers,
 with its `location` and `etag`. A successful entry carries its resource, or

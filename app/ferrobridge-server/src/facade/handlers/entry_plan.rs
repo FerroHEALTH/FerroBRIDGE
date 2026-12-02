@@ -252,7 +252,14 @@ async fn create(facade: &Facade, request: &Request<'_>) -> Result<Option<Matched
     let Some(query) = request.if_none_exist else {
         return Ok(None);
     };
-    match one_of(facade, resource_type, query, request).await? {
+    match one_of(
+        facade,
+        resource_type,
+        query,
+        &request.at("request.ifNoneExist"),
+    )
+    .await?
+    {
         Some(id) => Ok(Some(Matched {
             position: request.position,
             resource_type: String::from(resource_type),
@@ -279,7 +286,7 @@ async fn update(facade: &Facade, request: &Request<'_>) -> Result<Option<Update>
     let resource_type = request.resource_type();
     let carried = request.resource_id();
     let segments: Vec<&str> = request.path.split('/').collect();
-    let id = match (segments.as_slice(), request.query) {
+    match (segments.as_slice(), request.query) {
         ([named, id], None) if *named == resource_type => {
             if carried != Some(*id) {
                 return Err(reply::refusal(
@@ -292,62 +299,133 @@ async fn update(facade: &Facade, request: &Request<'_>) -> Result<Option<Update>
                         .at(request.at("resource.id")),
                 ));
             }
-            read::internal_id(id)?
+            let id = read::internal_id(id)?;
+            bound(facade, resource_type, id, Some(&request.at("request")))
+                .await
+                .map(Some)
         }
         ([named], Some(query)) if *named == resource_type => {
-            match (
-                one_of(facade, resource_type, query, request).await?,
-                carried,
-            ) {
-                (None, None) => return Ok(None),
-                (None, Some(id)) => {
-                    return Err(unknown(resource_type, id));
-                }
-                (Some(found), Some(id)) if found.as_str() != id => {
-                    return Err(reply::refusal(
-                        StatusCode::BAD_REQUEST,
-                        Issue::error(IssueType::Invalid)
-                            .diagnosing(format!(
-                                "the conditional update found {resource_type}/{}, and the resource names the id {id}",
-                                found.as_str()
-                            ))
-                            .at(request.at("resource.id")),
-                    ));
-                }
-                (Some(found), _) => found,
+            let sites = Sites {
+                id: request.at("resource.id"),
+                search: request.at("request.url"),
+            };
+            match conditional_update(facade, (resource_type, query), carried, &sites).await? {
+                Resolved::Create => Ok(None),
+                Resolved::Update(update) => Ok(Some(*update)),
             }
         }
-        _ => {
-            return Err(reply::refusal(
-                StatusCode::BAD_REQUEST,
-                Issue::error(IssueType::Invalid)
-                    .diagnosing(format!(
-                        "a PUT entry's request.url is `{resource_type}/[id]` or `{resource_type}?[search parameters]`, and it is `{}`",
-                        request.path
-                    ))
-                    .at(request.at("request.url")),
-            ));
-        }
-    };
+        _ => Err(reply::refusal(
+            StatusCode::BAD_REQUEST,
+            Issue::error(IssueType::Invalid)
+                .diagnosing(format!(
+                    "a PUT entry's request.url is `{resource_type}/[id]` or `{resource_type}?[search parameters]`, and it is `{}`",
+                    request.path
+                ))
+                .at(request.at("request.url")),
+        )),
+    }
+}
+
+/// The element paths a refusal of a conditional update names: the resource's
+/// `id` and the search.
+#[derive(Debug)]
+pub(super) struct Sites {
+    /// Where the resource's `id` is.
+    pub(super) id: String,
+    /// Where the search parameters are.
+    pub(super) search: String,
+}
+
+/// What a conditional update resolves to.
+#[derive(Debug)]
+pub(super) enum Resolved {
+    /// No resource matched and the resource names no id: the server creates
+    /// it.
+    Create,
+    /// One resource matched: the server updates it.
+    Update(Box<Update>),
+}
+
+/// Resolves the conditional update `PUT [type]?[search parameters]` of a
+/// resource carrying the id `carried`.
+///
+/// "No matches, no id provided: The server creates the resource. No matches,
+/// id provided: The server treats the interaction as an Update as Create
+/// interaction (or rejects it, if it does not support Update as Create). One
+/// Match, no resource id provided OR (resource id provided and it matches the
+/// found resource): The server performs the update against the matching
+/// resource. One Match, resource id provided but does not match resource
+/// found: The server returns a 400 Bad Request error ... Multiple matches:
+/// The server returns a 412 Precondition Failed error"
+/// (<https://hl7.org/fhir/R4/http.html#cond-update>, §3.1.0.4.3). This server
+/// declares `updateCreate` false, so the second case is the `404` of an
+/// update of an unknown id.
+///
+/// # Errors
+///
+/// Returns the `404`, `400` and `412` the rule names, the `405` of a matched
+/// resource a mapping creates, and the `400` of a search this server cannot
+/// answer.
+pub(super) async fn conditional_update(
+    facade: &Facade,
+    (resource_type, query): (&str, &str),
+    carried: Option<&str>,
+    sites: &Sites,
+) -> Result<Resolved, Refusal> {
+    match (
+        one_of(facade, resource_type, query, &sites.search).await?,
+        carried,
+    ) {
+        (None, None) => Ok(Resolved::Create),
+        (None, Some(id)) => Err(unknown(resource_type, id)),
+        (Some(found), Some(id)) if found.as_str() != id => Err(reply::refusal(
+            StatusCode::BAD_REQUEST,
+            Issue::error(IssueType::Invalid)
+                .diagnosing(format!(
+                    "the conditional update found {resource_type}/{}, and the resource names the id {id}",
+                    found.as_str()
+                ))
+                .at(sites.id.clone()),
+        )),
+        (Some(found), _) => bound(facade, resource_type, found, Some(&sites.search))
+            .await
+            .map(|update| Resolved::Update(Box::new(update))),
+    }
+}
+
+/// Returns the update of the resource `id` names, from where the identity
+/// map binds it.
+///
+/// # Errors
+///
+/// Returns the `404` of an id no mapping knows, as the single update answers
+/// it (`updateCreate` is false), and the `405` of a resource a mapping
+/// creates, naming `at` when it is given.
+pub(super) async fn bound(
+    facade: &Facade,
+    resource_type: &str,
+    id: FhirResourceId,
+    at: Option<&str>,
+) -> Result<Update, Refusal> {
     let binding = read::binding(facade, resource_type, &id)
         .await?
         .ok_or_else(|| unknown(resource_type, id.as_str()))?;
     if let Some(ref created) = binding.created {
         // NOTE: a created resource is content of its parent's entry, as the single update of
         // it refuses (R4 http.html §3.1.0.4.2, "405 Method Not allowed").
-        return Err(reply::refusal(
-            StatusCode::METHOD_NOT_ALLOWED,
-            Issue::error(IssueType::NotSupported)
-                .diagnosing(format!(
-                    "{resource_type}/{} is created by the mapping of {}/{}; update that resource instead",
-                    id.as_str(),
-                    created.parent_type,
-                    created.parent_id
-                ))
-                .at(request.at("request")),
+        let issue = Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "{resource_type}/{} is created by the mapping of {}/{}; update that resource instead",
+            id.as_str(),
+            created.parent_type,
+            created.parent_id
         ));
+        let issue = match at {
+            Some(at) => issue.at(String::from(at)),
+            None => issue,
+        };
+        return Err(reply::refusal(StatusCode::METHOD_NOT_ALLOWED, issue));
     }
-    Ok(Some(Update { id, binding }))
+    Ok(Update { id, binding })
 }
 
 /// Runs the search `query` of `resource_type`, returning the one resource
@@ -355,13 +433,13 @@ async fn update(facade: &Facade, request: &Request<'_>) -> Result<Option<Update>
 ///
 /// # Errors
 ///
-/// Returns the `412` of several matches, naming the entry, and the `400` of
-/// a search this server cannot answer.
+/// Returns the `412` of several matches, naming `at`, and the `400` of a
+/// search this server cannot answer.
 async fn one_of(
     facade: &Facade,
     resource_type: &str,
     query: &str,
-    request: &Request<'_>,
+    at: &str,
 ) -> Result<Option<FhirResourceId>, Refusal> {
     let found = conditional::search(facade, resource_type, query).await?;
     let mut found = found.into_iter();
@@ -371,13 +449,9 @@ async fn one_of(
             StatusCode::PRECONDITION_FAILED,
             Issue::error(IssueType::Duplicate)
                 .diagnosing(format!(
-                    "the search matches more than one {resource_type}, so this server cannot decide which one the entry names"
+                    "the search matches more than one {resource_type}, so this server cannot decide which one is meant"
                 ))
-                .at(request.at(if request.method == "POST" {
-                    "request.ifNoneExist"
-                } else {
-                    "request.url"
-                })),
+                .at(String::from(at)),
         )),
     }
 }
