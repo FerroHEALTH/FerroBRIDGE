@@ -170,6 +170,7 @@ fn written() -> BTreeSet<&'static str> {
     codes.extend(
         IMAGING_CATEGORIES
             .iter()
+            .flat_map(|codes| codes.iter())
             .filter(|code| code.system == LOINC)
             .map(|code| code.code),
     );

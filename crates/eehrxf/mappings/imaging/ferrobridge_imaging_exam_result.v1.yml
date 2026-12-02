@@ -290,8 +290,8 @@ mappings:
                 with:
                   fhir: "$fhirRoot.identifier"
                   openehr: "$archetype/protocol[at0025]/items[at0092]"
-                # NOTE: HL7 Europe Imaging Report 1.0.0-ballot, StudyInstanceUidIdentifierEuImaging fixes
-                # the identifier's type to the DICOM coding 110180, which the DV_IDENTIFIER does not hold.
+                # NOTE: StudyInstanceUidIdentifierEuImaging fixes the identifier's type: DCM 110180 in 1.0.0-ballot,
+                # 0020000D of codesystem-missing-dicom-terminology in 1.0.0-alpha; the DV_IDENTIFIER holds neither.
                 followedBy:
                   mappings:
                     - name: "studyInstanceUidType"
@@ -307,6 +307,17 @@ mappings:
                               value: "110180"
                             - path: "display"
                               value: "Study Instance UID"
+                    - name: "studyInstanceUidTagType"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "type.coding"
+                      manual:
+                        - name: "studyInstanceUidTag"
+                          fhir:
+                            - path: "system"
+                              value: "http://hl7.eu/fhir/imaging/CodeSystem/codesystem-missing-dicom-terminology"
+                            - path: "code"
+                              value: "0020000D"
 
               - name: "description"
                 with:

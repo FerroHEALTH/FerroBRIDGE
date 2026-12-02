@@ -72,6 +72,32 @@ fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
     Err(format!("the package holds no {path}").into())
 }
 
+/// Reads the JSON member `path` of the committed MyHealth@EU Imaging 9.1.1
+/// tarball, the guide built on HL7 Europe Imaging Report 1.0.0-alpha.
+fn myhealth_member(path: &str) -> Result<Value, Box<dyn Error>> {
+    let tarball = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/specs/ehdsi-imaging/myhealth.eu.fhir.imaging-9.1.1.tgz");
+    let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(tarball)?));
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        if entry.path()?.to_string_lossy() == path {
+            let mut text = String::new();
+            entry.read_to_string(&mut text)?;
+            return Ok(serde_json::from_str(&text)?);
+        }
+    }
+    Err(format!("the MyHealth@EU Imaging package holds no {path}").into())
+}
+
+/// Returns whether one of `codes` carries the system and code of the first
+/// coding of the `patternCodeableConcept` of `element`.
+fn meets(codes: &[eehrxf::document::form::Code], element: &Value) -> bool {
+    let pattern = &element["patternCodeableConcept"]["coding"][0];
+    codes
+        .iter()
+        .any(|code| pattern["system"] == code.system && pattern["code"] == code.code)
+}
+
 /// The snapshot element `id` of `profile`.
 fn element<'a>(profile: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
     profile["snapshot"]["element"]
@@ -118,10 +144,11 @@ fn every_slot_and_category_is_the_profile_s() -> Result<(), Box<dyn Error>> {
                 "DiagnosticReport",
             ),
         ] {
-            let pattern = &element(profile, &format!("{path}.category:{slice}"))?["patternCodeableConcept"]
-                ["coding"][0];
-            assert_eq!(pattern["system"], category.system, "{path} {slice}");
-            assert_eq!(pattern["code"], category.code, "{path} {slice}");
+            let slice_element = element(profile, &format!("{path}.category:{slice}"))?;
+            assert!(
+                meets(category, slice_element),
+                "{path} {slice}: {slice_element}"
+            );
         }
     }
     let bundle = package_member("package/StructureDefinition-BundleReportEuImaging.json")?;
@@ -133,6 +160,43 @@ fn every_slot_and_category_is_the_profile_s() -> Result<(), Box<dyn Error>> {
         (&Value::from("is-a"), &Value::from(IMAGING_REPORT)),
         "the fallback type is the concept the report types descend from"
     );
+    Ok(())
+}
+
+/// MyHealth@EU Imaging 9.1.1 requires the same two categories of its
+/// composition and its report, each by a pattern the categories meet: the
+/// priority category under the URL HL7 Europe Imaging Report 1.0.0-alpha
+/// gives it.
+#[test]
+fn every_category_meets_the_myhealth_eu_imaging_profiles() -> Result<(), Box<dyn Error>> {
+    for (file, path) in [
+        (
+            "package/StructureDefinition-composition-img-myhealtheu.json",
+            "Composition",
+        ),
+        (
+            "package/StructureDefinition-diagnosticreport-myhealtheu-img.json",
+            "DiagnosticReport",
+        ),
+    ] {
+        let profile = myhealth_member(file)?;
+        for (slice, category) in ["imaging-report", "imaging"]
+            .iter()
+            .zip(&IMAGING_CATEGORIES)
+        {
+            let id = format!("{path}.category:{slice}");
+            let slice_element = profile["differential"]["element"]
+                .as_array()
+                .ok_or("a differential")?
+                .iter()
+                .find(|element| element["id"] == id)
+                .ok_or_else(|| format!("the element {id}"))?;
+            assert!(
+                meets(category, slice_element),
+                "{file} {slice}: {slice_element}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -278,15 +342,28 @@ fn the_document_is_a_bundle_the_imaging_report_profiles_constrain() -> Result<()
     );
     for category in &IMAGING_CATEGORIES {
         for (name, resource) in [("Composition", composition), ("DiagnosticReport", report)] {
-            assert!(
-                resource["category"]
-                    .as_array()
-                    .ok_or("categories")?
-                    .iter()
-                    .any(|held| held["coding"][0]["code"] == category.code),
-                "{name} carries {}",
-                category.code
-            );
+            let held = resource["category"]
+                .as_array()
+                .ok_or("categories")?
+                .iter()
+                .find(|held| {
+                    held["coding"].as_array().is_some_and(|codings| {
+                        codings
+                            .iter()
+                            .any(|coding| coding["code"] == category[0].code)
+                    })
+                })
+                .ok_or_else(|| format!("{name} carries {}", category[0].code))?;
+            for code in *category {
+                assert!(
+                    held["coding"].as_array().ok_or("codings")?.iter().any(
+                        |coding| coding["system"] == code.system && coding["code"] == code.code
+                    ),
+                    "{name} carries {} under {}",
+                    code.code,
+                    code.system
+                );
+            }
         }
     }
     assert!(

@@ -11,7 +11,7 @@
 //! `Organization` authors are the report's performing organizations, which
 //! `dr-comp-author-org` requires; the operator is its custodian.
 
-use crate::category::PRIORITY_SYSTEM;
+use crate::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 use crate::crosswalk::imaging::{IMAGING_COMPOSITION, IMAGING_DIAGNOSTIC_REPORT};
 use crate::document::form::{
     Authorship, Code, Companion, EHDSI_PROCEDURE, EHDSI_RESULTS, Form, Kind, SectionRule, Slot,
@@ -41,15 +41,26 @@ pub const MYHEALTHEU_IMAGING_TYPE: Code = Code {
 /// The two categories `CompositionEuImaging` and `DiagnosticReportEuImaging`
 /// require: the imaging report (LOINC `85430-7`) and the `Medical-Imaging`
 /// priority category.
-pub const IMAGING_CATEGORIES: [Code; 2] = [
-    Code {
+///
+/// The priority category carries its code under both canonical URLs, the
+/// one of HL7 Europe Imaging Report 1.0.0-ballot and the one of the
+/// 1.0.0-alpha preview MyHealth@EU Imaging 9.1.1 builds on, so the one
+/// `CodeableConcept` meets the `category:imaging` pattern of both.
+pub const IMAGING_CATEGORIES: [&[Code]; 2] = [
+    &[Code {
         system: LOINC,
         code: "85430-7",
-    },
-    Code {
-        system: PRIORITY_SYSTEM,
-        code: "Medical-Imaging",
-    },
+    }],
+    &[
+        Code {
+            system: PRIORITY_SYSTEM,
+            code: "Medical-Imaging",
+        },
+        Code {
+            system: XTEHR_PRIORITY_SYSTEM,
+            code: "Medical-Imaging",
+        },
+    ],
 ];
 
 /// Every section slice of `CompositionEuImaging`, in the profile's order;

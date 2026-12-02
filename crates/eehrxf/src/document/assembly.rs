@@ -64,8 +64,8 @@ impl Document {
                 .form
                 .categories
                 .iter()
-                .map(|category| CodeableConcept {
-                    coding: vec![coding(*category)],
+                .map(|codes| CodeableConcept {
+                    coding: codes.iter().copied().map(coding).collect(),
                     ..CodeableConcept::default()
                 })
                 .collect(),
@@ -287,17 +287,24 @@ impl Document {
                 }
             }
         }
-        for category in self.form.categories {
-            let category = coding(*category);
-            if !report
+        for codes in self.form.categories {
+            let wanted: Vec<_> = codes.iter().copied().map(coding).collect();
+            match report
                 .category
-                .iter()
-                .any(|held| held.coding.contains(&category))
+                .iter_mut()
+                .find(|held| wanted.iter().any(|coding| held.coding.contains(coding)))
             {
-                report.category.push(CodeableConcept {
-                    coding: vec![category],
+                Some(held) => {
+                    for coding in wanted {
+                        if !held.coding.contains(&coding) {
+                            held.coding.push(coding);
+                        }
+                    }
+                }
+                None => report.category.push(CodeableConcept {
+                    coding: wanted,
                     ..CodeableConcept::default()
-                });
+                }),
             }
         }
         report.subject = Some(reference(subject));

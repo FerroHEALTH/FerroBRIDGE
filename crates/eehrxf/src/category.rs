@@ -23,6 +23,15 @@ pub const XTEHR_CANONICAL: &str = "http://www.xt-ehr.eu/fhir/models";
 pub const PRIORITY_SYSTEM: &str =
     "http://hl7.eu/fhir/health-data-api/CodeSystem/eehrxf-document-priority-category-cs";
 
+/// The other canonical URL of the priority category code system.
+///
+/// HL7 Europe Imaging Report 1.0.0-alpha, the Xt-EHR preview MyHealth@EU
+/// Imaging 9.1.1 builds on, names the code system by it in the
+/// `category:imaging` slice of `CompositionEuImaging` and
+/// `DiagnosticReportEuImaging`, where 1.0.0-ballot names [`PRIORITY_SYSTEM`].
+pub const XTEHR_PRIORITY_SYSTEM: &str =
+    "http://hl7.eu/fhir/eu-health-data-api/CodeSystem/eehrxf-document-priority-category-cs";
+
 /// One priority category of Art 14(1), as this build carries it.
 ///
 /// The set grows with the enabled features, so a match over it needs a
