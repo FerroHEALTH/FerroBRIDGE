@@ -26,6 +26,7 @@ use eehrxf::document::section::{EmptyReason, Section};
 use eehrxf::mapping::Mapping;
 use eehrxf::mappings::IMAGING;
 use eehrxf::receive::ReceivedDocument;
+use eehrxf::terminology::Terminology;
 use ferrobridge_testkit::fixtures::{
     CKM_IMAGING_ARCHETYPES, CKM_LIBRARY_ARCHETYPES, FERROBRIDGE_IMAGING_TEMPLATE,
     FERROBRIDGE_IMAGING_TEMPLATE_ID,
@@ -489,15 +490,38 @@ fn study_uid_type_meets_both_imaging_versions(study_after: &Value) {
         "{study_after}"
     );
     // NOTE: HL7 Europe Imaging Report 1.0.0-alpha, the base of MyHealth@EU Imaging 9.1.1,
-    // StudyInstanceUidIdentifierEuImaging patterns Identifier.type on 0020000D of its missing-DICOM code system.
+    // StudyInstanceUidIdentifierEuImaging patterns Identifier.type on 0020000D of its missing-DICOM code system,
+    // and DICOM PS3.6 §6 names tag (0020,000D) "Study Instance UID".
     assert_eq!(
         study_after.pointer("/identifier/0/type/coding/1"),
         Some(&serde_json::json!({
             "system": "http://hl7.eu/fhir/imaging/CodeSystem/codesystem-missing-dicom-terminology",
-            "code": "0020000D"
+            "code": "0020000D",
+            "display": "Study Instance UID"
         })),
         "{study_after}"
     );
+}
+
+// NOTE: FHIR R4 Coding.display carries the meaning a receiver with no terminology server reads, so
+// one gateway's report is received by another with none configured.
+#[tokio::test]
+async fn the_report_mapped_back_out_is_received_with_no_terminology_server()
+-> Result<(), Box<dyn Error>> {
+    let (_, written) = round_trip()?;
+    let document = ReceivedDocument::read(&written)?;
+    let missing: Vec<String> = document
+        .missing_displays()?
+        .into_iter()
+        .map(|coding| coding.location)
+        .collect();
+    assert_eq!(
+        missing,
+        Vec::<String>::new(),
+        "every coding carries a display"
+    );
+    document.displayed(&Terminology::none()).await?;
+    Ok(())
 }
 
 #[test]
