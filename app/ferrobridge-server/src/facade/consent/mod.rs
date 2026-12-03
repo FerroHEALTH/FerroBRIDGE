@@ -90,11 +90,15 @@ pub const PATIENT_PRIVACY: &str = "patient-privacy";
 /// split: our own design.
 #[must_use]
 pub fn directs_access(facade: &Facade, body: &[u8]) -> bool {
-    let advance = serde_json::from_slice::<serde_json::Value>(body)
-        .ok()
-        .and_then(|resource| resource.get("scope").cloned())
-        .and_then(|scope| scope.get("coding").cloned())
-        .and_then(|coding| coding.as_array().cloned())
+    // NOTE: R4 `Consent.scope`; a body that is no JSON names no `adr` scope,
+    // so it takes the access-directive lane, where `consent::fhir::read`
+    // refuses it as malformed.
+    let resource = serde_json::from_slice::<serde_json::Value>(body).ok();
+    let advance = resource
+        .as_ref()
+        .and_then(|resource| resource.get("scope"))
+        .and_then(|scope| scope.get("coding"))
+        .and_then(serde_json::Value::as_array)
         .is_some_and(|coding| {
             coding.iter().any(|code| {
                 code.get("code").and_then(serde_json::Value::as_str) == Some(ADVANCE_DIRECTIVE)
