@@ -8,6 +8,7 @@
 use fhir_types::codec::Value;
 use fhir_types::schema::Schemas;
 
+mod allocations;
 mod namespace;
 mod narrative;
 mod refusals;
