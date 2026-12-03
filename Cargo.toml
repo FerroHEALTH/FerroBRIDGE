@@ -72,10 +72,9 @@ sha1 = "0.11.0"
 # The testkit's closed port: a socket bound without a listen, which std cannot
 # make (already in the lock through tokio).
 socket2 = "0.6.5"
-# The published 0.7.0 while crates/fhir-types moves to 0.8.0: ihe-atna and
-# ihe-iti require ^0.7 and take fhir-types values from the server.
-# TODO(#2591): require the path at =0.8.0 once ihe-atna and ihe-iti take 0.8.
-fhir-types = { version = "=0.7.0", default-features = false }
+# Published from this workspace, so the requirement carries both a path and a
+# version: cargo resolves the path locally and the version on crates.io.
+fhir-types = { path = "crates/fhir-types", version = "=0.8.1", default-features = false }
 hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.129" }
 openehr-mapping-core = { path = "crates/openehr-mapping-core", version = "=0.11.0" }
 # The health and operator documents the server writes and the console reads.
@@ -91,13 +90,13 @@ generated-tree = { path = "tools/generated-tree" }
 # Published from this workspace and consumed by the published
 # ferrobridge-hl7v2, so the requirement carries both a path and a version.
 # Each member names the FHIR releases it compiles the client for (#1737).
-ferrobridge-term = { path = "crates/ferrobridge-term", version = "=0.30.0", default-features = false }
+ferrobridge-term = { path = "crates/ferrobridge-term", version = "=0.31.0", default-features = false }
 # Published from this workspace and consumed by the published
 # ferrobridge-validator, so the requirement carries both a path and a version.
-ferrobridge-fhirpath = { path = "crates/ferrobridge-fhirpath", version = "=0.9.0" }
+ferrobridge-fhirpath = { path = "crates/ferrobridge-fhirpath", version = "=0.10.0" }
 # Published from this workspace and consumed by the published eehrxf, so the
 # requirement carries both a path and a version.
-ferrobridge-validator = { path = "crates/ferrobridge-validator", version = "=0.31.0" }
+ferrobridge-validator = { path = "crates/ferrobridge-validator", version = "=0.32.0" }
 # The FHIR R4 search value grammar, published from this workspace for the
 # facade and the family's FHIR servers, so the requirement carries both a path
 # and a version.
@@ -187,12 +186,12 @@ ferrohealth-usage-report = { version = "=0.7.0", default-features = false }
 # Feed (`feed`) through a `FeedClient` the server writes over its own
 # ferrohealth-smart `OutboundClient`, so the two requirements move apart. Pinned exactly, as a product pins every shared crate;
 # only the server links them.
-ehds-logging = { version = "=0.38.1", default-features = false }
-ihe-atna = { version = "=0.38.1", default-features = false }
+ehds-logging = { version = "=0.40.0", default-features = false }
+ihe-atna = { version = "=0.40.0", default-features = false }
 # The IHE ITI identity profiles (FerroPIX): the PIXm Consumer that asks the
 # identity source for a patient's pseudonym (ITI-83) and the Patient Identity
 # Source that feeds it (ITI-104). Pinned exactly.
-ihe-iti = { version = "=0.34.0", default-features = false }
+ihe-iti = { version = "=0.35.0", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.
