@@ -168,6 +168,55 @@ impl Defaults {
     }
 }
 
+/// A language tag that names no code of the openEHR `languages` code set.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the language tag `{tag}` names no code of the openEHR `languages` code set (ISO_639-1)")]
+pub struct UncodedLanguage {
+    tag: String,
+}
+
+impl UncodedLanguage {
+    /// Returns the tag that names no code.
+    #[must_use]
+    pub fn tag(&self) -> &str {
+        &self.tag
+    }
+}
+
+/// Returns the code of the openEHR `languages` code set a BCP 47 language
+/// `tag` names, the code `COMPOSITION.language` takes.
+///
+/// A FHIR `language` is a BCP 47 tag
+/// (<https://hl7.org/fhir/R4/resource.html#language>), and BCP 47 tags
+/// compare without regard to case (RFC 5646 §2.1.1). `COMPOSITION.language`
+/// is coded from the openEHR code set `languages`, published as `ISO_639-1`
+/// (<https://specifications.openehr.org/releases/RM/Release-1.1.0/ehr.html#_composition_class>),
+/// which holds bare language codes and some lower-case language-region
+/// pairs. The whole tag in lower case is taken when the set holds it, and
+/// its primary language subtag (RFC 5646 §2.2.1) otherwise.
+///
+/// # Errors
+///
+/// Returns [`UncodedLanguage`] when neither the tag nor its primary
+/// language subtag is a code of the set.
+pub fn language_code(tag: &str) -> Result<String, UncodedLanguage> {
+    let terminology = openehr_term::bundle::openehr();
+    let lowered = tag.trim().to_ascii_lowercase();
+    let primary = lowered
+        .split_once('-')
+        .map_or(lowered.as_str(), |(primary, _)| primary);
+    [lowered.as_str(), primary]
+        .into_iter()
+        .find(|code| !code.is_empty() && terminology.is_valid_external_code(LANGUAGES, code))
+        .map(str::to_owned)
+        .ok_or_else(|| UncodedLanguage {
+            tag: String::from(tag),
+        })
+}
+
+/// The openEHR id of the code set `COMPOSITION.language` is coded from.
+const LANGUAGES: &str = "languages";
+
 /// One concept of the openEHR terminology's `setting` group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Setting {

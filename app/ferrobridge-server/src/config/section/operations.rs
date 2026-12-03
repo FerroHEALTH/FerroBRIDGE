@@ -23,7 +23,9 @@ pub struct Operations {
     pub device_reference: String,
     /// The composer an inbound run fills in when no mapping does.
     pub composer: String,
-    /// The composition language, as an ISO 639-1 code.
+    /// The composition language, as an ISO 639-1 code, for a resource that
+    /// states no `language` and comes in no document whose Composition states
+    /// one.
     pub composition_language: Option<String>,
     /// The composition territory, as an ISO 3166-1 alpha-2 code.
     pub composition_territory: Option<String>,

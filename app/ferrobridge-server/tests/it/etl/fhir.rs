@@ -168,10 +168,11 @@ async fn a_condition_lands_in_the_cdm_with_no_cdr_and_a_rerun_changes_nothing()
         now: UPDATED,
     };
     let resources = vec![
-        condition("c-1", "1"),
+        condition("c-1", "1").into(),
         json!({"resourceType": "Observation", "id": "o-1", "status": "final",
                "code": {"text": "Synthetic observation"},
-               "subject": {"reference": "Patient/synthetic-subject-0001"}}),
+               "subject": {"reference": "Patient/synthetic-subject-0001"}})
+        .into(),
     ];
     let first = fhir::run(
         &resources,
@@ -224,7 +225,7 @@ async fn a_condition_lands_in_the_cdm_with_no_cdr_and_a_rerun_changes_nothing()
     assert_eq!(vec![1], ids, "the row keeps its id");
 
     let third = fhir::run(
-        &[condition("c-1", "2")],
+        &[condition("c-1", "2").into()],
         &side,
         &settings()?,
         &mut writer,
@@ -252,7 +253,7 @@ fn an_ndjson_file_and_a_bundle_read_their_resources_in_order() -> Result<(), Box
     )?;
     let ids: Vec<Value> = fhir::read_input(&ndjson)?
         .iter()
-        .map(|resource| resource["id"].clone())
+        .map(|input| input.resource["id"].clone())
         .collect();
     assert_eq!(vec![json!("c-1"), json!("c-2")], ids);
     let bundle = dir.path().join("bundle.json");
@@ -276,6 +277,99 @@ fn an_ndjson_file_and_a_bundle_read_their_resources_in_order() -> Result<(), Box
         fhir::read_input(&untyped),
         Err(fhir::InputError::NotAResource { item: 1, .. })
     ));
+    Ok(())
+}
+
+#[test]
+fn a_document_bundle_gives_every_resource_the_language_of_its_composition()
+-> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let document = dir.path().join("document.json");
+    let composition = json!({"resourceType": "Composition", "id": "doc-1",
+                             "language": "cs-CZ", "status": "final"});
+    std::fs::write(
+        &document,
+        json!({"resourceType": "Bundle", "type": "document",
+               "entry": [{"resource": composition}, {"resource": condition("c-1", "1")}]})
+        .to_string(),
+    )?;
+    let read = fhir::read_input(&document)?;
+    assert_eq!(2, read.len());
+    assert!(
+        read.iter()
+            .all(|input| input.document_language.as_deref() == Some("cs-CZ")),
+        "{read:?}"
+    );
+    let collection = dir.path().join("collection.json");
+    std::fs::write(
+        &collection,
+        json!({"resourceType": "Bundle", "type": "collection",
+               "entry": [{"resource": composition}, {"resource": condition("c-1", "1")}]})
+        .to_string(),
+    )?;
+    assert!(
+        fhir::read_input(&collection)?
+            .iter()
+            .all(|input| input.document_language.is_none()),
+        "a collection is no document"
+    );
+    Ok(())
+}
+
+/// Maps `resource`, which came in a document stating `document`, with no
+/// configured language, and returns the composition's language or the
+/// refusal.
+fn language_of(
+    resource: Value,
+    document: Option<&str>,
+) -> Result<Result<String, String>, Box<dyn Error>> {
+    let tree = mapping_tree()?;
+    let programs = mappings::load(&MappingSettings {
+        directory: tree.path().join("mappings"),
+        templates: tree.path().join("templates"),
+    })?;
+    let side = FhirSide {
+        programs: &programs,
+        device: "Device/ferrobridge-test",
+        composer: "FHIRconnect",
+        language: None,
+        territory: Some("NL"),
+        now: UPDATED,
+    };
+    let input = fhir::InputResource {
+        resource,
+        document_language: document.map(str::to_owned),
+    };
+    Ok(match fhir::composition_of(&side, &input) {
+        fhir::Outcome::Mapped { composition, .. } => Ok(composition
+            .pointer("/language/code_string")
+            .and_then(Value::as_str)
+            .ok_or("the composition carries a language")?
+            .to_owned()),
+        fhir::Outcome::Refused(reason) | fhir::Outcome::Unmapped(reason) => Err(reason),
+    })
+}
+
+#[test]
+fn a_resource_takes_the_language_of_its_document_when_none_is_configured()
+-> Result<(), Box<dyn Error>> {
+    assert_eq!(
+        Ok(String::from("cs")),
+        language_of(condition("c-1", "1"), Some("cs-CZ"))?
+    );
+    let mut stated = condition("c-1", "1");
+    stated["language"] = json!("it-IT");
+    assert_eq!(
+        Ok(String::from("it")),
+        language_of(stated, Some("cs-CZ"))?,
+        "the resource's own language wins"
+    );
+    let refused = language_of(condition("c-1", "1"), Some("tlh"))?
+        .expect_err("the code set has no code for the tag");
+    assert!(refused.contains("`tlh`"), "{refused}");
+    let unset =
+        language_of(condition("c-1", "1"), None)?.expect_err("no language is stated or configured");
+    assert!(unset.contains("language"), "{unset}");
     Ok(())
 }
 
@@ -432,12 +526,12 @@ fn a_patient_and_a_procedure_become_compositions_of_their_templates() -> Result<
         territory: Some("DE"),
         now: UPDATED,
     };
-    let (template, _) = template_of(fhir::composition_of(&side, &patient()?))?;
+    let (template, _) = template_of(fhir::composition_of(&side, &patient()?.into()))?;
     assert_eq!(
         ferrobridge_testkit::fixtures::KDS_PERSON_TEMPLATE_ID,
         template
     );
-    let (template, composition) = template_of(fhir::composition_of(&side, &procedure()))?;
+    let (template, composition) = template_of(fhir::composition_of(&side, &procedure().into()))?;
     assert_eq!(
         ferrobridge_testkit::fixtures::KDS_PROZEDUR_TEMPLATE_ID,
         template
@@ -497,7 +591,7 @@ async fn a_patient_a_condition_and_a_procedure_land_in_their_cdm_tables()
     let mut condition = condition("c-1", "1");
     condition["subject"]["reference"] = json!(format!("Patient/{PATIENT}"));
     let report = fhir::run(
-        &[patient()?, condition, procedure()],
+        &[patient()?.into(), condition.into(), procedure().into()],
         &side,
         &settings()?,
         &mut writer,
@@ -543,7 +637,7 @@ fn condition_ledger(
         warnings,
         reads,
         ..
-    } = fhir::composition_of(&side, resource)
+    } = fhir::composition_of(&side, &resource.clone().into())
     else {
         return Err("the Condition maps".into());
     };

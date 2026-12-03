@@ -13,6 +13,7 @@ use fhir_types::r4::operation_outcome::OperationOutcome;
 use openehr_mapping_core::template::PathError;
 
 use crate::engine::seam::ReferenceError;
+use crate::engine::traverse::defaults::UncodedLanguage;
 use crate::engine::traverse::error::EngineError;
 use crate::operations::issues;
 use crate::resolve::select::SelectError;
@@ -118,6 +119,20 @@ pub enum OperationError {
         /// Every distinct subject the bundle names, in order.
         subjects: Vec<String>,
     },
+    /// The mapped resource states a `language` the composition cannot carry.
+    ///
+    /// `COMPOSITION.language` is coded from the openEHR `languages` code set
+    /// (<https://specifications.openehr.org/releases/RM/Release-1.1.0/ehr.html#_composition_class>),
+    /// and a composition in another language than the one its source states
+    /// would misstate the record.
+    #[error("the mapped {resource} states a language the composition cannot carry")]
+    Language {
+        /// The resource type the program maps.
+        resource: String,
+        /// The tag the resource states.
+        #[source]
+        source: UncodedLanguage,
+    },
     /// The mapping did not run to completion.
     #[error("the mapping did not run to completion")]
     Mapping {
@@ -199,6 +214,9 @@ impl OperationError {
             | Self::NotAnObject { .. }
             | Self::Encode { .. }
             | Self::Mapped { .. } => "structure",
+            // NOTE: valueset-issue-type.html, a value no code of the bound set carries is
+            // "not in the applicable value set" (`code-invalid`).
+            Self::Language { .. } => "code-invalid",
             Self::FlatTemplate | Self::CanonicalTemplate => "required",
             Self::TemplateDisagreement { .. } => "invalid",
             Self::UnknownTemplate { .. } | Self::NoSubjectResource { .. } => "not-found",
