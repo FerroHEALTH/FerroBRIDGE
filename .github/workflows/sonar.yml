@@ -96,6 +96,10 @@ jobs:
           components: llvm-tools-preview
           cache-shared-key: sonar
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          # A cancelled run saved its unpruned target as the entry of a new
+          # Cargo.lock, which every later run then restored whole (run
+          # 47020735494, #2597).
+          cache-on-failure: "false"
 
       - name: Install cargo-llvm-cov and cargo-nextest
         if: steps.affected.outputs.coverage == 'true'
@@ -230,22 +234,31 @@ jobs:
           fi
 
       # The cache restores from the newest entry of an older Cargo.lock, and
-      # the cache action keeps every dependency artifact whose crate it knows,
-      # so artifacts a dependency bump or a profile change superseded would
-      # ride along into every later entry. Only main saves the cache.
+      # the cache action keeps every artifact whose crate name a dependency
+      # carries, so artifacts a dependency bump or a profile change superseded
+      # would ride along into every later entry, and so would a workspace
+      # member named like a registry dependency. Only main saves the cache.
       - name: Keep only the dependency artifacts this run used
         if: steps.affected.outputs.coverage == 'true' && github.ref == 'refs/heads/main'
         run: bash scripts/ci/prune-target.sh target/llvm-cov-target/debug "${RUNNER_TEMP}/cargo-messages.jsonl"
 
       # The cache entry holds target/ and the cargo home, and the prune reads
       # only the coverage profile, so the sizes of every saved tree are
-      # printed for the record of what the entry carries (#2597). The cache
-      # action cleans the workspace crates out of target/ after this step.
+      # printed for the record of what the entry carries (#2597). One du per
+      # tree: du counts a directory once, so a child named after its parent
+      # prints nothing. The cache action removes the loose profraw files after
+      # this step.
       - name: The sizes of the trees the cache saves
         if: steps.affected.outputs.coverage == 'true' && github.ref == 'refs/heads/main'
         run: |
-          du -sh target/* target/llvm-cov-target/* 2>/dev/null | sort -h
-          du -sh "${HOME}/.cargo/registry" "${HOME}/.cargo/git" "${HOME}/.cargo/bin" 2>/dev/null
+          set -euo pipefail
+          du -h --max-depth=1 target | sort -h
+          du -h --max-depth=1 target/llvm-cov-target | sort -h
+          find target/llvm-cov-target -maxdepth 1 -type f -name '*.profraw' -printf '%s\n' \
+            | awk '{ n++; s += $1 } END { printf "%d profraw files, %.1f GB\n", n, s / 1e9 }'
+          for tree in registry git bin; do
+            if [ -d "${HOME}/.cargo/${tree}" ]; then du -sh "${HOME}/.cargo/${tree}"; fi
+          done
 
       # sonar.projectVersion anchors the "Previous version" New Code window: the
       # workspace version bumps at every release cut, so "new code" means "since
@@ -266,3 +279,27 @@ jobs:
       - uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # The cache action saves in its post step, after the last step of the scan
+  # job, so the size of the entry it saved is read here. Within the
+  # concurrency group and with no save from a failed or cancelled run, an
+  # entry created after this run started is this run's own.
+  cache-size:
+    name: coverage cache size
+    needs: scan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The coverage cache entry this run saved stays under its bound
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: bash scripts/ci/cache-size.sh --check
