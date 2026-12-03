@@ -12,7 +12,7 @@ docs/VERSIONS.md and re-run the script.
 - Pin: commit `c3fdc43dcf0eb7ef0cfe60f548fcdebc24c70094`
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
   `PROVENANCE.md` excluded): `d46b60528c41db623f5aada90b6a2b2d51aa494d21451626ddb56b12e2ad9930`
-- Fetched: 2026-11-06
+- Fetched: 2026-12-03
 - Upstream licence: Creative Commons Attribution-ShareAlike 3.0 Unported, the
   mirror's `LICENSE` file at the same commit, vendored beside this file
 - Use: the archetypes FerroBRIDGE's discharge report template specialises or

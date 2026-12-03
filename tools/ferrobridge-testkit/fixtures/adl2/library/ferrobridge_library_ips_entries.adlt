@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library's adverse
 -- reaction and clinical evidence mappings, over five published CKM
--- archetypes (fixtures/ckm/library, fixtures/ckm/discharge): a report
+-- archetypes (crates/eehrxf/templates/ckm/library, crates/eehrxf/templates/ckm/discharge): a report
 -- COMPOSITION whose content holds EVALUATION.adverse_reaction_risk.v2 with
 -- CLUSTER.adverse_reaction_event.v1 in its reaction event slot, and
 -- EVALUATION.problem_diagnosis.v1 with CLUSTER.clinical_evidence.v1 in its

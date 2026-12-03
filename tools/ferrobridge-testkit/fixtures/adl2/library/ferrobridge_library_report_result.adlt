@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library model mapping of
--- COMPOSITION.report-result.v1, rooted at that archetype (fixtures/ckm/library). It holds
+-- COMPOSITION.report-result.v1, rooted at that archetype (crates/eehrxf/templates/ckm/library). It holds
 -- EVALUATION.gender.v1, the smallest content an ADL 2 template definition
 -- admits. No specification governs this template: our own design. Node
 -- identifiers are at-coded, the ADL 1.4 codes of the CKM sources.

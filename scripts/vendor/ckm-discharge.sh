@@ -5,7 +5,7 @@
 #
 # Vendors the three published CKM archetypes FerroBRIDGE's discharge report
 # template adds to the CKM medication set into
-# tools/ferrobridge-testkit/fixtures/ckm/discharge/: the transfer of care
+# crates/eehrxf/templates/ckm/discharge/: the transfer of care
 # summary composition it specialises, and the problem or diagnosis evaluation
 # and the procedure action its sections hold
 # (.claude/rules/vendored-inputs.md), at the openEHR CKM mirror commit the
@@ -36,7 +36,7 @@ cd "$root"
 corpus_require curl shasum awk
 
 item="CKM discharge archetypes (fixture)"
-dest="tools/ferrobridge-testkit/fixtures/ckm/discharge"
+dest="crates/eehrxf/templates/ckm/discharge"
 paths=(
   "local/archetypes/composition/openEHR-EHR-COMPOSITION.transfer_summary.v1.adl"
   "local/archetypes/entry/evaluation/openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"

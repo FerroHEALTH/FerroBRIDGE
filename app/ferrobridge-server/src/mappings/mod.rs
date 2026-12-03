@@ -12,6 +12,7 @@
 //! the operations lane, the facade, the checker and the operator reload
 //! share. No specification governs where the files live: our own design.
 
+mod adl;
 pub mod compile;
 pub mod files;
 pub mod revisions;

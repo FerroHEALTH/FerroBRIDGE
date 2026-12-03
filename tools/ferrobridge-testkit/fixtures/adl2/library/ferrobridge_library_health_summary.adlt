@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library model mappings of
 -- COMPOSITION.health_summary.v1 and the section it holds
--- (fixtures/ckm/medication, fixtures/ckm/library): one SECTION.adhoc.v1 holding
+-- (crates/eehrxf/templates/ckm/medication, crates/eehrxf/templates/ckm/library): one SECTION.adhoc.v1 holding
 -- EVALUATION.absence.v2 and EVALUATION.exclusion_global.v1. No specification
 -- governs this template: our own design. Node identifiers are at-coded, the
 -- ADL 1.4 codes of the CKM sources.

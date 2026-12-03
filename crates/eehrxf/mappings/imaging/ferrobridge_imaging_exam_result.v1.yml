@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 # FerroBRIDGE's model mapping of the CKM OBSERVATION.imaging_exam_result.v1
-# (revision as vendored in fixtures/ckm/imaging) to a FHIR R4
+# (revision as vendored in crates/eehrxf/templates/ckm/imaging) to a FHIR R4
 # DiagnosticReport: the event's time, the study name as the report's code,
 # the overall impression as its conclusion, each imaging diagnosis as a
 # conclusion code, the overall result status over

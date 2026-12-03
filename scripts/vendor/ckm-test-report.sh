@@ -5,7 +5,7 @@
 #
 # Vendors the published CKM archetypes of FerroBRIDGE's medical test report
 # template, OBSERVATION.spirometry_result.v2 and OBSERVATION.ecg_result.v1, into
-# tools/ferrobridge-testkit/fixtures/ckm/test-report/ (.claude/rules/vendored-inputs.md),
+# crates/eehrxf/templates/ckm/test-report/ (.claude/rules/vendored-inputs.md),
 # at the openEHR CKM mirror commit the "CKM medical test report archetypes (fixture)"
 # row of docs/VERSIONS.md pins, with the mirror's LICENSE at the same
 # commit. The template's composition, COMPOSITION.report-result.v1, is
@@ -34,7 +34,7 @@ cd "$root"
 corpus_require curl shasum awk
 
 item="CKM medical test report archetypes (fixture)"
-dest="tools/ferrobridge-testkit/fixtures/ckm/test-report"
+dest="crates/eehrxf/templates/ckm/test-report"
 paths=(
   "local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.ecg_result.v1.adl"
   "local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.spirometry_result.v2.adl"

@@ -1279,7 +1279,7 @@ Where the mapping files are read from.
 |---|---|---|---|---|
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
-| `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the operational templates, as OPT 1.4 XML. |
+| `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 
 ## `[omop_incremental]`
 

@@ -104,6 +104,9 @@ lapin.workspace = true
 # The AOM2 operational template the adl2 route serves, and the HRID parser an
 # adl2 template ETag is read with.
 openehr-am.workspace = true
+# `[mappings] templates` builds an ADL 2 template into the OPT2 an ADL 2 CDR
+# serves, against the archetypes beside it.
+openehr-adl.workspace = true
 openehr-base.workspace = true
 # The change-type and lifecycle-state concepts a commit codes.
 openehr-term.workspace = true
@@ -167,9 +170,6 @@ toml.workspace = true
 [dev-dependencies]
 allocation-counter.workspace = true
 ferrobridge-testkit.workspace = true
-# The id-coded party cases compile the reference CDR's ADL 2 PERSON into the
-# operational template its `adl2` route serves.
-openehr-adl.workspace = true
 # The laboratory ETL cases read the example documents of the vendored HL7
 # Europe Laboratory Report package.
 flate2.workspace = true

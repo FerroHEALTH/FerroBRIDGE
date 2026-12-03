@@ -1,8 +1,8 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library's diagnosis
--- clusters, over five published CKM archetypes (fixtures/ckm/library,
--- fixtures/ckm/discharge, fixtures/ckm/highmed): a report COMPOSITION whose
+-- clusters, over five published CKM archetypes (crates/eehrxf/templates/ckm/library,
+-- crates/eehrxf/templates/ckm/discharge, fixtures/ckm/highmed): a report COMPOSITION whose
 -- content holds EVALUATION.problem_diagnosis.v1 with
 -- CLUSTER.anatomical_location.v1 in its structured body site slot,
 -- CLUSTER.problem_qualifier.v2 in its status slot and

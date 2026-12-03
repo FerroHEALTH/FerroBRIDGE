@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library cluster models
 -- FerroBRIDGE models slot, over eight published CKM archetypes
--- (fixtures/ckm/library, fixtures/ckm/medication, fixtures/ckm/highmed): a
+-- (crates/eehrxf/templates/ckm/library, crates/eehrxf/templates/ckm/medication, fixtures/ckm/highmed): a
 -- report COMPOSITION whose context holds CLUSTER.observation_status_fhir.v1,
 -- CLUSTER.organization.v0, CLUSTER.entry_category.v0,
 -- CLUSTER.identifier_fhir.v0 and CLUSTER.case_identification.v0, and whose

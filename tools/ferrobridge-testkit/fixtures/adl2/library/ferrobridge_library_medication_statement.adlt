@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library's medication
 -- statement model and its dosage and timing clusters, over six published
--- CKM archetypes (fixtures/ckm/library, fixtures/ckm/medication): a report
+-- CKM archetypes (crates/eehrxf/templates/ckm/library, crates/eehrxf/templates/ckm/medication): a report
 -- COMPOSITION whose content holds OBSERVATION.medication_statement.v0 with
 -- CLUSTER.medication.v2 in its medication details slot, and
 -- CLUSTER.dosage.v2, holding CLUSTER.timing_daily.v1 in its daily timing

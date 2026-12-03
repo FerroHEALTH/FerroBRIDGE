@@ -25,6 +25,12 @@ ARG TARGETARCH
 # Root-owned, executable, and not writable by the runtime user.
 COPY --chmod=0555 dist/${TARGETOS}_${TARGETARCH}/ferrobridge /usr/local/bin/ferrobridge
 
+# The eehrxf FHIRconnect projects and the templates they compile against,
+# not writable by the runtime user (0555, so the directories stay
+# traversable): `[mappings] directory` names a project under mappings/ and
+# `[mappings] templates` the templates/ directory.
+COPY --chmod=0555 dist/${TARGETOS}_${TARGETARCH}/eehrxf /usr/share/ferrobridge/eehrxf
+
 # The binary's own default is loopback, which no container can publish, so the
 # image default is every interface on the documented port. The configuration
 # key is `[server] listen`; every override is FERROBRIDGE__<SECTION>__<KEY>.

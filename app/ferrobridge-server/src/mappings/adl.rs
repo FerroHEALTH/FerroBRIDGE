@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The ADL templates of a template directory, built into operational
+//! templates the way an ADL 2 CDR builds the body of its `adl2` route.
+//!
+//! An `.adl` file is an archetype in ADL 1.4, the form CKM publishes, and an
+//! `.adls` or `.adlt` file is an artefact in ADL 2
+//! (<https://specifications.openehr.org/releases/AM/Release-2.4.0/ADL2.html>).
+//! Every archetype of the directory is a constituent the others may name, and
+//! every ADL 2 artefact is a root built into an OPT2 against them
+//! (<https://specifications.openehr.org/releases/AM/Release-2.4.0/OPT2.html>).
+//! No specification governs which files of a directory are roots: our own
+//! design.
+
+use std::path::Path;
+use std::path::PathBuf;
+
+use openehr_adl::artefact::ArchetypeRepository;
+use openehr_adl::assemble::parse_artefact;
+use openehr_adl::opt::create_opt;
+use openehr_adl::parse::Dialect;
+use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
+use openehr_mapping_core::template::TemplateSource;
+
+/// The extension of an archetype in ADL 1.4.
+pub(super) const ADL14_EXTENSION: &str = "adl";
+
+/// The extensions of an artefact in ADL 2: a source archetype or template,
+/// and a template.
+pub(super) const ADL2_EXTENSIONS: [&str; 2] = ["adls", "adlt"];
+
+/// Why one ADL file of a template directory did not build.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum AdlError {
+    /// The file does not parse in its dialect.
+    #[error("the {dialect} artefact does not parse: {errors}")]
+    Parse {
+        /// The dialect, `ADL 1.4` or `ADL 2`.
+        dialect: &'static str,
+        /// Every syntax error, one per line.
+        errors: String,
+    },
+    /// The artefact does not build into an operational template.
+    #[error("the operational template does not build")]
+    Opt {
+        /// Why `openehr-adl` refused it.
+        #[source]
+        source: openehr_adl::opt::OptError,
+    },
+}
+
+/// The ADL files of a template directory, parsed.
+#[derive(Debug, Default)]
+pub(super) struct AdlTree {
+    /// Every archetype of the directory, the constituents a root may name.
+    repository: ArchetypeRepository,
+    /// Every ADL 2 artefact with its file, in file order.
+    roots: Vec<(PathBuf, Archetype)>,
+}
+
+impl AdlTree {
+    /// Adds the ADL file at `path` holding `text`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdlError::Parse`] when the file does not parse.
+    pub(super) fn insert(&mut self, path: &Path, text: &str) -> Result<(), AdlError> {
+        let adl2 = crate::walk::has_extension(path, &ADL2_EXTENSIONS);
+        let (dialect, name) = if adl2 {
+            (Dialect::Adl2, "ADL 2")
+        } else {
+            (Dialect::Adl14, "ADL 1.4")
+        };
+        let archetype = parse_artefact(text, dialect).map_err(|errors| AdlError::Parse {
+            dialect: name,
+            errors: errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; "),
+        })?;
+        if adl2 {
+            self.roots.push((path.to_path_buf(), archetype.clone()));
+        }
+        self.repository.insert(archetype);
+        Ok(())
+    }
+
+    /// Returns the operational template of every root, each with its file.
+    pub(super) fn build(&self) -> Vec<(PathBuf, Result<TemplateSource, AdlError>)> {
+        self.roots
+            .iter()
+            .map(|(path, root)| {
+                let built = create_opt(root, &self.repository)
+                    .map(|raw| TemplateSource::Opt2 {
+                        resolved_id: raw.template.archetype_id.physical_id(),
+                        template: Box::new(raw.template),
+                        prohibited_attributes: raw.prohibited_attributes,
+                    })
+                    .map_err(|source| AdlError::Opt { source });
+                (path.clone(), built)
+            })
+            .collect()
+    }
+}

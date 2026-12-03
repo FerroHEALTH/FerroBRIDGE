@@ -100,13 +100,15 @@ fn template_of(source: &str) -> Result<TemplateSource, Box<dyn Error>> {
     }
     let template = openehr_adl::assemble::parse_artefact(source, Dialect::Adl2)
         .map_err(|errors| format!("the template: {errors:?}"))?;
-    let mut raw = openehr_adl::opt::create_opt(&template, &repository)
+    let raw = openehr_adl::opt::create_opt(&template, &repository)
         .map_err(|errors| format!("the operational template: {errors:?}"))?;
-    // NOTE: AM Release-2.3.0 AOM2 §3.6.6, an operational template is specialised; the root's
-    // parent is the CKM archetype the template specialises, which the built OPT2 leaves unstated.
-    raw.template
-        .parent_archetype_id
-        .get_or_insert_with(|| String::from(TRANSFER_SUMMARY));
+    // AM Release-2.3.0 AOM2 §3.6.6: an operational template is specialised, and
+    // its root names the CKM archetype the template specialises.
+    assert_eq!(
+        Some(TRANSFER_SUMMARY),
+        raw.template.parent_archetype_id.as_deref(),
+        "the OPT2 states its parent"
+    );
     Ok(TemplateSource::Opt2 {
         template: Box::new(raw.template),
         prohibited_attributes: raw.prohibited_attributes,

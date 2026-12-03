@@ -4,7 +4,7 @@
 # scripts/vendor/ferroehr-professional.sh
 #
 # Vendors the reference CDR's professional PERSON and ROLE definitions into
-# tools/ferrobridge-testkit/fixtures/adl2/ferroehr-professional/
+# crates/eehrxf/templates/ferroehr-professional/
 # (.claude/rules/vendored-inputs.md): the two ADL 2 archetypes the "FerroEHR
 # professional PERSON definition (fixture)" and "FerroEHR professional ROLE
 # definition (fixture)" rows of docs/VERSIONS.md pin by repository, commit,
@@ -36,7 +36,7 @@ items=(
   "FerroEHR professional PERSON definition (fixture)"
   "FerroEHR professional ROLE definition (fixture)"
 )
-dest="tools/ferrobridge-testkit/fixtures/adl2/ferroehr-professional"
+dest="crates/eehrxf/templates/ferroehr-professional"
 
 tmp="$(mktemp -d)"
 # shellcheck disable=SC2064 # the directory is fixed now, so expand it now

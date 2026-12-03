@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's discharge report template over six published CKM archetypes
--- (fixtures/ckm/discharge and fixtures/ckm/medication): a transfer of care
+-- (crates/eehrxf/templates/ckm/discharge and crates/eehrxf/templates/ckm/medication): a transfer of care
 -- summary COMPOSITION, whose context is the hospital stay and whose
 -- other_context adds a free-text Comment to the archetype's open tree, with
 -- three ad hoc SECTIONs: a diagnostic summary holding EVALUATION.problem_diagnosis.v1,

@@ -1,8 +1,8 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library's medication
--- action model, over four published CKM archetypes (fixtures/ckm/library,
--- fixtures/ckm/medication): a report COMPOSITION whose content holds
+-- action model, over four published CKM archetypes (crates/eehrxf/templates/ckm/library,
+-- crates/eehrxf/templates/ckm/medication): a report COMPOSITION whose content holds
 -- ACTION.medication.v1 with CLUSTER.medication.v2 in its medication details
 -- slot and CLUSTER.dosage.v2 in its amount slot. No specification governs
 -- this template: our own design, carrying the archetypes the mappings name.

@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library's laboratory
--- models, over eight published CKM archetypes (fixtures/ckm/library,
+-- models, over eight published CKM archetypes (crates/eehrxf/templates/ckm/library,
 -- fixtures/ckm/highmed): a report COMPOSITION whose content holds
 -- OBSERVATION.laboratory_test_result.v1 with CLUSTER.specimen.v1 in its
 -- specimen detail slot and CLUSTER.laboratory_test_analyte.v1 in its test

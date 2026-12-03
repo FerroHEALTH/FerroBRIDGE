@@ -102,7 +102,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: cargo auditable build --release --locked -p ferrobridge-server --target "$TARGET"
 
-      - name: Package the binary with its licence, notice and readme
+      - name: Package the binary with its licence, notice, readme and the eehrxf projects
         env:
           TAG: ${{ inputs.tag }}
           TARGET: ${{ inputs.target }}
@@ -112,10 +112,15 @@ jobs:
           mkdir -p pkg
           cp "target/${TARGET}/release/ferrobridge" pkg/ferrobridge
           cp LICENSE NOTICE README.md pkg/
+          # The FHIRconnect projects of the eehrxf crate with the templates
+          # they compile against, so `[mappings] directory` and `templates`
+          # can name them as shipped.
+          mkdir -p pkg/eehrxf
+          cp -R crates/eehrxf/mappings crates/eehrxf/templates pkg/eehrxf/
           strip pkg/ferrobridge
-          # A flat archive: the image lane extracts the one member it needs by
+          # A flat archive: the image lane extracts the members it needs by
           # name, and an operator drops the binary where they want it.
-          tar -C pkg -czf "$asset" ferrobridge LICENSE NOTICE README.md
+          tar -C pkg -czf "$asset" ferrobridge LICENSE NOTICE README.md eehrxf
           # A plain checksum beside the tarball, the only verification open to
           # an operator with neither `gh` nor a network path to Sigstore. It is
           # NOT a signature and detects only a corrupt or truncated download;

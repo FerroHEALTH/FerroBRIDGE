@@ -24,7 +24,10 @@ macro_rules! ckm_medication {
     ($file:literal) => {
         (
             $file,
-            include_str!(concat!("../fixtures/ckm/medication/", $file)),
+            include_str!(concat!(
+                "../../../crates/eehrxf/templates/ckm/medication/",
+                $file
+            )),
         )
     };
 }
@@ -34,7 +37,10 @@ macro_rules! ckm_imaging {
     ($file:literal) => {
         (
             $file,
-            include_str!(concat!("../fixtures/ckm/imaging/", $file)),
+            include_str!(concat!(
+                "../../../crates/eehrxf/templates/ckm/imaging/",
+                $file
+            )),
         )
     };
 }
@@ -45,7 +51,10 @@ macro_rules! ckm_test_report {
     ($file:literal) => {
         (
             $file,
-            include_str!(concat!("../fixtures/ckm/test-report/", $file)),
+            include_str!(concat!(
+                "../../../crates/eehrxf/templates/ckm/test-report/",
+                $file
+            )),
         )
     };
 }
@@ -54,7 +63,10 @@ macro_rules! ckm_test_report {
 /// `(file name, source)`.
 macro_rules! ckm_ehds {
     ($file:literal) => {
-        ($file, include_str!(concat!("../fixtures/ckm/ehds/", $file)))
+        (
+            $file,
+            include_str!(concat!("../../../crates/eehrxf/templates/ckm/ehds/", $file)),
+        )
     };
 }
 
@@ -64,7 +76,10 @@ macro_rules! ckm_library {
     ($file:literal) => {
         (
             $file,
-            include_str!(concat!("../fixtures/ckm/library/", $file)),
+            include_str!(concat!(
+                "../../../crates/eehrxf/templates/ckm/library/",
+                $file
+            )),
         )
     };
 }
@@ -97,7 +112,8 @@ pub const PERSON_TEMPLATE_ID: &str = "ferrobridge.person.v1";
 /// `openEHR-DEMOGRAPHIC-ORGANISATION.ferrobridge_organisation.v1`, shaped as
 /// [`PERSON_OPT`] is. The template identifier is
 /// `ferrobridge.organisation.v1`.
-pub const ORGANISATION_OPT: &str = include_str!("../fixtures/opt/organisation.opt");
+pub const ORGANISATION_OPT: &str =
+    include_str!("../../../crates/eehrxf/templates/organisation.opt");
 
 /// The template identifier [`ORGANISATION_OPT`] declares.
 pub const ORGANISATION_TEMPLATE_ID: &str = "ferrobridge.organisation.v1";
@@ -197,7 +213,7 @@ pub const KDS_PERSON_TEMPLATE_ID: &str = "KDS_Person";
 /// fetches it at the commit `docs/VERSIONS.md` pins, and `PROVENANCE.md`
 /// beside it records its source and licence.
 pub const FERROEHR_PROFESSIONAL_PERSON_ADL2: &str = include_str!(
-    "../fixtures/adl2/ferroehr-professional/openEHR-DEMOGRAPHIC-PERSON.healthcare_professional.v1.0.0.adls"
+    "../../../crates/eehrxf/templates/ferroehr-professional/openEHR-DEMOGRAPHIC-PERSON.healthcare_professional.v1.0.0.adls"
 );
 
 /// The archetype id, and the template id the reference CDR serves it under,
@@ -211,7 +227,7 @@ pub const FERROEHR_PROFESSIONAL_PERSON_ID: &str =
 /// The role the reference CDR's party binding writes for a provisioned
 /// professional, which a `PERSON` must perform to bind a login.
 pub const FERROEHR_PROFESSIONAL_ROLE_ADL2: &str = include_str!(
-    "../fixtures/adl2/ferroehr-professional/openEHR-DEMOGRAPHIC-ROLE.healthcare_professional.v1.0.0.adls"
+    "../../../crates/eehrxf/templates/ferroehr-professional/openEHR-DEMOGRAPHIC-ROLE.healthcare_professional.v1.0.0.adls"
 );
 
 /// The archetype id, and the template id the reference CDR serves it under,
@@ -229,7 +245,7 @@ pub const FERROEHR_PROFESSIONAL_ROLE_ID: &str =
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside it records its source
 /// and licence.
 pub const FERROEHR_PATIENT_PERSON_ADL2: &str = include_str!(
-    "../fixtures/adl2/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0.adls"
+    "../../../crates/eehrxf/templates/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0.adls"
 );
 
 /// The archetype id, and the template id the reference CDR serves it under,
@@ -242,7 +258,7 @@ pub const FERROEHR_PATIENT_PERSON_ID: &str = "openEHR-DEMOGRAPHIC-PERSON.patient
 /// `PARTY_RELATIONSHIP` whose target is the patient's `PERSON` and whose
 /// details code the kind of relationship.
 pub const FERROBRIDGE_RELATED_PERSON_ADL2: &str =
-    include_str!("../fixtures/adl2/ferrobridge_related_person.adls");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_related_person.adls");
 
 /// The archetype id, and the template id a CDR serves it under, of
 /// [`FERROBRIDGE_RELATED_PERSON_ADL2`].
@@ -270,7 +286,7 @@ pub const KDS_PROZEDUR_TEMPLATE_ID: &str = "KDS_Prozedur";
 /// the commit `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside it records
 /// its source and licence.
 pub const KDS_LABORAUFTRAG_OPT: &str =
-    include_str!("../fixtures/opt/kds-laborauftrag/KDS_Laborauftrag.opt");
+    include_str!("../../../crates/eehrxf/templates/kds-laborauftrag/KDS_Laborauftrag.opt");
 
 /// The template identifier [`KDS_LABORAUFTRAG_OPT`] declares.
 pub const KDS_LABORAUFTRAG_TEMPLATE_ID: &str = "KDS_Laborauftrag";
@@ -284,7 +300,7 @@ pub const KDS_LABORAUFTRAG_TEMPLATE_ID: &str = "KDS_Laborauftrag";
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside it records its source
 /// and licence.
 pub const KDS_LABORBERICHT_OPT: &str =
-    include_str!("../fixtures/opt/kds-laborbericht/KDS_Laborbericht.opt");
+    include_str!("../../../crates/eehrxf/templates/kds-laborbericht/KDS_Laborbericht.opt");
 
 /// FerroBRIDGE's ADL 2 medication template, with its template overlays.
 ///
@@ -295,7 +311,7 @@ pub const KDS_LABORBERICHT_OPT: &str =
 /// operational template from the two at test time. The template identifier
 /// is [`FERROBRIDGE_MEDICATION_TEMPLATE_ID`].
 pub const FERROBRIDGE_MEDICATION_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_medication.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_medication.adlt");
 
 /// The template identifier [`FERROBRIDGE_MEDICATION_TEMPLATE`] declares.
 pub const FERROBRIDGE_MEDICATION_TEMPLATE_ID: &str =
@@ -317,7 +333,7 @@ pub const FERROBRIDGE_MEDICATION_TEMPLATE_ID: &str =
 /// time. The template identifier is
 /// [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID`].
 pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_patient_summary.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_patient_summary.adlt");
 
 /// The template identifier [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`] declares.
 pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID: &str =
@@ -363,7 +379,7 @@ pub const CKM_MEDICATION_ARCHETYPES: [(&str, &str); 13] = [
 /// [`CKM_MEDICATION_ARCHETYPES`] at test time. The template identifier is
 /// [`FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID`].
 pub const FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_discharge_report.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_discharge_report.adlt");
 
 /// The template identifier [`FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE`] declares.
 pub const FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID: &str =
@@ -374,7 +390,10 @@ macro_rules! ckm_discharge {
     ($file:literal) => {
         (
             $file,
-            include_str!(concat!("../fixtures/ckm/discharge/", $file)),
+            include_str!(concat!(
+                "../../../crates/eehrxf/templates/ckm/discharge/",
+                $file
+            )),
         )
     };
 }
@@ -718,7 +737,7 @@ pub const R4_OBSERVATION: &str = include_str!("../fixtures/fhir/r4/observation.j
 /// the ADL 2 operational template from them at test time. The template
 /// identifier is [`FERROBRIDGE_IMAGING_TEMPLATE_ID`].
 pub const FERROBRIDGE_IMAGING_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_imaging_report.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_imaging_report.adlt");
 
 /// The template identifier [`FERROBRIDGE_IMAGING_TEMPLATE`] declares.
 pub const FERROBRIDGE_IMAGING_TEMPLATE_ID: &str =
@@ -743,7 +762,7 @@ pub const CKM_IMAGING_ARCHETYPES: [(&str, &str); 1] = [ckm_imaging!(
 /// builds the ADL 2 operational template from them at test time. The template
 /// identifier is [`FERROBRIDGE_TEST_REPORT_TEMPLATE_ID`].
 pub const FERROBRIDGE_TEST_REPORT_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_test_report.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_test_report.adlt");
 
 /// The template identifier [`FERROBRIDGE_TEST_REPORT_TEMPLATE`] declares.
 pub const FERROBRIDGE_TEST_REPORT_TEMPLATE_ID: &str =
@@ -772,7 +791,7 @@ pub const CKM_TEST_REPORT_ARCHETYPES: [(&str, &str); 2] = [
 /// [`CKM_EHDS_ARCHETYPES`] at test time. The template identifier is
 /// [`FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID`].
 pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_ehds_record.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_ehds_record.adlt");
 
 /// The template identifier [`FERROBRIDGE_EHDS_RECORD_TEMPLATE`] declares.
 pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID: &str =
@@ -787,7 +806,7 @@ pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID: &str =
 /// time. The template identifier is
 /// [`FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID`].
 pub const FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE: &str =
-    include_str!("../fixtures/adl2/ferrobridge_ehds_administration.adlt");
+    include_str!("../../../crates/eehrxf/templates/ferrobridge_ehds_administration.adlt");
 
 /// The template identifier [`FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE`]
 /// declares.
