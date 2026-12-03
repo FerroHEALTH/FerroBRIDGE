@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library model mappings
--- over three published CKM archetypes (fixtures/ckm/library): a report
+-- over three published CKM archetypes (crates/eehrxf/templates/ckm/library): a report
 -- COMPOSITION holding EVALUATION.gender.v1, whose open protocol slot holds
 -- CLUSTER.device.v1. No specification governs this template: our own design,
 -- carrying the archetypes the mappings name. Node identifiers are at-coded, the

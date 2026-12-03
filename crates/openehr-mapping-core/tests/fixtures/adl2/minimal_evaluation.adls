@@ -1,9 +1,13 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
--- Synthetic: the ADL 2 template that fills the COMPOSITION content slot with
--- the at-coded EVALUATION of note_evaluation.adls.
+-- Synthetic: the ADL 2 template that specialises the CKM report composition
+-- and fills its content slot with the at-coded EVALUATION of
+-- note_evaluation.adls.
 template (adl_version=2.4.0; rm_release=1.1.0)
     openEHR-EHR-COMPOSITION.ferrobridge_minimal.v1.0.0
+
+specialize
+    openEHR-EHR-COMPOSITION.report.v1
 
 language
     original_language = <[ISO_639-1::en]>
@@ -22,8 +26,8 @@ description
     >
 
 definition
-    COMPOSITION[at0000] matches {
-        content matches {
+    COMPOSITION[at0000.1] matches {
+        /content matches {
             use_archetype EVALUATION[openEHR-EHR-EVALUATION.ferrobridge_note.v1.0.0]
         }
     }
@@ -31,7 +35,7 @@ definition
 terminology
     term_definitions = <
         ["en"] = <
-            ["at0000"] = <
+            ["at0000.1"] = <
                 text = <"Minimal evaluation">
                 description = <"A synthetic composition authored for the FerroBRIDGE tests">
             >

@@ -4,7 +4,7 @@
 # scripts/vendor/kds-laborbericht-opt.sh
 #
 # Vendors the KDS_Laborbericht operational template into
-# tools/ferrobridge-testkit/fixtures/opt/kds-laborbericht/
+# crates/eehrxf/templates/kds-laborbericht/
 # (.claude/rules/vendored-inputs.md), the one file the "KDS Laborbericht operational template (fixture)"
 # row of docs/VERSIONS.md pins by repository, commit, path and sha256, plus
 # the repository's LICENSE at the same commit.
@@ -35,7 +35,7 @@ corpus_require curl shasum awk
 kds_opt_vendor \
   "kds-laborbericht-opt.sh" \
   "KDS Laborbericht operational template (fixture)" \
-  "tools/ferrobridge-testkit/fixtures/opt/kds-laborbericht" \
+  "crates/eehrxf/templates/kds-laborbericht" \
   "the KDS_Laborbericht operational template" \
   "The template itself carries an empty
   copyright detail and no licence detail, so its content is used on the terms

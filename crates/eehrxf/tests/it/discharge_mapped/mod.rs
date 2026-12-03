@@ -79,8 +79,9 @@ const ADMITTED: &str = "2026-10-12T09:30:00Z";
 /// The synthetic stay's discharge.
 const DISCHARGED: &str = "2026-10-20T11:00:00Z";
 
-/// The CKM archetype the discharge report template specialises.
-const TRANSFER_SUMMARY: &str = "openEHR-EHR-COMPOSITION.transfer_summary.v1";
+/// The CKM archetype the discharge report template specialises, by the full
+/// HRID the repository resolves the `specialize` reference to.
+const TRANSFER_SUMMARY: &str = "openEHR-EHR-COMPOSITION.transfer_summary.v1.0.2";
 
 /// The ADL 2 operational template of the discharge report template.
 fn template() -> Result<TemplateSource, Box<dyn Error>> {
@@ -100,13 +101,17 @@ fn template_of(source: &str) -> Result<TemplateSource, Box<dyn Error>> {
     }
     let template = openehr_adl::assemble::parse_artefact(source, Dialect::Adl2)
         .map_err(|errors| format!("the template: {errors:?}"))?;
-    let mut raw = openehr_adl::opt::create_opt(&template, &repository)
+    let raw = openehr_adl::opt::create_opt(&template, &repository)
         .map_err(|errors| format!("the operational template: {errors:?}"))?;
-    // NOTE: AM Release-2.3.0 AOM2 §3.6.6, an operational template is specialised; the root's
-    // parent is the CKM archetype the template specialises, which the built OPT2 leaves unstated.
-    raw.template
-        .parent_archetype_id
-        .get_or_insert_with(|| String::from(TRANSFER_SUMMARY));
+    // AM Release-2.3.0 AOM2 §3.6.6: an operational template is specialised, and
+    // its root names the CKM archetype the template specialises.
+    if raw.template.parent_archetype_id.as_deref() != Some(TRANSFER_SUMMARY) {
+        return Err(format!(
+            "the OPT2 states the parent {:?}, not {TRANSFER_SUMMARY}",
+            raw.template.parent_archetype_id
+        )
+        .into());
+    }
     Ok(TemplateSource::Opt2 {
         template: Box::new(raw.template),
         prohibited_attributes: raw.prohibited_attributes,

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 # FerroBRIDGE's model mapping of the CKM OBSERVATION.ecg_result.v1 (revision
-# as vendored in fixtures/ckm/test-report) to an R4 DiagnosticReport: LOINC
+# as vendored in crates/eehrxf/templates/ckm/test-report) to an R4 DiagnosticReport: LOINC
 # 11524-6 as the report's code, the event's time as its effective time, the
 # conclusion as its conclusion and each ECG diagnosis as a conclusion code.
 # The archetype records a performed test, so the report is final. No

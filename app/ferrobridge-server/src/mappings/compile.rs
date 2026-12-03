@@ -27,6 +27,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::TemplateSource;
 
 use crate::mappings::Error;
+use crate::mappings::adl;
 
 /// The extension an operational template file carries.
 const TEMPLATE_EXTENSION: &str = "opt";
@@ -54,7 +55,7 @@ pub const STRUCTUREMAP_LOGICAL: &str = "fb-structuremap-logical";
 /// Where one template came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TemplateOrigin {
-    /// An `.opt` file of the template directory.
+    /// A template file of the template directory.
     File(PathBuf),
     /// The CDR.
     Cdr,
@@ -146,7 +147,11 @@ pub struct Compiled {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Builds the index of every `.opt` file under `directory`.
+/// Builds the index of every template under `directory`.
+///
+/// An `.opt` file is an operational template in OPT 1.4, and every ADL 2
+/// artefact (`.adls`, `.adlt`) is built into an OPT2 against the ADL 1.4
+/// and ADL 2 archetypes of the directory.
 ///
 /// A file that does not build is a `template-build` diagnostic on that file,
 /// and the other files still serve.
@@ -156,33 +161,57 @@ pub struct Compiled {
 /// Returns [`Error::Read`] when the directory or a file cannot be read.
 pub fn directory_templates(directory: &Path) -> Result<Templates, Error> {
     let files = crate::walk::files(directory, |path| {
-        crate::walk::has_extension(path, &[TEMPLATE_EXTENSION])
+        crate::walk::has_extension(path, &[TEMPLATE_EXTENSION, adl::ADL14_EXTENSION])
+            || crate::walk::has_extension(path, &adl::ADL2_EXTENSIONS)
     })
     .map_err(|crate::walk::Error { path, source }| Error::Read { path, source })?;
     let mut templates = Templates::default();
+    let mut tree = adl::AdlTree::default();
     for path in files {
-        let xml = std::fs::read_to_string(&path).map_err(|source| Error::Read {
+        let text = std::fs::read_to_string(&path).map_err(|source| Error::Read {
             path: path.clone(),
             source,
         })?;
-        match TemplateSource::opt14(&xml).and_then(|source| WebTemplateIndex::build(&source)) {
-            Ok(index) => {
-                templates.entries.push(TemplateEntry {
-                    id: index.template_id().to_owned(),
-                    origin: TemplateOrigin::File(path.clone()),
-                });
-                templates
-                    .indexes
-                    .insert(index.template_id().to_owned(), Arc::new(index));
+        if !crate::walk::has_extension(&path, &[TEMPLATE_EXTENSION]) {
+            if let Err(error) = tree.insert(&path, &text) {
+                templates.refuse_file(&path, &error);
             }
-            Err(error) => templates.diagnostics.push(Diagnostic::error(
-                &path,
-                DiagnosticCode::TemplateBuild,
-                error.to_string(),
-            )),
+            continue;
+        }
+        match TemplateSource::opt14(&text).and_then(|source| WebTemplateIndex::build(&source)) {
+            Ok(index) => templates.serve(&path, index),
+            Err(error) => templates.refuse_file(&path, &error),
+        }
+    }
+    for (path, built) in tree.build() {
+        match built.map(|source| WebTemplateIndex::build(&source)) {
+            Ok(Ok(index)) => templates.serve(&path, index),
+            Ok(Err(error)) => templates.refuse_file(&path, &error),
+            Err(error) => templates.refuse_file(&path, &error),
         }
     }
     Ok(templates)
+}
+
+impl Templates {
+    /// Serves `index`, read from the file `path`.
+    fn serve(&mut self, path: &Path, index: WebTemplateIndex) {
+        self.entries.push(TemplateEntry {
+            id: index.template_id().to_owned(),
+            origin: TemplateOrigin::File(path.to_path_buf()),
+        });
+        self.indexes
+            .insert(index.template_id().to_owned(), Arc::new(index));
+    }
+
+    /// Records that the file `path` did not build, and why.
+    fn refuse_file(&mut self, path: &Path, error: &dyn core::error::Error) {
+        self.diagnostics.push(Diagnostic::error(
+            path,
+            DiagnosticCode::TemplateBuild,
+            ferrohealth_server::run::chain(error),
+        ));
+    }
 }
 
 /// Fetches every template a context of `set` names from the CDR `client`

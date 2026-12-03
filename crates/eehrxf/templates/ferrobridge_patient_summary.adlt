@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's patient summary template over published CKM archetypes
--- (fixtures/ckm/medication, discharge and library): a health summary
+-- (crates/eehrxf/templates/ckm/medication, discharge and library): a health summary
 -- COMPOSITION with six sections, each an ad hoc SECTION named for its HL7
 -- Europe Patient Summary section but the immunisations: the problem list
 -- holding EVALUATION.problem_diagnosis.v1, the allergies and intolerances

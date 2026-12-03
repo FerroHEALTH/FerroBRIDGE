@@ -5,7 +5,7 @@
      derivative of it under its licence.
      Source: openFHIR/openfhir at commit 5e4d6800, the file
      core/src/test/resources/kds/laborbericht/KDS_Laborbericht.opt (vendored
-     under tools/ferrobridge-testkit/fixtures/opt/kds-laborbericht), Apache
+     under crates/eehrxf/templates/kds-laborbericht), Apache
      License 2.0; the template carries an empty copyright detail to keep.
      Changed: the template is ferrobridge_laborbericht.v1.0.0 with its own
      uid, and the composition's other_context keeps the Comment (at0007) of

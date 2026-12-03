@@ -46,11 +46,16 @@ const TEMPLATES: &str = concat!(
     "/../../tools/ferrobridge-testkit/fixtures/opt"
 );
 
+/// The templates the `eehrxf` crate ships, relative to this crate's manifest.
+const EEHRXF_TEMPLATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../eehrxf/templates");
+
 /// Where an operational template is read from.
 #[derive(Debug, Clone, Copy)]
 enum Opt {
     /// A template under the testkit's vendored fixtures.
     Testkit(&'static str),
+    /// A template the `eehrxf` crate ships with its projects.
+    Eehrxf(&'static str),
     /// A template the mapping library ships beside its context.
     Library(&'static str),
 }
@@ -68,11 +73,11 @@ const CONTEXTS: &[(&str, Opt)] = &[
     ),
     (
         "projects/org.highmed/KDS/laborauftrag/KDS_laborauftrag.context.yaml",
-        Opt::Testkit("kds-laborauftrag/KDS_Laborauftrag.opt"),
+        Opt::Eehrxf("kds-laborauftrag/KDS_Laborauftrag.opt"),
     ),
     (
         "projects/org.highmed/KDS/laborbericht/KDS_laborbericht.context.yaml",
-        Opt::Testkit("kds-laborbericht/KDS_Laborbericht.opt"),
+        Opt::Eehrxf("kds-laborbericht/KDS_Laborbericht.opt"),
     ),
     (
         "projects/org.highmed/KDS/medikationseintrag/KDS_medikationseintrag.context.yaml",
@@ -198,6 +203,7 @@ fn template(opt: Opt) -> Result<WebTemplateIndex, Box<dyn Error>> {
 fn template_xml(opt: Opt) -> Result<String, Box<dyn Error>> {
     let path = match opt {
         Opt::Testkit(file) => PathBuf::from(TEMPLATES).join(file),
+        Opt::Eehrxf(file) => PathBuf::from(EEHRXF_TEMPLATES).join(file),
         Opt::Library(file) => library(file),
     };
     Ok(fs::read_to_string(path)?)
@@ -366,7 +372,7 @@ fn the_ehds_laboratory_template_is_refused_for_an_empty_identifier_default()
 #[test]
 fn every_vendored_kds_template_builds_a_web_template() -> Result<(), Box<dyn Error>> {
     for (context, opt) in CONTEXTS {
-        if let Opt::Testkit(_) = opt {
+        if let Opt::Testkit(_) | Opt::Eehrxf(_) = opt {
             let index = template(*opt).map_err(|error| format!("{context}: {error}"))?;
             assert_eq!(
                 Some(index.template_id()),

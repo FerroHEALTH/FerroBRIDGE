@@ -22,7 +22,8 @@ use std::path::PathBuf;
 pub struct Mappings {
     /// The directory the FHIRconnect files are read from, recursively.
     pub directory: Option<PathBuf>,
-    /// The directory holding the operational templates, as OPT 1.4 XML.
+    /// The directory holding the templates: OPT 1.4 XML, and ADL 2 templates
+    /// built against the ADL 1.4 and ADL 2 archetypes beside them.
     ///
     /// When set, it wins over the `[cdr]` for the two operations; the facade
     /// always takes its templates from the CDR.

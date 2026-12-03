@@ -5,7 +5,7 @@
 #
 # Vendors the published CKM archetype of FerroBRIDGE's imaging report
 # template, OBSERVATION.imaging_exam_result.v1, into
-# tools/ferrobridge-testkit/fixtures/ckm/imaging/ (.claude/rules/vendored-inputs.md),
+# crates/eehrxf/templates/ckm/imaging/ (.claude/rules/vendored-inputs.md),
 # at the openEHR CKM mirror commit the "CKM imaging archetypes (fixture)"
 # row of docs/VERSIONS.md pins, with the mirror's LICENSE at the same
 # commit. The template's composition, COMPOSITION.report-result.v1, is
@@ -34,7 +34,7 @@ cd "$root"
 corpus_require curl shasum awk
 
 item="CKM imaging archetypes (fixture)"
-dest="tools/ferrobridge-testkit/fixtures/ckm/imaging"
+dest="crates/eehrxf/templates/ckm/imaging"
 paths=(
   "local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.imaging_exam_result.v1.adl"
 )

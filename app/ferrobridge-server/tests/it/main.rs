@@ -40,6 +40,7 @@ mod inbound;
 mod ingest;
 mod kds;
 mod lane_templates;
+mod mapping_adl;
 mod mapping_check;
 mod mapping_walk;
 mod omop;

@@ -1,9 +1,9 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's medical test report template over three published CKM
--- archetypes: a COMPOSITION.report-result.v1 (fixtures/ckm/library) holding
+-- archetypes: a COMPOSITION.report-result.v1 (crates/eehrxf/templates/ckm/library) holding
 -- an OBSERVATION.spirometry_result.v2 or an OBSERVATION.ecg_result.v1
--- (fixtures/ckm/test-report), the non-laboratory tests of draft EEHRxF
+-- (crates/eehrxf/templates/ckm/test-report), the non-laboratory tests of draft EEHRxF
 -- Annex VIII. The international CKM publishes no such composition template,
 -- so no specification governs this template: our own design. Node
 -- identifiers are at-coded, the ADL 1.4 codes of the CKM sources.

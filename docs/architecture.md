@@ -1428,7 +1428,7 @@ convert to a DV_CODED_TEXT. The profile's required
 `DiagnosticReportCompositionR5` extension references a `Composition-eu-lab`,
 which the document context of the next step writes. Medication Prescription
 and Dispense 1.0.0 follows over FerroBRIDGE's own medication template
-(`tools/ferrobridge-testkit/fixtures/adl2/ferrobridge_medication.adlt`), an
+(`crates/eehrxf/templates/ferrobridge_medication.adlt`), an
 encounter COMPOSITION holding one `INSTRUCTION.medication_order.v3` and one
 `ACTION.medication.v1`, whose template overlays fill the medication,
 therapeutic direction, dosage and daily timing slots with the published CKM

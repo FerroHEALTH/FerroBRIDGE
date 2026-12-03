@@ -5,7 +5,7 @@
 #
 # Vendors the thirteen published CKM archetypes of FerroBRIDGE's medication
 # and patient summary templates into
-# tools/ferrobridge-testkit/fixtures/ckm/medication/: the seven the
+# crates/eehrxf/templates/ckm/medication/: the seven the
 # medication template specialises, the three clusters the medication order's
 # authorisation, order summary and dispense amount slots admit, and the
 # health summary composition, ad hoc section and vaccination list section
@@ -37,7 +37,7 @@ cd "$root"
 corpus_require curl shasum awk
 
 item="CKM medication archetypes (fixture)"
-dest="tools/ferrobridge-testkit/fixtures/ckm/medication"
+dest="crates/eehrxf/templates/ckm/medication"
 paths=(
   "local/archetypes/composition/openEHR-EHR-COMPOSITION.encounter.v1.adl"
   "local/archetypes/entry/instruction/openEHR-EHR-INSTRUCTION.medication_order.v3.adl"

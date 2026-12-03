@@ -619,7 +619,13 @@ the top level as a file symlink.
 The facade always takes its templates from the CDR and needs `directory`
 alone. The two FHIRconnect operations take theirs from one of two sources:
 
-- With `templates` set, every `.opt` file in that directory is read. This
+- With `templates` set, the templates of that directory are read. An `.opt`
+  file is an operational template in OPT 1.4 XML. An `.adl` file is an
+  archetype in ADL 1.4, the form CKM publishes, and an `.adls` or `.adlt`
+  file is an archetype or template in ADL 2: every ADL 2 file is built into an
+  operational template (OPT2) against the archetypes of the whole directory,
+  the way an ADL 2 CDR builds the template it serves. A file that does not
+  parse or build is reported on its own, and the others still serve. This
   source wins when `[cdr]` is configured too, because the directory is the
   explicit choice, and the operations then run with no CDR at all.
 - With `templates` unset and `[cdr]` configured, the server reads the context
@@ -642,6 +648,19 @@ is enough for the facade.
 [mappings]
 directory = "/etc/ferrobridge/mappings"
 templates = "/etc/ferrobridge/templates"
+```
+
+The release tarball and the image carry the FHIRconnect projects of the
+`eehrxf` crate with the templates they compile against, under `eehrxf/` in
+the tarball and `/usr/share/ferrobridge/eehrxf` in the image. Each project is
+a directory under `mappings/`, and every project except `laboratory`, which
+ships its own OPT 1.4 beside its files, compiles against `templates/`:
+
+```toml
+# The HL7 Europe Hospital Discharge Report project, as the image ships it.
+[mappings]
+directory = "/usr/share/ferrobridge/eehrxf/mappings/hdr"
+templates = "/usr/share/ferrobridge/eehrxf/templates"
 ```
 
 ```toml

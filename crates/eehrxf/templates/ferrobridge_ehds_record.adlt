@@ -1,12 +1,12 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's EHDS record template over published CKM archetypes: an
--- encounter COMPOSITION (fixtures/ckm/medication) whose content holds each
+-- encounter COMPOSITION (crates/eehrxf/templates/ckm/medication) whose content holds each
 -- entry the draft EEHRxF Annex X data groups take from no other template,
 -- once per archetype so a context starting at one places it unambiguously.
 -- The advance care directive fills its digital representation slot with the
 -- media file cluster, and the problem its structured body site slot with the
--- anatomical location cluster (fixtures/ckm/ehds, discharge and library). No specification governs this template: our own design for the
+-- anatomical location cluster (crates/eehrxf/templates/ckm/ehds, discharge and library). No specification governs this template: our own design for the
 -- Annex X facade resources. Node identifiers are at-coded, the ADL 1.4 codes
 -- of the CKM sources.
 

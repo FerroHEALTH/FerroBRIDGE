@@ -4,7 +4,7 @@
 # scripts/vendor/ferroehr-patient.sh
 #
 # Vendors the reference CDR's patient PERSON definition into
-# tools/ferrobridge-testkit/fixtures/adl2/ferroehr-patient/
+# crates/eehrxf/templates/ferroehr-patient/
 # (.claude/rules/vendored-inputs.md): the ADL 2 archetype the "FerroEHR
 # patient PERSON definition (fixture)" row of docs/VERSIONS.md pins by
 # repository, commit, path and sha256, plus the PROVENANCE.md FerroEHR keeps
@@ -33,7 +33,7 @@ corpus_require curl shasum awk
 items=(
   "FerroEHR patient PERSON definition (fixture)"
 )
-dest="tools/ferrobridge-testkit/fixtures/adl2/ferroehr-patient"
+dest="crates/eehrxf/templates/ferroehr-patient"
 
 tmp="$(mktemp -d)"
 # shellcheck disable=SC2064 # the directory is fixed now, so expand it now

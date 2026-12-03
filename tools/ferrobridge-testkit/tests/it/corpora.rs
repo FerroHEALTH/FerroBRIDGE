@@ -33,7 +33,7 @@ const CORPORA: &[(&str, &str)] = &[
     ),
     (
         "KDS Laborauftrag operational template (fixture)",
-        "tools/ferrobridge-testkit/fixtures/opt/kds-laborauftrag",
+        "crates/eehrxf/templates/kds-laborauftrag",
     ),
 ];
 
@@ -230,8 +230,7 @@ fn the_kds_laborauftrag_template_hashes_to_the_pinned_sha256() -> Result<(), Box
             _ => None,
         })
         .ok_or("the KDS Laborauftrag template pin names no sha256")?;
-    let file = repo_root()
-        .join("tools/ferrobridge-testkit/fixtures/opt/kds-laborauftrag/KDS_Laborauftrag.opt");
+    let file = repo_root().join("crates/eehrxf/templates/kds-laborauftrag/KDS_Laborauftrag.opt");
     assert_eq!(
         sha256_of(&file)?,
         pinned,

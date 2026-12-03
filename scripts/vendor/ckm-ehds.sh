@@ -5,7 +5,7 @@
 #
 # Vendors the published CKM archetypes FerroBRIDGE's EHDS record template
 # adds to the medication set for the draft EEHRxF Annex X data groups (#2087)
-# into tools/ferrobridge-testkit/fixtures/ckm/ehds/
+# into crates/eehrxf/templates/ckm/ehds/
 # (.claude/rules/vendored-inputs.md), at the openEHR CKM mirror commit the
 # "CKM EHDS archetypes (fixture)" row of docs/VERSIONS.md pins, with the
 # mirror's LICENSE at the same commit. The row's sha256 is the tree digest
@@ -33,7 +33,7 @@ cd "$root"
 corpus_require curl shasum awk
 
 item="CKM EHDS archetypes (fixture)"
-dest="tools/ferrobridge-testkit/fixtures/ckm/ehds"
+dest="crates/eehrxf/templates/ckm/ehds"
 paths=(
   "local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.body_weight.v2.adl"
   "local/archetypes/entry/evaluation/openEHR-EHR-EVALUATION.precaution.v1.adl"

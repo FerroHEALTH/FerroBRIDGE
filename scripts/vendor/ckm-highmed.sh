@@ -142,7 +142,7 @@ Commons Attribution-ShareAlike license (CC-BY-SA)"
 (<https://openehr.atlassian.net/wiki/spaces/healthmod/pages/2949216/Terms+of+Use+of+the+openEHR+Clinical+Knowledge+Manager>),
 and the international CKM's current archetypes state version 4.0 in their own
 \`licence\` (\`openEHR-EHR-CLUSTER.person.v1\` at the pinned
-\`openEHR/CKM-mirror\` commit, \`fixtures/ckm/library\`). Attribution, as
+\`openEHR/CKM-mirror\` commit, \`crates/eehrxf/templates/ckm/library\`). Attribution, as
 CC BY-SA requires: Alina Rehberg, Medizinische Hochschule Hannover (the
 archetype's \`original_author\`), with HiGHmed as custodian and original
 publisher. The file is vendored unmodified.

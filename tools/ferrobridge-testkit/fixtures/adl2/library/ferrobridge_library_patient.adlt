@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 -- FerroBRIDGE's template for the FHIRconnect mapping library's person data
 -- entry, its clusters and the insurance entry, over nine published CKM
--- archetypes (fixtures/ckm/library, fixtures/ckm/highmed): a report
+-- archetypes (crates/eehrxf/templates/ckm/library, fixtures/ckm/highmed): a report
 -- COMPOSITION whose content holds ADMIN_ENTRY.person_data.v0, with
 -- CLUSTER.person.v1 (holding CLUSTER.structured_name.v1, CLUSTER.address.v1
 -- and CLUSTER.organisation.v1 in its slots) in its extension slot,

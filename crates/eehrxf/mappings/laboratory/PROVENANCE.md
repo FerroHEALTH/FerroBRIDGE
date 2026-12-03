@@ -30,7 +30,7 @@ The template `ferrobridge_laborbericht.opt` has its own source:
 
 - Upstream: <https://github.com/openFHIR/openfhir>, the file
   `core/src/test/resources/kds/laborbericht/KDS_Laborbericht.opt`, vendored
-  verbatim under `tools/ferrobridge-testkit/fixtures/opt/kds-laborbericht/`
+  verbatim under `crates/eehrxf/templates/kds-laborbericht/`
   by `scripts/vendor/kds-laborbericht-opt.sh`.
 - Pin: commit `5e4d68007518fcddae1907b333a86f495791aa53`.
 - Upstream licence: Apache License 2.0, the same text as

@@ -6,7 +6,7 @@
 # Vendors the published CKM archetypes the FHIRconnect mapping library's
 # model mappings declare, for the templates FerroBRIDGE builds to compile
 # those mappings in full (#1546), into
-# tools/ferrobridge-testkit/fixtures/ckm/library/
+# crates/eehrxf/templates/ckm/library/
 # (.claude/rules/vendored-inputs.md), at the openEHR CKM mirror commit the
 # "CKM library archetypes (fixture)" row of docs/VERSIONS.md pins, with the
 # mirror's LICENSE at the same commit. The row's sha256 is the tree digest
@@ -37,7 +37,7 @@ cd "$root"
 corpus_require curl shasum awk
 
 item="CKM library archetypes (fixture)"
-dest="tools/ferrobridge-testkit/fixtures/ckm/library"
+dest="crates/eehrxf/templates/ckm/library"
 paths=(
   "local/archetypes/composition/openEHR-EHR-COMPOSITION.report.v1.adl"
   "local/archetypes/composition/openEHR-EHR-COMPOSITION.report-result.v1.adl"
