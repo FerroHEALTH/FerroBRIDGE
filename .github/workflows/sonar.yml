@@ -237,6 +237,16 @@ jobs:
         if: steps.affected.outputs.coverage == 'true' && github.ref == 'refs/heads/main'
         run: bash scripts/ci/prune-target.sh target/llvm-cov-target/debug "${RUNNER_TEMP}/cargo-messages.jsonl"
 
+      # The cache entry holds target/ and the cargo home, and the prune reads
+      # only the coverage profile, so the sizes of every saved tree are
+      # printed for the record of what the entry carries (#2597). The cache
+      # action cleans the workspace crates out of target/ after this step.
+      - name: The sizes of the trees the cache saves
+        if: steps.affected.outputs.coverage == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          du -sh target/* target/llvm-cov-target/* 2>/dev/null | sort -h
+          du -sh "${HOME}/.cargo/registry" "${HOME}/.cargo/git" "${HOME}/.cargo/bin" 2>/dev/null
+
       # sonar.projectVersion anchors the "Previous version" New Code window: the
       # workspace version bumps at every release cut, so "new code" means "since
       # the last release". Read from the root Cargo.toml at scan time, never a
