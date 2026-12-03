@@ -550,35 +550,94 @@ fn overlay_parts(
         for part in &mut parameter.part {
             if part.name == "subproperty" && !has(part, "subproperty") {
                 let nested = nested_subproperty(part);
-                added.push(Added {
-                    usage: part.usage,
-                    name: String::from("property.subproperty.subproperty"),
-                    source: ParameterSource::Ecosystem,
-                });
+                for name in [
+                    "property.subproperty.subproperty",
+                    "property.subproperty.subproperty.subproperty",
+                ] {
+                    added.push(Added {
+                        usage: part.usage,
+                        name: String::from(name),
+                        source: ParameterSource::Ecosystem,
+                    });
+                }
                 part.part.push(nested);
             }
         }
     }
 }
 
-/// The subproperty a `$lookup` subproperty nests, with the parts of `parent`.
-// NOTE: tx-ecosystem IG `icd-11.md` at 9c2bbce, Properties: a `value` "for a `/`
-// member … carries the member's own `postcoordination` subproperties, one level down".
+/// The subproperty a `$lookup` subproperty nests: a cluster member's own
+/// `postcoordination` subproperty, with the parts of `parent`, its `value`
+/// optional, and one more level for the axis's `axis` and `value`.
+// NOTE: tx-ecosystem IG `icd-11.md` at 9c2bbce, Properties: a `value` "for a `/` member … carries the
+// member's own `postcoordination` subproperties, one level down", each carrying its axis as subproperties.
 fn nested_subproperty(parent: &OperationParameter) -> OperationParameter {
+    let axis = ecosystem_subproperty(
+        parent,
+        parent.part.clone(),
+        "A subproperty of a cluster member's own `postcoordination` subproperty: the ICD-11 page (`icd-11.html`, Properties) carries each axis's content, `axis` and `value`, as subproperties, and the member's axes are the last level (\"there is no deeper nesting\").",
+    );
+    let mut parts: Vec<OperationParameter> = parent
+        .part
+        .iter()
+        .cloned()
+        .map(|mut part| {
+            if part.name == "value" {
+                part.min = 0;
+            }
+            part
+        })
+        .collect();
+    parts.push(axis);
+    ecosystem_subproperty(
+        parent,
+        parts,
+        "A subproperty of this subproperty, one level down: the ICD-11 page (`icd-11.html`, Properties) carries a cluster member's own `postcoordination` subproperties in the `value` subproperty that names the member. A `postcoordination` subproperty carries its content as subproperties, so its `value` is optional.",
+    )
+}
+
+/// A `subproperty` part under `parent`, holding `parts`, its documentation
+/// `text` after the ecosystem's attribution.
+fn ecosystem_subproperty(
+    parent: &OperationParameter,
+    parts: Vec<OperationParameter>,
+    text: &str,
+) -> OperationParameter {
     OperationParameter {
         name: String::from("subproperty"),
         usage: parent.usage,
         min: 0,
         max: String::from("*"),
         documentation: Some(format!(
-            "Defined by the terminology ecosystem (<{IG_REQUIREMENTS}>), declared by no FHIR version. A subproperty of this subproperty, one level down: the ICD-11 page (`icd-11.html`, Properties) carries a cluster member's own `postcoordination` subproperties in the `value` subproperty that names the member."
+            "Defined by the terminology ecosystem (<{IG_REQUIREMENTS}>), declared by no FHIR version. {text}"
         )),
         type_name: None,
         target_profile: Vec::new(),
         search_type: None,
         binding: None,
         scope: Vec::new(),
-        part: parent.part.clone(),
+        part: parts,
+    }
+}
+
+/// The `designation` part of a `$lookup` property, with the `language`,
+/// `use` and `value` parts of `designation`, the operation's own output.
+// NOTE: tx-ecosystem IG `icd-11.md` at 9c2bbce, The Foundation link: `source.details` carries "the entity's
+// designations, as `designation` parts with the same language, use and value parts as a `$lookup`'s own".
+fn property_designation(designation: &OperationParameter) -> OperationParameter {
+    OperationParameter {
+        min: 0,
+        max: String::from("*"),
+        documentation: Some(format!(
+            "Defined by the terminology ecosystem (<{IG_REQUIREMENTS}>), declared by no FHIR version. A designation the property carries: the ICD-11 page (`icd-11.html`, The Foundation link) returns the Foundation entity's designations in `source.details`, since a subproperty cannot carry a designation's language and use."
+        )),
+        part: designation
+            .part
+            .iter()
+            .filter(|part| ["language", "use", "value"].contains(&part.name.as_str()))
+            .cloned()
+            .collect(),
+        ..designation.clone()
     }
 }
 
@@ -631,6 +690,27 @@ pub fn overlay(
         let name = parameter.name.clone();
         overlay_type(&definition.url, &name, parameter, source, &mut added);
         overlay_parts(&definition.url, parameter, source, &mut added);
+    }
+    if definition.url == CODE_SYSTEM_LOOKUP {
+        let designation = overlaid
+            .parameter
+            .iter()
+            .find(|p| p.usage == ParameterUse::Out && p.name == "designation")
+            .map(property_designation);
+        let property = overlaid
+            .parameter
+            .iter_mut()
+            .find(|p| p.usage == ParameterUse::Out && p.name == "property");
+        if let (Some(designation), Some(property)) = (designation, property)
+            && !property.part.iter().any(|p| p.name == "designation")
+        {
+            added.push(Added {
+                usage: ParameterUse::Out,
+                name: String::from("property.designation"),
+                source: ParameterSource::Ecosystem,
+            });
+            property.part.push(designation);
+        }
     }
     for parameter in ecosystem_parameters(&definition.url, definition) {
         if declares(definition, parameter.usage, &parameter.name) {

@@ -139,6 +139,13 @@ pub struct CodeSystemLookupResponseProperty {
     /// Nested Properties (mainly used for SNOMED CT decomposition, for
     /// relationship Groups)
     pub subproperty: Vec<CodeSystemLookupResponsePropertySubproperty>,
+    /// Defined by the terminology ecosystem
+    /// (\<<https://hl7.org/fhir/uv/tx-ecosystem/requirements.html>\>), declared
+    /// by no FHIR version. A designation the property carries: the ICD-11 page
+    /// (\`icd-11.html\`, The Foundation link) returns the Foundation entity's
+    /// designations in \`source.details\`, since a subproperty cannot carry a
+    /// designation's language and use.
+    pub designation: Vec<CodeSystemLookupResponsePropertyDesignation>,
 }
 
 /// The parts of the `subproperty` parameter.
@@ -163,13 +170,41 @@ pub struct CodeSystemLookupResponsePropertySubproperty {
     /// by no FHIR version. A subproperty of this subproperty, one level down:
     /// the ICD-11 page (\`icd-11.html\`, Properties) carries a cluster member's
     /// own \`postcoordination\` subproperties in the \`value\` subproperty that
-    /// names the member.
+    /// names the member. A \`postcoordination\` subproperty carries its content
+    /// as subproperties, so its \`value\` is optional.
     pub subproperty: Vec<CodeSystemLookupResponsePropertySubpropertySubproperty>,
 }
 
 /// The parts of the `subproperty` parameter.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeSystemLookupResponsePropertySubpropertySubproperty {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
+    /// Identifies the sub-property returned
+    pub code: super::super::primitives::Code,
+    /// The value of the sub-property returned
+    pub value: Option<super::super::parameters::ParametersParameterValue>,
+    /// Human Readable representation of the sub-property value (e.g. display
+    /// for a code)
+    pub description: Option<super::super::primitives::String>,
+    /// If information from a supplement is included as a subproperty (e.g. any
+    /// additional subproperty or subproperty value), then this parameter must
+    /// assert the url of the supplement.
+    pub source: Option<super::super::primitives::Canonical>,
+    /// Defined by the terminology ecosystem
+    /// (\<<https://hl7.org/fhir/uv/tx-ecosystem/requirements.html>\>), declared
+    /// by no FHIR version. A subproperty of a cluster member's own
+    /// \`postcoordination\` subproperty: the ICD-11 page (\`icd-11.html\`,
+    /// Properties) carries each axis's content, \`axis\` and \`value\`, as
+    /// subproperties, and the member's axes are the last level ("there is no
+    /// deeper nesting").
+    pub subproperty: Vec<CodeSystemLookupResponsePropertySubpropertySubpropertySubproperty>,
+}
+
+/// The parts of the `subproperty` parameter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeSystemLookupResponsePropertySubpropertySubpropertySubproperty {
     /// The extensions on the `Parameters.parameter` element that holds these
     /// parts.
     pub extension: Vec<super::super::extension::Extension>,
@@ -184,6 +219,20 @@ pub struct CodeSystemLookupResponsePropertySubpropertySubproperty {
     /// additional subproperty or subproperty value), then this parameter must
     /// assert the url of the supplement.
     pub source: Option<super::super::primitives::Canonical>,
+}
+
+/// The parts of the `designation` parameter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CodeSystemLookupResponsePropertyDesignation {
+    /// The extensions on the `Parameters.parameter` element that holds these
+    /// parts.
+    pub extension: Vec<super::super::extension::Extension>,
+    /// The language this designation is defined for
+    pub language: Option<super::super::primitives::Code>,
+    /// A code that details how this designation would be used
+    pub r#use: Option<super::super::coding::Coding>,
+    /// The text value for this designation
+    pub value: super::super::primitives::String,
 }
 
 impl CodeSystemLookupRequest {
@@ -1508,6 +1557,7 @@ impl CodeSystemLookupResponseProperty {
         let mut field_description: Option<super::super::primitives::String> = None;
         let mut field_source: Option<super::super::primitives::Canonical> = None;
         let mut field_subproperty: Vec<CodeSystemLookupResponsePropertySubproperty> = Vec::new();
+        let mut field_designation: Vec<CodeSystemLookupResponsePropertyDesignation> = Vec::new();
         for parameter in list {
             let parameter_name = parameter.name.value.as_deref().ok_or(
                 super::super::super::operation::ParametersError::Unnamed {
@@ -1664,6 +1714,16 @@ impl CodeSystemLookupResponseProperty {
                         parts
                     });
                 }
+                "designation" => {
+                    field_designation.push({
+                        let mut parts =
+                            CodeSystemLookupResponsePropertyDesignation::from_parameter_list(
+                                &parameter.part,
+                            )?;
+                        parts.extension.clone_from(&parameter.extension);
+                        parts
+                    });
+                }
                 other => {
                     return Err(
                         super::super::super::operation::ParametersError::Undeclared {
@@ -1684,6 +1744,7 @@ impl CodeSystemLookupResponseProperty {
             description: field_description,
             source: field_source,
             subproperty: field_subproperty,
+            designation: field_designation,
         })
     }
     /// Writes the fields as a parameter list, by move.
@@ -1691,7 +1752,7 @@ impl CodeSystemLookupResponseProperty {
     /// The `extension` is not in the list: it is written on the parameter that holds it.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
-        let mut out = Vec::with_capacity(5);
+        let mut out = Vec::with_capacity(6);
         {
             let value = self.code;
             out.push(super::super::parameters::ParametersParameter {
@@ -1731,6 +1792,18 @@ impl CodeSystemLookupResponseProperty {
                 let extension = std::mem::take(&mut parts.extension);
                 super::super::parameters::ParametersParameter {
                     name: "subproperty".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
+            });
+        }
+        for value in self.designation {
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "designation".into(),
                     extension,
                     part: parts.into_parameter_list(),
                     ..Default::default()
@@ -2017,6 +2090,9 @@ impl CodeSystemLookupResponsePropertySubpropertySubproperty {
         let mut field_value: Option<super::super::parameters::ParametersParameterValue> = None;
         let mut field_description: Option<super::super::primitives::String> = None;
         let mut field_source: Option<super::super::primitives::Canonical> = None;
+        let mut field_subproperty: Vec<
+            CodeSystemLookupResponsePropertySubpropertySubpropertySubproperty,
+        > = Vec::new();
         for parameter in list {
             let parameter_name = parameter.name.value.as_deref().ok_or(
                 super::super::super::operation::ParametersError::Unnamed {
@@ -2163,6 +2239,9 @@ impl CodeSystemLookupResponsePropertySubpropertySubproperty {
                         }
                     });
                 }
+                "subproperty" => {
+                    field_subproperty.push({ let mut parts = CodeSystemLookupResponsePropertySubpropertySubpropertySubproperty::from_parameter_list(&parameter.part)?; parts.extension.clone_from(&parameter.extension); parts });
+                }
                 other => {
                     return Err(
                         super::super::super::operation::ParametersError::Undeclared {
@@ -2179,9 +2258,254 @@ impl CodeSystemLookupResponsePropertySubpropertySubproperty {
                 operation: OPERATION,
                 name: "property.subproperty.subproperty.code",
             })?,
+            value: field_value,
+            description: field_description,
+            source: field_source,
+            subproperty: field_subproperty,
+        })
+    }
+    /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
+    #[must_use]
+    pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
+        let mut out = Vec::with_capacity(5);
+        {
+            let value = self.code;
+            out.push(super::super::parameters::ParametersParameter {
+                name: "code".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::Code(
+                    value,
+                )),
+                ..Default::default()
+            });
+        }
+        if let Some(value) = self.value {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "value".into(),
+                value: Some(value),
+                ..Default::default()
+            });
+        }
+        if let Some(value) = self.description {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "description".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::String(
+                    value,
+                )),
+                ..Default::default()
+            });
+        }
+        if let Some(value) = self.source {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "source".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::Canonical(value)),
+                ..Default::default()
+            });
+        }
+        for value in self.subproperty {
+            out.push({
+                let mut parts = value;
+                let extension = std::mem::take(&mut parts.extension);
+                super::super::parameters::ParametersParameter {
+                    name: "subproperty".into(),
+                    extension,
+                    part: parts.into_parameter_list(),
+                    ..Default::default()
+                }
+            });
+        }
+        out
+    }
+    /// Writes the fields as a parameter list, from a reference.
+    #[must_use]
+    pub fn to_parameter_list(&self) -> Vec<super::super::parameters::ParametersParameter> {
+        self.clone().into_parameter_list()
+    }
+}
+
+impl CodeSystemLookupResponsePropertySubpropertySubpropertySubproperty {
+    /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error for an undeclared, repeated, missing, or wrongly typed parameter.
+    pub fn from_parameter_list(
+        list: &[super::super::parameters::ParametersParameter],
+    ) -> Result<Self, super::super::super::operation::ParametersError> {
+        const OPERATION: &str = "CodeSystem/$lookup";
+        const PREFIX: &str = "property.subproperty.subproperty.subproperty.";
+        let mut field_code: Option<super::super::primitives::Code> = None;
+        let mut field_value: Option<super::super::parameters::ParametersParameterValue> = None;
+        let mut field_description: Option<super::super::primitives::String> = None;
+        let mut field_source: Option<super::super::primitives::Canonical> = None;
+        for parameter in list {
+            let parameter_name = parameter.name.value.as_deref().ok_or(
+                super::super::super::operation::ParametersError::Unnamed {
+                    operation: OPERATION,
+                },
+            )?;
+            match parameter_name {
+                "code" => {
+                    if field_code.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.subproperty.subproperty.subproperty.code",
+                        });
+                    }
+                    field_code = Some(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::Code(value)) => {
+                            value.clone()
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::String(value)) => {
+                            super::super::primitives::Code {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "property.subproperty.subproperty.subproperty.code",
+                                    expected: "Code",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "property.subproperty.subproperty.subproperty.code",
+                                },
+                            );
+                        }
+                    });
+                }
+                "value" => {
+                    if field_value.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.subproperty.subproperty.subproperty.value",
+                        });
+                    }
+                    field_value = Some(parameter.value.clone().ok_or(
+                        super::super::super::operation::ParametersError::MissingValue {
+                            operation: OPERATION,
+                            name: "property.subproperty.subproperty.subproperty.value",
+                        },
+                    )?);
+                }
+                "description" => {
+                    if field_description.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.subproperty.subproperty.subproperty.description",
+                        });
+                    }
+                    field_description = Some(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::String(value)) => {
+                            value.clone()
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Code(value)) => {
+                            super::super::primitives::String {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Id(value)) => {
+                            super::super::primitives::String {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Markdown(
+                            value,
+                        )) => super::super::primitives::String {
+                            id: value.id.clone(),
+                            extension: value.extension.clone(),
+                            value: value.value.clone(),
+                        },
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "property.subproperty.subproperty.subproperty.description",
+                                    expected: "String",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "property.subproperty.subproperty.subproperty.description",
+                                },
+                            );
+                        }
+                    });
+                }
+                "source" => {
+                    if field_source.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.subproperty.subproperty.subproperty.source",
+                        });
+                    }
+                    field_source = Some(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::Canonical(
+                            value,
+                        )) => value.clone(),
+                        Some(super::super::parameters::ParametersParameterValue::Uri(value)) => {
+                            super::super::primitives::Canonical {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "property.subproperty.subproperty.subproperty.source",
+                                    expected: "Canonical",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "property.subproperty.subproperty.subproperty.source",
+                                },
+                            );
+                        }
+                    });
+                }
+                other => {
+                    return Err(
+                        super::super::super::operation::ParametersError::Undeclared {
+                            operation: OPERATION,
+                            name: [PREFIX, other].concat(),
+                        },
+                    );
+                }
+            }
+        }
+        Ok(Self {
+            extension: Vec::new(),
+            code: field_code.ok_or(super::super::super::operation::ParametersError::Missing {
+                operation: OPERATION,
+                name: "property.subproperty.subproperty.subproperty.code",
+            })?,
             value: field_value.ok_or(super::super::super::operation::ParametersError::Missing {
                 operation: OPERATION,
-                name: "property.subproperty.subproperty.value",
+                name: "property.subproperty.subproperty.subproperty.value",
             })?,
             description: field_description,
             source: field_source,
@@ -2236,452 +2560,638 @@ impl CodeSystemLookupResponsePropertySubpropertySubproperty {
     }
 }
 
+impl CodeSystemLookupResponsePropertyDesignation {
+    /// Reads the fields from a parameter list.
+    ///
+    /// The `extension` stays empty: it is read from the parameter that holds the list.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error for an undeclared, repeated, missing, or wrongly typed parameter.
+    pub fn from_parameter_list(
+        list: &[super::super::parameters::ParametersParameter],
+    ) -> Result<Self, super::super::super::operation::ParametersError> {
+        const OPERATION: &str = "CodeSystem/$lookup";
+        const PREFIX: &str = "property.designation.";
+        let mut field_language: Option<super::super::primitives::Code> = None;
+        let mut field_use: Option<super::super::coding::Coding> = None;
+        let mut field_value: Option<super::super::primitives::String> = None;
+        for parameter in list {
+            let parameter_name = parameter.name.value.as_deref().ok_or(
+                super::super::super::operation::ParametersError::Unnamed {
+                    operation: OPERATION,
+                },
+            )?;
+            match parameter_name {
+                "language" => {
+                    if field_language.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.designation.language",
+                        });
+                    }
+                    field_language = Some(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::Code(value)) => {
+                            value.clone()
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::String(value)) => {
+                            super::super::primitives::Code {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "property.designation.language",
+                                    expected: "Code",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "property.designation.language",
+                                },
+                            );
+                        }
+                    });
+                }
+                "use" => {
+                    if field_use.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.designation.use",
+                        });
+                    }
+                    field_use = Some(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::Coding(value)) => {
+                            (**value).clone()
+                        }
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "property.designation.use",
+                                    expected: "Coding",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "property.designation.use",
+                                },
+                            );
+                        }
+                    });
+                }
+                "value" => {
+                    if field_value.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "property.designation.value",
+                        });
+                    }
+                    field_value = Some(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::String(value)) => {
+                            value.clone()
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Code(value)) => {
+                            super::super::primitives::String {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Id(value)) => {
+                            super::super::primitives::String {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Markdown(
+                            value,
+                        )) => super::super::primitives::String {
+                            id: value.id.clone(),
+                            extension: value.extension.clone(),
+                            value: value.value.clone(),
+                        },
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "property.designation.value",
+                                    expected: "String",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "property.designation.value",
+                                },
+                            );
+                        }
+                    });
+                }
+                other => {
+                    return Err(
+                        super::super::super::operation::ParametersError::Undeclared {
+                            operation: OPERATION,
+                            name: [PREFIX, other].concat(),
+                        },
+                    );
+                }
+            }
+        }
+        Ok(Self {
+            extension: Vec::new(),
+            language: field_language,
+            r#use: field_use,
+            value: field_value.ok_or(super::super::super::operation::ParametersError::Missing {
+                operation: OPERATION,
+                name: "property.designation.value",
+            })?,
+        })
+    }
+    /// Writes the fields as a parameter list, by move.
+    ///
+    /// The `extension` is not in the list: it is written on the parameter that holds it.
+    #[must_use]
+    pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
+        let mut out = Vec::with_capacity(3);
+        if let Some(value) = self.language {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "language".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::Code(
+                    value,
+                )),
+                ..Default::default()
+            });
+        }
+        if let Some(value) = self.r#use {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "use".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::Coding(
+                    Box::new(value),
+                )),
+                ..Default::default()
+            });
+        }
+        {
+            let value = self.value;
+            out.push(super::super::parameters::ParametersParameter {
+                name: "value".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::String(
+                    value,
+                )),
+                ..Default::default()
+            });
+        }
+        out
+    }
+    /// Writes the fields as a parameter list, from a reference.
+    #[must_use]
+    pub fn to_parameter_list(&self) -> Vec<super::super::parameters::ParametersParameter> {
+        self.clone().into_parameter_list()
+    }
+}
+
 /// The declared parameter set of `CodeSystem/$lookup`.
-pub const CODE_SYSTEM_LOOKUP: super::super::super::operation::Operation =
-    super::super::super::operation::Operation {
-        url: "http://hl7.org/fhir/OperationDefinition/CodeSystem-lookup",
-        resource: "CodeSystem",
-        code: "lookup",
-        system: false,
-        type_level: true,
-        instance: true,
-        parameters: &[
-            super::super::super::operation::Parameter {
-                name: "code",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+pub const CODE_SYSTEM_LOOKUP: super::super::super::operation::Operation = super::super::super::operation::Operation {
+    url: "http://hl7.org/fhir/OperationDefinition/CodeSystem-lookup",
+    resource: "CodeSystem",
+    code: "lookup",
+    system: false,
+    type_level: true,
+    instance: true,
+    parameters: &[
+        super::super::super::operation::Parameter {
+            name: "code",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("code"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "system",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("uri"),
+            scope: &["type"],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "version",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("string"),
+            scope: &["type"],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "coding",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("Coding"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "date",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("dateTime"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "displayLanguage",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("code"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "property",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+            type_code: Some("code"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "useSupplement",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+            type_code: Some("canonical"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "post-coordination-metadata",
+            usage: super::super::super::operation::ParameterUse::In,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("boolean"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Ecosystem,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "name",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+            type_code: Some("string"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "version",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("string"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "display",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+            type_code: Some("string"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "definition",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("string"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "designation",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+            type_code: None,
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[
+                super::super::super::operation::Parameter {
+                    name: "language",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                    type_code: Some("code"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("code"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "system",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "use",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                    type_code: Some("Coding"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("uri"),
-                scope: &["type"],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "version",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "additionalUse",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+                    type_code: Some("Coding"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("string"),
-                scope: &["type"],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "coding",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "value",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                    type_code: Some("string"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("Coding"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "date",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+            ],
+        },
+        super::super::super::operation::Parameter {
+            name: "property",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+            type_code: None,
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Version,
+            parts: &[
+                super::super::super::operation::Parameter {
+                    name: "code",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                    type_code: Some("code"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("dateTime"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "displayLanguage",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "value",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                    type_code: Some("Element"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("code"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "property",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
-                type_code: Some("code"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "useSupplement",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
-                type_code: Some("canonical"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "post-coordination-metadata",
-                usage: super::super::super::operation::ParameterUse::In,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "description",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                    type_code: Some("string"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("boolean"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Ecosystem,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "name",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 1,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "source",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                    type_code: Some("canonical"),
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[],
                 },
-                type_code: Some("string"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "version",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
-                },
-                type_code: Some("string"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "display",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 1,
-                    max: Some(1),
-                },
-                type_code: Some("string"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "definition",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
-                },
-                type_code: Some("string"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "designation",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
-                type_code: None,
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[
-                    super::super::super::operation::Parameter {
-                        name: "language",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "subproperty",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+                    type_code: None,
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Version,
+                    parts: &[
+                        super::super::super::operation::Parameter {
+                            name: "code",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                            type_code: Some("code"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
                         },
-                        type_code: Some("code"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "use",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: Some(1),
+                        super::super::super::operation::Parameter {
+                            name: "value",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                            type_code: Some("Element"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
                         },
-                        type_code: Some("Coding"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "additionalUse",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: None,
+                        super::super::super::operation::Parameter {
+                            name: "description",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                            type_code: Some("string"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
                         },
-                        type_code: Some("Coding"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "value",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 1,
-                            max: Some(1),
+                        super::super::super::operation::Parameter {
+                            name: "source",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                            type_code: Some("canonical"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
                         },
-                        type_code: Some("string"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                ],
-            },
-            super::super::super::operation::Parameter {
-                name: "property",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
-                type_code: None,
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Version,
-                parts: &[
-                    super::super::super::operation::Parameter {
-                        name: "code",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 1,
-                            max: Some(1),
-                        },
-                        type_code: Some("code"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "value",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: Some(1),
-                        },
-                        type_code: Some("Element"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "description",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: Some(1),
-                        },
-                        type_code: Some("string"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "source",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: Some(1),
-                        },
-                        type_code: Some("canonical"),
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[],
-                    },
-                    super::super::super::operation::Parameter {
-                        name: "subproperty",
-                        usage: super::super::super::operation::ParameterUse::Out,
-                        cardinality: super::super::super::operation::Cardinality {
-                            min: 0,
-                            max: None,
-                        },
-                        type_code: None,
-                        scope: &[],
-                        source: super::super::super::operation::ParameterSource::Version,
-                        parts: &[
-                            super::super::super::operation::Parameter {
-                                name: "code",
-                                usage: super::super::super::operation::ParameterUse::Out,
-                                cardinality: super::super::super::operation::Cardinality {
-                                    min: 1,
-                                    max: Some(1),
+                        super::super::super::operation::Parameter {
+                            name: "subproperty",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+                            type_code: None,
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Ecosystem,
+                            parts: &[
+                                super::super::super::operation::Parameter {
+                                    name: "code",
+                                    usage: super::super::super::operation::ParameterUse::Out,
+                                    cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                                    type_code: Some("code"),
+                                    scope: &[],
+                                    source: super::super::super::operation::ParameterSource::Version,
+                                    parts: &[],
                                 },
-                                type_code: Some("code"),
-                                scope: &[],
-                                source: super::super::super::operation::ParameterSource::Version,
-                                parts: &[],
-                            },
-                            super::super::super::operation::Parameter {
-                                name: "value",
-                                usage: super::super::super::operation::ParameterUse::Out,
-                                cardinality: super::super::super::operation::Cardinality {
-                                    min: 1,
-                                    max: Some(1),
+                                super::super::super::operation::Parameter {
+                                    name: "value",
+                                    usage: super::super::super::operation::ParameterUse::Out,
+                                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                                    type_code: Some("Element"),
+                                    scope: &[],
+                                    source: super::super::super::operation::ParameterSource::Version,
+                                    parts: &[],
                                 },
-                                type_code: Some("Element"),
-                                scope: &[],
-                                source: super::super::super::operation::ParameterSource::Version,
-                                parts: &[],
-                            },
-                            super::super::super::operation::Parameter {
-                                name: "description",
-                                usage: super::super::super::operation::ParameterUse::Out,
-                                cardinality: super::super::super::operation::Cardinality {
-                                    min: 0,
-                                    max: Some(1),
+                                super::super::super::operation::Parameter {
+                                    name: "description",
+                                    usage: super::super::super::operation::ParameterUse::Out,
+                                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                                    type_code: Some("string"),
+                                    scope: &[],
+                                    source: super::super::super::operation::ParameterSource::Version,
+                                    parts: &[],
                                 },
-                                type_code: Some("string"),
-                                scope: &[],
-                                source: super::super::super::operation::ParameterSource::Version,
-                                parts: &[],
-                            },
-                            super::super::super::operation::Parameter {
-                                name: "source",
-                                usage: super::super::super::operation::ParameterUse::Out,
-                                cardinality: super::super::super::operation::Cardinality {
-                                    min: 0,
-                                    max: Some(1),
+                                super::super::super::operation::Parameter {
+                                    name: "source",
+                                    usage: super::super::super::operation::ParameterUse::Out,
+                                    cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                                    type_code: Some("canonical"),
+                                    scope: &[],
+                                    source: super::super::super::operation::ParameterSource::Version,
+                                    parts: &[],
                                 },
-                                type_code: Some("canonical"),
-                                scope: &[],
-                                source: super::super::super::operation::ParameterSource::Version,
-                                parts: &[],
-                            },
-                            super::super::super::operation::Parameter {
-                                name: "subproperty",
-                                usage: super::super::super::operation::ParameterUse::Out,
-                                cardinality: super::super::super::operation::Cardinality {
-                                    min: 0,
-                                    max: None,
-                                },
-                                type_code: None,
-                                scope: &[],
-                                source: super::super::super::operation::ParameterSource::Ecosystem,
-                                parts: &[
-                                    super::super::super::operation::Parameter {
-                                        name: "code",
-                                        usage: super::super::super::operation::ParameterUse::Out,
-                                        cardinality: super::super::super::operation::Cardinality {
-                                            min: 1,
-                                            max: Some(1),
+                                super::super::super::operation::Parameter {
+                                    name: "subproperty",
+                                    usage: super::super::super::operation::ParameterUse::Out,
+                                    cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+                                    type_code: None,
+                                    scope: &[],
+                                    source: super::super::super::operation::ParameterSource::Ecosystem,
+                                    parts: &[
+                                        super::super::super::operation::Parameter {
+                                            name: "code",
+                                            usage: super::super::super::operation::ParameterUse::Out,
+                                            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                                            type_code: Some("code"),
+                                            scope: &[],
+                                            source: super::super::super::operation::ParameterSource::Version,
+                                            parts: &[],
                                         },
-                                        type_code: Some("code"),
-                                        scope: &[],
-                                        source:
-                                            super::super::super::operation::ParameterSource::Version,
-                                        parts: &[],
-                                    },
-                                    super::super::super::operation::Parameter {
-                                        name: "value",
-                                        usage: super::super::super::operation::ParameterUse::Out,
-                                        cardinality: super::super::super::operation::Cardinality {
-                                            min: 1,
-                                            max: Some(1),
+                                        super::super::super::operation::Parameter {
+                                            name: "value",
+                                            usage: super::super::super::operation::ParameterUse::Out,
+                                            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                                            type_code: Some("Element"),
+                                            scope: &[],
+                                            source: super::super::super::operation::ParameterSource::Version,
+                                            parts: &[],
                                         },
-                                        type_code: Some("Element"),
-                                        scope: &[],
-                                        source:
-                                            super::super::super::operation::ParameterSource::Version,
-                                        parts: &[],
-                                    },
-                                    super::super::super::operation::Parameter {
-                                        name: "description",
-                                        usage: super::super::super::operation::ParameterUse::Out,
-                                        cardinality: super::super::super::operation::Cardinality {
-                                            min: 0,
-                                            max: Some(1),
+                                        super::super::super::operation::Parameter {
+                                            name: "description",
+                                            usage: super::super::super::operation::ParameterUse::Out,
+                                            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                                            type_code: Some("string"),
+                                            scope: &[],
+                                            source: super::super::super::operation::ParameterSource::Version,
+                                            parts: &[],
                                         },
-                                        type_code: Some("string"),
-                                        scope: &[],
-                                        source:
-                                            super::super::super::operation::ParameterSource::Version,
-                                        parts: &[],
-                                    },
-                                    super::super::super::operation::Parameter {
-                                        name: "source",
-                                        usage: super::super::super::operation::ParameterUse::Out,
-                                        cardinality: super::super::super::operation::Cardinality {
-                                            min: 0,
-                                            max: Some(1),
+                                        super::super::super::operation::Parameter {
+                                            name: "source",
+                                            usage: super::super::super::operation::ParameterUse::Out,
+                                            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                                            type_code: Some("canonical"),
+                                            scope: &[],
+                                            source: super::super::super::operation::ParameterSource::Version,
+                                            parts: &[],
                                         },
-                                        type_code: Some("canonical"),
-                                        scope: &[],
-                                        source:
-                                            super::super::super::operation::ParameterSource::Version,
-                                        parts: &[],
-                                    },
-                                ],
-                            },
-                        ],
-                    },
-                ],
-            },
-            super::super::super::operation::Parameter {
-                name: "code",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
                 },
-                type_code: Some("code"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Ecosystem,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "system",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
+                super::super::super::operation::Parameter {
+                    name: "designation",
+                    usage: super::super::super::operation::ParameterUse::Out,
+                    cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+                    type_code: None,
+                    scope: &[],
+                    source: super::super::super::operation::ParameterSource::Ecosystem,
+                    parts: &[
+                        super::super::super::operation::Parameter {
+                            name: "language",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                            type_code: Some("code"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
+                        },
+                        super::super::super::operation::Parameter {
+                            name: "use",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+                            type_code: Some("Coding"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
+                        },
+                        super::super::super::operation::Parameter {
+                            name: "value",
+                            usage: super::super::super::operation::ParameterUse::Out,
+                            cardinality: super::super::super::operation::Cardinality { min: 1, max: Some(1) },
+                            type_code: Some("string"),
+                            scope: &[],
+                            source: super::super::super::operation::ParameterSource::Version,
+                            parts: &[],
+                        },
+                    ],
                 },
-                type_code: Some("uri"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Ecosystem,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "abstract",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality {
-                    min: 0,
-                    max: Some(1),
-                },
-                type_code: Some("boolean"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Ecosystem,
-                parts: &[],
-            },
-            super::super::super::operation::Parameter {
-                name: "used-supplement",
-                usage: super::super::super::operation::ParameterUse::Out,
-                cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
-                type_code: Some("canonical"),
-                scope: &[],
-                source: super::super::super::operation::ParameterSource::Ecosystem,
-                parts: &[],
-            },
-        ],
-    };
+            ],
+        },
+        super::super::super::operation::Parameter {
+            name: "code",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("code"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Ecosystem,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "system",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("uri"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Ecosystem,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "abstract",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: Some(1) },
+            type_code: Some("boolean"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Ecosystem,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "used-supplement",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+            type_code: Some("canonical"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Ecosystem,
+            parts: &[],
+        },
+    ],
+};
