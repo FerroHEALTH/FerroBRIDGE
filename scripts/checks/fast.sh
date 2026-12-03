@@ -158,10 +158,33 @@ has() {
 corpus_roots=(tools/fhir-codegen/vendor tools/ferrobridge-testkit/vendor
   crates/ferrobridge-hl7v2/vendor docs/specs)
 
+# Copies the tree $1 to the absent path $2. On macOS one clonefile(2) call
+# clones a whole directory hierarchy copy-on-write, keeping every timestamp,
+# where `cp -c` makes a call per file: about 0.2 s against 25 s for a tree of
+# 4200 files (#2620). Elsewhere, or when the clone is refused, a per-file
+# clone, then hard links, then a plain copy.
+clone_tree() {
+  local from="$1" to="$2"
+  if [[ "$(uname -s)" = Darwin ]] && command -v python3 > /dev/null 2>&1 &&
+    python3 -I -c 'import ctypes, sys
+libc = ctypes.CDLL("libc.dylib", use_errno=True)
+sys.exit(libc.clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0) != 0)' \
+      "$from" "$to" 2> /dev/null; then
+    return 0
+  fi
+  [[ ! -e "$to" ]] || die "clone of $from left $to behind"
+  cp -Rpc "$from" "$to" 2> /dev/null ||
+    cp -Rpl "$from" "$to" 2> /dev/null ||
+    cp -Rp "$from" "$to"
+}
+
 # Copies each corpus tree a linked worktree lacks from the primary checkout,
 # as a copy-on-write clone where the filesystem has one, so the vendor scripts
 # below find it, check it against its pin and fetch only what does not match
-# (#2368). No specification governs this: our own design.
+# (#2368). The stamps under each `.verified/` come along with the trees, and
+# the clone keeps every file's modification time, so a vendor script reads the
+# count and digest from the stamp instead of hashing the tree again.
+# No specification governs this: our own design.
 seed_corpora() {
   local primary here tree
   primary="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
@@ -174,9 +197,7 @@ seed_corpora() {
     tree="${tree%/}"
     [[ -n "$tree" && ! -e "$tree" && "$(basename "$tree")" != .DS_Store ]] || continue
     mkdir -p "$(dirname "$tree")"
-    cp -Rpc "$primary/$tree" "$tree" 2> /dev/null ||
-      cp -Rpl "$primary/$tree" "$tree" 2> /dev/null ||
-      cp -Rp "$primary/$tree" "$tree"
+    clone_tree "$primary/$tree" "$tree"
   done < <(git -C "$primary" ls-files --others --ignored --exclude-standard --directory -- "${corpus_roots[@]}")
 }
 

@@ -262,6 +262,55 @@ corpus_tree_digest() {
 
 corpus_file_count() { find "$1" -type f ! -name PROVENANCE.md | wc -l | tr -d '[:space:]'; }
 
+# What corpus_stamped_state found: the count and digest, and whether the
+# stamp answered.
+corpus_stamped=""
+corpus_from_stamp=0
+
+# The file count and tree digest of the tree $1, without PROVENANCE.md.
+corpus_tree_state() {
+  if [[ -d "$1" ]]; then
+    printf '%s %s\n' "$(corpus_file_count "$1")" "$(corpus_tree_digest "$1")"
+  fi
+}
+
+# The path, size and modification time of every file of the tree $1 but
+# PROVENANCE.md, hashed: what tells a tree its stamp still describes. The
+# change time is left out: a metadata write such as an extended attribute moves
+# it without touching a byte, and then every tree was hashed again (#1725).
+corpus_tree_fingerprint() {
+  local format=(-f '%N %z %Fm')
+  if stat --version > /dev/null 2>&1; then
+    format=(-c '%n %s %y')
+  fi
+  (
+    cd "$1" || exit 1
+    find . -type f ! -name PROVENANCE.md -print0 | LC_ALL=C sort -z |
+      xargs -0 -r stat "${format[@]}" | shasum -a 256 | cut -d' ' -f1
+  )
+}
+
+# Sets corpus_stamped to the file count and tree digest of the tree $1, as
+# corpus_tree_state answers them: read from the stamp file $2 when its
+# fingerprint still matches the tree (corpus_from_stamp=1), computed and
+# stamped otherwise (corpus_from_stamp=0).
+# shellcheck disable=SC2034 # the sourcing scripts read both results
+corpus_stamped_state() {
+  local dir="$1" stamp="$2" fingerprint files digest recorded
+  corpus_stamped=""
+  corpus_from_stamp=0
+  [[ -d "$dir" ]] || return 0
+  fingerprint="$(corpus_tree_fingerprint "$dir")"
+  if [[ -f "$stamp" ]] && read -r files digest recorded < "$stamp" && [[ "$recorded" = "$fingerprint" ]]; then
+    corpus_stamped="$files $digest"
+    corpus_from_stamp=1
+    return 0
+  fi
+  corpus_stamped="$(corpus_tree_state "$dir")"
+  mkdir -p "$(dirname "$stamp")"
+  printf '%s %s\n' "$corpus_stamped" "$fingerprint" > "$stamp"
+}
+
 corpus_fetched() { date -u +%Y-%m-%d; }
 
 # The token after the word $1 in the pin cell $2.

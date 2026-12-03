@@ -50,6 +50,10 @@ vendor_dir="tools/fhir-codegen/vendor"
 pins="docs/VERSIONS.md"
 default_packages=(hl7.fhir.r3.core hl7.fhir.r4.core hl7.fhir.r4b.core hl7.fhir.r5.core hl7.fhir.r6.core hl7.terminology hl7.fhir.uv.v2mappings)
 examples_dir="tools/ferrobridge-testkit/vendor"
+# Each tree's count and digest with a fingerprint of its files, so a re-run
+# that finds the files unchanged reads the stamp instead of hashing the tree
+# again; the pin is always compared afresh.
+stamp_dir="${FHIR_PACKAGES_STAMPS:-$examples_dir/.verified}"
 example_packages=(hl7.fhir.r3.examples hl7.fhir.r4.examples hl7.fhir.r4b.examples hl7.fhir.r5.examples hl7.fhir.r6.examples)
 ua="ferrobridge-vendor (scripts/vendor/fhir-packages.sh)"
 
@@ -239,13 +243,6 @@ PROV
   echo "   $(find "$dest/package" -type f | wc -l | tr -d ' ') files, license $license, sha256 $sha256"
 }
 
-# The file count and tree digest of the tree $1, without PROVENANCE.md.
-tree_state() {
-  if [[ -d "$1" ]]; then
-    printf '%s %s\n' "$(corpus_file_count "$1")" "$(corpus_tree_digest "$1")"
-  fi
-}
-
 # Verifies or fetches the examples package $1 into $examples_dir/$1, from the
 # row of the docs/VERSIONS.md examples table whose Item cell names it: the
 # version, then `files <count> digest <sha256>`. With $2 = 1 it takes the
@@ -264,8 +261,13 @@ fetch_example() {
   if [[ "$stamp" -eq 0 ]]; then
     grep -qE '^[0-9]+$' <<< "$want_files" || die "the $pkg pin names no file count"
     grep -qE '^[0-9a-f]{64}$' <<< "$want_digest" || die "the $pkg pin names no tree digest"
-    if [[ "$(tree_state "$dest")" = "$want_files $want_digest" ]]; then
-      echo "   $pkg $ver: $want_files files at digest $want_digest, kept"
+    corpus_stamped_state "$dest" "$stamp_dir/$pkg"
+    if [[ "$corpus_stamped" = "$want_files $want_digest" ]]; then
+      if [[ "$corpus_from_stamp" -eq 1 ]]; then
+        echo "   $pkg $ver: $want_files files at digest $want_digest, kept (verified before, unchanged since)"
+      else
+        echo "   $pkg $ver: $want_files files at digest $want_digest, kept"
+      fi
       return
     fi
   fi
@@ -293,7 +295,7 @@ fetch_example() {
     die "$pkg $ver contains RF2-shaped files; SNOMED CT content is never vendored"
   fi
   license="$(jq -r '.license // "unstated"' "$tmp/x/package/package.json")"
-  read -r files digest <<< "$(tree_state "$tmp/x")"
+  read -r files digest <<< "$(corpus_tree_state "$tmp/x")"
   if [[ "$stamp" -eq 0 ]]; then
     [[ "$files" = "$want_files" ]] || die "$pkg $ver stages $files files, the pin records $want_files"
     [[ "$digest" = "$want_digest" ]] || die "$pkg $ver stages the digest $digest, the pin records $want_digest"
