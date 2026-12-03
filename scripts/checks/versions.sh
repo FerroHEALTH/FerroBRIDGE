@@ -514,7 +514,9 @@ release_tool_pins() {
   local tool="$1" wf
   for wf in .github/workflows/release-build.yml .github/workflows/release-image.yml .github/workflows/release-console.yml .github/workflows/fuzz.yml; do
     [[ -f "$wf" ]] || continue
-    sed -nE "s|^[[:space:]]*tool:[[:space:]]*${tool}@([^[:space:]]+).*|\1|p" "$wf"
+    # An installer `tool: name@version` line, or a checksummed `cargo install`.
+    sed -nE -e "s|^[[:space:]]*tool:[[:space:]]*${tool}@([^[:space:]]+).*|\\1|p" \
+      -e "s|.*cargo install --locked ${tool} --version ([^[:space:]]+).*|\\1|p" "$wf"
   done | sort -u
 }
 
