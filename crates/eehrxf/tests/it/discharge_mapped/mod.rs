@@ -105,11 +105,13 @@ fn template_of(source: &str) -> Result<TemplateSource, Box<dyn Error>> {
         .map_err(|errors| format!("the operational template: {errors:?}"))?;
     // AM Release-2.3.0 AOM2 §3.6.6: an operational template is specialised, and
     // its root names the CKM archetype the template specialises.
-    assert_eq!(
-        Some(TRANSFER_SUMMARY),
-        raw.template.parent_archetype_id.as_deref(),
-        "the OPT2 states its parent"
-    );
+    if raw.template.parent_archetype_id.as_deref() != Some(TRANSFER_SUMMARY) {
+        return Err(format!(
+            "the OPT2 states the parent {:?}, not {TRANSFER_SUMMARY}",
+            raw.template.parent_archetype_id
+        )
+        .into());
+    }
     Ok(TemplateSource::Opt2 {
         template: Box::new(raw.template),
         prohibited_attributes: raw.prohibited_attributes,
