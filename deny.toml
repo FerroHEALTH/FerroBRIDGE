@@ -13,6 +13,11 @@ version = 2
 # Fail on any RustSec advisory. Add exceptions explicitly, dated, and each
 # naming the event that deletes it.
 yanked = "deny"
+# An unmaintained crate anywhere in the graph is a finding, as it is for every
+# other advisory kind. cargo-deny 0.22.0 moved the default scope to
+# "workspace" (direct dependencies only), which hid RUSTSEC-2026-0440
+# (https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html#the-unmaintained-field-optional).
+unmaintained = "all"
 ignore = [
   # 2026-11-05 (#1575): astral-tokio-tar is unmaintained in every version,
   # and testcontainers is its one carrier: 0.28.0, the newest release, needs
