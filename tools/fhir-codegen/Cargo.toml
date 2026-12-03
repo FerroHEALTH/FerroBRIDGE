@@ -30,6 +30,9 @@ thiserror.workspace = true
 generated-tree.workspace = true
 
 [dev-dependencies]
+# The XML round trip's allocation ceiling counts on the test binary's global
+# allocator, which the crate installs (#2608).
+allocation-counter.workspace = true
 # The tests read the wide root set too, so the generated crate is built with
 # every feature the emitter distinguishes.
 fhir-types = { path = "../../crates/fhir-types", features = ["stu3", "r4", "r4b", "r5", "r6", "resources"] }

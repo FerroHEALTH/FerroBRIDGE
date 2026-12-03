@@ -104,13 +104,36 @@ fn present(field: &FieldSchema, object: &Object) -> bool {
     match field.kind {
         Kind::Attribute => false,
         Kind::Choice(variants) => variants.iter().any(|(suffix, _)| {
-            object.contains_key(&format!("{}{suffix}", field.name))
-                || object.contains_key(&format!("_{}{suffix}", field.name))
+            with_key(&[field.name, suffix], |key| object.contains_key(key))
+                || with_key(&["_", field.name, suffix], |key| object.contains_key(key))
         }),
         Kind::Primitive(_) => {
-            object.contains_key(field.name) || object.contains_key(&format!("_{}", field.name))
+            object.contains_key(field.name)
+                || with_key(&["_", field.name], |key| object.contains_key(key))
         }
         _ => object.contains_key(field.name),
+    }
+}
+
+/// The longest key [`with_key`] joins on the stack.
+const KEY_BYTES: usize = 128;
+
+/// Runs `f` over `parts` joined into one key, joined on the stack when it
+/// fits, so looking up a key the object may not carry allocates nothing.
+fn with_key<R>(parts: &[&str], f: impl FnOnce(&str) -> R) -> R {
+    let mut buffer = [0_u8; KEY_BYTES];
+    let mut len = 0_usize;
+    for part in parts {
+        let end = len.saturating_add(part.len());
+        match buffer.get_mut(len..end) {
+            Some(slot) => slot.copy_from_slice(part.as_bytes()),
+            None => return f(&parts.concat()),
+        }
+        len = end;
+    }
+    match buffer.get(..len).map(std::str::from_utf8) {
+        Some(Ok(key)) => f(key),
+        _ => f(&parts.concat()),
     }
 }
 
@@ -167,7 +190,7 @@ fn write_primitive_field(
     path: &mut Path,
 ) -> Result<(), EncodeError> {
     let values = object.get(name);
-    let elements = object.get(&format!("_{name}"));
+    let elements = with_key(&["_", name], |key| object.get(key));
     if values.is_none() && elements.is_none() {
         return Ok(());
     }
@@ -264,8 +287,9 @@ fn write_field(
         Kind::Attribute => Ok(()),
         Kind::Choice(variants) => {
             for (suffix, kind) in variants {
-                let key = format!("{name}{suffix}");
-                write_field(schemas, writer, field, &key, *kind, object, path)?;
+                with_key(&[name, suffix], |key| {
+                    write_field(schemas, writer, field, key, *kind, object, path)
+                })?;
             }
             Ok(())
         }
@@ -291,7 +315,7 @@ fn write_field(
             Ok(())
         }
         Kind::Xhtml => {
-            if object.contains_key(&format!("_{name}")) {
+            if with_key(&["_", name], |key| object.contains_key(key)) {
                 return Err(EncodeError::Xml {
                     reason: format!(
                         "`_{name}`: an XHTML element carries no id or extension in XML"
@@ -723,12 +747,11 @@ impl Collector {
                 });
             }
             seen.push(name.clone());
-            let element_key = format!("_{name}");
+            if let Some(element) = element {
+                object.insert(format!("_{name}"), element);
+            }
             if let Some(value) = value {
                 object.insert(name, value);
-            }
-            if let Some(element) = element {
-                object.insert(element_key, element);
             }
         }
         Ok(())
@@ -749,19 +772,20 @@ fn push_primitive(
             Err(path.error(DecodeErrorKind::WrongCardinality))
         })
     };
-    match object
-        .entry(name.to_owned())
-        .or_insert_with(|| Value::Array(Vec::new()))
-    {
-        Value::Array(values) => values.push(value.unwrap_or(Value::Null)),
+    if !object.contains_key(name) {
+        object.insert(name.to_owned(), Value::Array(Vec::new()));
+    }
+    match object.get_mut(name) {
+        Some(Value::Array(values)) => values.push(value.unwrap_or(Value::Null)),
         _ => return wrong(path),
     }
-    match object
-        .entry(format!("_{name}"))
-        .or_insert_with(|| Value::Array(Vec::new()))
-    {
-        Value::Array(elements) => elements.push(element.unwrap_or(Value::Null)),
-        _ => return wrong(path),
+    let element = element.unwrap_or(Value::Null);
+    match with_key(&["_", name], |key| object.get_mut(key)) {
+        Some(Value::Array(elements)) => elements.push(element),
+        Some(_) => return wrong(path),
+        None => {
+            object.insert(format!("_{name}"), Value::Array(vec![element]));
+        }
     }
     Ok(())
 }
@@ -797,9 +821,8 @@ fn field_of(schema: &TypeSchema, name: &str) -> Option<(&'static FieldSchema, St
             Kind::Attribute => {}
             Kind::Choice(variants) => {
                 for (suffix, kind) in variants {
-                    let key = format!("{}{suffix}", field.name);
-                    if key == name {
-                        return Some((field, key, *kind));
+                    if name.strip_prefix(field.name) == Some(*suffix) {
+                        return Some((field, name.to_owned(), *kind));
                     }
                 }
             }
