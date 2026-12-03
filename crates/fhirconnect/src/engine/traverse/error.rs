@@ -207,6 +207,27 @@ pub enum EngineError {
         /// The reference-model attributes below it.
         tail: String,
     },
+    /// Several occurrences of an openEHR node map onto the one resource the
+    /// program answers.
+    ///
+    /// The resource takes one value per element, so all but the last
+    /// occurrence would be lost, and FHIRconnect has no way to say which
+    /// occurrence the resource stands for (`basics/path_operators.adoc` and
+    /// `basics/Conditions.adoc` select by content, never by position). "Either
+    /// all data should be mapped, or the mapping should fail"
+    /// (`engine/Fail.adoc`).
+    #[error(
+        "{mapping} maps {count} occurrences of {node} onto the one resource it answers, and no \
+         mapping construct says which occurrence the resource stands for"
+    )]
+    SeveralForResource {
+        /// The mapping being run.
+        mapping: String,
+        /// The `aqlPath` of the repeated node.
+        node: String,
+        /// The occurrences the composition holds.
+        count: usize,
+    },
     /// A required child produced no value.
     ///
     /// "The mapping should fail if the child is not provided"
