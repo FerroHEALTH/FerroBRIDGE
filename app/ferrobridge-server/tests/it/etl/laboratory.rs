@@ -98,6 +98,66 @@ fn mapped_language(
     })
 }
 
+/// Returns the time of the laboratory result's event in `composition`.
+fn event_time(composition: &Value) -> Option<&str> {
+    composition
+        .get("content")?
+        .as_array()?
+        .iter()
+        .find(|entry| {
+            entry.get("archetype_node_id").and_then(Value::as_str)
+                == Some("openEHR-EHR-OBSERVATION.laboratory_test_result.v1")
+        })?
+        .pointer("/data/events/0/time/value")
+        .and_then(Value::as_str)
+}
+
+#[test]
+fn a_report_stating_no_effective_time_takes_its_results() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example("Bundle-IT-CDA2FHIR-17e2cad1-c3e3-4901-adb1-c35a0b82b883.json")?;
+    let report = report_of(&bundle)?;
+    let programs = mappings::load(&MappingSettings {
+        directory: Path::new(PROJECT).to_path_buf(),
+        templates: Path::new(PROJECT).to_path_buf(),
+    })?;
+    let side = FhirSide {
+        programs: &programs,
+        device: "Device/ferrobridge-test",
+        composer: "FHIRconnect",
+        language: None,
+        territory: Some("IT"),
+        now: "2026-10-01T09:00:00Z",
+    };
+    let composition = match fhir::composition_of(&side, &report) {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    assert_eq!(
+        Some("2022-03-30T11:24:26+01:00"),
+        event_time(&composition),
+        "the one result's effective time"
+    );
+    bundle["entry"]
+        .as_array_mut()
+        .and_then(|entries| {
+            entries
+                .iter_mut()
+                .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        })
+        .ok_or("the document carries its report")?["resource"]["effectiveDateTime"] =
+        Value::from("2022-03-29T08:00:00+01:00");
+    let composition = match fhir::composition_of(&side, &report_of(&bundle)?) {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    assert_eq!(
+        Some("2022-03-29T08:00:00+01:00"),
+        event_time(&composition),
+        "the report's own time wins"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_laboratory_report_takes_the_language_its_document_states() -> Result<(), Box<dyn Error>> {
     let mut bundle = example("Bundle-BundleLabResultReportPOC.json")?;
@@ -134,18 +194,7 @@ fn a_laboratory_report_whose_document_states_no_language_takes_the_configured_on
 #[test]
 fn a_laboratory_report_carries_the_results_and_specimens_its_document_holds()
 -> Result<(), Box<dyn Error>> {
-    // The example's report states no `effective[x]`, which the laboratory
-    // project maps the event time from, so the test gives it its results' time.
-    let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
-    let report = bundle["entry"]
-        .as_array_mut()
-        .and_then(|entries| {
-            entries
-                .iter_mut()
-                .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
-        })
-        .ok_or("the document carries its report")?;
-    report["resource"]["effectiveDateTime"] = Value::from("2023-03-27T11:24:26+01:00");
+    let bundle = example("Bundle-SimpleChemistryResultReport.json")?;
     let entries = bundle["entry"]
         .as_array()
         .ok_or("the document has entries")?;
@@ -169,13 +218,13 @@ fn a_laboratory_report_carries_the_results_and_specimens_its_document_holds()
         territory: Some("NL"),
         now: "2026-10-01T09:00:00Z",
     };
-    let Outcome::Mapped {
-        composition,
-        warnings,
-        ..
-    } = fhir::composition_of(&side, &report_of(&bundle)?)
-    else {
-        return Err("the report maps".into());
+    let (composition, warnings) = match fhir::composition_of(&side, &report_of(&bundle)?) {
+        Outcome::Mapped {
+            composition,
+            warnings,
+            ..
+        } => (composition, warnings),
+        other => return Err(format!("the report maps: {other:?}").into()),
     };
     let unresolved: Vec<String> = warnings
         .iter()
@@ -207,6 +256,13 @@ fn a_laboratory_report_carries_the_results_and_specimens_its_document_holds()
     assert!(
         held("openEHR-EHR-CLUSTER.specimen.v1") > 0,
         "the specimens are carried"
+    );
+    // HL7 Europe Laboratory Report 2.1.0: the report states no effective[x]
+    // (0..1), so the event takes its results' (1..1).
+    assert_eq!(
+        Some("2023-03-27T11:24:26+01:00"),
+        event_time(&composition),
+        "{text}"
     );
     Ok(())
 }
