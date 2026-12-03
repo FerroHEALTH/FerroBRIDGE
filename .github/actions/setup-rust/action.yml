@@ -47,6 +47,22 @@ inputs:
 runs:
   using: composite
   steps:
+    # Swatinem/rust-cache hashes `rustc -vV` of every installed toolchain into
+    # the key, so the stable toolchain a runner image preinstalls split one
+    # lane's cache into one entry per image rollout (two `rust-dev` entries
+    # on main under one lock, #2593). Removing the image's toolchains before
+    # the pinned one is installed keys the cache on the pin alone. A lane
+    # without a cache keeps the image as it is.
+    - name: Remove the runner image's Rust toolchains
+      if: inputs.cache == 'true'
+      shell: bash
+      run: |
+        if command -v rustup >/dev/null; then
+          rustup toolchain list | awk '$1 != "no" { print $1 }' |
+            while read -r toolchain; do
+              rustup toolchain uninstall "$toolchain"
+            done
+        fi
     - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
       with:
         components: ${{ inputs.components }}
