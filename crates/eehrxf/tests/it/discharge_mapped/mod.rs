@@ -79,8 +79,9 @@ const ADMITTED: &str = "2026-10-12T09:30:00Z";
 /// The synthetic stay's discharge.
 const DISCHARGED: &str = "2026-10-20T11:00:00Z";
 
-/// The CKM archetype the discharge report template specialises.
-const TRANSFER_SUMMARY: &str = "openEHR-EHR-COMPOSITION.transfer_summary.v1";
+/// The CKM archetype the discharge report template specialises, by the full
+/// HRID the repository resolves the `specialize` reference to.
+const TRANSFER_SUMMARY: &str = "openEHR-EHR-COMPOSITION.transfer_summary.v1.0.2";
 
 /// The ADL 2 operational template of the discharge report template.
 fn template() -> Result<TemplateSource, Box<dyn Error>> {
