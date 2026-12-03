@@ -508,6 +508,7 @@ fn upstream_outcome(error: &OperationError) -> OperationOutcome {
 const fn status_of(error: &OperationError) -> StatusCode {
     match *error {
         OperationError::Mapping { .. }
+        | OperationError::Language { .. }
         | OperationError::Serialization { .. }
         | OperationError::Mapped { .. }
         | OperationError::Encode { .. }

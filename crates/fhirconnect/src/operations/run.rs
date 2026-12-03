@@ -35,6 +35,7 @@ use crate::engine::seam::Seams;
 use crate::engine::seam::identity::ResourceRequest;
 use crate::engine::traverse;
 use crate::engine::traverse::defaults::Defaults;
+use crate::engine::traverse::defaults::language_code;
 use crate::operations::contract::CompositionPayload;
 use crate::operations::contract::Format;
 use crate::operations::contract::ToFhirRequest;
@@ -343,7 +344,11 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     if let Some(source) = SourceItem::of(&document) {
         origin = origin.with_source(source);
     }
-    let defaults = settings.defaults().clone().with_origin(origin);
+    let defaults = stated_language(
+        settings.defaults().clone().with_origin(origin),
+        &document,
+        program,
+    )?;
     let referrer = addressed
         .iter()
         .find(|&(_, resource)| *resource == document)
@@ -376,6 +381,35 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         warnings: outcome.warnings().to_vec(),
         reads: outcome.reads().to_vec(),
     })
+}
+
+/// Returns `defaults` with the language the mapped `document` states, when it
+/// states one.
+///
+/// FHIR names no default language, "though one may be inferred from the
+/// context of use" (<https://hl7.org/fhir/R4/resource.html#language>), so the
+/// resource's own `language` wins over the language the caller defaults to.
+/// FHIRconnect leaves the composition language to the project's mappings or
+/// the engine's defaults (`engine/defaults-for-fields.adoc`), so a mapping that
+/// writes it still wins over both.
+///
+/// # Errors
+///
+/// Returns [`OperationError::Language`] when the stated tag names no code of
+/// the openEHR `languages` code set.
+fn stated_language(
+    defaults: Defaults,
+    document: &Value,
+    program: &Program,
+) -> Result<Defaults, OperationError> {
+    let Some(Value::String(tag)) = document.get("language") else {
+        return Ok(defaults);
+    };
+    let code = language_code(tag).map_err(|source| OperationError::Language {
+        resource: String::from(program.resource().as_str()),
+        source,
+    })?;
+    Ok(defaults.with_language(code))
 }
 
 /// Returns the template one `$tofhir` call resolves to.

@@ -28,6 +28,7 @@ use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
+use fhirconnect::engine::traverse::defaults::language_code;
 use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::programs::ProgramSet;
@@ -120,51 +121,80 @@ pub enum InputError {
     },
 }
 
+/// One resource of the input, with the language of the document it came in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputResource {
+    /// The resource.
+    pub resource: Value,
+    /// The `Composition.language` of the document Bundle the resource came
+    /// in, when the input is one and its Composition states a language.
+    pub document_language: Option<String>,
+}
+
+impl From<Value> for InputResource {
+    fn from(resource: Value) -> Self {
+        Self {
+            resource,
+            document_language: None,
+        }
+    }
+}
+
 /// Reads the resources of a FHIR R4 Bundle, of one resource, or of an NDJSON
 /// file of resources at `path`, in input order.
 ///
 /// A document that parses whole is a Bundle, whose entries' resources are
 /// read, or one resource; anything else is read as NDJSON, one resource per
 /// non-blank line (the FHIR Bulk Data format, <https://hl7.org/fhir/uv/bulkdata/>).
+/// Every resource of a document Bundle carries the language its Composition
+/// states (see [`document_language`]).
 ///
 /// # Errors
 ///
 /// Returns [`InputError`] naming the file and the item that does not read.
-pub fn read_input(path: &Path) -> Result<Vec<Value>, InputError> {
+pub fn read_input(path: &Path) -> Result<Vec<InputResource>, InputError> {
     let text = std::fs::read_to_string(path).map_err(|source| InputError::Read {
         path: path.to_path_buf(),
         source,
     })?;
-    let resources = match serde_json::from_str::<Value>(&text) {
-        Ok(document) if resource_type(&document) == Some("Bundle") => document
-            .get("entry")
-            .and_then(Value::as_array)
-            .map(|entries| {
-                entries
-                    .iter()
-                    .filter_map(|entry| entry.get("resource").cloned())
-                    .collect()
-            })
-            .unwrap_or_default(),
-        Ok(document) => vec![document],
+    let resources: Vec<InputResource> = match serde_json::from_str::<Value>(&text) {
+        Ok(document) if resource_type(&document) == Some("Bundle") => {
+            let language = document_language(&document);
+            document
+                .get("entry")
+                .and_then(Value::as_array)
+                .map(|entries| {
+                    entries
+                        .iter()
+                        .filter_map(|entry| entry.get("resource").cloned())
+                        .map(|resource| InputResource {
+                            resource,
+                            document_language: language.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+        Ok(document) => vec![InputResource::from(document)],
         Err(_whole) => {
             let mut resources = Vec::new();
             for (index, line) in text.lines().enumerate() {
                 if line.trim().is_empty() {
                     continue;
                 }
-                let resource = serde_json::from_str(line).map_err(|source| InputError::Json {
-                    path: path.to_path_buf(),
-                    line: index.saturating_add(1),
-                    source,
-                })?;
-                resources.push(resource);
+                let resource: Value =
+                    serde_json::from_str(line).map_err(|source| InputError::Json {
+                        path: path.to_path_buf(),
+                        line: index.saturating_add(1),
+                        source,
+                    })?;
+                resources.push(InputResource::from(resource));
             }
             resources
         }
     };
-    for (index, resource) in resources.iter().enumerate() {
-        if resource_type(resource).is_none() {
+    for (index, input) in resources.iter().enumerate() {
+        if resource_type(&input.resource).is_none() {
             return Err(InputError::NotAResource {
                 path: path.to_path_buf(),
                 item: index.saturating_add(1),
@@ -172,6 +202,30 @@ pub fn read_input(path: &Path) -> Result<Vec<Value>, InputError> {
         }
     }
     Ok(resources)
+}
+
+/// Returns the language the Composition of the document Bundle `bundle`
+/// states, `None` when `bundle` is no document or its Composition states
+/// none.
+///
+/// A document Bundle "has a Composition resource as the first resource in the
+/// bundle", and the Composition "sets the context of the document"
+/// (<https://hl7.org/fhir/R4/documents.html>), so the language it states is the
+/// context of use a resource of the document infers its language from
+/// (<https://hl7.org/fhir/R4/resource.html#language>).
+#[must_use]
+pub fn document_language(bundle: &Value) -> Option<String> {
+    if bundle.get("type").and_then(Value::as_str) != Some("document") {
+        return None;
+    }
+    let composition = bundle.pointer("/entry/0/resource")?;
+    if resource_type(composition) != Some("Composition") {
+        return None;
+    }
+    composition
+        .get("language")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// Returns the `resourceType` of `resource`.
@@ -189,7 +243,8 @@ pub struct FhirSide<'a> {
     pub device: &'a str,
     /// The composer a run fills in when no mapping does.
     pub composer: &'a str,
-    /// The composition language, when configured.
+    /// The composition language, when configured: the language of a resource
+    /// that states none and came in no document stating one.
     pub language: Option<&'a str>,
     /// The composition territory, when configured.
     pub territory: Option<&'a str>,
@@ -198,20 +253,44 @@ pub struct FhirSide<'a> {
 }
 
 impl FhirSide<'_> {
-    /// Returns the run settings for `resource`, stamped with its
+    /// Returns the run settings for `input`, stamped with its
     /// `meta.lastUpdated` when it carries one, so a re-run maps it alike.
-    fn settings(&self, resource: &Value) -> fhirconnect::operations::run::Settings {
-        let now = resource
+    ///
+    /// The composition language defaults to the language of the document the
+    /// resource came in, and to the configured language when the input names
+    /// none; a language the resource states itself wins over both in the
+    /// FHIRconnect run.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason when the document's language names no code of the
+    /// openEHR `languages` code set.
+    fn settings(
+        &self,
+        input: &InputResource,
+    ) -> Result<fhirconnect::operations::run::Settings, String> {
+        let now = input
+            .resource
             .pointer("/meta/lastUpdated")
             .and_then(Value::as_str)
             .unwrap_or(self.now);
-        crate::operations::lane::run_settings(
+        let document = input
+            .document_language
+            .as_deref()
+            .map(language_code)
+            .transpose()
+            .map_err(|error| {
+                format!(
+                    "the document's Composition states a language the composition cannot carry: {error}"
+                )
+            })?;
+        Ok(crate::operations::lane::run_settings(
             self.device,
             self.composer,
-            self.language,
+            document.as_deref().or(self.language),
             self.territory,
             now,
-        )
+        ))
     }
 }
 
@@ -308,8 +387,12 @@ pub enum Outcome {
 /// Runs the FHIRconnect half over one resource: the program its profile
 /// selects maps it into a canonical composition, held in memory.
 #[must_use]
-pub fn composition_of(side: &FhirSide<'_>, resource: &Value) -> Outcome {
-    let bundle = match bundle_of(resource) {
+pub fn composition_of(side: &FhirSide<'_>, input: &InputResource) -> Outcome {
+    let settings = match side.settings(input) {
+        Ok(settings) => settings,
+        Err(reason) => return Outcome::Refused(reason),
+    };
+    let bundle = match bundle_of(&input.resource) {
         Ok(bundle) => bundle,
         Err(reason) => return Outcome::Refused(reason),
     };
@@ -319,7 +402,7 @@ pub fn composition_of(side: &FhirSide<'_>, resource: &Value) -> Outcome {
         side.programs,
         &SCHEMAS,
         &seams,
-        &side.settings(resource),
+        &settings,
         &request,
     ) {
         Ok(transformed) => transformed,
@@ -363,7 +446,7 @@ pub fn composition_of(side: &FhirSide<'_>, resource: &Value) -> Outcome {
 ///
 /// Returns [`RunError::Database`] when the CDM database stops the run.
 pub async fn run<M: Mapper>(
-    resources: &[Value],
+    resources: &[InputResource],
     side: &FhirSide<'_>,
     settings: &EtlSettings,
     writer: &mut CdmWriter,
@@ -408,7 +491,7 @@ pub async fn run<M: Mapper>(
     reason = "one resource meets every seam of the run, each a separate borrow of it"
 )]
 async fn load_one<M: Mapper>(
-    resource: &Value,
+    input: &InputResource,
     side: &FhirSide<'_>,
     writer: &mut CdmWriter,
     mapper: &M,
@@ -417,6 +500,7 @@ async fn load_one<M: Mapper>(
     report: &mut RunReport,
     counts: &mut Resources,
 ) -> Result<ResourceLedger, RunError> {
+    let resource = &input.resource;
     let kind = resource_type(resource).unwrap_or_default();
     let refused = |report: &mut RunReport, source: Option<&Source>, reason: &str| {
         report.composition_refused(source, &Refusal::new(reason));
@@ -429,7 +513,7 @@ async fn load_one<M: Mapper>(
             return Ok(refused(report, None, &reason));
         }
     };
-    let (composition, template, warnings, reads) = match composition_of(side, resource) {
+    let (composition, template, warnings, reads) = match composition_of(side, input) {
         Outcome::Mapped {
             composition,
             template,
