@@ -79,6 +79,19 @@ fn the_language_the_resource_states_wins_over_the_configured_default() -> Result
 fn a_resource_stating_its_language_needs_no_configured_default() -> Result<(), Box<dyn Error>> {
     let bare = Settings::new(DEVICE, NOW).with_defaults(Defaults::at(NOW).with_territory("NL"));
     assert_eq!("it", mapped_language(Some("it-IT"), &bare)??);
+    let error = mapped_language(None, &bare)?.expect_err("no language is stated or set");
+    let OperationError::Mapping { ref source } = error else {
+        return Err(format!("a mapping refusal: {error:?}").into());
+    };
+    assert!(
+        matches!(
+            **source,
+            fhirconnect::engine::traverse::error::EngineError::UnsetCompositionAttribute {
+                attribute: "language"
+            }
+        ),
+        "{source:?}"
+    );
     Ok(())
 }
 
@@ -91,5 +104,26 @@ fn a_language_the_code_set_has_no_code_for_is_refused() -> Result<(), Box<dyn Er
         "{error:?}"
     );
     assert_eq!("code-invalid", error.issue_type());
+    Ok(())
+}
+
+#[test]
+fn a_composition_with_no_territory_is_refused_naming_it() -> Result<(), Box<dyn Error>> {
+    // RM Release-1.1.0 `COMPOSITION.territory` is mandatory and FHIR carries
+    // none, so a run with no default and no mapping writing it is refused.
+    let unplaced = Settings::new(DEVICE, NOW).with_defaults(Defaults::at(NOW).with_language("en"));
+    let error = mapped_language(None, &unplaced)?.expect_err("no territory is set");
+    let OperationError::Mapping { ref source } = error else {
+        return Err(format!("a mapping refusal: {error:?}").into());
+    };
+    assert!(
+        matches!(
+            **source,
+            fhirconnect::engine::traverse::error::EngineError::UnsetCompositionAttribute {
+                attribute: "territory"
+            }
+        ),
+        "{source:?}"
+    );
     Ok(())
 }

@@ -133,11 +133,17 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             ));
             self.defaulted(&mut filled, "/context/setting");
         }
-        if let Some(ref code) = defaults.language {
-            self.default_context(&mut filled, "/language", "language", code)?;
-        }
-        if let Some(ref code) = defaults.territory {
-            self.default_context(&mut filled, "/territory", "territory", code)?;
+        for (path, attribute, default) in [
+            ("/language", "language", defaults.language.as_deref()),
+            ("/territory", "territory", defaults.territory.as_deref()),
+        ] {
+            match default {
+                Some(code) => self.default_context(&mut filled, path, attribute, code)?,
+                None if self.unwritten(path)?.is_some() => {
+                    return Err(EngineError::UnsetCompositionAttribute { attribute });
+                }
+                None => {}
+            }
         }
         self.declare_narratives(&mut filled)?;
         Ok(filled)

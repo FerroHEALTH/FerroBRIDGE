@@ -37,6 +37,7 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::language_code;
+use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::programs::ProgramSet;
@@ -463,7 +464,15 @@ pub fn composition_of(side: &FhirSide<'_>, input: &InputResource) -> Outcome {
         Err(error @ OperationError::Select { .. }) => {
             return Outcome::Unmapped(ferrohealth_server::run::chain(&error));
         }
-        Err(error) => return Outcome::Refused(ferrohealth_server::run::chain(&error)),
+        Err(error) => {
+            let reason = ferrohealth_server::run::chain(&error);
+            return Outcome::Refused(match unset_attribute(&error) {
+                Some(attribute) => format!(
+                    "{reason}; set [operations] composition_{attribute} to give it a default"
+                ),
+                None => reason,
+            });
+        }
     };
     let warnings = transformed.warnings().to_vec();
     let reads = transformed.reads().to_vec();
@@ -487,6 +496,18 @@ pub fn composition_of(side: &FhirSide<'_>, input: &InputResource) -> Outcome {
         },
         None => Outcome::Refused(String::from("the composition names no template")),
     }
+}
+
+/// Returns the `COMPOSITION` attribute `error` refuses as unset, which the
+/// operator gives a default under `[operations]`.
+fn unset_attribute(error: &OperationError) -> Option<&'static str> {
+    let OperationError::Mapping { source } = error else {
+        return None;
+    };
+    if let EngineError::UnsetCompositionAttribute { attribute } = **source {
+        return Some(attribute);
+    }
+    None
 }
 
 /// Loads `resources` into the CDM through `side`, `mapper` and `writer`,
