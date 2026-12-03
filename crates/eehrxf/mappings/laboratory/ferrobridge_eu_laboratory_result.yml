@@ -283,3 +283,54 @@ mappings:
               fhir:
                 - path: "type"
                   value: "ServiceRequest"
+
+  # NOTE: HL7 Europe Laboratory Report 2.1.0 gives DiagnosticReport-eu-lab effective[x] 0..1 and
+  # Observation-resultslab-eu-lab effective[x] 1..1, so a report stating no time takes its results';
+  # of several, the last one written wins (recurrence/Overwriting.adoc).
+  - name: "eventParent.eventTime"
+    extension: "overwrite"
+    with:
+      fhir: "$fhirRoot"
+      openehr: "time"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "resultTimes"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "effective"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "resultTime"
+                with:
+                  fhir: "result"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "resultEffective"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$openehrRoot"
+
+        - name: "reportTime"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "effective"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "reportEffective"
+                with:
+                  fhir: "effective.as(DateTime)"
+                  openehr: "$openehrRoot"
