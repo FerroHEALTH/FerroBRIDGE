@@ -46,11 +46,13 @@ inputs:
     default: "true"
   cache-on-failure:
     description: >-
-      Save the cache after a failed or cancelled job too; "true" by default.
-      The coverage lane passes "false", so only a run that reached its prune
-      step saves an entry.
+      Save the cache after a failed or cancelled job too; "false" by default,
+      so only a job that succeeded saves an entry. The cache action skips the
+      save on an exact key match, so a partial target saved by a cancelled
+      run stays the entry of its key until Cargo.lock changes (run
+      47020735494). No lane passes "true".
     required: false
-    default: "true"
+    default: "false"
 runs:
   using: composite
   steps:
