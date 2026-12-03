@@ -297,7 +297,7 @@ fn a_document_bundle_gives_every_resource_the_language_of_its_composition()
     assert_eq!(2, read.len());
     assert!(
         read.iter()
-            .all(|input| input.document_language.as_deref() == Some("cs-CZ")),
+            .all(|input| input.document_language().as_deref() == Some("cs-CZ")),
         "{read:?}"
     );
     let collection = dir.path().join("collection.json");
@@ -310,7 +310,7 @@ fn a_document_bundle_gives_every_resource_the_language_of_its_composition()
     assert!(
         fhir::read_input(&collection)?
             .iter()
-            .all(|input| input.document_language.is_none()),
+            .all(|input| input.document_language().is_none()),
         "a collection is no document"
     );
     Ok(())
@@ -336,9 +336,22 @@ fn language_of(
         territory: Some("NL"),
         now: UPDATED,
     };
+    let mut composition = json!({"resourceType": "Composition", "id": "doc-1", "status": "final",
+                                 "type": {"text": "Synthetic document"},
+                                 "date": "2026-10-01T09:00:00Z",
+                                 "author": [{"display": "Synthetic author"}],
+                                 "title": "Synthetic document"});
+    if let Some(language) = document {
+        composition["language"] = json!(language);
+    }
+    let bundle = json!({"resourceType": "Bundle", "type": "document",
+                        "entry": [{"resource": composition}, {"resource": resource.clone()}]});
     let input = fhir::InputResource {
         resource,
-        document_language: document.map(str::to_owned),
+        bundle: Some(fhir::InBundle {
+            bundle: std::sync::Arc::new(bundle),
+            entry: 1,
+        }),
     };
     Ok(match fhir::composition_of(&side, &input) {
         fhir::Outcome::Mapped { composition, .. } => Ok(composition

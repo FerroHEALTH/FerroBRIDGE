@@ -33,6 +33,23 @@ design, and each hop stays governed by its own specification.
 - **Time.** A resource is mapped at its `meta.lastUpdated`, so a composition
   field FHIRconnect defaults to the run time takes the same value on every
   run. A resource without one takes the time the job started.
+- **References.** A resource read from a Bundle is mapped with the whole
+  Bundle beside it, so a reference to another entry resolves by the FHIR R4
+  rules for references in a Bundle (`fullUrl` first, then a relative
+  reference against it). A laboratory report carries the results and
+  specimens it references. A reference no entry resolves is skipped and
+  declared as a loss, since FHIRconnect has the engine proceed without it.
+- **Documents.** A document Bundle is one document whose Composition sets its
+  context. When a program maps the Composition and its composition is
+  written, every entry the Composition's mapping read is carried in that
+  composition: it is counted as `carried in a document`, its ledger shows
+  where its elements went, and it is not mapped again on its own. Any other
+  entry is mapped on its own, with the Bundle beside it.
+- **Language.** `COMPOSITION.language` comes from the resource's own
+  `language`, then from the `Composition.language` of the document it came
+  in, then from `[operations] composition_language`. A BCP 47 tag takes its
+  code of the openEHR `languages` code set (the whole tag, else its primary
+  language subtag), and a tag with no code is refused.
 - **What reaches the CDM** is what the two mapping sets cover. The published
   FHIRconnect library's Procedure and MedicationAdministration mappings are
   left out at load (`mapping check` names why), so a site maps those
@@ -41,8 +58,8 @@ design, and each hop stays governed by its own specification.
 - **Nothing disappears.** A resource no FHIRconnect program maps, one the
   FHIRconnect run refuses, one with no id or no subject, and a composition
   OMOCL refuses are each counted and listed in the run report, which adds a
-  `resources` line (read, mapped, unmapped, refused, and the losses the
-  FHIRconnect run declared).
+  `resources` line (read, mapped, unmapped, refused, carried in a document,
+  and the losses the FHIRconnect run declared).
 - **Every element has an outcome.** The JSON report carries a `ledger`: per
   input resource, every element with a value and one of four outcomes:
   `mapped` (with the openEHR node it reached and the `table.column` targets

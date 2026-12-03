@@ -43,8 +43,24 @@ enum Subject {
 /// order: an entry by its `fullUrl` or else `<type>/<id>`, and a reference
 /// outside the Bundle as written.
 pub(crate) fn refuse_several(entries: &[Entry]) -> Result<(), OperationError> {
+    refuse_several_of(entries, 0..entries.len())
+}
+
+/// Refuses the entries at `positions` when they name more than one subject,
+/// each reference resolved against the whole Bundle `entries`.
+///
+/// # Errors
+///
+/// Returns what [`refuse_several`] returns.
+pub(crate) fn refuse_several_of(
+    entries: &[Entry],
+    positions: impl IntoIterator<Item = usize>,
+) -> Result<(), OperationError> {
     let mut subjects: Vec<Subject> = Vec::new();
-    for (position, (full_url, resource)) in entries.iter().enumerate() {
+    for position in positions {
+        let Some((full_url, resource)) = entries.get(position) else {
+            continue;
+        };
         if resource.get("resourceType").and_then(Value::as_str) == Some("Patient") {
             record(&mut subjects, Subject::Entry(position));
         }

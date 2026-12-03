@@ -6,5 +6,6 @@
 
 mod bundle;
 mod context;
+mod focus;
 mod language;
 mod selection;

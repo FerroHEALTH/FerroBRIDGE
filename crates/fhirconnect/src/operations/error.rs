@@ -119,6 +119,14 @@ pub enum OperationError {
         /// Every distinct subject the bundle names, in order.
         subjects: Vec<String>,
     },
+    /// The request names an entry its Bundle does not hold.
+    #[error("the request maps entry {index} of a bundle of {entries} entries")]
+    Focus {
+        /// The index the request named.
+        index: usize,
+        /// The entries the Bundle holds.
+        entries: usize,
+    },
     /// The mapped resource states a `language` the composition cannot carry.
     ///
     /// `COMPOSITION.language` is coded from the openEHR `languages` code set
@@ -218,7 +226,7 @@ impl OperationError {
             // "not in the applicable value set" (`code-invalid`).
             Self::Language { .. } => "code-invalid",
             Self::FlatTemplate | Self::CanonicalTemplate => "required",
-            Self::TemplateDisagreement { .. } => "invalid",
+            Self::TemplateDisagreement { .. } | Self::Focus { .. } => "invalid",
             Self::UnknownTemplate { .. } | Self::NoSubjectResource { .. } => "not-found",
             Self::Select { ref source } => match *source {
                 SelectError::Ambiguous { .. } => "multiple-matches",

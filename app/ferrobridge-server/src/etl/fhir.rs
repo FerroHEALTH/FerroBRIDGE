@@ -4,9 +4,16 @@
 //! `etl fhir`: FHIR R4 resources into the OMOP CDM through an in-memory
 //! openEHR composition, with no CDR (`docs/architecture.md` §5.6).
 //!
-//! Each resource goes alone, as a Bundle of one entry, through the
-//! FHIRconnect `$toopenehr` run of the configured mapping set, which selects
-//! the program its type and profiles answer. The composition it answers is
+//! Each resource goes through the FHIRconnect `$toopenehr` run of the
+//! configured mapping set, which selects the program its type and profiles
+//! answer. A resource read from a Bundle is mapped as the focus of that whole
+//! Bundle, so its references resolve to the other entries by the R4 rules
+//! (<https://hl7.org/fhir/R4/bundle.html#references>); a resource read alone
+//! is mapped as a Bundle of one entry. A document Bundle is one document
+//! whose Composition "sets the context of the document"
+//! (<https://hl7.org/fhir/R4/documents.html>): when its Composition is
+//! written, every entry the Composition's run read is carried in that
+//! composition and mapped no further. The composition each run answers is
 //! mapped by the OMOCL engine and committed through the CDM writer as a
 //! composition the CDR served would be, and is never stored anywhere else.
 //!
@@ -21,6 +28,7 @@
 
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use fhir_types::codec::Json;
 use fhir_types::r4::schema::SCHEMAS;
@@ -73,6 +81,9 @@ pub struct Resources {
     /// The resources the FHIRconnect run refused, or that carry no id or no
     /// subject.
     pub refused: u64,
+    /// The entries of a document Bundle its Composition's composition
+    /// carried, each mapped no further.
+    pub carried: u64,
     /// The losses the FHIRconnect run declared over every mapped resource.
     pub losses: u64,
 }
@@ -81,8 +92,9 @@ impl std::fmt::Display for Resources {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "resources: {} read, {} mapped, {} unmapped, {} refused, {} FHIRconnect losses",
-            self.read, self.mapped, self.unmapped, self.refused, self.losses
+            "resources: {} read, {} mapped, {} unmapped, {} refused, {} carried in a document, \
+             {} FHIRconnect losses",
+            self.read, self.mapped, self.unmapped, self.refused, self.carried, self.losses
         )
     }
 }
@@ -121,21 +133,48 @@ pub enum InputError {
     },
 }
 
-/// One resource of the input, with the language of the document it came in.
+/// One resource of the input, with the Bundle it came in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InputResource {
     /// The resource.
     pub resource: Value,
-    /// The `Composition.language` of the document Bundle the resource came
-    /// in, when the input is one and its Composition states a language.
-    pub document_language: Option<String>,
+    /// The Bundle the resource is an entry of, when the input is one.
+    pub bundle: Option<InBundle>,
+}
+
+/// The Bundle an input resource came in, and where in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InBundle {
+    /// The whole input Bundle, shared by every resource read from it.
+    pub bundle: Arc<Value>,
+    /// The position of the resource among the entries that carry one.
+    pub entry: usize,
+}
+
+impl InputResource {
+    /// Returns the `Composition.language` of the document Bundle the resource
+    /// came in (see [`document_language`]).
+    #[must_use]
+    pub fn document_language(&self) -> Option<String> {
+        self.bundle
+            .as_ref()
+            .and_then(|within| document_language(&within.bundle))
+    }
+
+    /// Returns whether the resource is the Composition of the document Bundle
+    /// it came in.
+    fn is_document_root(&self) -> bool {
+        self.bundle.as_ref().is_some_and(|within| {
+            within.entry == 0 && document_composition(&within.bundle).is_some()
+        })
+    }
 }
 
 impl From<Value> for InputResource {
     fn from(resource: Value) -> Self {
         Self {
             resource,
-            document_language: None,
+            bundle: None,
         }
     }
 }
@@ -146,8 +185,8 @@ impl From<Value> for InputResource {
 /// A document that parses whole is a Bundle, whose entries' resources are
 /// read, or one resource; anything else is read as NDJSON, one resource per
 /// non-blank line (the FHIR Bulk Data format, <https://hl7.org/fhir/uv/bulkdata/>).
-/// Every resource of a document Bundle carries the language its Composition
-/// states (see [`document_language`]).
+/// Every resource read from a Bundle keeps the whole Bundle (see
+/// [`InBundle`]).
 ///
 /// # Errors
 ///
@@ -159,17 +198,21 @@ pub fn read_input(path: &Path) -> Result<Vec<InputResource>, InputError> {
     })?;
     let resources: Vec<InputResource> = match serde_json::from_str::<Value>(&text) {
         Ok(document) if resource_type(&document) == Some("Bundle") => {
-            let language = document_language(&document);
-            document
+            let bundle = Arc::new(document);
+            bundle
                 .get("entry")
                 .and_then(Value::as_array)
                 .map(|entries| {
                     entries
                         .iter()
                         .filter_map(|entry| entry.get("resource").cloned())
-                        .map(|resource| InputResource {
+                        .enumerate()
+                        .map(|(entry, resource)| InputResource {
                             resource,
-                            document_language: language.clone(),
+                            bundle: Some(InBundle {
+                                bundle: Arc::clone(&bundle),
+                                entry,
+                            }),
                         })
                         .collect()
                 })
@@ -215,17 +258,20 @@ pub fn read_input(path: &Path) -> Result<Vec<InputResource>, InputError> {
 /// (<https://hl7.org/fhir/R4/resource.html#language>).
 #[must_use]
 pub fn document_language(bundle: &Value) -> Option<String> {
+    document_composition(bundle)?
+        .get("language")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+/// Returns the Composition of the document Bundle `bundle`, `None` when
+/// `bundle` is no document.
+fn document_composition(bundle: &Value) -> Option<&Value> {
     if bundle.get("type").and_then(Value::as_str) != Some("document") {
         return None;
     }
     let composition = bundle.pointer("/entry/0/resource")?;
-    if resource_type(composition) != Some("Composition") {
-        return None;
-    }
-    composition
-        .get("language")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    (resource_type(composition) == Some("Composition")).then_some(composition)
 }
 
 /// Returns the `resourceType` of `resource`.
@@ -275,7 +321,7 @@ impl FhirSide<'_> {
             .and_then(Value::as_str)
             .unwrap_or(self.now);
         let document = input
-            .document_language
+            .document_language()
             .as_deref()
             .map(language_code)
             .transpose()
@@ -343,22 +389,30 @@ fn source_of(resource: &Value, kind: &str) -> Result<Source, String> {
     Ok(Source::new(ehr_id, version_uid))
 }
 
-/// Returns the Bundle of the one entry `resource`.
-fn bundle_of(resource: &Value) -> Result<fhir_types::r4::bundle::Bundle, String> {
-    let document = serde_json::json!({
-        "resourceType": "Bundle",
-        "type": "collection",
-        "entry": [{ "resource": resource }]
-    });
+/// Returns the Bundle `input` is mapped in and the entry it is: the Bundle
+/// it came in, or a Bundle of its one entry.
+fn bundle_of(input: &InputResource) -> Result<(fhir_types::r4::bundle::Bundle, usize), String> {
+    let (document, entry) = match input.bundle {
+        Some(ref within) => (Value::clone(&within.bundle), within.entry),
+        None => (
+            serde_json::json!({
+                "resourceType": "Bundle",
+                "type": "collection",
+                "entry": [{ "resource": input.resource }]
+            }),
+            0,
+        ),
+    };
     let fhir_types::codec::Value::Object(object) =
         fhir_types::codec::Value::from_serde_json(document)
     else {
         return Err(String::from("the Bundle is no JSON object"));
     };
     fhir_types::r4::bundle::Bundle::from_json(&object, &mut fhir_types::codec::Path::root("Bundle"))
+        .map(|bundle| (bundle, entry))
         .map_err(|error| {
             format!(
-                "the resource does not read as FHIR R4: {}",
+                "the Bundle the resource came in does not read as FHIR R4: {}",
                 ferrohealth_server::run::chain(&error)
             )
         })
@@ -392,11 +446,11 @@ pub fn composition_of(side: &FhirSide<'_>, input: &InputResource) -> Outcome {
         Ok(settings) => settings,
         Err(reason) => return Outcome::Refused(reason),
     };
-    let bundle = match bundle_of(&input.resource) {
-        Ok(bundle) => bundle,
+    let (bundle, entry) = match bundle_of(input) {
+        Ok(found) => found,
         Err(reason) => return Outcome::Refused(reason),
     };
-    let request = ToOpenehrRequest::new(bundle);
+    let request = ToOpenehrRequest::new(bundle).with_focus(entry);
     let seams = Seams::default().with_functions(&Library);
     let transformed = match fhirconnect::operations::run::to_openehr_with_warnings(
         side.programs,
@@ -459,10 +513,16 @@ pub async fn run<M: Mapper>(
         type_concept_id: settings.type_concept_id,
     };
     let mut ledgers = Vec::new();
-    for resource in resources {
+    let mut carrier: Option<Carrier> = None;
+    for input in resources {
         counts.read = counts.read.saturating_add(1);
-        let ledger = load_one(
-            resource,
+        if let Some(ledger) = carrier.as_ref().and_then(|carrier| carrier.carries(input)) {
+            counts.carried = counts.carried.saturating_add(1);
+            ledgers.push(ledger);
+            continue;
+        }
+        let (ledger, written) = load_one(
+            input,
             side,
             writer,
             mapper,
@@ -472,6 +532,9 @@ pub async fn run<M: Mapper>(
             &mut counts,
         )
         .await?;
+        if input.is_document_root() {
+            carrier = written.and_then(|written| Carrier::of(input, written));
+        }
         ledgers.push(ledger);
     }
     report.ledger = ledgers;
@@ -480,8 +543,82 @@ pub async fn run<M: Mapper>(
     Ok(report)
 }
 
+/// What a written composition read: the FHIRconnect reads and losses and the
+/// OMOCL columns.
+#[derive(Debug)]
+struct Written {
+    /// The elements the FHIRconnect run read, in the mapped resource and in
+    /// every resource it reached by reference.
+    reads: Vec<Location>,
+    /// The losses the FHIRconnect run declared.
+    warnings: Vec<Warning>,
+    /// The nodes the OMOCL columns read.
+    columns: Vec<omocl::resolve::program::ColumnRead>,
+}
+
+impl Written {
+    /// Returns the ledger of `resource`, whose elements the run read at
+    /// `reads`.
+    fn ledger(&self, resource: &Value, reads: &[Location]) -> ResourceLedger {
+        ledger::of(
+            resource,
+            Fate::Written {
+                reads,
+                warnings: &self.warnings,
+                columns: &self.columns,
+            },
+        )
+    }
+}
+
+/// The written Composition of a document Bundle and the entries its run read.
+#[derive(Debug)]
+struct Carrier {
+    /// The document Bundle.
+    bundle: Arc<Value>,
+    /// What the Composition's composition read.
+    written: Written,
+}
+
+impl Carrier {
+    /// Returns the carrier of the document whose Composition `input` is, now
+    /// that its composition is `written`.
+    fn of(input: &InputResource, written: Written) -> Option<Self> {
+        let bundle = Arc::clone(&input.bundle.as_ref()?.bundle);
+        Some(Self { bundle, written })
+    }
+
+    /// Returns the ledger of `input` when it is an entry of this document that
+    /// the Composition's run read, so it is carried in that composition.
+    ///
+    /// The run locates each element it read in a referenced resource by that
+    /// resource's `<type>/<id>`; no specification governs counting such an
+    /// entry as carried: our own design.
+    fn carries(&self, input: &InputResource) -> Option<ResourceLedger> {
+        let within = input.bundle.as_ref()?;
+        if !Arc::ptr_eq(&within.bundle, &self.bundle) {
+            return None;
+        }
+        let kind = resource_type(&input.resource)?;
+        let id = input.resource.get("id").and_then(Value::as_str)?;
+        let reference = format!("{kind}/{id}");
+        let reads: Vec<Location> = self
+            .written
+            .reads
+            .iter()
+            .filter(|read| read.resource() == Some(reference.as_str()))
+            .cloned()
+            .collect();
+        if reads.is_empty() {
+            return None;
+        }
+        Some(self.written.ledger(&input.resource, &reads))
+    }
+}
+
 /// Loads one resource, recording its outcome in `report` and `counts`, and
-/// returns its element ledger.
+/// returns its element ledger, with what its composition read when it was
+/// written.
 ///
 /// # Errors
 ///
@@ -499,7 +636,7 @@ async fn load_one<M: Mapper>(
     context: MappingContext,
     report: &mut RunReport,
     counts: &mut Resources,
-) -> Result<ResourceLedger, RunError> {
+) -> Result<(ResourceLedger, Option<Written>), RunError> {
     let resource = &input.resource;
     let kind = resource_type(resource).unwrap_or_default();
     let refused = |report: &mut RunReport, source: Option<&Source>, reason: &str| {
@@ -510,7 +647,7 @@ async fn load_one<M: Mapper>(
         Ok(source) => source,
         Err(reason) => {
             counts.refused = counts.refused.saturating_add(1);
-            return Ok(refused(report, None, &reason));
+            return Ok((refused(report, None, &reason), None));
         }
     };
     let (composition, template, warnings, reads) = match composition_of(side, input) {
@@ -523,11 +660,11 @@ async fn load_one<M: Mapper>(
         Outcome::Unmapped(reason) => {
             counts.unmapped = counts.unmapped.saturating_add(1);
             report.composition_refused(Some(&source), &Refusal::new(reason.clone()));
-            return Ok(ledger::of(resource, Fate::Unmapped(&reason)));
+            return Ok((ledger::of(resource, Fate::Unmapped(&reason)), None));
         }
         Outcome::Refused(reason) => {
             counts.refused = counts.refused.saturating_add(1);
-            return Ok(refused(report, Some(&source), &reason));
+            return Ok((refused(report, Some(&source), &reason), None));
         }
     };
     counts.mapped = counts.mapped.saturating_add(1);
@@ -537,16 +674,13 @@ async fn load_one<M: Mapper>(
     report.compositions.read = report.compositions.read.saturating_add(1);
     let Some(index) = side.programs.template(&template) else {
         let reason = format!("no template {} is loaded", template.as_str());
-        return Ok(refused(report, Some(&source), &reason));
+        return Ok((refused(report, Some(&source), &reason), None));
     };
     let canonical = match index.accept(composition) {
         Ok(canonical) => canonical,
         Err(error) => {
-            return Ok(refused(
-                report,
-                Some(&source),
-                &ferrohealth_server::run::chain(&error),
-            ));
+            let reason = ferrohealth_server::run::chain(&error);
+            return Ok((refused(report, Some(&source), &reason), None));
         }
     };
     let graph = match mapper
@@ -562,47 +696,104 @@ async fn load_one<M: Mapper>(
         Ok(graph) => graph,
         Err(refusal) => {
             report.composition_refused(Some(&source), &refusal);
-            return Ok(ledger::of(resource, Fate::Refused(refusal.reason())));
+            return Ok((ledger::of(resource, Fate::Refused(refusal.reason())), None));
         }
     };
     let columns = match mapper.column_reads(index) {
         Ok(columns) => columns,
         Err(refusal) => {
             report.composition_refused(Some(&source), &refusal);
-            return Ok(ledger::of(resource, Fate::Refused(refusal.reason())));
+            return Ok((ledger::of(resource, Fate::Refused(refusal.reason())), None));
         }
     };
     let Some(origin) = origin_of(resource, kind) else {
-        return Ok(refused(report, Some(&source), "the resource carries no id"));
+        let reason = "the resource carries no id";
+        return Ok((refused(report, Some(&source), reason), None));
     };
     match writer.commit(&graph, run_id, Some(&origin)).await {
         Ok(written) => {
             report.committed(&source, &written);
-            Ok(ledger::of(
-                resource,
-                Fate::Written {
-                    reads: &reads,
-                    warnings: &warnings,
-                    columns: &columns,
-                },
-            ))
+            let written = Written {
+                reads,
+                warnings,
+                columns,
+            };
+            Ok((written.ledger(resource, &written.reads), Some(written)))
         }
         Err(error) if writer.is_closed() => Err(RunError::Database(error)),
         Err(error) => {
             report.engine_outcomes(Some(&source), graph.report());
-            Ok(refused(
+            let ledger = refused(
                 report,
                 Some(&source),
                 &ferrohealth_server::run::chain(&error),
-            ))
+            );
+            Ok((ledger, None))
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::source_of;
-    use serde_json::json;
+    use std::sync::Arc;
+
+    use fhirconnect::engine::outcome::Location;
+    use serde_json::{Value, json};
+
+    use super::{Carrier, InBundle, InputResource, Written, source_of};
+
+    /// Returns entry `entry` of `bundle` as the input reader hands it on.
+    fn entry_of(bundle: &Arc<Value>, entry: usize) -> InputResource {
+        InputResource {
+            resource: bundle["entry"][entry]["resource"].clone(),
+            bundle: Some(InBundle {
+                bundle: Arc::clone(bundle),
+                entry,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_document_carries_only_the_entries_its_composition_read() {
+        let bundle = Arc::new(
+            json!({"resourceType": "Bundle", "type": "document", "entry": [
+                {"resource": {"resourceType": "Composition", "id": "doc-1"}},
+                {"resource": {"resourceType": "Observation", "id": "o-1",
+                              "valueString": "synthetic"}},
+                {"resource": {"resourceType": "Patient", "id": "p-1"}}
+            ]}),
+        );
+        let root = entry_of(&bundle, 0);
+        assert!(root.is_document_root());
+        assert!(!entry_of(&bundle, 1).is_document_root());
+        let carrier = Carrier::of(
+            &root,
+            Written {
+                reads: vec![
+                    Location::default()
+                        .with_fhir("Observation.valueString")
+                        .with_openehr("/content/value")
+                        .with_resource("Observation/o-1"),
+                ],
+                warnings: Vec::new(),
+                columns: Vec::new(),
+            },
+        )
+        .expect("the root came in a Bundle");
+        let ledger = carrier
+            .carries(&entry_of(&bundle, 1))
+            .expect("the Composition read the Observation");
+        assert_eq!("Observation/o-1", ledger.resource);
+        assert!(
+            carrier.carries(&entry_of(&bundle, 2)).is_none(),
+            "the Patient was not read"
+        );
+        let other = Arc::new(Value::clone(&bundle));
+        assert!(
+            carrier.carries(&entry_of(&other, 1)).is_none(),
+            "an entry of another Bundle is not carried"
+        );
+    }
 
     #[test]
     fn a_resource_and_its_patient_share_the_derived_ehr() {

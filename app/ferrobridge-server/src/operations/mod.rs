@@ -527,6 +527,7 @@ const fn status_of(error: &OperationError) -> StatusCode {
         | OperationError::FlatTemplate
         | OperationError::CanonicalTemplate
         | OperationError::TemplateDisagreement { .. }
+        | OperationError::Focus { .. }
         | OperationError::UnknownTemplate { .. }
         | OperationError::Select { .. } => StatusCode::BAD_REQUEST,
     }
