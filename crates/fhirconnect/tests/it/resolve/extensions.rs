@@ -267,6 +267,51 @@ fn an_append_to_reaches_a_nested_method_by_its_dotted_name() -> Result<(), Box<d
     Ok(())
 }
 
+/// "The name of the mapping method is the name of the method in the model
+/// mapping that will be overwritten"
+/// (`docs/specs/fhirconnect/modules/ROOT/pages/types-of-mapping-files/extension-methods.adoc`,
+/// §Overwrite): an overwrite of a nested method by its dotted name takes that
+/// method's place under its parent, so its full name names the parent once.
+#[test]
+fn an_overwrite_of_a_nested_method_names_its_parent_once() -> Result<(), Box<dyn Error>> {
+    let parent = "mappings:\n  - name: \"problem\"\n    with:\n      fhir: \"$resource.code\"\n      openehr: \"$archetype/data[at0001]/items[at0002]\"\n    followedBy:\n      mappings:\n        - name: \"coding\"\n          with:\n            fhir: \"coding\"\n            openehr: \"$archetype/data[at0001]/items[at0002]\"\n";
+    let files = [
+        ("model.yml", start_model(parent)),
+        (
+            "extension.yml",
+            extension(
+                "synthetic_extension",
+                "EVALUATION.synthetic.v1",
+                "mappings:\n  - name: \"problem.coding\"\n    extension: \"overwrite\"\n    with:\n      fhir: \"coding\"\n      openehr: \"$archetype/data[at0001]/items[at0002]\"\n    followedBy:\n      mappings:\n        - name: \"display\"\n          with:\n            fhir: \"display\"\n            openehr: \"$archetype/data[at0001]/items[at0069]\"\n",
+            ),
+        ),
+        (
+            "context.yml",
+            context(
+                "synthetic.context",
+                &start_context(&["synthetic_extension"]),
+            ),
+        ),
+    ];
+    let set = set_of(&borrow(&files))?;
+    let program =
+        program_of(&set, "synthetic.context").map_err(|diagnostics| render(&diagnostics))?;
+    let overwritten = program
+        .mappings()
+        .first()
+        .ok_or("the parent mapping")?
+        .followed_by()
+        .first()
+        .ok_or("the overwritten mapping")?;
+    assert_eq!(overwritten.name(), "problem.coding");
+    let below = overwritten
+        .followed_by()
+        .first()
+        .ok_or("the overwrite's own child")?;
+    assert_eq!(below.name(), "problem.coding.display");
+    Ok(())
+}
+
 #[test]
 fn an_extension_method_naming_no_method_of_the_model_is_refused() -> Result<(), Box<dyn Error>> {
     let files = [
