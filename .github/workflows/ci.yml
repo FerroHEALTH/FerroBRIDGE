@@ -1520,7 +1520,7 @@ jobs:
           cache: "false"
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.22.1
       # Reads the same RustSec advisory database as cargo-audit and adds
       # yanked, licences, bans and sources, so there is no separate audit job.
       - run: cargo deny check

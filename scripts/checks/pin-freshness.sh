@@ -61,6 +61,7 @@ zizmor	zizmorcore/zizmor
 actionlint	rhysd/actionlint
 shellcheck	koalaman/shellcheck
 hadolint	hadolint/hadolint
+cargo-deny	EmbarkStudios/cargo-deny
 cargo-semver-checks	obi1kenobi/cargo-semver-checks
 trivy	aquasecurity/trivy
 mdBook	rust-lang/mdBook
