@@ -65,6 +65,17 @@ fn mapped_language(
     input: &InputResource,
     language: Option<&str>,
 ) -> Result<Result<String, String>, Box<dyn Error>> {
+    mapped_language_in(input, language, Some("NL"))
+}
+
+/// Maps `input` through the shipped laboratory project with `language` and
+/// `territory` configured, and returns the composition's language or the
+/// refusal.
+fn mapped_language_in(
+    input: &InputResource,
+    language: Option<&str>,
+    territory: Option<&str>,
+) -> Result<Result<String, String>, Box<dyn Error>> {
     let programs = mappings::load(&MappingSettings {
         directory: Path::new(PROJECT).to_path_buf(),
         templates: Path::new(PROJECT).to_path_buf(),
@@ -74,7 +85,7 @@ fn mapped_language(
         device: "Device/ferrobridge-test",
         composer: "FHIRconnect",
         language,
-        territory: Some("NL"),
+        territory,
         now: "2026-10-01T09:00:00Z",
     };
     Ok(match fhir::composition_of(&side, input) {
@@ -187,7 +198,11 @@ fn a_laboratory_report_whose_document_states_no_language_takes_the_configured_on
         mapped_language(&report, Some("en"))?
     );
     let refused = mapped_language(&report, None)?.expect_err("no language is stated or configured");
-    assert!(refused.contains("`language`"), "{refused}");
+    assert!(
+        refused.contains("COMPOSITION.language is mandatory")
+            && refused.contains("set [operations] composition_language"),
+        "{refused}"
+    );
     Ok(())
 }
 

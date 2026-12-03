@@ -297,6 +297,20 @@ pub enum EngineError {
         #[source]
         source: Box<FamilyError>,
     },
+    /// A mandatory `COMPOSITION` attribute that no mapping writes and the run
+    /// has no default for.
+    ///
+    /// `language` and `territory` are mandatory attributes of `COMPOSITION`
+    /// (<https://specifications.openehr.org/releases/RM/Release-1.1.0/ehr.html#_composition_class>),
+    /// which FHIRconnect leaves to "the project mapping files or ... default
+    /// values by the engine" (`engine/defaults-for-fields.adoc`).
+    #[error(
+        "COMPOSITION.{attribute} is mandatory, and neither a mapping nor a default of the run sets it"
+    )]
+    UnsetCompositionAttribute {
+        /// The attribute, `language` or `territory`.
+        attribute: &'static str,
+    },
     /// A composition attribute the FLAT builder sets through the `ctx/`
     /// vocabulary carries a part that vocabulary has no key for.
     ///
