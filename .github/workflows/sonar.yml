@@ -96,10 +96,6 @@ jobs:
           components: llvm-tools-preview
           cache-shared-key: sonar
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-          # A cancelled run saved its unpruned target as the entry of a new
-          # Cargo.lock, which every later run then restored whole (run
-          # 47020735494, #2597).
-          cache-on-failure: "false"
 
       - name: Install cargo-llvm-cov and cargo-nextest
         if: steps.affected.outputs.coverage == 'true'
