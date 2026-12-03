@@ -549,9 +549,24 @@ artifacts a bump superseded used to ride along into every later entry
 (1.39 GB to 1.97 GB over three pushes, #2531). Before the cache is saved,
 `scripts/ci/prune-target.sh` removes every dependency artifact the run's
 cargo messages do not name; the first run removed 241 (run 46648304972).
+It also removes every unit of a path package. The cache action keeps an
+artifact whose name a dependency carries, so once the workspace
+`fhir-types` 0.8 sat beside the registry 0.7, the workspace crate's units
+rode along in the entry (1.72 GB to 2.46 GB between two cold saves,
+#2597), although a fresh checkout rebuilds every workspace member.
 The setup action already builds without debuginfo (it exports
 `CARGO_PROFILE_DEV_DEBUG=0` when the variable is unset), so that was never
 a source of the growth (#2533).
+
+The lane saves no cache from a failed or cancelled job: a cancelled run
+once saved its unpruned target as the entry of a new key, which no later
+run could replace, because the cache action skips the save on an exact key
+match (run 47020735494). After the scan, the `cache-size` job reads the
+repository's cache list through `scripts/ci/cache-size.sh`. It fails when
+the entry the run saved is over 2.25 GB and warns when an older entry is
+over that bound or the cache total is within 1 GB of the 10 GB limit
+(#2486). The bound sits above the 1.72 GB entry measured before the
+workspace units rode along and below the 2.46 GB one measured with them.
 
 `sonar-project.properties` excludes every generated tree, the same rule it
 already applied to `crates/omop-cdm/src/generated`. Before that, the
