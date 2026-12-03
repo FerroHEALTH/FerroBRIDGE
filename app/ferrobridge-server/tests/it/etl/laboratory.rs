@@ -100,14 +100,14 @@ fn mapped_language(
 
 #[test]
 fn a_laboratory_report_takes_the_language_its_document_states() -> Result<(), Box<dyn Error>> {
-    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+    let mut bundle = example("Bundle-BundleLabResultReportPOC.json")?;
     let composition = bundle
         .pointer_mut("/entry/0/resource")
         .and_then(Value::as_object_mut)
         .ok_or("the document opens with its Composition")?;
     composition.insert(String::from("language"), Value::from("cs-CZ"));
     let report = report_of(&bundle)?;
-    assert_eq!(Some("cs-CZ"), report.document_language.as_deref());
+    assert_eq!(Some("cs-CZ"), report.document_language().as_deref());
     assert_eq!(Ok(String::from("cs")), mapped_language(&report, None)?);
     assert_eq!(
         Ok(String::from("cs")),
@@ -120,13 +120,93 @@ fn a_laboratory_report_takes_the_language_its_document_states() -> Result<(), Bo
 #[test]
 fn a_laboratory_report_whose_document_states_no_language_takes_the_configured_one()
 -> Result<(), Box<dyn Error>> {
-    let report = report_of(&example("Bundle-BundleHepatitisPanel.json")?)?;
-    assert_eq!(None, report.document_language);
+    let report = report_of(&example("Bundle-BundleLabResultReportPOC.json")?)?;
+    assert_eq!(None, report.document_language());
     assert_eq!(
         Ok(String::from("en")),
         mapped_language(&report, Some("en"))?
     );
     let refused = mapped_language(&report, None)?.expect_err("no language is stated or configured");
     assert!(refused.contains("`language`"), "{refused}");
+    Ok(())
+}
+
+#[test]
+fn a_laboratory_report_carries_the_results_and_specimens_its_document_holds()
+-> Result<(), Box<dyn Error>> {
+    // The example's report states no `effective[x]`, which the laboratory
+    // project maps the event time from, so the test gives it its results' time.
+    let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+    let report = bundle["entry"]
+        .as_array_mut()
+        .and_then(|entries| {
+            entries
+                .iter_mut()
+                .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        })
+        .ok_or("the document carries its report")?;
+    report["resource"]["effectiveDateTime"] = Value::from("2023-03-27T11:24:26+01:00");
+    let entries = bundle["entry"]
+        .as_array()
+        .ok_or("the document has entries")?;
+    let count = |kind: &str| {
+        entries
+            .iter()
+            .filter(|entry| entry["resource"]["resourceType"] == kind)
+            .count()
+    };
+    let (results, specimens) = (count("Observation"), count("Specimen"));
+    assert!(results > 0 && specimens > 0, "the example holds both");
+    let programs = mappings::load(&MappingSettings {
+        directory: Path::new(PROJECT).to_path_buf(),
+        templates: Path::new(PROJECT).to_path_buf(),
+    })?;
+    let side = FhirSide {
+        programs: &programs,
+        device: "Device/ferrobridge-test",
+        composer: "FHIRconnect",
+        language: Some("en"),
+        territory: Some("NL"),
+        now: "2026-10-01T09:00:00Z",
+    };
+    let Outcome::Mapped {
+        composition,
+        warnings,
+        ..
+    } = fhir::composition_of(&side, &report_of(&bundle)?)
+    else {
+        return Err("the report maps".into());
+    };
+    let unresolved: Vec<String> = warnings
+        .iter()
+        .filter(|warning| {
+            matches!(
+                warning.loss(),
+                fhirconnect::engine::outcome::Loss::Skipped {
+                    reason: fhirconnect::engine::outcome::SkipReason::UnresolvedReference { .. },
+                    ..
+                }
+            )
+        })
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        unresolved.is_empty(),
+        "every reference resolves: {unresolved:?}"
+    );
+    let text = composition.to_string();
+    let held = |archetype: &str| {
+        text.matches(&format!("\"archetype_node_id\":\"{archetype}\""))
+            .count()
+    };
+    assert_eq!(
+        results,
+        held("openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"),
+        "one analyte per result"
+    );
+    assert!(
+        held("openEHR-EHR-CLUSTER.specimen.v1") > 0,
+        "the specimens are carried"
+    );
     Ok(())
 }

@@ -330,16 +330,26 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     request: &ToOpenehrRequest,
 ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
     let addressed = bundle_entries(request.bundle())?;
-    subjects::refuse_several(&addressed)?;
     let entries = entry_objects(request.bundle())?;
-    let program = select(programs, &entries, request.template_id())?;
+    let mapped = if let Some(focus) = request.focus() {
+        let object = entries.get(focus).ok_or(OperationError::Focus {
+            index: focus,
+            entries: entries.len(),
+        })?;
+        subjects::refuse_several_of(&addressed, [focus])?;
+        core::slice::from_ref(object)
+    } else {
+        subjects::refuse_several(&addressed)?;
+        entries.as_slice()
+    };
+    let program = select(programs, mapped, request.template_id())?;
     let template = program.template().id().clone();
     let index = programs
         .template(&template)
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
-    let document = mapped_resource(&entries, program)?;
+    let document = mapped_resource(mapped, program)?;
     let mut origin = Origin::new(settings.device());
     if let Some(source) = SourceItem::of(&document) {
         origin = origin.with_source(source);

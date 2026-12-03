@@ -348,6 +348,7 @@ pub struct ToOpenehrRequest {
     bundle: Bundle,
     template_id: Option<TemplateId>,
     format: Format,
+    focus: Option<usize>,
 }
 
 impl ToOpenehrRequest {
@@ -358,7 +359,29 @@ impl ToOpenehrRequest {
             bundle,
             template_id: None,
             format: Format::default(),
+            focus: None,
         }
+    }
+
+    /// Returns this request mapping the entry at `index` of its Bundle, the
+    /// other entries being the resources its references resolve to.
+    ///
+    /// The chapter maps a Bundle that carries one resource of the mapped type;
+    /// a caller holding a Bundle of many resources, such as a document, names
+    /// the one the run maps, and its references resolve inside the Bundle by
+    /// the R4 rules (<https://hl7.org/fhir/R4/bundle.html#references>). No
+    /// specification governs naming the entry: our own design, which no
+    /// `Parameters` form carries.
+    #[must_use]
+    pub const fn with_focus(mut self, index: usize) -> Self {
+        self.focus = Some(index);
+        self
+    }
+
+    /// Returns the index of the entry the run maps, when the caller named one.
+    #[must_use]
+    pub const fn focus(&self) -> Option<usize> {
+        self.focus
     }
 
     /// Returns this request with `template` pinning the mapping.
@@ -464,6 +487,7 @@ impl ToOpenehrRequest {
             bundle,
             template_id,
             format: format.unwrap_or_default(),
+            focus: None,
         })
     }
 
