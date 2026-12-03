@@ -164,6 +164,10 @@ jobs:
       # here, where a pull request that changes it is checked (#2531).
       - name: The coverage cache prune self-test
         run: bash scripts/ci/prune-target.sh --self-test
+      # The coverage cache size watch runs only on main, after the coverage
+      # lane saves, so its self-test runs here too (#2486).
+      - name: The coverage cache size watch self-test
+        run: bash scripts/ci/cache-size.sh --self-test
 
   # hadolint over every tracked Dockerfile, under the committed .hadolint.yaml
   # (failure-threshold: warning). No Dockerfile exists yet, so the step reports

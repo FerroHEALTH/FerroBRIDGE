@@ -181,6 +181,8 @@ classify() {
     # every book page that shows one.
     website/book/src/*) echo "only ferrobridge-testkit" ;;
     scripts/checks/affected.sh | scripts/checks/fast.sh | scripts/checks/featured.sh) echo ci ;;
+    # Run by sonar.yml on main alone, and self-tested in tier 1 on every change.
+    scripts/ci/prune-target.sh | scripts/ci/cache-size.sh) echo inert ;;
     .github/*) echo inert ;;
     .claude/* | website/* | assets/* | docker/* | fuzz/* | scripts/gh/* | scripts/release/*) echo inert ;;
     docs/ci-cd.md | docs/release.md | docs/post-market.md) echo inert ;;

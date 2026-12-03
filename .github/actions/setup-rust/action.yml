@@ -44,6 +44,13 @@ inputs:
       by default. The coverage lane saves only from main.
     required: false
     default: "true"
+  cache-on-failure:
+    description: >-
+      Save the cache after a failed or cancelled job too; "true" by default.
+      The coverage lane passes "false", so only a run that reached its prune
+      step saves an entry.
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -71,6 +78,7 @@ runs:
         cache: ${{ inputs.cache }}
         cache-shared-key: ${{ inputs.cache-shared-key }}
         cache-save-if: ${{ inputs.cache-save-if }}
+        cache-on-failure: ${{ inputs.cache-on-failure }}
         # An empty value keeps v1 from exporting RUSTFLAGS=-D warnings to every
         # later step, which would override per-target flags; clippy carries
         # -D warnings on its own command line.
