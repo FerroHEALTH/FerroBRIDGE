@@ -454,20 +454,7 @@ fn to_fhir(
 #[test]
 fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
 -> Result<(), Box<dyn Error>> {
-    // TODO(#2627): keep the example's reference ranges once a typed normal range maps back.
-    let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
-    for entry in bundle["entry"]
-        .as_array_mut()
-        .ok_or("the document has entries")?
-    {
-        if let Some(resource) = entry.get_mut("resource").and_then(Value::as_object_mut) {
-            resource.remove("referenceRange");
-        }
-    }
-    let single = match map_report(&bundle)? {
-        Outcome::Mapped { composition, .. } => composition,
-        other => return Err(format!("the report maps: {other:?}").into()),
-    };
+    let single = report_composition("Bundle-SimpleChemistryResultReport.json")?;
     assert_eq!(1, events_of(&single).len());
     to_fhir(&single)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
     // FHIRconnect selects an occurrence by content alone (basics/Conditions.adoc,
@@ -577,5 +564,175 @@ fn a_panel_named_by_text_alone_is_refused() -> Result<(), Box<dyn Error>> {
         return Err(format!("the report is refused: {outcome:?}").into());
     };
     assert!(reason.contains("defining_code"), "{reason}");
+    Ok(())
+}
+
+/// Returns the `DV_QUANTITY` of `composition` whose magnitude is `magnitude`.
+fn quantity_of(composition: &Value, magnitude: f64) -> Option<Value> {
+    match composition {
+        Value::Object(members) => {
+            if members.get("_type").and_then(Value::as_str) == Some("DV_QUANTITY")
+                && members.get("magnitude").and_then(Value::as_f64) == Some(magnitude)
+            {
+                return Some(composition.clone());
+            }
+            members
+                .values()
+                .find_map(|member| quantity_of(member, magnitude))
+        }
+        Value::Array(items) => items.iter().find_map(|item| quantity_of(item, magnitude)),
+        _ => None,
+    }
+}
+
+/// Returns the reference ranges of the Observation whose quantity is
+/// `magnitude` in the `$tofhir` answer of `composition`.
+fn ranges_back(composition: &Value, magnitude: f64) -> Result<Vec<Value>, Box<dyn Error>> {
+    let answer = to_fhir(composition)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let bundle =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    let observation = bundle["entry"]
+        .as_array()
+        .ok_or("the answer has entries")?
+        .iter()
+        .map(|entry| &entry["resource"])
+        .find(|resource| resource["valueQuantity"]["value"].as_f64() == Some(magnitude))
+        .ok_or("the answer carries the result")?;
+    Ok(observation["referenceRange"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default())
+}
+
+#[test]
+fn a_range_typed_normal_maps_back_with_its_type_and_no_gap() -> Result<(), Box<dyn Error>> {
+    // A stated type travels as the meaning of one of the quantity's other
+    // reference ranges (FHIRconnect DV_QUANTITY.adoc §Range), and the way back
+    // answers it at the first index, as no normal range is held.
+    let composition = report_composition("Bundle-SimpleChemistryResultReport.json")?;
+    let creatinine = quantity_of(&composition, 156.0).ok_or("the creatinine result")?;
+    assert!(
+        creatinine.get("normal_range").is_none_or(Value::is_null),
+        "{creatinine}"
+    );
+    let ranges = ranges_back(&composition, 156.0)?;
+    assert_eq!(1, ranges.len(), "{ranges:?}");
+    let range = ranges.first().ok_or("the range")?;
+    assert_eq!(
+        Some(136.0),
+        range.pointer("/low/value").and_then(Value::as_f64),
+        "{range}"
+    );
+    assert_eq!(
+        Some(144.0),
+        range.pointer("/high/value").and_then(Value::as_f64),
+        "{range}"
+    );
+    assert!(
+        range.to_string().contains("\"normal\""),
+        "the type travels: {range}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_quantity_with_only_other_ranges_maps_back_without_a_gap() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+    for entry in bundle["entry"]
+        .as_array_mut()
+        .ok_or("the document has entries")?
+    {
+        if let Some(ranges) = entry
+            .pointer_mut("/resource/referenceRange")
+            .and_then(Value::as_array_mut)
+        {
+            for range in ranges {
+                range["type"] = serde_json::json!({"text": "Synthetic therapeutic range"});
+            }
+        }
+    }
+    let composition = match map_report(&bundle)? {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    let creatinine = quantity_of(&composition, 156.0).ok_or("the creatinine result")?;
+    assert!(
+        creatinine.get("normal_range").is_none_or(Value::is_null),
+        "{creatinine}"
+    );
+    let ranges = ranges_back(&composition, 156.0)?;
+    assert_eq!(1, ranges.len(), "{ranges:?}");
+    assert_eq!(
+        Some("Synthetic therapeutic range"),
+        ranges
+            .first()
+            .and_then(|range| range.pointer("/type/text"))
+            .and_then(Value::as_str)
+    );
+    Ok(())
+}
+
+/// The shipped `annex-x` project and the templates the crate ships for it.
+const ANNEX_X: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/eehrxf/mappings/annex-x"
+);
+
+/// The templates the `eehrxf` crate ships.
+const EEHRXF_TEMPLATES: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
+
+#[test]
+fn the_annex_x_project_carries_the_same_reference_ranges() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+    // TODO(#2631): drop the report time once annex-x takes it from the results.
+    bundle["entry"]
+        .as_array_mut()
+        .and_then(|entries| {
+            entries
+                .iter_mut()
+                .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        })
+        .ok_or("the document carries its report")?["resource"]["effectiveDateTime"] =
+        Value::from("2023-03-27T11:24:26+01:00");
+    // A coded result with a range of its own: RM DV_CODED_TEXT is no
+    // DV_ORDERED, so the range stays unread and the result still maps.
+    let coded = bundle["entry"]
+        .as_array_mut()
+        .ok_or("the document has entries")?
+        .iter_mut()
+        .find(|entry| entry["resource"]["valueQuantity"]["value"] == 310)
+        .ok_or("the first result")?;
+    let resource = coded["resource"].as_object_mut().ok_or("a resource")?;
+    resource.remove("valueQuantity");
+    resource.insert(
+        String::from("valueCodeableConcept"),
+        serde_json::json!({"coding": [{"system": "http://snomed.info/sct", "code": "260385009", "display": "Negative"}]}),
+    );
+    let programs = mappings::load(&MappingSettings {
+        directory: Path::new(ANNEX_X).to_path_buf(),
+        templates: Path::new(EEHRXF_TEMPLATES).to_path_buf(),
+    })?;
+    let side = FhirSide {
+        programs: &programs,
+        device: "Device/ferrobridge-test",
+        composer: "FHIRconnect",
+        language: Some("en"),
+        territory: Some("NL"),
+        now: "2026-10-01T09:00:00Z",
+    };
+    let composition = match fhir::composition_of(&side, &report_of(&bundle)?) {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    let creatinine = quantity_of(&composition, 156.0).ok_or("the creatinine result")?;
+    assert_eq!(
+        Some(136.0),
+        creatinine
+            .pointer("/other_reference_ranges/0/range/lower/magnitude")
+            .and_then(Value::as_f64),
+        "the typed range is carried: {creatinine}"
+    );
     Ok(())
 }
