@@ -281,3 +281,301 @@ fn a_laboratory_report_carries_the_results_and_specimens_its_document_holds()
     );
     Ok(())
 }
+
+/// Maps the report of the vendored example document `name` through the
+/// shipped laboratory project and returns the composition.
+fn report_composition(name: &str) -> Result<Value, Box<dyn Error>> {
+    match map_report(&example(name)?)? {
+        Outcome::Mapped { composition, .. } => Ok(composition),
+        other => Err(format!("{name}: the report maps: {other:?}").into()),
+    }
+}
+
+/// Maps the report of the document `bundle` through the shipped laboratory
+/// project.
+fn map_report(bundle: &Value) -> Result<Outcome, Box<dyn Error>> {
+    let programs = mappings::load(&MappingSettings {
+        directory: Path::new(PROJECT).to_path_buf(),
+        templates: Path::new(PROJECT).to_path_buf(),
+    })?;
+    let side = FhirSide {
+        programs: &programs,
+        device: "Device/ferrobridge-test",
+        composer: "FHIRconnect",
+        language: Some("en"),
+        territory: Some("NL"),
+        now: "2026-10-01T09:00:00Z",
+    };
+    Ok(fhir::composition_of(&side, &report_of(bundle)?))
+}
+
+/// The synthetic code system the tests code a text-only result name in.
+const SYNTHETIC_CODES: &str = "http://example.org/fhir/CodeSystem/ferrobridge-synthetic";
+
+/// Gives every Observation of `bundle` whose code is text alone a synthetic
+/// coding of that text.
+fn code_every_text_only_name(bundle: &mut Value) -> Result<usize, Box<dyn Error>> {
+    let mut coded = 0;
+    for entry in bundle["entry"]
+        .as_array_mut()
+        .ok_or("the document has entries")?
+    {
+        let Some(code) = entry.pointer_mut("/resource/code") else {
+            continue;
+        };
+        if entry_is_text_only(code) {
+            let text = code["text"].clone();
+            code["coding"] =
+                serde_json::json!([{"system": SYNTHETIC_CODES, "code": text, "display": text}]);
+            coded += 1;
+        }
+    }
+    Ok(coded)
+}
+
+/// Whether the `CodeableConcept` `code` carries text and no coded concept.
+fn entry_is_text_only(code: &Value) -> bool {
+    code["text"].is_string()
+        && code["coding"]
+            .as_array()
+            .is_none_or(|codings| codings.iter().all(|coding| !coding["code"].is_string()))
+}
+
+/// Returns, per event of the laboratory result in `composition`, its test
+/// name's code and its analytes' count.
+fn events_of(composition: &Value) -> Vec<(String, usize)> {
+    let events = composition
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|content| content.first())
+        .and_then(|observation| observation.pointer("/data/events"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    events
+        .iter()
+        .map(|event| {
+            let items = event
+                .pointer("/data/items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let name = items
+                .iter()
+                .find(|item| item["archetype_node_id"] == "at0005")
+                .and_then(|item| item.pointer("/value/defining_code/code_string"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let analytes = items
+                .iter()
+                .filter(|item| {
+                    item["archetype_node_id"] == "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"
+                })
+                .count();
+            (name, analytes)
+        })
+        .collect()
+}
+
+#[test]
+fn a_panel_result_is_an_event_of_its_own_with_its_members_as_analytes() -> Result<(), Box<dyn Error>>
+{
+    // Laboratory Report 2.1.0 eu-lab-1: the report's one result is a panel
+    // (hasMember, no value[x]) of five valued members.
+    let composition = report_composition("Bundle-BundleHepatitisPanel.json")?;
+    let events = events_of(&composition);
+    assert_eq!(
+        2,
+        events.len(),
+        "the report's event and the panel's: {events:?}"
+    );
+    assert_eq!(Some(0), events.first().map(|event| event.1), "{events:?}");
+    assert_eq!(Some(5), events.get(1).map(|event| event.1), "{events:?}");
+    let names: Vec<&str> = events.iter().map(|event| event.0.as_str()).collect();
+    assert!(
+        names.iter().all(|name| !name.is_empty()) && names.first() != names.get(1),
+        "each event names its own test: {names:?}"
+    );
+    Ok(())
+}
+
+/// Runs `$tofhir` over `composition`, stamped with the version id a commit
+/// gives it, through the shipped laboratory project.
+fn to_fhir(
+    composition: &Value,
+) -> Result<
+    Result<
+        fhirconnect::operations::contract::ToFhirResponse,
+        fhirconnect::operations::error::OperationError,
+    >,
+    Box<dyn Error>,
+> {
+    let loaded = mappings::load(&MappingSettings {
+        directory: Path::new(PROJECT).to_path_buf(),
+        templates: Path::new(PROJECT).to_path_buf(),
+    })?;
+    // The report's context alone, since the document's Composition context
+    // answers the same template.
+    let mut programs = fhirconnect::operations::programs::ProgramSet::new();
+    let opt = std::fs::read_to_string(Path::new(PROJECT).join("ferrobridge_laborbericht.opt"))?;
+    programs.insert_template(openehr_mapping_core::index::WebTemplateIndex::build(
+        &openehr_mapping_core::template::TemplateSource::opt14(&opt)?,
+    )?);
+    programs.insert_program(
+        loaded
+            .programs()
+            .iter()
+            .find(|program| program.context().as_str() == "ferrobridge_eu_laboratory.context")
+            .ok_or("the report's context is loaded")?
+            .clone(),
+    )?;
+    let mut stamped = composition.clone();
+    stamped["uid"] = serde_json::json!({
+        "_type": "OBJECT_VERSION_ID",
+        "value": "6f1c2a10-0000-4000-8000-000000000001::ferrobridge.test::1"
+    });
+    let request = fhirconnect::operations::contract::ToFhirRequest::new(
+        fhirconnect::operations::contract::CompositionPayload::parse(&stamped.to_string())?,
+    );
+    let settings = fhirconnect::operations::run::Settings::new(
+        "Device/ferrobridge-test",
+        "2026-10-01T09:00:00Z",
+    );
+    Ok(fhirconnect::operations::run::to_fhir(
+        &programs,
+        &fhir_types::r4::schema::SCHEMAS,
+        &fhirconnect::engine::seam::Seams::default(),
+        &settings,
+        &request,
+    ))
+}
+
+#[test]
+fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
+-> Result<(), Box<dyn Error>> {
+    // TODO(#2627): keep the example's reference ranges once a typed normal range maps back.
+    let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
+    for entry in bundle["entry"]
+        .as_array_mut()
+        .ok_or("the document has entries")?
+    {
+        if let Some(resource) = entry.get_mut("resource").and_then(Value::as_object_mut) {
+            resource.remove("referenceRange");
+        }
+    }
+    let single = match map_report(&bundle)? {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    assert_eq!(1, events_of(&single).len());
+    to_fhir(&single)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+    // FHIRconnect selects an occurrence by content alone (basics/Conditions.adoc,
+    // basics/path_operators.adoc), and the report's event and a panel's share
+    // the template's shape, so no mapping says which one the report is.
+    let paneled = report_composition("Bundle-BundleHepatitisPanel.json")?;
+    let error = to_fhir(&paneled)?
+        .err()
+        .ok_or("the paneled report is refused")?;
+    let fhirconnect::operations::error::OperationError::Mapping { ref source } = error else {
+        return Err(format!("a mapping refusal: {error:?}").into());
+    };
+    assert!(
+        matches!(
+            **source,
+            fhirconnect::engine::traverse::error::EngineError::SeveralForResource { count: 2, .. }
+        ),
+        "{source:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn each_panel_is_an_event_and_its_members_own_members_stay_unread() -> Result<(), Box<dyn Error>> {
+    // The culture and susceptibility report: two panels, whose isolates carry
+    // a value and members of their own, one of them a susceptibility panel.
+    // Its panel and member names are text alone, which the template's coded
+    // test and analyte names cannot carry, so the test codes them first.
+    let mut bundle = example("Bundle-BundleLabResultMicroCultureSusc.json")?;
+    assert!(
+        code_every_text_only_name(&mut bundle)? > 0,
+        "the example names some by text"
+    );
+    let (composition, reads) = match map_report(&bundle)? {
+        Outcome::Mapped {
+            composition, reads, ..
+        } => (composition, reads),
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    let analytes: Vec<usize> = events_of(&composition)
+        .iter()
+        .map(|event| event.1)
+        .collect();
+    assert_eq!(
+        vec![1, 3, 2],
+        analytes,
+        "the report's valued result, then each panel's valued members"
+    );
+    // A member's own members bind to its panel's event, which the template
+    // gives no place for, so the run reads none of them and the ledger names
+    // each one's elements unmapped.
+    let nested: Vec<String> = members_of_members(&bundle);
+    assert!(!nested.is_empty(), "the example nests panels");
+    for member in &nested {
+        assert!(
+            reads
+                .iter()
+                .all(|read| read.resource() != Some(member.as_str())),
+            "{member} is not read"
+        );
+    }
+    Ok(())
+}
+
+/// Returns `Observation/<id>` of every member of a member of a panel in
+/// `bundle`.
+fn members_of_members(bundle: &Value) -> Vec<String> {
+    let entries = bundle["entry"].as_array().cloned().unwrap_or_default();
+    let find = |reference: &str| {
+        entries
+            .iter()
+            .find(|entry| entry["fullUrl"] == reference)
+            .map(|entry| entry["resource"].clone())
+    };
+    let members = |observation: &Value| -> Vec<Value> {
+        observation["hasMember"]
+            .as_array()
+            .map(|listed| {
+                listed
+                    .iter()
+                    .filter_map(|member| member["reference"].as_str().and_then(find))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut nested = Vec::new();
+    for entry in &entries {
+        for member in members(&entry["resource"]) {
+            for inner in members(&member) {
+                if let Some(id) = inner["id"].as_str() {
+                    nested.push(format!("Observation/{id}"));
+                }
+            }
+        }
+    }
+    nested.sort();
+    nested.dedup();
+    nested
+}
+
+#[test]
+fn a_panel_named_by_text_alone_is_refused() -> Result<(), Box<dyn Error>> {
+    // RM DV_CODED_TEXT.defining_code is mandatory, and the template's test
+    // name items[at0005] admits DV_CODED_TEXT alone.
+    let outcome = map_report(&example("Bundle-BundleLabResultMicroCultureSusc.json")?)?;
+    let Outcome::Refused(reason) = outcome else {
+        return Err(format!("the report is refused: {outcome:?}").into());
+    };
+    assert!(reason.contains("defining_code"), "{reason}");
+    Ok(())
+}

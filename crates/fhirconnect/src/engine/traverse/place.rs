@@ -293,6 +293,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         let cardinality = Cardinality::of(axes.len() > bound);
         let placement = Placement::decide(inputs.len(), cardinality, 0);
+        if placement.lossy()
+            && self.direction == Direction::OpenehrToFhir
+            && mapping
+                .fhir()
+                .is_some_and(|target| target.level() == 0 && target.resolved().moves().is_empty())
+        {
+            return Err(EngineError::SeveralForResource {
+                mapping: String::from(mapping.name()),
+                node: mapping
+                    .openehr()
+                    .map(|target| String::from(target.node().aql_path().as_str()))
+                    .unwrap_or_default(),
+                count: inputs.len(),
+            });
+        }
         if placement.lossy() {
             let location = self.locate(mapping, &parent.fhir);
             self.warnings.push(Warning::new(
