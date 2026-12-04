@@ -175,17 +175,30 @@ and its own pair as inert, since they change no cargo result. CI stays the
 full gate.
 
 In a linked worktree, `fast.sh` first copies each build-time corpus tree
-the worktree lacks from the primary checkout of the repository, as a
-copy-on-write clone where the filesystem has one (`cp -c` on APFS), else as
-hard links, else as a copy, with the file times kept. The vendor scripts then
-check every tree against its pin and fetch only a tree that is missing or
-does not match, so a fresh worktree does not download about 2 GB before
-rustfmt starts. `--no-fetch` skips the copy with the fetch.
+the worktree lacks from the primary checkout of the repository, with the file
+times kept. On macOS one `clonefile(2)` call clones a whole tree copy-on-write;
+elsewhere, or when the clone is refused, it falls back to a per-file clone
+(`cp -c`), then hard links, then a copy. The stamps under each `.verified/`
+come with the trees. The vendor scripts then check every tree against its pin
+and fetch only a tree that is missing or does not match, so a fresh worktree
+does not download about 2 GB before rustfmt starts. `--no-fetch` skips the
+copy with the fetch.
+
+Measured on 2026-12-04 on an APFS laptop, with the primary checkout at its
+pins: the copy of the about 90,000 files took 24 s with a clone per file
+(383 s on a cold first run) and takes 2 to 3 s as whole-tree clones. The second run
+in a worktree copies nothing. `fhir-packages.sh --build-time` hashed the five
+examples packages (about 680 MB) on every run, 216 s and 221 s; it now reads
+each tree's stamp and takes 18 s. A tree the primary holds off its pin is
+fetched again in each fresh worktree until the primary's own run fetches it.
 
 When the change reaches `ferrobridge-validator` or `fhirconnect`, `fast.sh`
 runs `scripts/vendor/profile-packages.sh`, which hashes each profile package
-tree (about 970 MB) only when its stamp no longer describes it. The stamp, one
-file per tree under the ignored `docs/specs/fhir-packages/.verified/`, holds
+tree (about 970 MB) only when its stamp no longer describes it, and
+`scripts/vendor/fhir-packages.sh --build-time` does the same for the examples
+packages, with its stamps under `tools/ferrobridge-testkit/vendor/.verified/`.
+The stamp, one file per tree under the ignored
+`docs/specs/fhir-packages/.verified/`, holds
 the count and digest the last hash found and a fingerprint of every file's
 path, size and modification time to the nanosecond. A tree whose fingerprint
 still matches is trusted without a hash: an added, removed, resized or
