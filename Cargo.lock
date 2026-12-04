@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-fhirpath"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "fhir-types"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "quick-xml",
  "regex",
@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",

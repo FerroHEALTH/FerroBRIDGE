@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::fmt::Write as _;
 use std::str::FromStr;
 
 use serde_json::value::RawValue;
@@ -511,9 +512,19 @@ impl fmt::Display for LexicalError {
 impl std::error::Error for LexicalError {}
 
 /// The element path being decoded, for error reports.
+///
+/// The path is kept as its dotted text with the start of each entered
+/// segment, so entering an element appends to one buffer and leaving it
+/// truncates, and no segment is allocated on its own.
 #[derive(Debug, Default, Clone)]
 pub struct Path {
-    segments: Vec<String>,
+    /// The segments joined with `.`, as [`Path::location`] answers.
+    text: String,
+    /// How many segments `text` holds.
+    depth: usize,
+    /// Where each segment entered after the root starts in `text`, its `.`
+    /// included.
+    marks: Vec<usize>,
     lenient: bool,
 }
 
@@ -522,7 +533,9 @@ impl Path {
     #[must_use]
     pub fn root(root: &str) -> Self {
         Self {
-            segments: vec![root.to_owned()],
+            text: root.to_owned(),
+            depth: 1,
+            marks: Vec::new(),
             lenient: false,
         }
     }
@@ -541,7 +554,9 @@ impl Path {
     #[must_use]
     pub fn lenient(root: &str) -> Self {
         Self {
-            segments: vec![root.to_owned()],
+            text: root.to_owned(),
+            depth: 1,
+            marks: Vec::new(),
             lenient: true,
         }
     }
@@ -555,7 +570,24 @@ impl Path {
     /// The dotted path, for example `Observation.valueQuantity.value`.
     #[must_use]
     pub fn location(&self) -> String {
-        self.segments.join(".")
+        self.text.clone()
+    }
+
+    /// Starts a segment: the `.` that separates it from the one before.
+    fn enter(&mut self) {
+        self.marks.push(self.text.len());
+        if self.depth > 0 {
+            self.text.push('.');
+        }
+        self.depth = self.depth.saturating_add(1);
+    }
+
+    /// Leaves the segment entered last.
+    fn leave(&mut self) {
+        if let Some(mark) = self.marks.pop() {
+            self.text.truncate(mark);
+            self.depth = self.depth.saturating_sub(1);
+        }
     }
 
     /// Runs `f` under `name`.
@@ -568,9 +600,10 @@ impl Path {
         name: &str,
         f: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.segments.push(name.to_owned());
+        self.enter();
+        self.text.push_str(name);
         let out = f(self);
-        self.segments.pop();
+        self.leave();
         out
     }
 
@@ -585,9 +618,12 @@ impl Path {
         index: usize,
         f: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.segments.push(format!("{name}[{index}]"));
+        self.enter();
+        // NOTE: <https://doc.rust-lang.org/std/fmt/trait.Write.html>, writing to a String
+        // never fails, so the result carries nothing to handle.
+        let _written: fmt::Result = write!(self.text, "{name}[{index}]");
         let out = f(self);
-        self.segments.pop();
+        self.leave();
         out
     }
 

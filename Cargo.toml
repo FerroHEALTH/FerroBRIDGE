@@ -74,7 +74,7 @@ sha1 = "0.11.0"
 socket2 = "0.6.5"
 # Published from this workspace, so the requirement carries both a path and a
 # version: cargo resolves the path locally and the version on crates.io.
-fhir-types = { path = "crates/fhir-types", version = "=0.8.1", default-features = false }
+fhir-types = { path = "crates/fhir-types", version = "=0.8.2", default-features = false }
 hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.129" }
 openehr-mapping-core = { path = "crates/openehr-mapping-core", version = "=0.11.0" }
 # The health and operator documents the server writes and the console reads.
@@ -93,7 +93,7 @@ generated-tree = { path = "tools/generated-tree" }
 ferrobridge-term = { path = "crates/ferrobridge-term", version = "=0.32.0", default-features = false }
 # Published from this workspace and consumed by the published
 # ferrobridge-validator, so the requirement carries both a path and a version.
-ferrobridge-fhirpath = { path = "crates/ferrobridge-fhirpath", version = "=0.10.0" }
+ferrobridge-fhirpath = { path = "crates/ferrobridge-fhirpath", version = "=0.10.1" }
 # Published from this workspace and consumed by the published eehrxf, so the
 # requirement carries both a path and a version.
 ferrobridge-validator = { path = "crates/ferrobridge-validator", version = "=0.33.0" }
@@ -109,7 +109,7 @@ ferrobridge-hl7v2 = { path = "crates/ferrobridge-hl7v2", version = "=0.49.0" }
 # published ferrobridge-hl7v2 consume it, so the requirement carries both a
 # path and a version. Its `mapping` feature is off here: each consumer of the
 # language names it, and ferrobridge-hl7v2 takes the FHIR path model alone.
-fhirconnect = { path = "crates/fhirconnect", version = "=0.21.0", default-features = false }
+fhirconnect = { path = "crates/fhirconnect", version = "=0.21.1", default-features = false }
 # The European interoperability component: the server's `Patient/$summary`
 # is its one in-process consumer, so the requirement is path-only.
 eehrxf = { path = "crates/eehrxf" }

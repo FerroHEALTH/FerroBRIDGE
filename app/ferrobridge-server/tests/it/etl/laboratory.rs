@@ -686,16 +686,6 @@ const EEHRXF_TEMPLATES: &str =
 #[test]
 fn the_annex_x_project_carries_the_same_reference_ranges() -> Result<(), Box<dyn Error>> {
     let mut bundle = example("Bundle-SimpleChemistryResultReport.json")?;
-    // TODO(#2631): drop the report time once annex-x takes it from the results.
-    bundle["entry"]
-        .as_array_mut()
-        .and_then(|entries| {
-            entries
-                .iter_mut()
-                .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
-        })
-        .ok_or("the document carries its report")?["resource"]["effectiveDateTime"] =
-        Value::from("2023-03-27T11:24:26+01:00");
     // A coded result with a range of its own: RM DV_CODED_TEXT is no
     // DV_ORDERED, so the range stays unread and the result still maps.
     let coded = bundle["entry"]
@@ -710,6 +700,24 @@ fn the_annex_x_project_carries_the_same_reference_ranges() -> Result<(), Box<dyn
         String::from("valueCodeableConcept"),
         serde_json::json!({"coding": [{"system": "http://snomed.info/sct", "code": "260385009", "display": "Negative"}]}),
     );
+    let composition = match annex_x_report(&bundle)? {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    let creatinine = quantity_of(&composition, 156.0).ok_or("the creatinine result")?;
+    assert_eq!(
+        Some(136.0),
+        creatinine
+            .pointer("/other_reference_ranges/0/range/lower/magnitude")
+            .and_then(Value::as_f64),
+        "the typed range is carried: {creatinine}"
+    );
+    Ok(())
+}
+
+/// Maps the report of the document `bundle` through the shipped `annex-x`
+/// project against the templates the crate ships.
+fn annex_x_report(bundle: &Value) -> Result<Outcome, Box<dyn Error>> {
     let programs = mappings::load(&MappingSettings {
         directory: Path::new(ANNEX_X).to_path_buf(),
         templates: Path::new(EEHRXF_TEMPLATES).to_path_buf(),
@@ -722,17 +730,24 @@ fn the_annex_x_project_carries_the_same_reference_ranges() -> Result<(), Box<dyn
         territory: Some("NL"),
         now: "2026-10-01T09:00:00Z",
     };
-    let composition = match fhir::composition_of(&side, &report_of(&bundle)?) {
+    Ok(fhir::composition_of(&side, &report_of(bundle)?))
+}
+
+#[test]
+fn the_annex_x_report_takes_its_results_time_and_groups_a_panel() -> Result<(), Box<dyn Error>> {
+    // The same Laboratory Report 2.1.0 rules as the laboratory project: a
+    // report with no effective[x] takes its results' time, and a panel result
+    // is an event of its own.
+    let simple = match annex_x_report(&example("Bundle-SimpleChemistryResultReport.json")?)? {
         Outcome::Mapped { composition, .. } => composition,
         other => return Err(format!("the report maps: {other:?}").into()),
     };
-    let creatinine = quantity_of(&composition, 156.0).ok_or("the creatinine result")?;
-    assert_eq!(
-        Some(136.0),
-        creatinine
-            .pointer("/other_reference_ranges/0/range/lower/magnitude")
-            .and_then(Value::as_f64),
-        "the typed range is carried: {creatinine}"
-    );
+    assert_eq!(Some("2023-03-27T11:24:26+01:00"), event_time(&simple));
+    let paneled = match annex_x_report(&example("Bundle-BundleHepatitisPanel.json")?)? {
+        Outcome::Mapped { composition, .. } => composition,
+        other => return Err(format!("the report maps: {other:?}").into()),
+    };
+    let analytes: Vec<usize> = events_of(&paneled).iter().map(|event| event.1).collect();
+    assert_eq!(vec![0, 5], analytes, "the report's event, then the panel's");
     Ok(())
 }
