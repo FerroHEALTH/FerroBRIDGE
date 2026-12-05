@@ -12,8 +12,9 @@
 # - checks the pins against the corpus row of docs/VERSIONS.md, whose Pin
 #   cell carries the pin-set digest (sha256 over the sorted
 #   `mode  file  url  sha256` lines), so changing any pin changes the matrix;
-# - downloads every artefact into a scratch directory and fails, before it
-#   touches the tree, when any sha256 differs from its pin;
+# - downloads every artefact into a scratch directory, from its URL or, when
+#   the URL serves other bytes, from the mirror (`pinned_fetch`), and fails,
+#   before it touches the tree, when neither serves the pinned sha256;
 # - writes each `commit` artefact verbatim under docs/specs/<corpus>/, each
 #   `cache` artefact under the git-ignored .vendor-cache/<corpus>/, and
 #   fetches nothing for a `manual` row (a source behind a login or a bot
@@ -39,6 +40,11 @@
 # from FerroFED's library of the same name with the eehrxf crate (#1314).
 
 pinned_cache_root=".vendor-cache"
+# The release whose assets hold the pinned bytes of an artefact its publisher
+# rebuilds in place under one URL, each asset named `<sha256>-<file>`
+# (pinned_mirror_asset). It serves only bytes a pin names, and those only
+# where their licence allows the copy (CC0-1.0 for every asset there).
+pinned_mirror="https://github.com/FerroHEALTH/FerroBRIDGE/releases/download/vendor-mirror"
 pinned_browser_ua="Mozilla/5.0"
 pinned_table=""
 
@@ -48,6 +54,43 @@ pinned_begin() {
   pinned_scratch="$(mktemp -d)"
   # shellcheck disable=SC2064 # the scratch path is fixed now, on purpose
   trap "rm -rf '$pinned_scratch'" EXIT
+}
+
+# The mirror asset name of the bytes with sha256 $1 published as the file $2.
+pinned_mirror_asset() {
+  printf '%s-%s\n' "$1" "$2"
+}
+
+# pinned_fetch OUT URL SHA256 FILE
+#
+# Fetches URL into OUT and holds it to SHA256. When URL fails or serves other
+# bytes, as a CI build rebuilt in place does, it fetches the mirror asset of
+# SHA256 and FILE and holds that to SHA256 too. Returns 1, with each source
+# and the sha256 it served on standard error, when neither serves the pinned
+# bytes, and never leaves unverified bytes at OUT. A deliberate re-pin still
+# moves the sha256: the mirror only serves bytes a pin already names. Reads
+# the User-Agent `ua` the caller sets, as fetch_url does.
+pinned_fetch() {
+  local out="$1" url="$2" sha="$3" file="$4" got mirror
+  if fetch_url "$out" "$url"; then
+    got="$(corpus_sha256 "$out")"
+    [ "$got" = "$sha" ] && return 0
+    echo "   $url serves sha256 $got, the pin records $sha; reading the pinned bytes from the mirror" >&2
+  else
+    echo "   $url could not be read; reading the pinned bytes from the mirror" >&2
+  fi
+  rm -f "$out"
+  mirror="$pinned_mirror/$(pinned_mirror_asset "$sha" "$file")"
+  if fetch_url "$out" "$mirror"; then
+    got="$(corpus_sha256 "$out")"
+    if [ "$got" = "$sha" ]; then
+      echo "   $mirror: the pinned bytes" >&2
+      return 0
+    fi
+    echo "   $mirror serves sha256 $got, the pin records $sha" >&2
+  fi
+  rm -f "$out"
+  return 1
 }
 
 # pin MODE FILE VERSION URL SHA256 LICENCE [NOTE]
@@ -138,13 +181,10 @@ pinned_corpus() {
       *) continue ;;
     esac
     say "$dir: fetching $file"
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 2 -m 300 -A "$ua" -o "$tmp/$file" "$url" \
-      || die "$dir: the download of $file from $url failed"
-    got="$(corpus_sha256 "$tmp/$file")"
-    if [ "$got" != "$sha" ]; then
+    if ! pinned_fetch "$tmp/$file" "$url" "$sha" "$file"; then
       # shellcheck disable=SC2154 # corpus_script is set by corpus.sh, sourced first
-      printf '%s: %s: %s has sha256 %s, the pin records %s\n' \
-        "$corpus_script" "$dir" "$file" "$got" "$sha" >&2
+      printf '%s: %s: neither %s nor the mirror serves %s at sha256 %s\n' \
+        "$corpus_script" "$dir" "$url" "$file" "$sha" >&2
       bad=1
     fi
   done <<< "$pins"
