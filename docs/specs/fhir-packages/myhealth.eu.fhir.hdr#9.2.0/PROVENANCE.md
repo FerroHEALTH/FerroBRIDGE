@@ -13,18 +13,18 @@ script with `--stamp`, and record the count and digest it prints.
 - Version: 9.2.0
 - Source: the guide's canonical site, http://fhir.ehdsi.eu/hdr
 - Tarball: https://build-fhir.ehdsi.eu/hdr/package.tgz
-- SHA-1 (tarball): 93e6ad9361c5e27716164f2ed0f26ae7f702c7e8
-- SHA-256 (tarball): 983db87cf461e50d3894043c2a2a3b2730bfd19de19c9585d2cd50b6664661d4
+- SHA-1 (tarball): 8c555af63e229eebf33df6e11490b22293a723b2
+- SHA-256 (tarball): a56f7bba0da6633ff5f96ebf352a98e551579506897726c83ebdb9fda92acf21
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: MyHealth@EU (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged
 - Files: 69
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `86de9cc20270a582422ae4e5465aa465f173c4cc3c92f8fe8d016cb7bf20c096`
-- Built: 20261203154318 (the `date` field of `package/package.json`), a CI build
+  `PROVENANCE.md` excluded): `1631cddf4db3a4459929794e89cc0f2400be78aff28aa2e1562c99da0476ad92`
+- Built: 20261204141546 (the `date` field of `package/package.json`), a CI build
 - Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.1, `hl7.fhir.uv.ips` 2.0.1, `hl7.fhir.eu.laboratory` 2.1.0, `myhealth.eu.fhir.laboratory` 9.2.0, `hl7.fhir.eu.hdr` 1.0.0, `hl7.fhir.eu.base` 2.0.1, `hl7.fhir.eu.extensions.r4` 1.3.1, `ihe.pharm.mpd.r4` 1.0.0-comment-2, `myhealth.eu.fhir.mvc-package` 9.1.0, `myhealth.eu.fhir.core` 1.0.1, `xtehr.eu.ehds.models` 1.0.0
 - FHIR versions (`fhirVersions` of `package/package.json`): 4.0.1
-- Stamped: 2026-12-04
+- Stamped: 2026-12-05
 
 Each declared dependency is fetched beside this tree at the version named,
 except `hl7.fhir.r4.core` 4.0.1, which is read from the committed
@@ -73,3 +73,21 @@ longer answers at the URL. Compared file by file with that build:
 - The package index, the guide resource, the validation reports and
   `package.json` (the `author` field and the titles) follow those changes.
   The declared dependencies are unchanged.
+
+## The rebuild of 2026-12-04
+
+The publisher rebuilt 9.2.0 in place again on 2026-12-04, so the build of
+2026-12-03 (69 files, tree digest
+`86de9cc20270a582422ae4e5465aa465f173c4cc3c92f8fe8d016cb7bf20c096`) no
+longer answers at the URL. Compared file by file with that build, the same
+69 paths are present, and 29 files differ in their build stamps alone:
+
+- The guide resource, the 26 profiles and `package.json` differ only in
+  their `date` field. `package.json` also differs in the build time its
+  `description` names. No differential or snapshot element, binding,
+  constraint or dependency changed.
+- `other/spec.internals` differs only in its build date and time, and
+  `other/validation-oo.json` only in its timestamp.
+
+No resource changed in content, so the validator corpus and the
+MyHealth@EU HDR results read the same profiles as before.
