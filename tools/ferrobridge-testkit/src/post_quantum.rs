@@ -115,12 +115,9 @@ pub async fn https_once(
     peer: Peer,
     answer: &'static [u8],
 ) -> Result<(SocketAddr, JoinHandle<Result<NamedGroup, PkiError>>), PkiError> {
-    let acceptor = TlsAcceptor::from(Arc::new(server_config(pki, peer)?));
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
+    let (address, accepted) = accept_once(pki, peer).await?;
     let served = tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await?;
-        let mut tls = acceptor.accept(tcp).await?;
+        let mut tls = accepted.await??;
         let group = agreed(tls.get_ref().1)
             .ok_or_else(|| std::io::Error::other("the handshake agreed on no group"))?;
         read_request(&mut tls).await?;
@@ -129,6 +126,31 @@ pub async fn https_once(
         Ok(group)
     });
     Ok((address, served))
+}
+
+/// The server half of one accepted handshake.
+type Accepted = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+
+/// Binds a local port for `peer` and returns its address and the future of
+/// the one connection it accepts: `Err` when no client connects, `Ok(Err)`
+/// when the handshake fails.
+async fn accept_once(
+    pki: &Pki,
+    peer: Peer,
+) -> Result<
+    (
+        SocketAddr,
+        impl Future<Output = Result<std::io::Result<Accepted>, PkiError>> + Send + 'static,
+    ),
+    PkiError,
+> {
+    let acceptor = TlsAcceptor::from(Arc::new(server_config(pki, peer)?));
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    Ok((address, async move {
+        let (tcp, _) = listener.accept().await?;
+        Ok(acceptor.accept(tcp).await)
+    }))
 }
 
 /// What one handshake agreed on: the protocol version and the group.
@@ -147,12 +169,9 @@ pub async fn handshake_once(
     pki: &Pki,
     peer: Peer,
 ) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
-    let acceptor = TlsAcceptor::from(Arc::new(server_config(pki, peer)?));
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
+    let (address, accepted) = accept_once(pki, peer).await?;
     let served = tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await?;
-        let Ok(tls) = acceptor.accept(tcp).await else {
+        let Ok(tls) = accepted.await? else {
             return Ok(None);
         };
         let connection = tls.get_ref().1;
