@@ -6,7 +6,9 @@
 //! group X25519MLKEM768 (RFC 10024) with a peer that offers it, and on X25519
 //! with a peer that offers only classical groups. The listener presents, and
 //! the CDR client verifies to its trust roots, an ML-DSA chain (RFC 9881) in
-//! TLS 1.3.
+//! TLS 1.3. On Linux, the bridge's release target, the CDR client verifies an
+//! ML-DSA chain to a platform root, the root a child process reads from
+//! `SSL_CERT_FILE`.
 //!
 //! Every certificate is synthetic, generated at run time and never
 //! committed.
@@ -241,4 +243,75 @@ async fn the_cdr_client_verifies_an_ml_dsa_chain_to_its_trust_roots() -> Result<
     CdrClient::new(&cdr)?.reachability().await?;
     assert_eq!(Peer::Hybrid.agreed(), served.await??);
     Ok(())
+}
+
+// NOTE: rustls-platform-verifier 0.7.1 verifies on Linux with webpki over the provider's
+// algorithms, and rustls-native-certs 0.8.4 `load_native_certs` reads its roots from
+// `SSL_CERT_FILE` alone when that variable is set; each run is a child process, since the
+// platform verifier is built once per process.
+#[cfg(target_os = "linux")]
+mod platform_root {
+    use ferrobridge_server::cdr::CdrClient;
+    use ferrobridge_testkit::mllp_tls::{Keys, Pki};
+    use ferrobridge_testkit::post_quantum::{Peer, https_once};
+
+    use super::{ANSWER, BoxError, Material, settings};
+
+    /// The variable that makes a run of this test the child, holding the
+    /// port of the stand-in CDR it reaches.
+    const CHILD: &str = "FERROBRIDGE_TEST_PLATFORM_ROOT_PORT";
+
+    /// The test the child runs, by its path in the test binary.
+    const NAME: &str =
+        "post_quantum::platform_root::the_cdr_client_verifies_an_ml_dsa_chain_to_a_platform_root";
+
+    /// Runs this test again as a child process that trusts only the roots of
+    /// `roots` and reaches the stand-in CDR at `port`, and returns whether it
+    /// passed.
+    async fn child(roots: &std::path::Path, port: u16) -> Result<bool, BoxError> {
+        let program = std::env::current_exe()?;
+        let roots = roots.to_path_buf();
+        let output = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(program)
+                .args([NAME, "--exact", "--nocapture", "--test-threads=1"])
+                .env("SSL_CERT_FILE", roots)
+                .env_remove("SSL_CERT_DIR")
+                .env(CHILD, port.to_string())
+                .output()
+        })
+        .await??;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        Ok(output.status.success() && stdout.contains("1 passed"))
+    }
+
+    #[tokio::test]
+    async fn the_cdr_client_verifies_an_ml_dsa_chain_to_a_platform_root() -> Result<(), BoxError> {
+        if let Ok(port) = std::env::var(CHILD) {
+            let text = format!("[cdr]\nendpoint.url = \"https://localhost:{port}/v1\"\n");
+            let cdr = settings(&text)?.cdr.ok_or("the CDR is configured")?;
+            CdrClient::new(&cdr)?.reachability().await?;
+            return Ok(());
+        }
+        let material = Material::ml_dsa()?;
+        let (address, served) = https_once(&material.pki, Peer::Hybrid, ANSWER).await?;
+        assert!(
+            child(&material.path("ca.pem"), address.port()).await?,
+            "the child trusting the ML-DSA root verifies the chain"
+        );
+        assert_eq!(Peer::Hybrid.agreed(), served.await??);
+
+        let stranger = tempfile::tempdir()?;
+        let other = stranger.path().join("ca.pem");
+        std::fs::write(&other, Pki::generate(Keys::MlDsa65)?.ca())?;
+        let (address, served) = https_once(&material.pki, Peer::Hybrid, ANSWER).await?;
+        assert!(
+            !child(&other, address.port()).await?,
+            "the child trusting another root refuses the chain"
+        );
+        assert!(
+            served.await?.is_err(),
+            "the refused handshake serves nothing"
+        );
+        Ok(())
+    }
 }
