@@ -31,7 +31,7 @@ use ferrobridge_server::hl7v2::Listener;
 use ferrobridge_server::hl7v2::Listening;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::sources::{Fixed, Routes, Source};
-use ferrobridge_testkit::mllp_tls::{ClientIdentity, Pki};
+use ferrobridge_testkit::mllp_tls::{ClientIdentity, Keys, Pki};
 use ferrobridge_testkit::post_quantum::Peer;
 use ferrobridge_testkit::stubs::terminology;
 use ferrohealth_usage_report::window::{Counts, Window};
@@ -243,7 +243,8 @@ async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
 }
 
 /// The TLS material every case serves and sends with, generated once.
-pub(crate) static PKI: LazyLock<Pki> = LazyLock::new(|| Pki::generate().expect("the TLS material"));
+pub(crate) static PKI: LazyLock<Pki> =
+    LazyLock::new(|| Pki::generate(Keys::EcdsaP256).expect("the TLS material"));
 
 /// The DNS name the sending facility NORTHLAB's client certificate carries.
 const NORTHLAB_SUBJECT: &str = "northlab.example.org";

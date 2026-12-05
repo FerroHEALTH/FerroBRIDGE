@@ -16,7 +16,10 @@ use super::refusal;
 
 /// The listener's TLS material, written once to files the cases name.
 static TLS: std::sync::LazyLock<tempfile::TempDir> = std::sync::LazyLock::new(|| {
-    let pki = ferrobridge_testkit::mllp_tls::Pki::generate().expect("the TLS material");
+    let pki = ferrobridge_testkit::mllp_tls::Pki::generate(
+        ferrobridge_testkit::mllp_tls::Keys::EcdsaP256,
+    )
+    .expect("the TLS material");
     let directory = tempfile::tempdir().expect("a directory");
     for (name, pem) in [
         ("chain.pem", pki.server_certificate().to_owned()),

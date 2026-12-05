@@ -33,6 +33,10 @@ disagrees with the tsv.
   0x11EC), within the hybrid design of RFC 9954.
 - **RFC 9964:** ML-DSA for JOSE and COSE (key type `AKP`), the
   post-quantum form of the JWS rows. **RFC 9881:** ML-DSA in X.509.
+- **`draft-ietf-tls-mldsa-06`:** ML-DSA in the TLS 1.3 handshake, whose
+  SignatureScheme code points `mldsa44`, `mldsa65` and `mldsa87` (0x0904 to
+  0x0906) IANA's TLS registry already lists (read 2026-12-05). The draft is
+  in the RFC Editor queue.
 
 A row is `safe` when every key it depends on is established or verified by
 a post-quantum or hybrid mechanism, or when it is a symmetric primitive or
@@ -63,9 +67,8 @@ The `no standard yet` rows, re-checked on 2026-12-01:
   JOSE exists (RFC 9964), but GitHub does not offer it.
 
 TLS certificate authentication and the two outbound certificate
-verification rows count and are not safe: RFC 9881 defines ML-DSA in X.509,
-and the TLS 1.3 signature schemes for ML-DSA (`draft-ietf-tls-mldsa-06`)
-are in the RFC Editor queue.
+verification rows count, as in every FerroHEALTH product (RFC 9881 and the
+TLS signature schemes above).
 
 ## What FerroBRIDGE does
 
@@ -75,8 +78,8 @@ then X25519, P-256 and P-384 for a peer that lacks the hybrid group:
 - The HTTP listeners of the bridge and the console, and every outbound
   client built from an endpoint table (the CDR, the terminology server, the
   outbound FHIR server, the audit feed, the token issuers and their token
-  endpoints), take the provider of `ferrohealth-server` 0.12.4, which orders
-  the groups so.
+  endpoints), take the provider of `ferrohealth-server`, which orders the
+  groups so.
 - The rustls configurations FerroBRIDGE builds itself (the MLLP listener and
   the PostgreSQL clients of the CDM and the state store) and every client
   that takes rustls's default provider (reqwest's own configuration, the
@@ -92,6 +95,19 @@ The key exchange protects what a session carries against an attacker who
 records it now and decrypts it later, the risk the roadmap gives first
 place.
 
+A certificate authenticates in TLS 1.3 with ML-DSA-44, ML-DSA-65 or
+ML-DSA-87 when the operator's certificate and key are ML-DSA, every rustls
+configuration taking the `aws-lc-rs` provider, which signs and verifies the
+three schemes. The tests hold this with material whose every key is
+ML-DSA-65: the MLLP listener serves and names a sender over such a chain,
+the HTTP listener presents such a certificate, the CDR client verifies such
+a chain to the root its `trust_roots_without_revocation_file` names, and the
+PostgreSQL pool reaches a server presenting one. A chain to a root of an
+endpoint's table is verified by webpki on every operating system, and a
+chain to a platform root by the platform's verifier: on Linux, the one
+release target, that is webpki over the same provider, which verifies
+ML-DSA; the macOS verifier refuses it (FerroHEALTH/FerroSYS#470).
+
 Every JWS the bridge signs or verifies takes ML-DSA (RFC 9964) through
 `ferrohealth-smart` 0.36. An issuer's `algorithms` list may name
 `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` beside the classical algorithms, its
@@ -103,10 +119,8 @@ Token.
 
 Two kinds of use stay classical:
 
-- **TLS 1.2 and certificates.** The MLLP listener and the PostgreSQL and
-  AMQP clients accept TLS 1.2, whose key exchange is ECDHE. The certificates
-  that authenticate a peer are the operator's, and no TLS signature scheme
-  for ML-DSA is published as an RFC yet.
+- **TLS 1.2.** The MLLP listener and the PostgreSQL and AMQP clients accept
+  TLS 1.2, whose key exchange is ECDHE.
 - **Release signing.** crates.io Trusted Publishing and the Sigstore
   attestations use the keys GitHub and Sigstore issue, RS256 for the
   Trusted Publishing token and ECDSA P-256 for the attestations.
@@ -128,9 +142,9 @@ collision weakness is classical.
 | TLS 1.3 key exchange of the other HTTP clients: reference fetch, inbound recovery, usage report, console to bridge | X25519MLKEM768 first (rustls prefer-post-quantum, reqwest's default provider) | yes | RFC 10024 | `app/ferrobridge-server/src/facade/references/mod.rs, app/ferrobridge-server/src/inbound/recover.rs, app/ferrobridge-console/src/bridge/mod.rs, Cargo.toml (rustls features)` |
 | TLS 1.3 key exchange of the AMQP events client | X25519MLKEM768 first (rustls prefer-post-quantum, through lapin's rustls connector) | yes | RFC 10024 | `app/ferrobridge-server/src/events/amqp.rs, Cargo.toml (lapin, rustls features)` |
 | TLS 1.2 key exchange: the MLLP listener, the PostgreSQL and AMQP clients, and a listener or client whose min_version lowers the minimum | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs (RFC 9851 §2: TLS 1.2 gets no post-quantum key exchange; the MLLP, PostgreSQL and AMQP peers that still speak TLS 1.2 keep the row)` |
-| TLS server and client certificate authentication | ECDSA, RSA or Ed25519, as the operator's certificates hold | no | RFC 9881; draft-ietf-tls-mldsa-06 in the RFC Editor queue | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs` |
-| Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA (RFC 9881), ECDSA, RSA or Ed25519 certificates, verified by webpki on every operating system, the first with a revocation check | no | RFC 9881; draft-ietf-tls-mldsa-06 in the RFC Editor queue | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
-| Outbound TLS certificate verification, a chain to a platform root | ECDSA, RSA or Ed25519, or ML-DSA where the platform's verifier takes it; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) | no | RFC 9881; whether ML-DSA verifies is the platform verifier's choice | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
+| TLS server and client certificate authentication | ML-DSA-44, ML-DSA-65 or ML-DSA-87 in TLS 1.3, or ECDSA, RSA or Ed25519, as the operator's certificates hold | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs, ferrohealth-server tls (the HTTP listeners)` |
+| Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3, or ECDSA, RSA or Ed25519, verified by webpki over the provider's algorithms on every operating system, the first file with a revocation check | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
+| Outbound TLS certificate verification, a chain to a platform root | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3 where the platform's verifier takes them, or ECDSA, RSA or Ed25519: on Linux, the one release target, rustls-platform-verifier verifies with webpki over the provider's algorithms, ML-DSA included; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
 | TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `Cargo.toml (rustls aws_lc_rs)` |
 | Access token verification at the facade and the operator API | ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) where an issuer's algorithms list them, from an AKP key of its key set; RS256, RS384, PS256, PS384, ES256, ES384 by default | yes | RFC 9964 | `app/ferrobridge-server/src/smart.rs, app/ferrobridge-server/src/config/resolve/auth.rs` |
 | Basic credentials of [[auth.basic.users]] | Argon2id PHC hashes | yes | NIST IR 8547 4.1.3 | `app/ferrobridge-server/src/config/resolve/auth.rs` |
