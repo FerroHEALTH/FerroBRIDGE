@@ -246,9 +246,8 @@ async fn the_cdr_client_verifies_an_ml_dsa_chain_to_its_trust_roots() -> Result<
 }
 
 // NOTE: rustls-platform-verifier 0.7.1 verifies on Linux with webpki over the provider's
-// algorithms, and rustls-native-certs 0.8.4 `load_native_certs` reads its roots from
-// `SSL_CERT_FILE` alone when that variable is set; each run is a child process, since the
-// platform verifier is built once per process.
+// algorithms, its roots from `SSL_CERT_FILE` alone when set (rustls-native-certs 0.8.4
+// `load_native_certs`); a child process per run, as the verifier is built once per process.
 #[cfg(target_os = "linux")]
 mod platform_root {
     use ferrobridge_server::cdr::CdrClient;
