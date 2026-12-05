@@ -104,9 +104,14 @@ the HTTP listener presents such a certificate, the CDR client verifies such
 a chain to the root its `trust_roots_without_revocation_file` names, and the
 PostgreSQL pool reaches a server presenting one. A chain to a root of an
 endpoint's table is verified by webpki on every operating system, and a
-chain to a platform root by the platform's verifier: on Linux, the one
-release target, that is webpki over the same provider, which verifies
-ML-DSA; the macOS verifier refuses it (FerroHEALTH/FerroSYS#470).
+chain to a platform root by the platform's verifier. The bridge ships Linux
+tarballs and images only (`.github/workflows/release.yml`), and on Linux
+rustls-platform-verifier verifies with webpki over the same provider, which
+verifies ML-DSA: a Linux test runs the CDR client in a child process whose
+`SSL_CERT_FILE` names one ML-DSA-65 root, and it verifies the chain, while a
+child trusting another root refuses it. The macOS verifier refuses ML-DSA
+(FerroHEALTH/FerroSYS#470) and the Windows verifier is untested; neither is
+a release target, so the row is safe on the release targets only.
 
 Every JWS the bridge signs or verifies takes ML-DSA (RFC 9964) through
 `ferrohealth-smart` 0.36. An issuer's `algorithms` list may name
@@ -144,7 +149,7 @@ collision weakness is classical.
 | TLS 1.2 key exchange: the MLLP listener, the PostgreSQL and AMQP clients, and a listener or client whose min_version lowers the minimum | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs (RFC 9851 §2: TLS 1.2 gets no post-quantum key exchange; the MLLP, PostgreSQL and AMQP peers that still speak TLS 1.2 keep the row)` |
 | TLS server and client certificate authentication | ML-DSA-44, ML-DSA-65 or ML-DSA-87 in TLS 1.3, or ECDSA, RSA or Ed25519, as the operator's certificates hold | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs, ferrohealth-server tls (the HTTP listeners)` |
 | Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3, or ECDSA, RSA or Ed25519, verified by webpki over the provider's algorithms on every operating system, the first file with a revocation check | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
-| Outbound TLS certificate verification, a chain to a platform root | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3 where the platform's verifier takes them, or ECDSA, RSA or Ed25519: on Linux, the one release target, rustls-platform-verifier verifies with webpki over the provider's algorithms, ML-DSA included; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
+| Outbound TLS certificate verification, a chain to a platform root | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3 on the release targets, or ECDSA, RSA or Ed25519: the bridge ships Linux tarballs and images only, and on Linux rustls-platform-verifier 0.7.1 verifies with webpki over the provider's algorithms, ML-DSA included; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) and the Windows verifier is untested, neither a release target | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/tests/it/post_quantum.rs (platform_root: on Linux the CDR client verifies an ML-DSA chain to the one root SSL_CERT_FILE names), .github/workflows/release.yml (Linux targets only), app/ferrobridge-server/src/config/resolve/cdr.rs, app/ferrobridge-server/src/config/resolve/terminology.rs (ferrobridge-server chooses the platform verifier by passing ferrohealth-smart ServerTls over ferrohealth-server PlatformTls; the published ferrobridge-term only takes its caller's TlsBuilder)` |
 | TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `Cargo.toml (rustls aws_lc_rs)` |
 | Access token verification at the facade and the operator API | ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) where an issuer's algorithms list them, from an AKP key of its key set; RS256, RS384, PS256, PS384, ES256, ES384 by default | yes | RFC 9964 | `app/ferrobridge-server/src/smart.rs, app/ferrobridge-server/src/config/resolve/auth.rs` |
 | Basic credentials of [[auth.basic.users]] | Argon2id PHC hashes | yes | NIST IR 8547 4.1.3 | `app/ferrobridge-server/src/config/resolve/auth.rs` |
