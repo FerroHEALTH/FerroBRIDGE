@@ -16,7 +16,7 @@ use ferrobridge_server::config::hl7v2::Tls;
 use ferrobridge_server::sources::Sources;
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
-use ferrobridge_testkit::mllp_tls::Pki;
+use ferrobridge_testkit::mllp_tls::{Keys, Pki};
 use ferrobridge_testkit::post_quantum::Peer;
 use tokio::io::AsyncWriteExt;
 use wiremock::ResponseTemplate;
@@ -145,7 +145,7 @@ async fn a_route_that_disagrees_with_the_client_certificate_is_answered_ar()
 #[tokio::test]
 async fn a_rotated_client_authorities_file_is_in_force_without_a_restart()
 -> Result<(), Box<dyn Error>> {
-    let rotated = Pki::generate()?;
+    let rotated = Pki::generate(Keys::EcdsaP256)?;
     let directory = tempfile::tempdir()?;
     let authorities = directory.path().join("authorities.pem");
     std::fs::write(&authorities, PKI.ca())?;

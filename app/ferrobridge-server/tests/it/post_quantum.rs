@@ -4,7 +4,9 @@
 //! The TLS 1.3 key exchange of the listener and of the CDR, terminology and
 //! outbound FHIR clients the configuration builds: each agrees on the hybrid
 //! group X25519MLKEM768 (RFC 10024) with a peer that offers it, and on X25519
-//! with a peer that offers only classical groups.
+//! with a peer that offers only classical groups. The listener presents, and
+//! the CDR client verifies to its trust roots, an ML-DSA chain (RFC 9881) in
+//! TLS 1.3.
 //!
 //! Every certificate is synthetic, generated at run time and never
 //! committed.
@@ -18,7 +20,7 @@ use axum::routing::get;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::config::{Config, Process, Settings};
 use ferrobridge_server::serve_until;
-use ferrobridge_testkit::mllp_tls::{Pki, connect};
+use ferrobridge_testkit::mllp_tls::{Keys, Pki, connect};
 use ferrobridge_testkit::post_quantum::{Peer, agreed, https_once};
 use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_server::section::{ServerSection, TlsSection};
@@ -47,7 +49,15 @@ struct Material {
 
 impl Material {
     fn new() -> Result<Self, BoxError> {
-        let pki = Pki::generate()?;
+        Self::of(Pki::generate(Keys::EcdsaP256)?)
+    }
+
+    /// The material with every key ML-DSA-65 (RFC 9881).
+    fn ml_dsa() -> Result<Self, BoxError> {
+        Self::of(Pki::generate(Keys::MlDsa65)?)
+    }
+
+    fn of(pki: Pki) -> Result<Self, BoxError> {
         let directory = tempfile::tempdir()?;
         std::fs::write(directory.path().join("ca.pem"), pki.ca())?;
         std::fs::write(
@@ -177,5 +187,58 @@ async fn the_outbound_fhir_client_agrees_on_the_hybrid_group_and_still_reaches_a
         outbound.sink.deliver(b"{}").await?;
         assert_eq!(peer.agreed(), served.await??, "{peer:?}");
     }
+    Ok(())
+}
+
+// NOTE: RFC 9881 and draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0905); the listener's
+// only key is ML-DSA-65, so its CertificateVerify can only be ML-DSA in TLS 1.3.
+#[tokio::test]
+async fn the_listener_presents_an_ml_dsa_certificate() -> Result<(), BoxError> {
+    let material = Material::ml_dsa()?;
+    let server = ServerSection {
+        tls: Some(tls_section(
+            &material.path("server.pem"),
+            &material.path("server.key"),
+        )),
+        ..support::settings()
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(async move {
+        serve_until(
+            listener,
+            Router::new().route("/", get(|| async { "ok" })),
+            &server,
+            ferrohealth_health::lifecycle::Lifecycle::default(),
+            async move {
+                if stopped.await.is_err() {
+                    tracing::debug!("the stop channel closed");
+                }
+            },
+        )
+        .await
+    });
+    let connector = material.pki.connector(None, Peer::Hybrid)?;
+    let stream = connect(address, &connector).await?;
+    assert_eq!(
+        Some(rustls::ProtocolVersion::TLSv1_3),
+        stream.get_ref().1.protocol_version()
+    );
+    stop.send(()).map_err(|()| "the listener ended early")?;
+    serving.await??;
+    Ok(())
+}
+
+// NOTE: RFC 9881; the CDR's chain is ML-DSA-65 from root to leaf, which the client verifies to the
+// root its trust_roots_without_revocation_file names, by webpki over the provider's algorithms.
+#[tokio::test]
+async fn the_cdr_client_verifies_an_ml_dsa_chain_to_its_trust_roots() -> Result<(), BoxError> {
+    let material = Material::ml_dsa()?;
+    let (address, served) = https_once(&material.pki, Peer::Hybrid, ANSWER).await?;
+    let text = format!("[cdr]\n{}", material.endpoint(address.port(), "/v1"));
+    let cdr = settings(&text)?.cdr.ok_or("the CDR is configured")?;
+    CdrClient::new(&cdr)?.reachability().await?;
+    assert_eq!(Peer::Hybrid.agreed(), served.await??);
     Ok(())
 }

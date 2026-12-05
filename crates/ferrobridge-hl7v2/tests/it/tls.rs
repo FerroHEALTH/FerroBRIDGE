@@ -4,7 +4,8 @@
 //! MLLP over TLS: a peer with a certificate from the configured authorities
 //! is served and its certificate reaches the handler, a peer without one never
 //! completes the handshake, and the key exchange prefers X25519MLKEM768
-//! (RFC 10024) and still serves a classical peer. The certificate path is RFC 5280's as
+//! (RFC 10024) and still serves a classical peer. An ML-DSA chain (RFC 9881)
+//! authenticates both peers in TLS 1.3. The certificate path is RFC 5280's as
 //! `rustls` validates it; requiring one is our own design.
 
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use std::time::Duration;
 use ferrobridge_hl7v2::mllp::Codec;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler, Timeouts, serve_tls};
 use ferrobridge_hl7v2::mllp::tls;
-use ferrobridge_testkit::mllp_tls::{Pki, connect};
+use ferrobridge_testkit::mllp_tls::{Keys, Pki, connect};
 use ferrobridge_testkit::post_quantum::{Peer, agreed};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -81,7 +82,7 @@ async fn start(pki: &Pki) -> (std::net::SocketAddr, oneshot::Sender<()>) {
 
 #[tokio::test]
 async fn a_peer_with_a_certificate_is_served_and_named() {
-    let pki = Pki::generate().expect("the material");
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
     let (address, _stop) = start(&pki).await;
     let identity = pki.client(SENDER).expect("a client certificate");
     let connector = pki
@@ -104,7 +105,7 @@ async fn a_peer_with_a_certificate_is_served_and_named() {
 // it, and on a classical group with one that does not.
 #[tokio::test]
 async fn the_listener_agrees_on_the_hybrid_group_and_still_serves_a_classical_peer() {
-    let pki = Pki::generate().expect("the material");
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
     let (address, _stop) = start(&pki).await;
     let identity = pki.client(SENDER).expect("a client certificate");
     for peer in Peer::BOTH {
@@ -114,9 +115,36 @@ async fn the_listener_agrees_on_the_hybrid_group_and_still_serves_a_classical_pe
     }
 }
 
+// NOTE: RFC 9881 and draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0905); every key is
+// ML-DSA-65, so the listener's and the peer's CertificateVerify can only be ML-DSA in TLS 1.3.
+#[tokio::test]
+async fn an_ml_dsa_peer_is_served_and_named_over_an_ml_dsa_chain() {
+    let pki = Pki::generate(Keys::MlDsa65).expect("the material");
+    let (address, _stop) = start(&pki).await;
+    let identity = pki.client(SENDER).expect("a client certificate");
+    let connector = pki
+        .connector(Some(&identity), Peer::Hybrid)
+        .expect("a connector");
+    let mut stream = connect(address, &connector).await.expect("the handshake");
+    assert_eq!(
+        Some(rustls::ProtocolVersion::TLSv1_3),
+        stream.get_ref().1.protocol_version()
+    );
+    stream
+        .write_all(&frame(b"MSH|^~\\&|"))
+        .await
+        .expect("the frame is sent");
+    let mut answer = vec![0u8; 8];
+    let read = tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut answer))
+        .await
+        .expect("an answer in time")
+        .expect("the read succeeds");
+    assert_eq!(b"\x0bnamed\x1c\x0d"[..], answer[..read]);
+}
+
 #[tokio::test]
 async fn a_peer_with_another_name_is_served_as_a_stranger() {
-    let pki = Pki::generate().expect("the material");
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
     let (address, _stop) = start(&pki).await;
     let identity = pki
         .client("other.example.org")
@@ -136,7 +164,7 @@ async fn a_peer_with_another_name_is_served_as_a_stranger() {
 
 #[tokio::test]
 async fn a_peer_without_a_certificate_is_never_served() {
-    let pki = Pki::generate().expect("the material");
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
     let (address, _stop) = start(&pki).await;
     let connector = pki.connector(None, Peer::Hybrid).expect("a connector");
     // NOTE: RFC 8446 §4.4.2.4: a server that requires a client certificate aborts
@@ -157,7 +185,7 @@ async fn a_peer_without_a_certificate_is_never_served() {
 
 #[tokio::test]
 async fn an_acceptor_without_authorities_is_refused() {
-    let pki = Pki::generate().expect("the material");
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
     let refused = tls::acceptor(
         pki.server_certificate().as_bytes(),
         pki.server_key().as_bytes(),
