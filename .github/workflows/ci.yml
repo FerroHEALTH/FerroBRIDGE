@@ -1518,9 +1518,14 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: "false"
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.22.1
+          # The newest cargo-deny the pinned action's manifest lists, installed
+          # against that manifest's checksum; a version it does not list fails
+          # here instead of falling back to cargo-binstall (taiki-e/install-action
+          # README, "Supported tools").
+          fallback: none
       # Reads the same RustSec advisory database as cargo-audit and adds
       # yanked, licences, bans and sources, so there is no separate audit job.
       - run: cargo deny check

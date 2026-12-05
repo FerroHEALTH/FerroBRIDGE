@@ -575,6 +575,7 @@ ends an attempt with exit 2 (FerroHEALTH/FerroSYS#357, #358; #1885).
 | `actionlint` | 1.7.12 | `.github/workflows/ci.yml` |
 | `shellcheck` | 0.11.0 | `.github/workflows/ci.yml` |
 | `hadolint` | 2.15.1 | `.github/workflows/ci.yml` |
+| `cargo-deny` | 0.22.1 | `.github/workflows/ci.yml` (the `cargo-deny` job; the newest version the manifest of its pinned `taiki-e/install-action` lists, installed with `fallback: none`) |
 | `sqlx-cli` | 0.9.0 | `.github/workflows/ci.yml` (the `sqlx-offline` job) |
 | `cargo-semver-checks` | 0.51.0 | read by `scripts/checks/semver.sh --pin` for the `crate-version-guard` job of `.github/workflows/ci.yml` and the `plan` job of `.github/workflows/release.yml` |
 | `ferrohealth-perf` | 0.22.0 | `.github/workflows/perf.yml` (`FERROHEALTH_PERF_VERSION`, the performance gate) |

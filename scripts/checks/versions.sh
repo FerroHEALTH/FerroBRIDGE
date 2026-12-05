@@ -457,7 +457,7 @@ if [[ -f .github/workflows/ci.yml ]]; then
   ci_tool_pin() {
     local tool_name="$1"
     case "$tool_name" in
-    zizmor | shellcheck | sqlx-cli)
+    zizmor | shellcheck | sqlx-cli | cargo-deny)
       sed -nE "s|^[[:space:]]*tool:[[:space:]]*$tool_name@([^[:space:]]+).*|\1|p" \
         .github/workflows/ci.yml | head -n1
       ;;
@@ -472,7 +472,7 @@ if [[ -f .github/workflows/ci.yml ]]; then
     *) ;;
     esac
   }
-  for tool in zizmor actionlint shellcheck hadolint sqlx-cli; do
+  for tool in zizmor actionlint shellcheck hadolint sqlx-cli cargo-deny; do
     want="$(pin_of "$tool" docs/VERSIONS.md)"
     found="$(ci_tool_pin "$tool")"
     if [[ -z "$want" ]]; then
