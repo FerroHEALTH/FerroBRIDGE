@@ -35,6 +35,9 @@ use crate::resolve::error::ResolveCode;
 pub(crate) struct Node<'a> {
     /// The mapping method as the file writes it.
     pub(crate) mapping: &'a Mapping,
+    /// The name the method is addressed by under its parent: the name the
+    /// file writes, or the last segment of an `overwrite`'s dotted path.
+    name: &'a str,
     /// The file the method was read from.
     pub(crate) origin: &'a ModelMappingFile,
     /// Where the method sits in that file's document model.
@@ -64,6 +67,7 @@ impl<'a> Node<'a> {
             .unwrap_or_default();
         Self {
             mapping,
+            name: mapping.name.value(),
             origin,
             path,
             followed_by,
@@ -81,9 +85,9 @@ impl<'a> Node<'a> {
             .collect()
     }
 
-    /// Returns the name the method is addressed by.
+    /// Returns the name the method is addressed by under its parent.
     pub(crate) fn name(&self) -> &str {
-        self.mapping.name.value()
+        self.name
     }
 }
 
@@ -373,7 +377,14 @@ fn overwrite<'a>(
         ));
         return;
     };
-    *node = Node::of(method, extension, path.clone());
+    // NOTE: FHIRconnect `extension-methods.adoc` §Overwrite: the name is the method it replaces,
+    // so a nested method keeps its own name under its parent, not the dotted path to it.
+    let mut replacement = Node::of(method, extension, path.clone());
+    let written = method.name.value();
+    replacement.name = written
+        .rsplit_once('.')
+        .map_or(written.as_str(), |(_, last)| last);
+    *node = replacement;
     overwritten.push((target, owner));
 }
 
