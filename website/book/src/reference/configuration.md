@@ -1299,7 +1299,7 @@ The FHIRconnect operations.
 | `composer` | string | `"FHIRconnect"` | `FERROBRIDGE__OPERATIONS__COMPOSER` | The composer an inbound run fills in when no mapping does. |
 | `composition_language` | string, optional | none | `FERROBRIDGE__OPERATIONS__COMPOSITION_LANGUAGE` | The composition language, as an ISO 639-1 code, for a resource that states no `language` and comes in no document whose Composition states one. |
 | `composition_territory` | string, optional | none | `FERROBRIDGE__OPERATIONS__COMPOSITION_TERRITORY` | The composition territory, as an ISO 3166-1 alpha-2 code. |
-| `device_reference` | string | `"Device/ferrobridge-0.0.32"` | `FERROBRIDGE__OPERATIONS__DEVICE_REFERENCE` | The `Device` reference the `Provenance` `agent.who` carries when a call supplies no `context.who`. |
+| `device_reference` | string | `"Device/ferrobridge-0.0.33"` | `FERROBRIDGE__OPERATIONS__DEVICE_REFERENCE` | The `Device` reference the `Provenance` `agent.who` carries when a call supplies no `context.who`. |
 | `enabled` | boolean | `true` | `FERROBRIDGE__OPERATIONS__ENABLED` | Whether the two operations are served. |
 
 ## `[operator]`
