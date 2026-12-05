@@ -40,14 +40,21 @@ const ALERT: &str = include_str!("../fixtures/adl2/alert_evaluation.adls");
 /// The CKM ad hoc section both overlays specialise.
 const ADHOC: &str = "openEHR-EHR-SECTION.adhoc.v1.adl";
 
-/// Compiles the template over the CKM section and the two synthetic entries.
+/// The CKM composition the template specialises, as AOM2 `TEMPLATE`
+/// `Inv_is_specialised` requires.
+const HEALTH_SUMMARY: &str = "openEHR-EHR-COMPOSITION.health_summary.v1.adl";
+
+/// Compiles the template over the CKM composition and section and the two
+/// synthetic entries.
 fn index() -> Result<WebTemplateIndex, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
-    let (_, adhoc) = CKM_MEDICATION_ARCHETYPES
-        .iter()
-        .find(|(file, _)| *file == ADHOC)
-        .ok_or("the testkit vendors the CKM ad hoc section")?;
-    repository.insert(parse_artefact(adhoc, Dialect::Adl14).map_err(|e| format!("{e:?}"))?);
+    for name in [HEALTH_SUMMARY, ADHOC] {
+        let (_, source) = CKM_MEDICATION_ARCHETYPES
+            .iter()
+            .find(|(file, _)| *file == name)
+            .ok_or_else(|| format!("the testkit vendors {name}"))?;
+        repository.insert(parse_artefact(source, Dialect::Adl14).map_err(|e| format!("{e:?}"))?);
+    }
     for source in [NOTE, ALERT] {
         repository.insert(parse_artefact(source, Dialect::Adl2).map_err(|e| format!("{e:?}"))?);
     }

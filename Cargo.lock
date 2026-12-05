@@ -1507,7 +1507,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "eehrxf"
-version = "0.62.1"
+version = "0.63.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.49.1"
+version = "0.50.0"
 dependencies = [
  "bytes",
  "chumsky",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.21.2"
+version = "0.22.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",
@@ -3966,9 +3966,9 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openehr-adl"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc4dde7049d067fdd263076b8b64e33e8e71ab4da428f816e0986f935905eff9"
+checksum = "778fafc7f9bbf2715b2b0f1b21b2dd342be6f42314a4d4f7b81efbee5e23d993"
 dependencies = [
  "indexmap 2.14.2",
  "jiff 1.0.3",
@@ -3986,9 +3986,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-am"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bd09aab4999c3659f05a89d728208e4a6f05701f5483fbf53a2bbaf1cc1cff7"
+checksum = "18500c083fa7914a90e4c54384cb7ffd49c77a3f5628a070b5f0a397dfff94f8"
 dependencies = [
  "indexmap 2.14.2",
  "openehr-base",
@@ -3999,9 +3999,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-base"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ff9b6147535204492344960da20747ec5386f43bcd6dc73b4c393a8ccc3d77a"
+checksum = "bb104eb057606de1215d6b272ef108a7ab138f61837fc0be4f313a95099a4841"
 dependencies = [
  "serde",
  "serde_json",
@@ -4011,9 +4011,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-its"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9a894603be17b53926d9fe0cbac3c80dd21ceb56ef620ba4e1d00b0fa0f2fe4"
+checksum = "6713fa8bb7dab7dc07ebc90a2cb5d724feb05fb776282c1859b1e219ece70452"
 dependencies = [
  "async-trait",
  "backon",
@@ -4041,9 +4041,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-lang"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8ba795c8aad565877ea1df15e15b69297b81a768279f7dca5da3338dde68782"
+checksum = "fdaab7ee75763924a014457b65aaa8fa7dd79180e20c2e2b09de102e0c94b263"
 dependencies = [
  "chumsky",
  "indexmap 2.14.2",
@@ -4056,7 +4056,7 @@ dependencies = [
 
 [[package]]
 name = "openehr-mapping-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ferrobridge-testkit",
  "insta",
@@ -4076,9 +4076,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-query"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a92f5c36ad05b5c708fb9aa09b0764bce50a69e75b73fa76c69c367d34d3ae63"
+checksum = "440cdf62b38327872ebe84863f07ef3c425a261ab03f02225646bc8eec5c554b"
 dependencies = [
  "chumsky",
  "logos",
@@ -4087,9 +4087,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-rm"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b258843d3a8a15138d204f9f1840c31a123fe69dc00f349d84b670a6972bd668"
+checksum = "a44d3523d1ed77666d76c49ad2ea2642c5ddf20bb04719e8b95a568deb7ba236"
 dependencies = [
  "openehr-base",
  "openehr-term",
@@ -4104,9 +4104,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-sdt"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1a2275ba1a13e2f59d377de5469a4f97cf8781810a16bdc8a32e27922089fe2"
+checksum = "cd97b51855251f8bd21e09d02fc32617050fb4d85bca2d8aa73358b7f1496853"
 dependencies = [
  "fancy-regex",
  "indexmap 2.14.2",
@@ -4124,9 +4124,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-term"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "171ea7ca090076d8340111f38531ad1f46830505cf674e297eccec07b5c1b00b"
+checksum = "da0d329faa7ca5ff1132e77f010a6bfb3dda6a2fdd64a7e1a55da2c156864605"
 dependencies = [
  "openehr-base",
  "roxmltree",

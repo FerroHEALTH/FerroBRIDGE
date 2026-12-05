@@ -40,8 +40,9 @@ impl OpenSlot {
 
     /// Returns whether the slot admits an archetype of id `archetype_id`.
     ///
-    /// The decision is `openehr-sdt`'s (`WebTemplateArchetypeSlot::admits`,
-    /// AOM 1.4 `ARCHETYPE_SLOT`), with the filler's reference-model class read
+    /// The decision is `openehr-sdt`'s (`WebTemplateArchetypeSlot::admits`),
+    /// by the slot rule of the language the template was written in (AOM 1.4
+    /// or AOM2 `ARCHETYPE_SLOT`), with the filler's reference-model class read
     /// from the id. An id that is no archetype id is admitted by no slot.
     #[must_use]
     pub fn admits(&self, archetype_id: &str) -> bool {
@@ -79,11 +80,15 @@ pub(super) fn read(tree: &WebTemplateNode) -> Result<Vec<OpenSlot>, PathError> {
 
 #[cfg(test)]
 mod tests {
-    use openehr_sdt::flat::webtemplate::constraint::SlotAssertion;
+    use openehr_sdt::flat::webtemplate::constraint::{SlotAssertion, SlotSemantics};
 
     use super::*;
 
     fn slot(includes: &[&str], excludes: &[&str]) -> OpenSlot {
+        slot_in(SlotSemantics::Adl14, includes, excludes)
+    }
+
+    fn slot_in(semantics: SlotSemantics, includes: &[&str], excludes: &[&str]) -> OpenSlot {
         OpenSlot {
             attribute: RmPath {
                 absolute: true,
@@ -101,6 +106,7 @@ mod tests {
                     .iter()
                     .map(|&p| SlotAssertion::Pattern(p.to_owned()))
                     .collect(),
+                semantics,
             },
         }
     }
@@ -115,6 +121,23 @@ mod tests {
         assert!(names.admits("openEHR-EHR-CLUSTER.structured_name-de.v1"));
         assert!(!names.admits("openEHR-EHR-CLUSTER.structured_name.v10"));
         assert!(!names.admits("openEHR-EHR-CLUSTER.address.v1"));
+    }
+
+    #[test]
+    fn an_adl2_lone_include_is_a_recommendation() {
+        let names = slot_in(
+            SlotSemantics::Adl2,
+            &[r"openEHR-EHR-CLUSTER\.structured_name\.v1"],
+            &[],
+        );
+        assert!(names.admits("openEHR-EHR-CLUSTER.structured_name.v1"));
+        assert!(names.admits("openEHR-EHR-CLUSTER.address.v1"));
+        let bound = slot_in(
+            SlotSemantics::Adl2,
+            &[r"openEHR-EHR-CLUSTER\.structured_name\.v1"],
+            &[".*"],
+        );
+        assert!(!bound.admits("openEHR-EHR-CLUSTER.address.v1"));
     }
 
     #[test]
