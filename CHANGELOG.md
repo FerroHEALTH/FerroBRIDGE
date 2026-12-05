@@ -26,6 +26,209 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.33] - 2026-12-05
+
+Every eehrxf project runs from the CLI, laboratory reports reach the CDM, and the
+facade's FHIR write interactions follow R4. `[mappings] templates` builds ADL 2
+templates against the archetypes beside them, and the release carries the
+`eehrxf` projects with their templates, so `etl fhir` and `mapping check` run
+each project as shipped. `etl fhir` maps each resource with its Bundle beside
+it and takes the composition language from the input, and the HL7 Europe
+laboratory report maps its results, panels and reference ranges. The facade
+ignores a create's `id`, serves the conditional update and processes each
+transaction entry by its `request`; the OMOP ETL pages by keyset, looks each
+code up once per run and defaults `person_policy` to `existing`. The workspace
+moves to jiff 1.0, `fhir-types` 0.8 and `ferrohealth-smart` 0.41, a breaking
+change to `[auth]` for MyHealth@EU issuers, with `fhirconnect` 0.21.2,
+`ferrobridge-term` 0.32.0, `ferrobridge-fhirpath` 0.10.1,
+`ferrobridge-validator` 0.33.0, `ferrobridge-hl7v2` 0.49.1 and `eehrxf` 0.62.1.
+Each breaking change below names what an operator or a crate user changes.
+
+### Added
+
+- The book has a configuration reference generated from the configuration types: every key with its type, its default, its `FERROBRIDGE__` environment variable and its description. A drift test fails when the committed page falls behind the code, and `cargo run -p config-reference` rewrites it. The hand-written configuration page keeps the explanation of each lane and links the reference (#2316).
+- The exchange-format lane measures each imaging report against the MyHealth@EU Imaging guide 9.1.1 as a conformance corpus of its own, with the guide's dependencies `hl7.fhir.eu.imaging` 1.0.0-alpha and `hl7.fhir.eu.base` 2.0.0-gamma pinned by sha256 from the HL7 Europe site, and a README badge (#2371).
+- The facade and the operations lane share one cache of the
+  terminology server's `$translate` and `$lookup` answers across requests,
+  bounded by `[terminology.cache] max_entries` (default 10000, least recently
+  used out first) and `max_ttl` (default 5 minutes, `0s` turns it off). An
+  answer is kept only when the server sent it with a `2xx` status and no
+  `no-store`, `no-cache` or `private`, and only while the freshness the
+  server stated holds (RFC 9111 §4.2), never past `max_ttl`. The usage report
+  counts `terminology_cache_hits` and `terminology_cache_misses` (#2507).
+- `ferrobridge-term` 0.28.0 reads the freshness of each answer from its
+  caching headers: `Client::translate_fresh`, `Client::lookup_fresh` and
+  `Client::batch_fresh` return the answer with a `freshness::Freshness`, and
+  `Freshness::read` reads one from a status and headers. `eehrxf` 0.56.0
+  and `ferrobridge-validator` 0.29.0 move to it (#2507).
+- `fhir-types` declares `useSupplement` (`canonical`, 0..*) as an input of `CodeSystem/$validate-code` on every version, from the terminology ecosystem overlay: the ecosystem IG uses a supplement other than a global language pack only when `useSupplement` references it, and its test suite sends the parameter to that operation. `CodeSystemValidateCodeRequest` gains `use_supplement` (#2536).
+- The FHIR facade serves the conditional update, `PUT [base]/{type}?[search
+  parameters]`, as FHIR R4 defines it (http.html §3.1.0.4.3), with the `_id`
+  and `identifier` search the conditional create takes: one match is updated,
+  no match and no body `id` creates, no match with a body `id` is `404`
+  (`updateCreate` is false), another body `id` than the match is `400`, and
+  several matches are `412`. A `batch` entry takes the same form, as a
+  transaction entry already did, and the `CapabilityStatement` declares
+  `conditionalUpdate: true` (#2567).
+- `fhir-types` 0.8.0 declares, from the terminology ecosystem IG's ICD-11 page, a `designation` part (with `language`, `use` and `value`) under the `CodeSystem/$lookup` `property` output, which `source.details` returns, and a third subproperty level: a cluster member's own `postcoordination` subproperty, whose `value` is now optional, carries its axis as subproperties. FHIR R5 `OperationDefinition/CodeSystem-lookup` defines neither. Both are on every version, R4 to R6 (#2588).
+
+### Changed
+
+- The R4 profile validator's agreement corpus and the exchange-format lane run on HL7 FHIR Validator 7.0.8, which places a dangling `Composition.subject` at the entry that holds it; the agreement badge is 10/10 (#2329).
+- The bridge and its crates move to jiff 1.0, with the family on it: `ferrohealth-smart` 0.39.0, `ferrohealth-server` 0.14.1, `ferrohealth-session` 0.37.0, `ferrohealth-usage-report` 0.7.0, `ehds-logging` and `ihe-atna` 0.34.0 and `ihe-iti` 0.32.0. The server reads search values through the workspace's `fhir-search` again. The crates that expose jiff or `ferrohealth-smart` take their next minor: `ferrobridge-fhirpath` 0.8.0, `ferrobridge-term` 0.27.0, `ferrobridge-validator` 0.28.0, `ferrobridge-hl7v2` 0.43.0 and `eehrxf` 0.54.0, with `fhir-search` 0.2.1 (#2481).
+- Breaking: `fhir-search` 0.2.0 builds on jiff 1.0, so the instants, time
+  zones and calendar dates its date API takes and returns are jiff 1.0
+  types. A consumer moves to jiff 1.0 with it, and requires
+  `fhir-search = "0.2"` (#2482).
+- The bridge and its crates take the `openehr-*` crates at 0.5.3, whose `openehr-adl` is on jiff 1.0, so the workspace resolves one jiff. `openehr-mapping-core` 0.9.4, `fhirconnect` 0.17.1, `eehrxf` 0.54.1 and `ferrobridge-hl7v2` 0.43.1 follow (#2487).
+- The mapping crates move to `jsonschema` 0.63, which their public APIs name, and take their next minor: `openehr-mapping-core` 0.10.0 and `fhirconnect` 0.18.0, with `ferrobridge-hl7v2` 0.44.0 and `eehrxf` 0.55.0 on them (#2493).
+- The OMOP ETL looks each source code up in the vocabulary once per run: the
+  first lookup of a `(vocabulary_id, concept_code)` reads every valid-flagged
+  concept and `Maps to` row it can resolve through with each row's validity
+  dates, and later lookups of that code, on any record date, decide from
+  those rows without a query. Three hundred lookups of three codes now send
+  four vocabulary queries where they sent four hundred. A run remembers at
+  most 65,536 codes and resolves any further code by query.
+  `omop_cdm::vocabulary::ConceptResolver::resolve_queries` reports the count (#2505).
+- The CDR client keeps each answer's body once, as shared bytes, and reads it
+  as an ITS-REST error body or RFC 9457 problem details only when a refusal
+  or a caller asks. Every answer was copied into a new string, decoded twice
+  as an error, and copied again for the caller, so a large AQL page cost two
+  full copies and two full JSON parses beside the client's own decode (#2506).
+- The bridge and its crates take the `openehr-*` crates at 0.6.0, whose ITS-REST client carries request and answer bodies as shared `Bytes`. The CDR client no longer copies a request body before sending it in case a `401` asks for a retry under a renewed OAuth token, and keeps each answer body without copying it. `openehr-mapping-core` 0.11.0 and `fhirconnect` 0.19.0 follow (#2506).
+- The operator API's ETL run document carries the deletion sweep's mode
+  (`deletions.mode`: `swept` or `skipped_incremental`) and the compositions
+  the existence query missed while the CDR still holds them
+  (`deletions.extant_unqueried`), and the console's run report draws both
+  beside the deletion counts (#2516).
+- `etl run --resume` reads the watermarks of a page of compositions in one
+  query, the identifiers bound as one parameter, where it sent one query per
+  composition; a resumed run over three compositions now sends one watermark
+  query where it sent three. The rows it skips and commits are the same (#2520).
+- The bridge and its crates move to `fhir-types` 0.7.0, built from the workspace again. The crates that expose `fhir-types` take their next minor: `fhirconnect` 0.20.0, `ferrobridge-fhirpath` 0.9.0, `ferrobridge-validator` 0.30.0, `ferrobridge-term` 0.29.0, `ferrobridge-hl7v2` 0.46.0 and `eehrxf` 0.57.0, and the server moves to `ihe-atna` and `ehds-logging` 0.38.1 and `ihe-iti` 0.33.0 (#2537).
+- `eehrxf` 0.60.0 holds the Annex III `documentCategory` to the annex of the document's priority category: `Category::document_category_examples` gives the LOINC codes draft EEHRxF Annexes IV, VII, VIII and IX name (`60591-5`, `18748-4`, `11502-2` or `70004-7`, `34105-7`), a document whose annex names the element is refused without one (`DocumentError::MissingMetadata`), and a prescription or dispensation, whose Annexes V and VI name none, is described by its priority category alone and refused with a `documentCategory` (`DocumentError::UnnamedCategory`) (#2542).
+- `eehrxf` 0.60.0 writes the empty reason of an HL7 Europe Patient Summary section as a code of HL7 Data Absent Reason, the binding draft EEHRxF Annex IV gives, and refuses the document when the allergies, problems, medication summary, medical devices, procedures or immunisations section holds no entry and no empty reason. `Section::absent_because` takes a `DataAbsentReason`, `as-text` for a section whose information is narrative only; `Form::reasons` names the code system each form writes, and a reason of another code system is refused with `DocumentError::ReasonSystem`. The IPS 2.0.1 form keeps `list-empty-reason`. `SectionRule::Reasoned` and `DocumentError::Unreasoned` name their source `rule`, a profile invariant or an annex. `Patient/$summary` in the HL7 Europe form writes `unknown` for a section the record leaves empty and `unsupported` for one no openEHR content feeds (#2549).
+- The imaging report carries the `Medical-Imaging` priority category under both canonical URLs of the code system, and its study UID identifier carries both type codings, so it meets HL7 Europe Imaging Report 1.0.0-ballot and the 1.0.0-alpha base of MyHealth@EU Imaging 9.1.1. A received imaging report is recognised by either category URL. `eehrxf` 0.58.0 replaces `Category::document_category` with `Category::document_categories`, and `Form::categories` holds the codings of each category (#2555).
+- Breaking: `ferrobridge-term` 0.30.0 builds its `smart` feature on `ferrohealth-smart` 0.40, so `Client::from_endpoint` takes a `ferrohealth-smart` 0.40 endpoint table, and a product moves to `ferrohealth-smart` 0.40 and `ferrohealth-server` 0.15 with it. The server and the operator console move to `ferrohealth-smart` 0.40.0, `ferrohealth-server` 0.15.0, `ferrohealth-session` 0.38.0 and `ihe-iti` 0.34.0, one copy of each. `ferrobridge-hl7v2` 0.47.0, `ferrobridge-validator` 0.31.0 and `eehrxf` 0.59.0 take `ferrobridge-term` 0.30 (#2576).
+- Breaking: an issuer or an onward federation table with `mapping = "ehdsi"` reads a MyHealth@EU contact point's attributes from the IHE IUA claims under `extensions.ihe_iua` (IHE IUA §3.71.4.2.2.1.1), as `ferrohealth-smart` 0.40 writes them; only what IUA has no claim for stays under `ehdsi`. An authorization server and the bridge move together (#2576).
+- Breaking: a handler that runs past `[server] request_timeout` off `/fhir` answers `503` with an RFC 9457 `about:blank` problem, where it answered `408`; RFC 9110 §15.5.9 keeps `408` for a request the server did not receive in full, which now answers only a request whose body is still arriving. Under `/fhir` a handler past the timeout still answers `504` with the `timeout` issue, and a body that had not arrived answers `408` with the `timeout` issue. The key sets an issuer serves are held for the freshness its response gives, between `jwks_refresh_interval` and `jwks_max_age` (#2576).
+- The bridge and its crates move to `fhir-types` 0.8, built from the workspace again, which adds `designation` and a third subproperty level to the `CodeSystem/$lookup` property. The crates that expose `fhir-types` take their next minor (`ferrobridge-fhirpath` 0.10.0, `ferrobridge-validator` 0.32.0 and `ferrobridge-term` 0.31.0, beside `fhirconnect` 0.21.0, `ferrobridge-hl7v2` 0.48.0 and `eehrxf` 0.61.0), and the server moves to `ihe-atna` and `ehds-logging` 0.40.0 and `ihe-iti` 0.35.0 (#2591).
+- `fhir-types` 0.8.1: the XML codec joins each key it looks up on the stack, so
+  `to_xml` and `from_xml` no longer allocate a string for every schema field and
+  choice variant. A round trip of a three-parameter `Parameters` resource makes
+  175 allocations where it made 754. The XML it writes and the JSON it reads
+  back are unchanged (#2608).
+- `fhir-types` 0.8.2: the codec keeps the element path it reports errors at in
+  one buffer, so the JSON and XML codecs no longer allocate a string for every
+  element they enter. A round trip of a three-parameter `Parameters` resource
+  makes 156 allocations where it made 175. Every error message and location is
+  unchanged. The workspace crates that require
+  `fhir-types` exactly take their next patch with it: `fhirconnect` 0.21.1,
+  `ferrobridge-term` 0.31.1, `ferrobridge-fhirpath` 0.10.1,
+  `ferrobridge-validator` 0.32.1, `ferrobridge-hl7v2` 0.48.1 and `eehrxf`
+  0.61.1 (#2618).
+- Breaking: `ferrobridge-term` 0.32.0 builds its `smart` feature on `ferrohealth-smart` 0.41, so `Client::from_endpoint` takes a `ferrohealth-smart` 0.41 endpoint table, and a product moves to `ferrohealth-smart` 0.41 and `ferrohealth-server` 0.16 with it. `ferrobridge-validator` 0.33.0, `ferrobridge-hl7v2` 0.49.0 and `eehrxf` 0.62.0 take `ferrobridge-term` 0.32. The server and the operator console move to `ferrohealth-smart` 0.41.0, `ferrohealth-server` 0.16.1, `ferrohealth-session` 0.39.0 and `ihe-iti` 0.36.0, one copy of each (#2622).
+
+### Fixed
+
+- The MLLP listener survives a failed accept: an aborted, refused or reset
+  connection is skipped, and any other failure, such as the process reaching
+  its file-descriptor limit, is logged and the listener accepts again after a
+  one-second pause, where one such failure used to stop the bridge. The new
+  `[hl7v2] max_connections` (default `256`) bounds the open MLLP connections
+  across the TLS and the plain listener; a connection holds its place from
+  before its TLS handshake, and one accepted past the limit is closed
+  unanswered. In `ferrobridge-hl7v2` 0.45.0, `serve_with` and `serve_tls`
+  take the connection semaphore and the `serve` functions return `()` (#2498).
+- A facade count that reads the CDR's rows (`_summary=count`, `_count=0` or `_total=accurate` on a search that binds a node, an `_id` or a split entry) reads at most the new `[facade] search_total_rows_max` rows, 1000 by default, and leaves `Bundle.total` out past them (R4 search §3.1.1.5.2). Counting records no identity: it maps the entries it counts under the ids the identity map holds or would record (#2499).
+- `etl run` no longer skips a row when the CDR deletes a composition during
+  the run. The composition and visit queries are paged by keyset: each page
+  after the first runs the query with its `ORDER BY` keys compared to the last
+  row's values, bound as `keyset_N` query parameters, in place of an `offset`
+  that a deletion shifted. A configured `[etl]` query must now select every
+  `ORDER BY` key under an alias and name no parameter starting `keyset_`, and
+  a row with no value in an `ORDER BY` key stops the run with an error naming
+  the key and the version uid (#2500).
+- A refusal of the outbound FHIR lane now keeps its cause. The endpoint's
+  `OperationOutcome` and the facade's own mapping refusal reach the log and
+  the parked event's cause as a bounded excerpt: at most eight issues, each
+  with its severity, code and first expression or location, never the
+  issue's `details` or `diagnostics`, and an expression holding a quoted
+  literal withheld. A referenced resource the facade could not fetch keeps
+  the client's error (without its URL) or the server's excerpt as the cause
+  in place of a flattened message (#2501).
+- The facade fetches the references of one level concurrently, at most
+  eight at a time, in place of one after another, and reads a remote body
+  up to 4 MiB: a `Content-Length` past the limit, or a body that runs past
+  it while it is read, refuses the request that reads the reference with a
+  `502` naming the limit (#2502).
+- An incremental `etl run --since` no longer reads every unchanged
+  composition from the CDR: it sweeps for no deletions, and the run report
+  says so (`deletions.mode`, `skipped_incremental`). A full run asks the CDR
+  one AQL query per batch of up to 100 compositions which of them it still
+  holds, selecting only their ids, and reads only the ones it does not
+  answer, which a deletion answers `204` with no body. A composition the
+  query misses and the CDR still holds is listed as extant but unqueried
+  (`deletions.extant_unqueried`) and never removed (#2503).
+- The incremental OMOP load no longer rebuilds every derived table and reads
+  every visit on each pass. It keeps the visits across passes and reads again
+  only those of the EHRs a pass touched, with the visit query narrowed to
+  them, retires only their visits, and derives the observation period and the
+  eras for their persons alone, over a schema of views created and dropped in
+  one transaction; a pass that touches no person reads and derives nothing.
+  `omop-cdm` adds `derived::persons`, `CdmWriter::persons_of` and the
+  `VisitScope` argument of `retire_visits` (#2504).
+- The MHD document listing and the patient summary no longer skip a
+  composition when the CDR deletes one while they page through its answer.
+  Both now start each page after the last row's version uid, as `etl run`
+  does, in place of an `offset` a deletion shifted (#2509).
+- The FHIR facade's create (`POST [base]/{type}`, and a `POST` entry of a
+  `batch`) ignores the body's `id`, `meta.versionId` and `meta.lastUpdated`,
+  as FHIR R4 requires ("If an id is provided, the server SHALL ignore it",
+  http.html §3.1.0.8). Every create commits a new composition and answers
+  `201 Created`; a re-sent create no longer answers `200 OK` as a replay or
+  revises the composition an earlier create produced. A client that must not
+  duplicate a record sends `If-None-Exist` (§3.1.0.8.1); a change to a
+  resource the facade holds is an update, `PUT [base]/{type}/{id}` (#2540).
+- `[cdm] person_policy` defaults to `existing`, the OMOP CDM v5.4 convention
+  for a person with no year of birth ("all the person's data should be
+  dropped from the CDM instance", `person.year_of_birth`): a composition
+  whose EHR has no `PERSON` row is refused and counted in the run report.
+  `create_on_first_sight`, which writes a placeholder `PERSON` row with
+  `year_of_birth` 0, stays as an opt-in departure from the convention; set it
+  in `[cdm]` to keep the earlier behaviour (#2541).
+- A `POST` entry of a FHIR transaction Bundle ignores the resource `id` and
+  `meta.versionId`, as FHIR R4 requires (http.html §3.1.0.11.2: the id "is
+  ignored; the server generates an id"): it always creates, and a re-sent
+  transaction no longer answers `200 OK` as a replay or revises a composition
+  an earlier delivery produced. An entry's `request.ifNoneExist` is the
+  conditional create of §3.1.0.8.1: one match creates nothing for that entry
+  and answers `200 OK` with the found resource as `location`, several refuse
+  the Bundle with `412`. An HL7 v2 message is still recognised when it is
+  delivered again (#2548).
+- A FHIR transaction Bundle reads each entry's `request`, as FHIR R4
+  processes each entry "as if they were an individual interaction"
+  (http.html §3.1.0.11): a `PUT [type]/[id]` entry updates that resource
+  inside the Bundle's contribution, replacing its entry and keeping every
+  other entry of the composition; a `PUT [type]?…` entry is a conditional
+  update (§3.1.0.4.3); a `GET` entry is answered after the writes
+  (§3.1.0.11.2); `DELETE`, `PATCH` and `HEAD` entries are refused with `405`;
+  an entry with no `request` is refused with `400` (`bdl-3`), and so are two
+  entries that update one resource. A `PUT` entry was mapped as a create
+  keyed on the resource `id` and `meta.versionId` before. A transaction with
+  no entry answers an empty `transaction-response` (#2556).
+- `etl fhir` and `$toopenehr` take the composition language from the input: a resource's own `language`, then for `etl fhir` the `Composition.language` of the document Bundle it came in, then `[operations] composition_language`. A BCP 47 tag becomes its code of the openEHR `languages` code set (the whole tag, else its primary language subtag), and a tag with no code is refused. The HL7 Europe laboratory reports that state a language now map with no configured default. `fhirconnect` 0.21.0 adds `OperationError::Language` and `engine::traverse::defaults::language_code` (#2574).
+- `[mappings] templates` reads ADL 2 templates: every `.adls` and `.adlt` file is built into an operational template (OPT2) against the ADL 1.4 (`.adl`) and ADL 2 archetypes of the directory, beside the OPT 1.4 files it already read. The `eehrxf` crate ships its templates under `crates/eehrxf/templates/` (its eight FerroBRIDGE templates, each specialising a CKM archetype, the CKM archetypes they name, and the KDS and FerroEHR templates the `annex-x` project names), and the release tarball (`eehrxf/`) and the image (`/usr/share/ferrobridge/eehrxf`) carry the projects with those templates, so `etl fhir` and `mapping check` run every project as shipped (#2575).
+- `eehrxf` 0.58.1 writes a display on the imaging report's `Medical-Imaging` category under the HL7 Europe Imaging Report 1.0.0-alpha code system URL and on the Study Instance UID identifier type `0020000D`, so a gateway with no terminology server receives another gateway's imaging report (#2579).
+- The MHD Document Responder no longer answers `500` for a document whose Composition carries no `category` (draft EEHRxF Annex III Table 1 `documentCategory`): Find Document References [ITI-67] answers `200`, leaves the document out and names it in a warning of the searchset's `OperationOutcome` (ITI TF-2: 3.67.4.2.2), and a read of its `DocumentReference` answers `422` with an `OperationOutcome` naming the missing element (#2587).
+- A FHIRconnect run whose composition has no `language` or `territory` (no mapping writes it, the input states no language, and no default is set) is refused as `EngineError::UnsetCompositionAttribute` naming the attribute, before the composition is built. `etl fhir` adds which `[operations]` key gives it a default. FHIR carries no territory, so `[operations] composition_territory` stays its only source outside a mapping: the custodian addresses of the HL7 Europe Laboratory Report 2.1.0 example documents hold no ISO 3166 country (#2599).
+- The `laboratory` project of the `eehrxf` crate takes a laboratory report's event time from its results' `effective[x]` when the report states none: HL7 Europe Laboratory Report 2.1.0 makes `DiagnosticReport-eu-lab.effective[x]` optional and `Observation-resultslab-eu-lab.effective[x]` mandatory. The report's own time still wins when it states one (#2600).
+- `etl fhir` maps a resource read from a Bundle as the focus of the whole Bundle, so its references resolve to the other entries by the FHIR R4 rules: a HL7 Europe laboratory report now carries the results and specimens its document holds. In a document Bundle whose Composition is written, every entry the Composition's run read is carried in that composition and mapped no further, counted as `carried in a document` in the run report. `fhirconnect` adds `ToOpenehrRequest::with_focus` and `OperationError::Focus` (#2603).
+- The `laboratory` project of the `eehrxf` crate maps a laboratory result that is a panel (`hasMember` with no `value[x]`, which HL7 Europe Laboratory Report 2.1.0 invariants `eu-lab-1` and `obs-6` admit) to an event of its own in `ferrobridge_laborbericht.v1.0.0` (`data[at0001]/events[at0002]`): the panel's code is the event's test name (`items[at0005]`) and its members are the event's analytes. A result with a value and members is an analyte too. A member's own members bind to the panel's event, which the template gives no place for, so they stay unread and the `etl fhir` ledger reports them unmapped. Reference ranges map onto a quantity result only. On the way back, a composition holding more than one event refuses `$tofhir` with `EngineError::SeveralForResource`, because FHIRconnect has no construct to say which event is the report's (#2621) (#2609).
+- An extension `overwrite` of a nested mapping method, named by its dotted path such as `eventParent.eventTime`, now keeps that method's own name under its parent, as FHIRconnect `extension-methods.adoc` §Overwrite reads. Diagnostics and the compiled program name it `eventParent.eventTime`, where they named it `eventParent.eventParent.eventTime` (#2619).
+- The `laboratory` project of the `eehrxf` crate maps a quantity's reference ranges back to FHIR without a gap when the quantity holds other reference ranges and no normal range: the normal range maps back only when one is held, so `$tofhir` no longer refuses with "would leave a gap" (for example the reports of `Bundle-SimpleChemistryResultReport.json`, whose ranges are typed `normal`). The `annex-x` project's analyte extension takes the same range rules, so a coded result's reference range no longer refuses its composition there (#2629) (#2627).
+- The `annex-x` project of the `eehrxf` crate maps a laboratory report as the `laboratory` project does: a report with no `effective[x]` takes its results' time, and a panel result (`hasMember` with no `value[x]`) is an event of its own in `KDS_Laborbericht` with its members as analytes (#2631).
+
 ## [0.0.32] - 2026-11-29
 
 v0.0.31 was tagged and never published: the release lane's performance gate
@@ -7810,7 +8013,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.32...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.33...HEAD
+[0.0.33]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.32...v0.0.33
 [0.0.32]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.31...v0.0.32
 [0.0.31]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.30...v0.0.31
 [0.0.30]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.29...v0.0.30

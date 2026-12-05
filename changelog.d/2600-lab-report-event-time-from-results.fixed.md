@@ -1,1 +1,0 @@
-- The `laboratory` project of the `eehrxf` crate takes a laboratory report's event time from its results' `effective[x]` when the report states none: HL7 Europe Laboratory Report 2.1.0 makes `DiagnosticReport-eu-lab.effective[x]` optional and `Observation-resultslab-eu-lab.effective[x]` mandatory. The report's own time still wins when it states one.
