@@ -21,6 +21,7 @@
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::context::Context;
+use crate::facade::engine::Composer;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
 use fhirconnect::operations::issues;
@@ -60,18 +61,24 @@ use crate::identity::FhirResourceId;
 use crate::identity::record::CompositionBinding;
 
 /// Returns the ingest over `client` that writes for the caller `access`
-/// names, resolving references through `references`.
+/// names, naming `composer` ([`crate::facade::composer::of`]) and resolving
+/// references through `references`.
 pub(crate) fn ingest_for<'a>(
     facade: &'a Facade,
     access: &Access,
     client: CdrClient,
+    composer: Option<Composer>,
     references: &'a dyn fhirconnect::engine::seam::ReferenceSource,
 ) -> Ingest<'a> {
-    facade
+    let ingest = facade
         .ingest(client)
         .with_references(references)
         .with_originating_system(crate::facade::commit::originating_system(access))
-        .with_on_behalf(crate::facade::patients::on_behalf(access))
+        .with_on_behalf(crate::facade::patients::on_behalf(access));
+    match composer {
+        Some(composer) => ingest.with_composer(composer),
+        None => ingest,
+    }
 }
 
 /// `POST [base]/{type}`.
@@ -83,7 +90,12 @@ pub(crate) async fn create(
     let inbound =
         crate::facade::handlers::inbound(cx.facade, resource_type, (cx.headers, cx.uri), body)?
             .created();
-    let (program, client, resolved) = prepared(
+    let Prepared {
+        program,
+        client,
+        composer,
+        resolved,
+    } = prepared(
         cx.facade,
         cx.access,
         Permission::Create,
@@ -92,7 +104,7 @@ pub(crate) async fn create(
     )
     .await?;
     let program = &program;
-    let ingest = ingest_for(cx.facade, cx.access, client, &resolved);
+    let ingest = ingest_for(cx.facade, cx.access, client, composer, &resolved);
     let claim = ingest.claim_resource(&inbound)?;
     if let Some(answer) =
         conditional::if_none_exist(cx.facade, ingest.client(), resource_type, cx.headers).await?
@@ -190,7 +202,12 @@ async fn update_bound(
     inbound: &Inbound,
     bound: (&FhirResourceId, &CompositionBinding),
 ) -> Result<axum::response::Response, Refusal> {
-    let (program, client, resolved) = prepared(
+    let Prepared {
+        program,
+        client,
+        composer,
+        resolved,
+    } = prepared(
         cx.facade,
         cx.access,
         Permission::Update,
@@ -199,7 +216,7 @@ async fn update_bound(
     )
     .await?;
     let program = &program;
-    let ingest = ingest_for(cx.facade, cx.access, client, &resolved);
+    let ingest = ingest_for(cx.facade, cx.access, client, composer, &resolved);
     resend(cx.facade, &ingest, program, inbound, bound, cx.headers).await
 }
 
@@ -365,16 +382,30 @@ async fn precondition(
     Ok((version, composition))
 }
 
-/// Admits `inbound` for `permission` in the caller's compartment, selects
-/// its program and resolves its references through the caller's client.
+/// What a write runs with once [`prepared`] admitted it.
+struct Prepared {
+    /// The program the resource runs.
+    program: Loaded,
+    /// The caller's client of the CDR.
+    client: CdrClient,
+    /// The composer the composition names, when the caller's token names one.
+    composer: Option<Composer>,
+    /// The references the resource makes, resolved.
+    resolved: references::Resolved,
+}
+
+/// Admits `inbound` for `permission` in the caller's compartment, names the
+/// composer the caller's token identifies before any CDR call, selects its
+/// program and resolves its references through the caller's client.
 async fn prepared(
     facade: &Facade,
     access: &Access,
     permission: Permission,
     inbound: &Inbound,
     headers: &HeaderMap,
-) -> Result<(Loaded, CdrClient, references::Resolved), Refusal> {
+) -> Result<Prepared, Refusal> {
     let client = facade.client_for(headers, access).await?;
+    let composer = crate::facade::composer::of(access, &client)?;
     compartment::admit_inbound(
         (facade, access),
         &facade.patients(&client, access),
@@ -384,7 +415,12 @@ async fn prepared(
     .await?;
     let program = select_program(facade, inbound, headers)?;
     let resolved = references::resolve(facade, &client, inbound.document()).await;
-    Ok((program, client, resolved))
+    Ok(Prepared {
+        program,
+        client,
+        composer,
+        resolved,
+    })
 }
 
 /// Selects the program one inbound resource runs.

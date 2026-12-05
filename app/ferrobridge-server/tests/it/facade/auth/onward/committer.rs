@@ -149,6 +149,42 @@ async fn a_contribution_under_an_onward_token_carries_the_placeholder_committer(
     Ok(())
 }
 
+#[tokio::test]
+async fn a_professional_s_write_under_an_onward_token_names_them_as_the_composer()
+-> Result<(), Box<dyn Error>> {
+    let world = World::start(Grant::Standard, "").await?;
+    let issued = mint(&world.key, &world.issued_claims(300));
+    world
+        .mount_token_endpoint(Grant::Standard, &issued, 300)
+        .await;
+    world.mount_cdr(&condition_of("p-1")).await;
+    let mut claims = world.person_claims();
+    claims["fhirUser"] = serde_json::json!("Practitioner/pr-1");
+    let token = mint(&world.key, &claims);
+
+    create_and_read(&world, &token).await?;
+
+    let commit = world
+        .harness
+        .cdr
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|request| {
+            request.method.as_str() == "POST" && request.url.path().ends_with("/composition")
+        })
+        .ok_or("the composition reached the CDR")?;
+    let composition: serde_json::Value = serde_json::from_slice(&commit.body)?;
+    assert_eq!(
+        super::super::composer::identified(&world.issuer.uri(), "Practitioner/pr-1"),
+        composition["composer"],
+        "the composer names the professional by an identifier"
+    );
+    assert_every_call_under(&world.cdr_calls().await, &issued);
+    Ok(())
+}
+
 /// Creates a Condition as a machine under `grant` and returns the composition
 /// the CDR received and the client credentials request the bridge sent.
 async fn machine_create(grant: Grant) -> Result<(serde_json::Value, String), Box<dyn Error>> {

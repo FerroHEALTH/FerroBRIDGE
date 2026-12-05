@@ -65,7 +65,7 @@ async fn an_entry_outside_the_token_scope_is_refused_inside_and_the_others_proce
         &harness.composition_of(&resource),
     )
     .await;
-    let writer = mint(&key, &issuer.claims("system/Condition.c"));
+    let writer = mint(&key, &issuer.machine_claims("system/Condition.c"));
     let response = raw(
         secured(&harness, &authority),
         bearing(post_condition(&resource), &writer),
@@ -82,7 +82,7 @@ async fn an_entry_outside_the_token_scope_is_refused_inside_and_the_others_proce
     )
     .await;
 
-    let reader = mint(&key, &issuer.claims("system/Condition.r"));
+    let reader = mint(&key, &issuer.machine_claims("system/Condition.r"));
     let (status, body) = send(
         secured(&harness, &authority),
         &batch_of(&[
@@ -129,6 +129,7 @@ async fn an_entry_outside_the_patient_compartment_is_refused_inside() -> Result<
     mount_create(&harness.cdr, VERSION_ONE, &harness.composition_of(&own)).await;
     let mut claims = issuer.claims("patient/Condition.c");
     claims["patient"] = serde_json::json!("p-1");
+    claims["fhirUser"] = serde_json::json!("Patient/p-1");
     let token = mint(&key, &claims);
     let mut other = condition_of("p-2");
     other["id"] = serde_json::json!("ferrobridge-synthetic-condition-p2");

@@ -133,9 +133,13 @@ impl Recorded {
         ferrobridge_server::router(Arc::new(state), &server_settings())
     }
 
-    /// Returns `request` under a token granting `scope`.
+    /// Returns `request` under a practitioner's token granting `scope`, the
+    /// person the record names, so a write names its composer (Regulation
+    /// (EU) 2025/327 Art 13(4)).
     fn as_caller(&self, request: Request<Body>, scope: &str) -> Request<Body> {
-        bearing(request, &mint(&self.key, &self.issuer.claims(scope)))
+        let mut claims = self.issuer.claims(scope);
+        claims["fhirUser"] = serde_json::json!("Practitioner/pr-1");
+        bearing(request, &mint(&self.key, &claims))
     }
 
     /// Returns the `AuditEvent`s the repository received, waiting until it

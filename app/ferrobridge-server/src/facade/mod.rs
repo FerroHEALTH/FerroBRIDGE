@@ -22,6 +22,7 @@ pub mod audit;
 pub mod capability;
 pub mod commit;
 pub mod compartment;
+pub mod composer;
 pub mod consent;
 pub mod context;
 pub mod cors;

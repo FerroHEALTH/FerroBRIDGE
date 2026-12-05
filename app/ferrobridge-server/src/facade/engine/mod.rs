@@ -36,7 +36,8 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::party::CanonicalParty;
 
-/// The composer the facade records when no mapping sets one.
+/// The composer the facade records when no mapping sets one and no caller
+/// is identified ([`crate::facade::composer::of`]).
 ///
 /// "The composer … could be defaulted with a value such as `FHIRconnect`
 /// party" (`engine/defaults-for-fields.adoc`); this deployment names itself so
