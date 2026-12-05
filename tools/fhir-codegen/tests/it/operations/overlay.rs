@@ -273,7 +273,8 @@ fn the_ecosystem_defined_outputs_join_every_version_and_r6_pre_adopts_nothing() 
                 ("code", Some("code")),
                 ("system", Some("uri")),
                 ("abstract", Some("boolean")),
-                ("used-supplement", Some("canonical"))
+                ("used-supplement", Some("canonical")),
+                ("warning", Some("string"))
             ],
             "{module}"
         );
