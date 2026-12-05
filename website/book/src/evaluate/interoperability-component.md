@@ -101,8 +101,7 @@ four ways:
   `build-fhir.ehdsi.eu`, each pinned by sha256 because the publisher
   overwrites a build in place: each laboratory report against Laboratory
   9.2.0, each discharge report against HDR 9.2.0, each imaging report against
-  Imaging 9.1.1 (whose dependency `hl7.fhir.eu.imaging` 1.0.0-alpha is the
-  Xt-EHR preview from `hl7.eu`, pinned the same way), every entry of a type Core
+  Imaging 9.1.1, every entry of a type Core
   1.0.1 profiles against that profile, and every coding against the value
   sets of the Master Value Sets Catalogue 10.1.0. Each guide is a conformance
   corpus with a pass list under `conformance/myhealth-eu-*/`, so a case that
