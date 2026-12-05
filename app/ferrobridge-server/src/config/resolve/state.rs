@@ -24,7 +24,7 @@ fn settings(state: &State) -> Result<Settings, Error> {
         url_file: state.url_file.is_some(),
         tls_ca: state.tls_ca.as_deref(),
         tls_ca_file: state.tls_ca_file.as_deref(),
-        min_version: state.min_version,
+        min_version: state.tls_min_version,
     };
     let ca = keys.ca()?;
     let session = omop_cdm::connection::session::Session {

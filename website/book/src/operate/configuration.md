@@ -446,7 +446,7 @@ those variables whatever the configuration says, so the TLS settings stay in
 one place. The CA is public material, so it is
 not a secret, and `FERROBRIDGE__CDM__TLS_CA` and
 `FERROBRIDGE__CDM__TLS_CA_FILE` set the two keys from the environment; setting
-both is refused. Both clients speak TLS 1.3 alone; `min_version = "1.2"`
+both is refused. Both clients speak TLS 1.3 alone; `tls_min_version = "1.2"`
 lowers the floor for a database that cannot speak TLS 1.3, with the
 semantics of `[server.tls] min_version`. A typical production URL, with the CA mounted beside it:
 
@@ -524,7 +524,7 @@ lock, so replicas that start together migrate once; readiness carries a
 The URL and the CA follow the rules of `[cdm]` above: the same four
 `sslmode` values, the same refusals of `prefer`, `allow`, a missing mode,
 `options` and any other `ssl` parameter, the same relay for TLS, the same
-`min_version`, and the same session timeouts, read back once the store connects. Give the bridge a
+`tls_min_version`, and the same session timeouts, read back once the store connects. Give the bridge a
 role that owns the database it migrates. When a role named
 `ferrobridge_state_reader` exists, the migrations grant it read access to
 every table of the store, for a support account that must never write.

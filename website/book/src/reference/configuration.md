@@ -458,13 +458,13 @@ The OMOP CDM database, when one is configured. Optional.
 | `idle_timeout` | string | `"10min"` | `FERROBRIDGE__CDM__IDLE_TIMEOUT` | The longest a pooled connection stays idle. |
 | `lock_timeout` | string | `"1min"` | `FERROBRIDGE__CDM__LOCK_TIMEOUT` | The longest a statement waits for a lock; `0s` disables it. |
 | `max_lifetime` | string | `"30min"` | `FERROBRIDGE__CDM__MAX_LIFETIME` | The longest a pooled connection lives. |
-| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__CDM__MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `person_policy` | string | `"existing"` | `FERROBRIDGE__CDM__PERSON_POLICY` | What the writer does for an EHR with no `PERSON` row: `existing` (a refusal, the CDM's convention) or `create_on_first_sight` (a placeholder row, a departure from it). |
 | `schema` | string | `"cdm"` | `FERROBRIDGE__CDM__SCHEMA` | The schema the CDM tables live in. |
 | `statement_cache_capacity` | integer | `100` | `FERROBRIDGE__CDM__STATEMENT_CACHE_CAPACITY` | How many prepared statements each pooled connection keeps. |
 | `statement_timeout` | string | `"0s"` | `FERROBRIDGE__CDM__STATEMENT_TIMEOUT` | The longest one statement runs before the server cancels it; `0s` disables it. |
 | `tls_ca` | string, optional | none | `FERROBRIDGE__CDM__TLS_CA` | The PEM CA the database's certificate is checked against, for the URL's `sslmode` of `require`, `verify-ca` or `verify-full`. |
 | `tls_ca_file` | string, optional | none | `FERROBRIDGE__CDM__TLS_CA_FILE` | A file holding that CA, read at boot. |
+| `tls_min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__CDM__TLS_MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `url` | string, optional | none | `FERROBRIDGE__CDM__URL` | The PostgreSQL connection URL. |
 | `url_file` | string, optional | none | `FERROBRIDGE__CDM__URL_FILE` | A file holding the connection URL, read at boot. |
 
@@ -1398,11 +1398,11 @@ The PostgreSQL state store, when one is configured. Optional.
 | `lock_timeout` | string | `"5s"` | `FERROBRIDGE__STATE__LOCK_TIMEOUT` | The longest a statement waits for a lock; `0s` disables it. |
 | `max_connections` | integer | `10` | `FERROBRIDGE__STATE__MAX_CONNECTIONS` | The most connections the pool holds. |
 | `max_lifetime` | string | `"30min"` | `FERROBRIDGE__STATE__MAX_LIFETIME` | The longest a pooled connection lives. |
-| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__STATE__MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `statement_cache_capacity` | integer | `100` | `FERROBRIDGE__STATE__STATEMENT_CACHE_CAPACITY` | How many prepared statements each pooled connection keeps. |
 | `statement_timeout` | string | `"30s"` | `FERROBRIDGE__STATE__STATEMENT_TIMEOUT` | The longest one statement runs before the server cancels it; `0s` disables it. |
 | `tls_ca` | string, optional | none | `FERROBRIDGE__STATE__TLS_CA` | The PEM CA the database's certificate is checked against. |
 | `tls_ca_file` | string, optional | none | `FERROBRIDGE__STATE__TLS_CA_FILE` | A file holding that CA, read at boot. |
+| `tls_min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__STATE__TLS_MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `url` | string, optional | none | `FERROBRIDGE__STATE__URL` | The PostgreSQL connection URL; it must name its `sslmode`. |
 | `url_file` | string, optional | none | `FERROBRIDGE__STATE__URL_FILE` | A file holding the connection URL, read at boot. |
 
