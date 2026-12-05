@@ -322,6 +322,60 @@ fn validation_outputs() -> Vec<OperationParameter> {
     ]
 }
 
+/// The parameters the ecosystem alone defines on `CodeSystem/$lookup`.
+fn lookup_parameters() -> Vec<OperationParameter> {
+    vec![
+        ecosystem_parameter(
+            "code",
+            ParameterUse::Out,
+            "1",
+            "code",
+            "The code that was looked up, as the request spelled it.",
+        ),
+        ecosystem_parameter(
+            "system",
+            ParameterUse::Out,
+            "1",
+            "uri",
+            "The code system the code was looked up in.",
+        ),
+        ecosystem_parameter(
+            "abstract",
+            ParameterUse::Out,
+            "1",
+            "boolean",
+            "Whether the concept is abstract (`notSelectable`), a grouper that is not itself selected as a value.",
+        ),
+        // NOTE: tx-ecosystem IG requirements.md at 9c2bbce, "CodeSystem supplements":
+        // a server SHALL report a global language pack as a `used-supplement` in `$lookup`.
+        ecosystem_parameter(
+            "used-supplement",
+            ParameterUse::Out,
+            "*",
+            "canonical",
+            "A code system supplement the lookup drew on, one parameter per supplement; a global language pack that contributes a display or a designation is reported here (requirements, CodeSystem supplements).",
+        ),
+        // NOTE: tx-ecosystem IG icd-11.md at 9c2bbce, Display Terms: a request for a language
+        // WHO does not publish gets the English display, and `$lookup` returns a `warning`.
+        ecosystem_parameter(
+            "warning",
+            ParameterUse::Out,
+            "*",
+            "string",
+            "A warning about the lookup's answer, one parameter per warning; for ICD-11 and ICF, a display in a language WHO does not publish is answered in English with a warning saying so (`icd-11.html`, Display Terms).",
+        ),
+        // NOTE: tx-ecosystem IG icd-11.md at 9c2bbce, Properties: with
+        // `post-coordination-metadata=true` every axis a code declares is listed.
+        ecosystem_parameter(
+            "post-coordination-metadata",
+            ParameterUse::In,
+            "1",
+            "boolean",
+            "Whether each `postcoordination` property lists every axis the code declares, valued or not, with `required`, `allowMultipleValues` and `valueSet`; by default only `axis` and `value` of the valued axes (ICD-11 and ICF, `icd-11.html`, Properties).",
+        ),
+    ]
+}
+
 /// The parameters the ecosystem alone defines, by operation URL; `own` is the
 /// version's definition before the overlay.
 fn ecosystem_parameters(url: &str, own: &OperationDefinition) -> Vec<OperationParameter> {
@@ -385,47 +439,7 @@ fn ecosystem_parameters(url: &str, own: &OperationDefinition) -> Vec<OperationPa
         .into_iter()
         .chain(reverse_target_code(own))
         .collect(),
-        CODE_SYSTEM_LOOKUP => vec![
-            ecosystem_parameter(
-                "code",
-                ParameterUse::Out,
-                "1",
-                "code",
-                "The code that was looked up, as the request spelled it.",
-            ),
-            ecosystem_parameter(
-                "system",
-                ParameterUse::Out,
-                "1",
-                "uri",
-                "The code system the code was looked up in.",
-            ),
-            ecosystem_parameter(
-                "abstract",
-                ParameterUse::Out,
-                "1",
-                "boolean",
-                "Whether the concept is abstract (`notSelectable`), a grouper that is not itself selected as a value.",
-            ),
-            // NOTE: tx-ecosystem IG requirements.md at 9c2bbce, "CodeSystem supplements":
-            // a server SHALL report a global language pack as a `used-supplement` in `$lookup`.
-            ecosystem_parameter(
-                "used-supplement",
-                ParameterUse::Out,
-                "*",
-                "canonical",
-                "A code system supplement the lookup drew on, one parameter per supplement; a global language pack that contributes a display or a designation is reported here (requirements, CodeSystem supplements).",
-            ),
-            // NOTE: tx-ecosystem IG icd-11.md at 9c2bbce, Properties: with
-            // `post-coordination-metadata=true` every axis a code declares is listed.
-            ecosystem_parameter(
-                "post-coordination-metadata",
-                ParameterUse::In,
-                "1",
-                "boolean",
-                "Whether each `postcoordination` property lists every axis the code declares, valued or not, with `required`, `allowMultipleValues` and `valueSet`; by default only `axis` and `value` of the valued axes (ICD-11 and ICF, `icd-11.html`, Properties).",
-            ),
-        ],
+        CODE_SYSTEM_LOOKUP => lookup_parameters(),
         _ => Vec::new(),
     }
 }

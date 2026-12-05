@@ -96,6 +96,13 @@ pub struct CodeSystemLookupResponse {
     /// display or a designation is reported here (requirements, CodeSystem
     /// supplements).
     pub used_supplement: Vec<super::super::primitives::Canonical>,
+    /// Defined by the terminology ecosystem
+    /// (\<<https://hl7.org/fhir/uv/tx-ecosystem/requirements.html>\>), declared
+    /// by no FHIR version. A warning about the lookup's answer, one parameter
+    /// per warning; for ICD-11 and ICF, a display in a language WHO does not
+    /// publish is answered in English with a warning saying so
+    /// (\`icd-11.html\`, Display Terms).
+    pub warning: Vec<super::super::primitives::String>,
 }
 
 /// The parts of the `designation` parameter.
@@ -752,6 +759,7 @@ impl CodeSystemLookupResponse {
         let mut field_system: Option<super::super::primitives::Uri> = None;
         let mut field_abstract: Option<super::super::primitives::Boolean> = None;
         let mut field_used_supplement: Vec<super::super::primitives::Canonical> = Vec::new();
+        let mut field_warning: Vec<super::super::primitives::String> = Vec::new();
         for parameter in list {
             let parameter_name = parameter.name.value.as_deref().ok_or(
                 super::super::super::operation::ParametersError::Unnamed {
@@ -1085,6 +1093,51 @@ impl CodeSystemLookupResponse {
                         }
                     });
                 }
+                "warning" => {
+                    field_warning.push(match &parameter.value {
+                        Some(super::super::parameters::ParametersParameterValue::String(value)) => {
+                            value.clone()
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Code(value)) => {
+                            super::super::primitives::String {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Id(value)) => {
+                            super::super::primitives::String {
+                                id: value.id.clone(),
+                                extension: value.extension.clone(),
+                                value: value.value.clone(),
+                            }
+                        }
+                        Some(super::super::parameters::ParametersParameterValue::Markdown(
+                            value,
+                        )) => super::super::primitives::String {
+                            id: value.id.clone(),
+                            extension: value.extension.clone(),
+                            value: value.value.clone(),
+                        },
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "warning",
+                                    expected: "String",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "warning",
+                                },
+                            );
+                        }
+                    });
+                }
                 other => {
                     return Err(
                         super::super::super::operation::ParametersError::Undeclared {
@@ -1113,12 +1166,13 @@ impl CodeSystemLookupResponse {
             system: field_system,
             r#abstract: field_abstract,
             used_supplement: field_used_supplement,
+            warning: field_warning,
         })
     }
     /// Writes the fields as a parameter list, by move.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
-        let mut out = Vec::with_capacity(9);
+        let mut out = Vec::with_capacity(10);
         {
             let value = self.name;
             out.push(super::super::parameters::ParametersParameter {
@@ -1203,6 +1257,15 @@ impl CodeSystemLookupResponse {
             out.push(super::super::parameters::ParametersParameter {
                 name: "used-supplement".into(),
                 value: Some(super::super::parameters::ParametersParameterValue::Canonical(value)),
+                ..Default::default()
+            });
+        }
+        for value in self.warning {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "warning".into(),
+                value: Some(super::super::parameters::ParametersParameterValue::String(
+                    value,
+                )),
                 ..Default::default()
             });
         }
@@ -2831,6 +2894,15 @@ pub const CODE_SYSTEM_LOOKUP: super::super::super::operation::Operation = super:
             usage: super::super::super::operation::ParameterUse::Out,
             cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
             type_code: Some("canonical"),
+            scope: &[],
+            source: super::super::super::operation::ParameterSource::Ecosystem,
+            parts: &[],
+        },
+        super::super::super::operation::Parameter {
+            name: "warning",
+            usage: super::super::super::operation::ParameterUse::Out,
+            cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
+            type_code: Some("string"),
             scope: &[],
             source: super::super::super::operation::ParameterSource::Ecosystem,
             parts: &[],

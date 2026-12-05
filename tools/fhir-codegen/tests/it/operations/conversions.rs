@@ -47,6 +47,7 @@ fn a_lookup_response_round_trips_through_parameters() {
         system: None,
         r#abstract: None,
         used_supplement: Vec::new(),
+        warning: vec!["The display is in English: WHO publishes no translation in zxx".into()],
     };
     let parameters = response.clone().into_parameters();
     let names: Vec<&str> = parameters
@@ -56,7 +57,14 @@ fn a_lookup_response_round_trips_through_parameters() {
         .collect();
     assert_eq!(
         names,
-        ["name", "version", "display", "designation", "property"]
+        [
+            "name",
+            "version",
+            "display",
+            "designation",
+            "property",
+            "warning"
+        ]
     );
     assert_eq!(
         parameters.parameter[3].part.len(),
