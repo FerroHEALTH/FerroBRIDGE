@@ -47,6 +47,9 @@
 #                                                  # tree, and the closure complete
 #   scripts/vendor/profile-packages.sh --self-test # the closure check and the fetch retry, offline
 #   scripts/vendor/profile-packages.sh --cache-key # a CI cache key over the pins
+#   scripts/vendor/profile-packages.sh --mirror-stage <dir>
+#                                                  # every canonical-site tarball, verified, under
+#                                                  # its mirror asset name, and the list to upload
 #
 # Requires: curl, jq, tar, shasum, and git.
 #
@@ -60,6 +63,9 @@ cd "$root"
 # shellcheck source=scripts/vendor/lib/corpus.sh
 # shellcheck disable=SC1091 # shellcheck is not run with -x; the library is checked on its own
 . "$root/scripts/vendor/lib/corpus.sh"
+# shellcheck source=scripts/vendor/lib/pinned.sh
+# shellcheck disable=SC1091 # shellcheck is not run with -x; the library is checked on its own
+. "$root/scripts/vendor/lib/pinned.sh"
 
 registry="https://packages.fhir.org"
 vendor_dir="docs/specs/fhir-packages"
@@ -252,6 +258,30 @@ provenance_gap() {
   fi
 }
 
+# The file name the mirror publishes the tarball of package $1 at version $2
+# under, beside its sha256 (pinned_mirror_asset).
+mirror_file() {
+  printf '%s-%s.tgz\n' "$1" "$2"
+}
+
+# Writes into the directory $1 the tarball of every pin docs/VERSIONS.md takes
+# from a canonical site, each under its mirror asset name and held to its
+# pinned sha256, and prints one `asset  sha256  tarball URL` line each, the
+# list the mirror release is filled from.
+mirror_stage() {
+  local out="$1" ref files digest tarball_url sha asset
+  mkdir -p "$out"
+  while read -r ref files digest; do
+    [[ -n "$ref" ]] || continue
+    read -r tarball_url sha <<< "$(pinned_source "$pins" "$ref")"
+    [[ -n "$tarball_url" ]] || continue
+    asset="$(pinned_mirror_asset "$sha" "$(mirror_file "${ref%%#*}" "${ref#*#}")")"
+    pinned_fetch "$out/$asset" "$tarball_url" "$sha" "$(mirror_file "${ref%%#*}" "${ref#*#}")" \
+      || die "neither $tarball_url nor the mirror serves the pinned sha256 $sha of $ref"
+    printf '%s  %s  %s\n' "$asset" "$sha" "$tarball_url"
+  done <<< "$(pinned_rows "$pins")"
+}
+
 # Fetches the package reference $1 into $vendor_dir/$1. With $2 = 1 it takes
 # the registry's bytes as they are, rewrites the PROVENANCE.md and prints the
 # count and digest to record; otherwise the staged tree must match the pinned
@@ -275,11 +305,17 @@ fetch_one() {
   fi
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"; trap - RETURN' RETURN
-  fetch_url "$tmp/pkg.tgz" "$tarball_url" \
-    || die "download of $pkg $ver failed"
+  if [[ -n "$pinned_sha256" ]]; then
+    # NOTE: no specification governs the mirror: our own design (#2654). A canonical-site
+    # tarball its publisher rebuilt in place is read from the mirror, held to the same sha256.
+    pinned_fetch "$tmp/pkg.tgz" "$tarball_url" "$pinned_sha256" "$(mirror_file "$pkg" "$ver")" \
+      || die "checksum mismatch for $pkg $ver: neither $tarball_url nor the mirror serves the pinned sha256 $pinned_sha256"
+  else
+    fetch_url "$tmp/pkg.tgz" "$tarball_url" \
+      || die "download of $pkg $ver failed"
+  fi
   sha256="$(shasum -a 256 "$tmp/pkg.tgz" | cut -d' ' -f1)"
   if [[ -n "$pinned_sha256" ]]; then
-    [[ "$sha256" = "$pinned_sha256" ]] || die "checksum mismatch for $pkg $ver: pinned sha256 $pinned_sha256, downloaded $sha256"
     shasum="$(shasum -a 1 "$tmp/pkg.tgz" | cut -d' ' -f1)"
   else
     got="$(shasum -a 1 "$tmp/pkg.tgz" | cut -d' ' -f1)"
@@ -369,8 +405,13 @@ keep_or_replace() {
 
 # Prints the PROVENANCE.md write_provenance writes, from its locals.
 render_provenance() {
-  local sha1_note="registry shasum" built="" ci=""
+  local sha1_note="registry shasum" built="" ci="" mirror=""
   [[ -z "$canonical" ]] || sha1_note="tarball"
+  if [[ -n "$canonical" && "$license" = "CC0-1.0" ]]; then
+    mirror="
+- Mirror: $pinned_mirror/$(pinned_mirror_asset "$sha256" "$(mirror_file "$pkg" "$ver")"), the
+  same bytes, read when the tarball URL serves others; CC0-1.0 allows the copy"
+  fi
   # A canonical-site tarball whose URL names no version is a CI build, which
   # its publisher overwrites in place.
   if [[ -n "$canonical" && "$tarball_url" != *"/$ver/"* ]]; then
@@ -395,7 +436,7 @@ script with \`--stamp\`, and record the count and digest it prints.
 - Source: $origin
 - Tarball: $tarball_url
 - SHA-1 ($sha1_note): $shasum
-- SHA-256 (tarball): $sha256
+- SHA-256 (tarball): $sha256$mirror
 - Upstream license: $license (the \`license\` field of \`package/package.json\`)
 - Author: $author (the \`author\` field of \`package/package.json\`)
 - Layout: the tarball's \`package/\` directory, extracted unchanged
@@ -873,6 +914,39 @@ PINS
   fi
   [[ "$(wc -c < "$tries" | tr -d ' ')" = "4" ]] || die "self-test: the failing fetch ran $(wc -c < "$tries") times, not 4"
   [[ "$(cat "$work/slept")" = "2 4 8 " ]] || die "self-test: the failing fetch waited $(cat "$work/slept"), not 2 4 8"
+  # A tarball rebuilt in place under its URL is read from the mirror at its
+  # pinned sha256, and a mirror that serves other bytes is refused, leaving
+  # nothing behind (#2654).
+  local mirror_body want
+  printf 'pinned' > "$work/pinned.bin"
+  want="$(corpus_sha256 "$work/pinned.bin")"
+  curl() {
+    local out="" url=""
+    while [[ "$#" -gt 0 ]]; do
+      case "$1" in
+        -o) out="$2"; shift ;;
+        -D | -A | -w) shift ;;
+        -*) ;;
+        *) url="$1" ;;
+      esac
+      shift
+    done
+    case "$url" in
+      "$pinned_mirror"/*) printf '%s' "${mirror_body:?}" > "$out" ;;
+      *) printf 'rebuilt' > "$out" ;;
+    esac
+    printf '200'
+  }
+  mirror_body=pinned
+  pinned_fetch "$work/m.tgz" "https://example.invalid/ig/package.tgz" "$want" "a-1.0.0.tgz" 2> "$work/out" \
+    || die "self-test: a rebuilt tarball is not read from the mirror: $(cat "$work/out")"
+  [[ "$(cat "$work/m.tgz")" = pinned ]] || die "self-test: the mirror's bytes are not the ones kept"
+  grep -qF "$pinned_mirror/$want-a-1.0.0.tgz" "$work/out" || die "self-test: the mirror asset is not named by its sha256 and file"
+  mirror_body=other
+  if pinned_fetch "$work/m.tgz" "https://example.invalid/ig/package.tgz" "$want" "a-1.0.0.tgz" 2> "$work/out"; then
+    die "self-test: a mirror that serves other bytes is accepted"
+  fi
+  [[ ! -e "$work/m.tgz" ]] || die "self-test: unverified bytes are left behind"
   unset -f curl sleep
   # The rendered provenance names no figure of the whole set, which every
   # pin that moves would leave stale in the files whose own pin did not.
@@ -883,11 +957,16 @@ PINS
     die "self-test: the rendered provenance names a figure of the set: $(cat "$work/out")"
   fi
   grep -qxF -- '- SHA-1 (registry shasum): s' "$work/rendered.md" || die "self-test: a registry tarball is not named by its registry shasum"
+  ! grep -q '^- Mirror: ' "$work/rendered.md" || die "self-test: a registry tarball names a mirror"
   ! grep -q '^## Why the canonical site' "$work/rendered.md" || die "self-test: a registry tarball says it came from a canonical site"
   canonical=h tarball_url=https://example.org/ig/2.0.0/package.tgz
   render_provenance > "$work/rendered.md"
   grep -qxF -- '- SHA-1 (tarball): s' "$work/rendered.md" || die "self-test: a canonical-site tarball names a registry shasum"
   grep -q '^## Why the canonical site' "$work/rendered.md" || die "self-test: a canonical-site tarball does not say why"
+  grep -qxF -- "- Mirror: $pinned_mirror/h-example.dep-2.0.0.tgz, the" "$work/rendered.md" \
+    || die "self-test: a CC0 canonical-site tarball names no mirror asset"
+  license=CC-BY-4.0 render_provenance > "$work/rendered.md"
+  ! grep -q '^- Mirror: ' "$work/rendered.md" || die "self-test: a tarball whose licence does not allow the copy names a mirror"
   ! grep -q '^- Built: ' "$work/rendered.md" || die "self-test: a released tarball is named a CI build"
   # A canonical-site tarball at an unversioned URL is a CI build, named with
   # its build date.
@@ -959,8 +1038,13 @@ case "${1:-}" in
     [[ "$#" -eq 1 ]] || die "usage: scripts/vendor/profile-packages.sh --stamp"
     stamp=1
     ;;
+  --mirror-stage)
+    [[ "$#" -eq 2 ]] || die "usage: scripts/vendor/profile-packages.sh --mirror-stage <directory>"
+    mirror_stage "$2"
+    exit 0
+    ;;
   "") stamp=0 ;;
-  *) die "usage: scripts/vendor/profile-packages.sh [--stamp | --check | --self-test | --cache-key]" ;;
+  *) die "usage: scripts/vendor/profile-packages.sh [--stamp | --check | --self-test | --cache-key | --mirror-stage <directory>]" ;;
 esac
 
 take_lock "$lock_dir" "$lock_wait"
