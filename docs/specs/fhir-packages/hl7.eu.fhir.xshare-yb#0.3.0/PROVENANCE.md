@@ -15,6 +15,8 @@ script with `--stamp`, and record the count and digest it prints.
 - Tarball: https://hl7.eu/fhir/ig/xshare-yb/0.3.0/package.tgz
 - SHA-1 (tarball): 51ed10f16c8915cb8f3a6e97823c3553725a4856
 - SHA-256 (tarball): ba0ced94b5d4bdb463e46375404f805c433640d07604f518a434a58af3c18682
+- Mirror: https://github.com/FerroHEALTH/FerroBRIDGE/releases/download/vendor-mirror/ba0ced94b5d4bdb463e46375404f805c433640d07604f518a434a58af3c18682-hl7.eu.fhir.xshare-yb-0.3.0.tgz, the
+  same bytes, read when the tarball URL serves others; CC0-1.0 allows the copy
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: xShare Project (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged

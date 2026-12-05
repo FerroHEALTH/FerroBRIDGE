@@ -308,7 +308,13 @@ line (Core 1.0.1, Laboratory 9.2.0, Hospital Discharge Report 9.2.0, Imaging
 build, not a release,
 fetched from `build-fhir.ehdsi.eu`, which overwrites a build in place, so
 the sha256 is the pin and `scripts/checks/pin-freshness.sh` reports a
-moved build, and `myhealth.eu.fhir.euvac` 10.0.0-preview, the MyHealth@EU
+moved build. When a canonical-site tarball's URL serves other bytes, the
+fetch reads the pinned bytes from the `vendor-mirror` release of this
+repository, each asset named by its sha256 and held to it again, so a
+rebuild never breaks a fresh fetch and a new build still needs a re-pin
+(`scripts/vendor/profile-packages.sh --mirror-stage` writes the assets and
+their list; every mirrored package is CC0-1.0, which its PROVENANCE.md
+records), and `myhealth.eu.fhir.euvac` 10.0.0-preview, the MyHealth@EU
 Vaccination guide a written vaccination history is validated against
 (#2168), a preview on the registry and not a release;
 every other row is in the set because a vendored package's `package.json`

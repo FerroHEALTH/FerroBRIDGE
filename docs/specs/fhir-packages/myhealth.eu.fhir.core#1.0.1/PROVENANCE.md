@@ -15,6 +15,8 @@ script with `--stamp`, and record the count and digest it prints.
 - Tarball: https://build-fhir.ehdsi.eu/core/package.tgz
 - SHA-1 (tarball): 883ed60d5c13d9ba361928955af9253e92c53d25
 - SHA-256 (tarball): c04dc85a1f7105ae33ccd801a823b1b43b73dbbea0a90729799f30165be2aeaa
+- Mirror: https://github.com/FerroHEALTH/FerroBRIDGE/releases/download/vendor-mirror/c04dc85a1f7105ae33ccd801a823b1b43b73dbbea0a90729799f30165be2aeaa-myhealth.eu.fhir.core-1.0.1.tgz, the
+  same bytes, read when the tarball URL serves others; CC0-1.0 allows the copy
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: MyHealth@EU (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged
