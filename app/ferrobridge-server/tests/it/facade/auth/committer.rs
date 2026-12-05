@@ -74,7 +74,7 @@ async fn an_authenticated_callers_write_states_no_committer() -> Result<(), Box<
     mount_ehr(&harness.cdr).await;
     mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
     let app = secured(&harness, &authority(issuer.settings()).await);
-    let token = mint(&key, &issuer.claims("system/Condition.c"));
+    let token = mint(&key, &issuer.machine_claims("system/Condition.c"));
     let response = raw(app, bearing(post_condition(&condition()), &token)).await?;
     assert_eq!(StatusCode::CREATED, response.status());
     assert_no_committer(&audit_lines(&harness.cdr).await?);

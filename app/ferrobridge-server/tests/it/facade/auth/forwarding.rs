@@ -177,7 +177,7 @@ async fn create_read_and_search_reach_the_cdr_with_the_bridge_credential_alone()
     )
     .await;
     mount_empty_query(&harness.cdr).await;
-    let token = mint(&key, &issuer.claims("system/Condition.crs"));
+    let token = mint(&key, &issuer.machine_claims("system/Condition.crs"));
 
     let created = raw(
         secured(&harness, &authority),
@@ -227,7 +227,7 @@ async fn each_batch_entry_reaches_the_cdr_with_the_bridge_credential_alone()
     )
     .await;
     mount_empty_query(&harness.cdr).await;
-    let token = mint(&key, &issuer.claims("system/Condition.crs"));
+    let token = mint(&key, &issuer.machine_claims("system/Condition.crs"));
     let bundle = batch_of(&[
         entry("POST", "Condition", Some(resource)),
         entry("GET", "Condition", None),

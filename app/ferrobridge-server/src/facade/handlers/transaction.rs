@@ -92,6 +92,11 @@ pub(crate) async fn transaction(
         ));
     }
     let client = cx.facade.client_for(cx.headers, cx.access).await?;
+    let composer = if commits(bundle.document()) {
+        crate::facade::composer::of(cx.access, &client)?
+    } else {
+        None
+    };
     admit_entries(cx.facade, cx.access, &client, bundle.document()).await?;
     let resolved =
         crate::facade::references::resolve_bundle(cx.facade, &client, bundle.document()).await;
@@ -113,16 +118,17 @@ pub(crate) async fn transaction(
             ..Bundle::default()
         }
     } else {
-        let ingested =
-            crate::facade::handlers::write::ingest_for(cx.facade, cx.access, client, &bundled)
-                .with_matched(passed_over)
-                .with_updates(plan.updates)
-                .ingest_bundle(
-                    bundle.document(),
-                    UnmappedEntries::Refuse,
-                    &Provenance::EachResource,
-                )
-                .await?;
+        let ingested = crate::facade::handlers::write::ingest_for(
+            cx.facade, cx.access, client, composer, &bundled,
+        )
+        .with_matched(passed_over)
+        .with_updates(plan.updates)
+        .ingest_bundle(
+            bundle.document(),
+            UnmappedEntries::Refuse,
+            &Provenance::EachResource,
+        )
+        .await?;
         response_bundle(base_url, &ingested)
     };
     let mut answered: Vec<(usize, BundleEntry)> = plan
@@ -199,6 +205,26 @@ async fn admit_entries(
         compartment::admit_inbound((facade, access), &patients, permission, &inbound).await?;
     }
     Ok(())
+}
+
+/// Returns whether `bundle` has an entry that writes a resource: a `POST`,
+/// `PUT` or `PATCH`, or an entry naming no request, which [`admit_entries`]
+/// admits as a create.
+fn commits(bundle: &Value) -> bool {
+    bundle
+        .get("entry")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .any(|entry| {
+            !matches!(
+                entry
+                    .get("request")
+                    .and_then(|request| request.get("method"))
+                    .and_then(Value::as_str),
+                Some("GET" | "HEAD" | "DELETE")
+            )
+        })
 }
 
 /// Returns the `transaction-response` Bundle of one ingested transaction.

@@ -271,6 +271,53 @@ The caller the facade authenticated is recorded in the bridge's own
 [access record](../operate/access-record.md), and a machine caller as the
 originating system above. The facade sends no attestation.
 
+### Composer
+
+Regulation (EU) 2025/327 Art 13(4) has a record identify the health
+professional who registered or updated it, and the RM makes
+`COMPOSITION.composer` the person primarily responsible for its content. When
+a mapping sets no composer, a write from an authenticated caller names the
+party its token identifies, as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`
+issued under the token's `iss`:
+
+| Caller | `name` and `id` | `type` |
+|---|---|---|
+| a token whose `fhirUser` is a `Practitioner` or `PractitionerRole` | the `fhirUser`, as written | `Practitioner` or `PractitionerRole` |
+| the patient's own token, whose `fhirUser` is the `Patient` of its `patient` launch context (Art 5) | the `fhirUser` | `Patient` |
+| a `RelatedPerson` with a `patient` launch context, a representative of Art 4(2) | the `fhirUser` | `RelatedPerson` |
+| a machine (a client credentials token) | its client id, the originating system above | `device` |
+
+For example, a practitioner's write names:
+
+```json
+{
+  "_type": "PARTY_IDENTIFIED",
+  "name": "Practitioner/pr-1",
+  "identifiers": [{
+    "_type": "DV_IDENTIFIER",
+    "issuer": "https://auth.example.org/realms/clinic",
+    "id": "Practitioner/pr-1",
+    "type": "Practitioner"
+  }]
+}
+```
+
+A CDR that checks a relayed person act, such as FerroEHR under a `relay`
+grant, accepts that composer; a machine's composer matches a `device` grant
+whose `device_identifier_issuer` is the token's issuer.
+
+When the bridge reaches the CDR under its own credential (client credentials,
+Basic, or none), a create, update, conditional update or transaction whose
+caller is none of these, a `Person`, or a user whose token carries no
+`fhirUser`, is refused with `403 forbidden` before any CDR call: the bridge
+never commits a person's act under an anonymous composer. Under
+[`[cdr.endpoint.credentials.onward]`](../operate/configuration.md#cdrendpointcredentialsonward)
+the CDR authenticates the caller itself, so such a write is committed with the
+default composer, and a professional's write still names them. With `[auth]`
+off the surface has no caller, and the facade names its default composer,
+`FerroBRIDGE`. Naming the party by its `fhirUser` or client under the token's
+`iss` is FerroBRIDGE's own design.
+
 ## Writes
 
 A create resolves the subject to an EHR: the identity map first, then the CDR

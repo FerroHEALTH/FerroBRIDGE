@@ -15,6 +15,7 @@ mod basic;
 mod batch;
 mod committer;
 mod compartment;
+mod composer;
 mod cors;
 mod described;
 mod discovery;

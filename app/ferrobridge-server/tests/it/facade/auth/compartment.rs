@@ -67,11 +67,17 @@ impl Case {
         }
     }
 
-    /// Returns a token granting `scope`, launched for `patient` when given.
+    /// Returns a token granting `scope`: the patient's own, launched for
+    /// `patient`, when given, and otherwise a practitioner's, so a write
+    /// names its composer (Regulation (EU) 2025/327 Art 5 and Art 13(4)).
     fn token(&self, scope: &str, patient: Option<&str>) -> String {
         let mut claims = self.issuer.claims(scope);
-        if let Some(patient) = patient {
-            claims["patient"] = serde_json::json!(patient);
+        match patient {
+            Some(patient) => {
+                claims["patient"] = serde_json::json!(patient);
+                claims["fhirUser"] = serde_json::json!(format!("Patient/{patient}"));
+            }
+            None => claims["fhirUser"] = serde_json::json!("Practitioner/pr-1"),
         }
         mint(&self.key, &claims)
     }

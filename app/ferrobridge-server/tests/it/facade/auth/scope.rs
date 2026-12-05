@@ -81,14 +81,17 @@ impl Case {
         }
     }
 
-    /// Sends `request` under a token granting `scope` and returns the
-    /// status, the challenge and the body text.
+    /// Sends `request` under a practitioner's token granting `scope`, so a
+    /// write names its composer (Regulation (EU) 2025/327 Art 13(4)), and
+    /// returns the status, the challenge and the body text.
     async fn send(
         &self,
         request: Request<Body>,
         scope: &str,
     ) -> Result<(StatusCode, Option<String>, String), Box<dyn Error>> {
-        self.send_claims(request, &self.issuer.claims(scope)).await
+        let mut claims = self.issuer.claims(scope);
+        claims["fhirUser"] = serde_json::json!("Practitioner/pr-1");
+        self.send_claims(request, &claims).await
     }
 
     /// Sends `request` under a token carrying `claims` and returns the
