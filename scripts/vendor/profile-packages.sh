@@ -393,9 +393,31 @@ resolve_ranges() {
   fi
 }
 
+# Prints every `## ` section of the PROVENANCE.md $1 whose heading the
+# rendering $2 does not carry, from its heading to the next heading or the
+# end, byte for byte: the record a person added after the generated part,
+# such as a rebuild's comparison.
+written_sections() {
+  awk -v rendered="$2" '
+    BEGIN {
+      while ((getline line < rendered) > 0) if (line ~ /^## /) known[line] = 1
+    }
+    /^## / { carry = !($0 in known) }
+    carry { print }
+  ' "$1"
+}
+
 # Moves $1.new over $1, unless $1 exists and differs from it in its
-# `Stamped:` line alone, in which case $1.new is dropped.
+# `Stamped:` line alone, in which case $1.new is dropped. Every section of $1
+# the rendering does not carry is first appended to $1.new after a blank
+# line, so a stamp keeps it.
 keep_or_replace() {
+  local written
+  if [[ -f "$1" ]]; then
+    written="$(written_sections "$1" "$1.new"; printf x)"
+    written="${written%x}"
+    [[ -z "$written" ]] || printf '\n%s' "$written" >> "$1.new"
+  fi
   if [[ -f "$1" ]] && cmp -s <(grep -v '^- Stamped: ' "$1") <(grep -v '^- Stamped: ' "$1.new"); then
     rm -f "$1.new"
     return 0
@@ -864,6 +886,22 @@ PINS
   printf -- '- Files: 5\n- Stamped: 2026-10-25\n' > "$work/fresh.md.new"
   keep_or_replace "$work/fresh.md"
   grep -qx -- '- Files: 5' "$work/fresh.md" || die "self-test: a new provenance file was not written"
+  # A stamp keeps, byte for byte, a section a person added after the
+  # generated part, whether the facts moved or not (#2659).
+  printf -- '- Files: 5\n- Stamped: 2026-10-25\n\n## Why a CI build\n\nGenerated.\n\n## The rebuild of 2026-12-04\n\nCompared file by file:\n\n- one\n  two\n' > "$work/fresh.md"
+  sed -n '/^## The rebuild/,$p' "$work/fresh.md" > "$work/kept.md"
+  printf -- '- Files: 6\n- Stamped: 2026-12-05\n\n## Why a CI build\n\nGenerated again.\n' > "$work/fresh.md.new"
+  keep_or_replace "$work/fresh.md"
+  grep -qx -- '- Files: 6' "$work/fresh.md" || die "self-test: a stamp with an added section kept the old facts"
+  grep -qx -- 'Generated again.' "$work/fresh.md" || die "self-test: a stamp kept a generated section's old text"
+  cmp -s "$work/kept.md" <(sed -n '/^## The rebuild/,$p' "$work/fresh.md") \
+    || die "self-test: a stamp did not keep the added section byte for byte"
+  [[ "$(grep -c '^## The rebuild' "$work/fresh.md")" = 1 ]] || die "self-test: the added section is carried twice"
+  printf -- '- Files: 6\n- Stamped: 2026-12-06\n\n## Why a CI build\n\nGenerated again.\n' > "$work/fresh.md.new"
+  keep_or_replace "$work/fresh.md"
+  grep -qx -- '- Stamped: 2026-12-05' "$work/fresh.md" || die "self-test: a stamp whose facts did not move rewrote a file with an added section"
+  cmp -s "$work/kept.md" <(sed -n '/^## The rebuild/,$p' "$work/fresh.md") \
+    || die "self-test: the added section moved when nothing else did"
 
   # A stamp answers an unchanged tree, and a changed file is hashed again.
   mkdir -p "$work/stamped/package"
