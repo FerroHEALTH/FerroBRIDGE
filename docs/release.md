@@ -305,7 +305,11 @@ before a real cut.
    compares each claim with the workspace version and the date of its
    `CHANGELOG.md` section, so it fails until the pages and the changelog move
    with the version. The landing page's hero badge needs no edit:
-   `scripts/site/assemble.sh` renders it from the workspace version.
+   `scripts/site/assemble.sh` renders it from the workspace version. The
+   generated configuration reference names the version in the default of
+   `[operations] device_reference`, so run `cargo run -p config-reference`
+   after the bump and commit `website/book/src/reference/configuration.md`;
+   the plan refuses a page left behind (`check_generated_pages`).
 4. **The EHDS system documents are the newest.** Move
    `docs/ehds/system-documents.env` to the newest commit of
    FerroHEALTH/FerroHEALTH that touches `website/book/src/ehds/`, with the
@@ -418,6 +422,7 @@ The checks, in the order the plan job runs them:
 | The changelog section becomes the notes, with the support period, the CRA user information link and the pinned EHDS system documents | `plan.sh notes` |
 | The information sheet and the instructions for use at the pinned FerroHEALTH commit carry the pinned revision, are written with this release's facts, and the notes name the pinned revisions | `plan.sh` (`check_ehds_documents`, with `scripts/release/system-documents.sh`) |
 | The pin names the newest revision of every EHDS system document, or its `KEPT_BECAUSE=` line says why it keeps an older one | `plan.sh` (`check_ehds_fresh`, with `scripts/release/system-documents.sh fresh`) |
+| The generated configuration reference matches the configuration types at this version | `plan.sh` (`check_generated_pages`, with `cargo run -p config-reference -- --check`) |
 
 The previous release is resolved from `git ls-remote --tags origin 'v*'`, by
 version order. A tag that was pushed but whose release never published still
