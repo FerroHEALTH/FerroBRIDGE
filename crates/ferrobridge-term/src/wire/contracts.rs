@@ -194,6 +194,17 @@ macro_rules! modern_contracts {
             false
         }
 
+        /// Returns every `warning` the answer carries, the output the
+        /// terminology ecosystem IG adds to `$lookup` in R4 to R6
+        /// (`icd-11.html`, Display Terms).
+        fn lookup_warnings(found: &CodeSystemLookupResponse) -> Vec<String> {
+            found
+                .warning
+                .iter()
+                .filter_map(|text| text.value.clone())
+                .collect()
+        }
+
         /// Returns whether `request` carries a code this release requires a
         /// system for and names none.
         ///
@@ -569,6 +580,12 @@ macro_rules! stu3_contracts {
         /// Returns no `definition`, which STU3 does not declare.
         const fn lookup_definition(_found: &CodeSystemLookupResponse) -> Option<String> {
             None
+        }
+
+        /// Returns no `warning`, which the STU3 model of `$lookup` does not
+        /// declare.
+        const fn lookup_warnings(_found: &CodeSystemLookupResponse) -> Vec<String> {
+            Vec::new()
         }
 
         /// Returns the `Parameters` of one STU3 `$translate`, which

@@ -89,6 +89,53 @@ async fn a_found_code_answers_its_display_in_both_releases()
 }
 
 #[tokio::test]
+async fn a_found_code_carries_every_warning_the_server_sent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let warnings = [
+        "The display is in English: no translation in zxx is published",
+        "A second synthetic warning",
+    ];
+    for &version in RELEASES {
+        let server = MockServer::start().await;
+        mount(
+            &server,
+            version,
+            terminology::lookup_warned(
+                "FerroBridgeSyntheticSource",
+                fixtures::TERM_MEMBER_DISPLAY,
+                &warnings,
+            ),
+        )
+        .await;
+
+        let outcome = client(&server, version)?
+            .lookup(
+                fixtures::TERM_SOURCE_SYSTEM,
+                fixtures::TERM_MEMBER_CODE,
+                None,
+            )
+            .await?;
+        let LookupOutcome::Found {
+            warnings: carried, ..
+        } = outcome
+        else {
+            return Err(format!(
+                "expected a found code in {}, got {outcome:?}",
+                version.as_str()
+            )
+            .into());
+        };
+        assert_eq!(
+            warnings.map(String::from).to_vec(),
+            carried,
+            "the warnings were dropped or reordered in {}",
+            version.as_str()
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_request_carries_the_declared_parameter_names() -> Result<(), Box<dyn std::error::Error>>
 {
     for &version in RELEASES {

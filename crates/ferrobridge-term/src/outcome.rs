@@ -26,6 +26,11 @@ pub enum LookupOutcome {
         /// `definition`, which R5 and R6 declare
         /// (<https://hl7.org/fhir/R5/codesystem-operation-lookup.html>).
         definition: Option<String>,
+        /// Every `warning` the server returned, in its order: the output the
+        /// terminology ecosystem IG adds to `$lookup`, which says, for ICD-11
+        /// and ICF, that the display is in English because WHO publishes none
+        /// in the requested language (`icd-11.html`, Display Terms).
+        warnings: Vec<String>,
         /// Every `designation` the server returned.
         designations: Vec<Designation>,
         /// Every `property` the server returned.
