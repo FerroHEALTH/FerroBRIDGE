@@ -174,6 +174,14 @@ through cargo hack. It treats the CI configuration
 and its own pair as inert, since they change no cargo result. CI stays the
 full gate.
 
+**A local Linux run.** A test gated to Linux, such as the platform-root
+case of `app/ferrobridge-server/tests/it/post_quantum.rs`, runs on a macOS
+checkout only in a Linux container. In a 16 GiB podman VM, linking the
+`ferrobridge` binary at cargo's default job count runs out of memory and the
+linker is killed (`ld terminated with signal 9`), so set
+`CARGO_BUILD_JOBS=2` for that build and give it its own `CARGO_TARGET_DIR`
+outside every checkout.
+
 In a linked worktree, `fast.sh` first copies each build-time corpus tree
 the worktree lacks from the primary checkout of the repository, with the file
 times kept. On macOS one `clonefile(2)` call clones a whole tree copy-on-write;
