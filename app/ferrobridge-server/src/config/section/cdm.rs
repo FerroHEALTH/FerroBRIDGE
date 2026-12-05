@@ -5,6 +5,7 @@
 //!
 //! No specification governs the configuration: our own design.
 
+use ferrohealth_config::tls::TlsVersion;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -25,6 +26,10 @@ pub struct Cdm {
     pub tls_ca: Option<String>,
     /// A file holding that CA, read at boot.
     pub tls_ca_file: Option<PathBuf>,
+    /// The oldest TLS version the client speaks: `"1.3"` unless lowered to
+    /// `"1.2"` for a database that cannot speak TLS 1.3, as for
+    /// `[server.tls]`.
+    pub min_version: TlsVersion,
     /// The schema the CDM tables live in.
     pub schema: String,
     /// The schema the bridge keeps its natural-key side table in.
@@ -59,6 +64,7 @@ impl Default for Cdm {
             url_file: None,
             tls_ca: None,
             tls_ca_file: None,
+            min_version: TlsVersion::Tls13,
             schema: String::from("cdm"),
             bridge_schema: String::from("ferrobridge"),
             // NOTE: OMOP CDM v5.4 `person.year_of_birth`: "If no year of birth is available all

@@ -7,8 +7,9 @@
 //! version calls and built again when the version or the secret changes.
 //!
 //! A call is given 30 seconds, is tried once, follows no redirect, and
-//! speaks TLS 1.2 or 1.3. No specification governs these limits: our own
-//! design.
+//! speaks TLS 1.3 (RFC 8446) alone unless `[inbound] min_version` lowers the
+//! floor to TLS 1.2 (RFC 9325 §3.1.1). No specification governs these
+//! limits: our own design.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -36,6 +37,8 @@ const KEY: &str = "inbound.recovery";
 pub(super) struct Clients {
     /// Each client with what it was built from.
     held: Mutex<BTreeMap<(Uuid, Option<String>), Held>>,
+    /// The TLS every client starts from, before its client certificate.
+    tls: TlsClientSection,
 }
 
 /// One client and what it was built from.
@@ -50,6 +53,22 @@ struct Held {
 }
 
 impl Clients {
+    /// Returns the clients speaking TLS from `min_version` on.
+    pub(super) fn new(min_version: TlsVersion) -> Self {
+        Self::over(TlsClientSection {
+            min_version,
+            ..TlsClientSection::default()
+        })
+    }
+
+    /// Returns the clients whose TLS starts from `tls`.
+    fn over(tls: TlsClientSection) -> Self {
+        Self {
+            held: Mutex::default(),
+            tls,
+        }
+    }
+
     /// Returns the client of `source` that presents the PEM certificate and
     /// key `credentials` names, or none, for calls to `url`.
     ///
@@ -82,7 +101,7 @@ impl Clients {
         {
             return Ok(found.client.clone());
         }
-        let client = build(pem.as_ref(), url)?;
+        let client = build(pem.as_ref(), url, &self.tls)?;
         held.retain(|(id, _), entry| *id != source.id || entry.version == source.version);
         held.insert(
             key,
@@ -105,8 +124,13 @@ fn same(one: Option<&SecretString>, other: Option<&SecretString>) -> bool {
     }
 }
 
-/// Builds the client presenting `pem`, its endpoint named by `url`.
-fn build(pem: Option<&SecretString>, url: &url::Url) -> Result<OutboundClient, RecoverError> {
+/// Builds the client presenting `pem` over `tls`, its endpoint named by
+/// `url`.
+fn build(
+    pem: Option<&SecretString>,
+    url: &url::Url,
+    tls: &TlsClientSection,
+) -> Result<OutboundClient, RecoverError> {
     let endpoint = EndpointSection {
         url: SecretUrl::new(url.as_str()),
         timeout: Duration::from_secs(30),
@@ -116,8 +140,7 @@ fn build(pem: Option<&SecretString>, url: &url::Url) -> Result<OutboundClient, R
         },
         tls: TlsClientSection {
             client_identity: pem.cloned().map(Secret::from),
-            min_version: TlsVersion::Tls12,
-            ..TlsClientSection::default()
+            ..tls.clone()
         },
         ..EndpointSection::default()
     };
@@ -129,6 +152,10 @@ mod tests {
     use std::time::Duration;
 
     use ferrobridge_operator_api::sources::Kind;
+    use ferrobridge_testkit::mllp_tls::{Keys, Pki};
+    use ferrobridge_testkit::post_quantum::{Peer, handshake_once};
+    use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
+    use rustls::{NamedGroup, ProtocolVersion};
     use secrecy::SecretString;
     use uuid::Uuid;
 
@@ -198,7 +225,59 @@ mod tests {
 
     #[test]
     fn a_secret_that_holds_no_client_certificate_is_refused() {
-        let refused = build(Some(&SecretString::from("no certificate")), &url());
+        let refused = build(
+            Some(&SecretString::from("no certificate")),
+            &url(),
+            &TlsClientSection::default(),
+        );
         assert!(matches!(refused, Err(RecoverError::Identity(_))));
+    }
+
+    // NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; a recovery call offers TLS 1.3 alone
+    // until `min_version` lowers it, so a TLS 1.2 source is reached only then.
+    #[tokio::test]
+    async fn a_recovery_call_speaks_tls_1_2_only_where_min_version_lowers_it() {
+        let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
+        let directory = tempfile::tempdir().expect("a directory");
+        let ca = directory.path().join("ca.pem");
+        std::fs::write(&ca, pki.ca()).expect("the CA is written");
+        assert_eq!(TlsVersion::Tls13, Clients::default().tls.min_version);
+        for (min_version, peer, expected) in [
+            (
+                TlsVersion::Tls13,
+                Peer::Hybrid,
+                Some((ProtocolVersion::TLSv1_3, NamedGroup::X25519MLKEM768)),
+            ),
+            (TlsVersion::Tls13, Peer::Tls12, None),
+            (
+                TlsVersion::Tls12,
+                Peer::Tls12,
+                Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+            ),
+        ] {
+            let (address, served) = handshake_once(&pki, peer)
+                .await
+                .expect("the stand-in starts");
+            let url: url::Url = format!("https://localhost:{}/redeliver", address.port())
+                .parse()
+                .expect("a legal URL");
+            let clients = Clients::over(TlsClientSection {
+                trust_roots_without_revocation_file: Some(ca.clone()),
+                ..Clients::new(min_version).tls
+            });
+            let client = clients
+                .client(&sources(), &source(Uuid::new_v4(), 1), None, &url)
+                .expect("the client builds");
+            let called = client
+                .send(&http::Method::POST, &url, |request| request)
+                .await;
+            assert!(called.is_err(), "the stand-in answers no request");
+            let negotiated = tokio::time::timeout(Duration::from_secs(10), served)
+                .await
+                .expect("the handshake ends in time")
+                .expect("the stand-in task ends")
+                .expect("a client connects");
+            assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
+        }
     }
 }

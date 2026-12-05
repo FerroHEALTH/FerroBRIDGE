@@ -7,6 +7,7 @@
 //! No specification governs the lane: our own design. It is off until
 //! `enabled` is set, and it follows the `[change_feed]` source.
 
+use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_config::units::Duration;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -28,6 +29,10 @@ pub struct Events {
     pub url_file: Option<PathBuf>,
     /// Whether an `amqp://` URL is upgraded to `amqps://`.
     pub tls: bool,
+    /// The oldest TLS version the client speaks: `"1.3"` unless lowered to
+    /// `"1.2"` for a broker that cannot speak TLS 1.3, as for
+    /// `[server.tls]`.
+    pub min_version: TlsVersion,
     /// The durable topic exchange the events are published to.
     pub exchange: String,
     /// How long one publish may wait for the broker's confirm.
@@ -44,6 +49,7 @@ impl Default for Events {
             url: None,
             url_file: None,
             tls: false,
+            min_version: TlsVersion::Tls13,
             exchange: String::new(),
             confirm_timeout: Duration::from_secs(30),
             queues: Vec::new(),

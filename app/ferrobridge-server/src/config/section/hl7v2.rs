@@ -5,6 +5,7 @@
 //!
 //! No specification governs the configuration: our own design.
 
+use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_config::units::{ByteSize, Duration};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -63,10 +64,6 @@ pub struct Hl7v2Plain {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the keys are [server.tls]'s, certificate_file, key_file and client_ca_file"
-)]
 pub struct Hl7v2Tls {
     /// The PEM file of the listener's certificate chain.
     pub certificate_file: Option<PathBuf>,
@@ -74,6 +71,10 @@ pub struct Hl7v2Tls {
     pub key_file: Option<PathBuf>,
     /// The PEM file of the authorities a client certificate must chain to.
     pub client_ca_file: Option<PathBuf>,
+    /// The oldest TLS version the listener speaks: `"1.3"` unless lowered
+    /// to `"1.2"` for senders that cannot speak TLS 1.3, as for
+    /// `[server.tls]`.
+    pub min_version: TlsVersion,
 }
 
 impl Default for Hl7v2 {

@@ -116,6 +116,24 @@ The TLS listener requires a client certificate that chains to
 authorities file is read again when its modification time changes, so a
 rotated file is in force for the next handshake without a restart.
 
+The TLS listener speaks TLS 1.3 alone, as the bridge's HTTP listener does.
+Many HL7 v2 senders speak only TLS 1.2, and such a sender's handshake fails
+until you lower the listener's floor with `min_version`, which RFC 9325
+§3.1.1 allows:
+
+```toml
+[hl7v2.tls]
+certificate_file = "/run/secrets/mllp_chain.pem"
+key_file = "/run/secrets/mllp_key.pem"
+client_ca_file = "/run/secrets/mllp_clients_ca.pem"
+min_version = "1.2"
+```
+
+The listener then serves TLS 1.3 to a sender that offers it and TLS 1.2 to
+one that does not. TLS 1.2 has no post-quantum key exchange, so keep
+`"1.3"` once every sender speaks it
+([post-quantum inventory](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/docs/post-quantum.md)).
+
 ## Patient triggers and the inbound intake
 
 With `[inbound]` on, the face stores the patient of an ADT patient trigger

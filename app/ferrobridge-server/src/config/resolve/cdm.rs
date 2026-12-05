@@ -41,6 +41,7 @@ fn settings(cdm: &Cdm) -> Result<CdmSettings, Error> {
         url_file: cdm.url_file.is_some(),
         tls_ca: cdm.tls_ca.as_deref(),
         tls_ca_file: cdm.tls_ca_file.as_deref(),
+        min_version: cdm.min_version,
     };
     let ca = keys.ca()?;
     let pseudonymiser = cdm

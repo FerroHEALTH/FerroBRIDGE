@@ -7,6 +7,7 @@
 //! keys of `[state.seal]`. No specification governs where the bridge keeps
 //! its state: our own design.
 
+use ferrohealth_config::tls::TlsVersion;
 use std::path::PathBuf;
 
 use ferrohealth_config::units::Duration;
@@ -26,6 +27,10 @@ pub struct State {
     pub tls_ca: Option<String>,
     /// A file holding that CA, read at boot.
     pub tls_ca_file: Option<PathBuf>,
+    /// The oldest TLS version the client speaks: `"1.3"` unless lowered to
+    /// `"1.2"` for a database that cannot speak TLS 1.3, as for
+    /// `[server.tls]`.
+    pub min_version: TlsVersion,
     /// The most connections the pool holds.
     pub max_connections: u32,
     /// How long a request waits for a connection before the store answers
@@ -59,6 +64,7 @@ impl Default for State {
             url_file: None,
             tls_ca: None,
             tls_ca_file: None,
+            min_version: TlsVersion::Tls13,
             max_connections: 10,
             acquire_timeout: Duration::from_secs(5),
             // NOTE: PostgreSQL 19 docs, "Client Connection Defaults": a state statement is one short

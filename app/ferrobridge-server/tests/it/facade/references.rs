@@ -157,6 +157,7 @@ fn allowing(base: &str, max_depth: u32) -> Policy {
         vec![base.parse().expect("a legal base")],
         max_depth,
         Duration::from_secs(5),
+        ferrohealth_config::tls::TlsClientSection::default(),
     )
     .expect("the client builds")
 }

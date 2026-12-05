@@ -446,7 +446,9 @@ those variables whatever the configuration says, so the TLS settings stay in
 one place. The CA is public material, so it is
 not a secret, and `FERROBRIDGE__CDM__TLS_CA` and
 `FERROBRIDGE__CDM__TLS_CA_FILE` set the two keys from the environment; setting
-both is refused. A typical production URL, with the CA mounted beside it:
+both is refused. Both clients speak TLS 1.3 alone; `min_version = "1.2"`
+lowers the floor for a database that cannot speak TLS 1.3, with the
+semantics of `[server.tls] min_version`. A typical production URL, with the CA mounted beside it:
 
 ```toml
 [cdm]
@@ -521,8 +523,8 @@ lock, so replicas that start together migrate once; readiness carries a
 
 The URL and the CA follow the rules of `[cdm]` above: the same four
 `sslmode` values, the same refusals of `prefer`, `allow`, a missing mode,
-`options` and any other `ssl` parameter, the same relay for TLS, and the same
-session timeouts, read back once the store connects. Give the bridge a
+`options` and any other `ssl` parameter, the same relay for TLS, the same
+`min_version`, and the same session timeouts, read back once the store connects. Give the bridge a
 role that owns the database it migrates. When a role named
 `ferrobridge_state_reader` exists, the migrations grant it read access to
 every table of the store, for a support account that must never write.
@@ -579,7 +581,9 @@ It needs `[state]`: `POST /inbound/{source}` stores each verified event in
 the state store before it answers, and the workers on every replica apply
 the stored work ([The inbound intake](../integrate/inbound.md)). A source's
 own limits (`limits.body_limit`, `limits.concurrency`, `limits.max_pending`)
-live in its document, within these.
+live in its document, within these. A source's recovery calls speak TLS 1.3
+alone; `min_version = "1.2"` lowers the floor for a source that cannot speak
+TLS 1.3.
 
 ```toml
 [inbound]
@@ -818,7 +822,8 @@ says only that the engine "should attempt to GET it from the sending site. If
 not possible, the engine proceeds with the mapping"; its strictness chapter
 asks that "either all data should be mapped, or the mapping should fail", so
 an upstream failure refuses. The allow-list, the depth and the timeout are
-FerroBRIDGE's own design.
+FerroBRIDGE's own design. A fetch speaks TLS 1.3 alone; `min_version = "1.2"`
+lowers the floor for a sending site that cannot speak TLS 1.3.
 
 Each key is settable as `FERROBRIDGE__FACADE__REFERENCES__<KEY>`, and
 `fetch_bases` takes a TOML array:
@@ -1243,7 +1248,9 @@ it answers.
 
 A table that names some TLS files and not others, a `frame_limit` of
 `"0B"`, a `max_connections` of `0`, and a plain listener on the TLS listener's port are each a boot
-error naming the key.
+error naming the key. The TLS listener speaks TLS 1.3 alone until
+`[hl7v2.tls] min_version = "1.2"` lowers the floor for senders that speak
+only TLS 1.2 ([HL7 v2 face](hl7v2-face.md)).
 
 ### `[change_feed]`
 
@@ -1274,7 +1281,10 @@ specification governs the lane: it is FerroBRIDGE's own design.
 A missing `reader`, `url` or `exchange`, a reader name outside its alphabet,
 a URL that is not `amqp://` or `amqps://` (the refusal never repeats the URL,
 which may carry a password), a `confirm_timeout` of `"0s"`, and a queue named
-twice or with no binding are each a boot error naming the key. Over
+twice or with no binding are each a boot error naming the key. An `amqps`
+connection speaks TLS 1.3 alone and trusts the webpki root set;
+`min_version = "1.2"` lowers the floor for a broker that cannot speak TLS
+1.3. Over
 `[change_feed] source = "ferroehr"`, a CDR that answers `404` for the reader
 refuses the start.
 

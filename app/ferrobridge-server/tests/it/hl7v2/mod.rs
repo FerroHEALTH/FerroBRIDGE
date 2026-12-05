@@ -327,6 +327,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
                 PKI.server_certificate().as_bytes(),
                 PKI.server_key().as_bytes(),
                 PKI.ca().as_bytes(),
+                &[&rustls::version::TLS13],
             )
             .expect("the acceptor builds"),
         }),

@@ -179,7 +179,7 @@ impl Pki {
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from_pem_slice(self.ca().as_bytes())?)?;
         let builder = ClientConfig::builder_with_provider(peer.provider())
-            .with_safe_default_protocol_versions()?
+            .with_protocol_versions(peer.versions())?
             .with_root_certificates(roots);
         let config = match identity {
             Some(identity) => builder.with_client_auth_cert(

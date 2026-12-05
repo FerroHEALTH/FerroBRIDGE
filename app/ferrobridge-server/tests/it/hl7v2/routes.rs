@@ -155,6 +155,7 @@ async fn a_rotated_client_authorities_file_is_in_force_without_a_restart()
             PKI.server_certificate().as_bytes(),
             PKI.server_key().as_bytes(),
             &authorities,
+            ferrohealth_config::tls::TlsVersion::Tls13,
         )?,
     });
     let running =

@@ -268,6 +268,14 @@ impl Recoverer {
         }
     }
 
+    /// Returns the recovery with every call speaking TLS from `min_version`
+    /// on.
+    #[must_use]
+    pub fn with_min_version(mut self, min_version: ferrohealth_config::tls::TlsVersion) -> Self {
+        self.clients = Clients::new(min_version);
+        self
+    }
+
     /// Returns the lease of `source`'s recovery lane.
     ///
     /// # Errors

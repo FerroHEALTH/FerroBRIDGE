@@ -168,6 +168,7 @@ mod tests {
             vec![base.parse().expect("a legal base")],
             2,
             Duration::from_secs(1),
+            ferrohealth_config::tls::TlsClientSection::default(),
         )
         .expect("the client builds")
     }

@@ -48,7 +48,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
+use ferrohealth_config::tls::TlsClientSection;
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrohealth_smart::client::outbound::{OutboundClient, OutboundError, SendError};
 use ferrohealth_smart::config::ServerTls;
@@ -116,7 +116,8 @@ impl Default for Policy {
 
 impl Policy {
     /// Returns the policy that fetches from `fetch_bases`, follows
-    /// `max_depth` levels and gives each fetch `timeout`.
+    /// `max_depth` levels and gives each fetch `timeout`, over the TLS `tls`
+    /// describes: TLS 1.3 alone unless its `min_version` lowers the floor.
     ///
     /// # Errors
     ///
@@ -125,6 +126,7 @@ impl Policy {
         fetch_bases: Vec<Url>,
         max_depth: u32,
         timeout: Duration,
+        tls: TlsClientSection,
     ) -> Result<Self, OutboundError> {
         let http = match fetch_bases.first() {
             None => None,
@@ -138,10 +140,7 @@ impl Policy {
                         max_attempts: 1,
                         ..RetrySection::default()
                     },
-                    tls: TlsClientSection {
-                        min_version: TlsVersion::Tls12,
-                        ..TlsClientSection::default()
-                    },
+                    tls,
                     ..EndpointSection::default()
                 };
                 Some(OutboundClient::build(
@@ -661,6 +660,74 @@ async fn fetch(
             } else {
                 Err(Reason::Mismatch)
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use ferrobridge_testkit::mllp_tls::{Keys, Pki};
+    use ferrobridge_testkit::post_quantum::{Peer, handshake_once};
+    use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
+    use rustls::{NamedGroup, ProtocolVersion};
+
+    use super::Policy;
+
+    // NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; a fetch offers TLS 1.3 alone until
+    // `min_version` lowers it, so a TLS 1.2 sending site is reached only then.
+    #[tokio::test]
+    async fn a_fetch_speaks_tls_1_2_only_where_min_version_lowers_it() {
+        let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
+        let directory = tempfile::tempdir().expect("a directory");
+        let ca = directory.path().join("ca.pem");
+        std::fs::write(&ca, pki.ca()).expect("the CA is written");
+        for (min_version, peer, expected) in [
+            (
+                TlsVersion::Tls13,
+                Peer::Hybrid,
+                Some((ProtocolVersion::TLSv1_3, NamedGroup::X25519MLKEM768)),
+            ),
+            (TlsVersion::Tls13, Peer::Tls12, None),
+            (
+                TlsVersion::Tls12,
+                Peer::Tls12,
+                Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+            ),
+        ] {
+            let (address, served) = handshake_once(&pki, peer)
+                .await
+                .expect("the stand-in starts");
+            let base: url::Url = format!("https://localhost:{}/fhir/", address.port())
+                .parse()
+                .expect("a legal URL");
+            let policy = Policy::new(
+                vec![base.clone()],
+                1,
+                Duration::from_secs(5),
+                TlsClientSection {
+                    min_version,
+                    trust_roots_without_revocation_file: Some(ca.clone()),
+                    ..TlsClientSection::default()
+                },
+            )
+            .expect("the client builds");
+            let http = policy.http.as_ref().expect("a base makes a client");
+            let fetched = http
+                .send(
+                    &http::Method::GET,
+                    &base.join("Patient/p1").expect("a legal URL"),
+                    |request| request,
+                )
+                .await;
+            assert!(fetched.is_err(), "the stand-in answers no request");
+            let negotiated = tokio::time::timeout(Duration::from_secs(10), served)
+                .await
+                .expect("the handshake ends in time")
+                .expect("the stand-in task ends")
+                .expect("a client connects");
+            assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
         }
     }
 }

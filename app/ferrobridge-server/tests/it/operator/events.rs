@@ -108,6 +108,10 @@ async fn report(
         Settings {
             reader,
             url: SecretString::from(format!("amqp://bridge:{password}@broker.invalid/%2f")),
+            tls: std::sync::Arc::new(ferrobridge_server::events::amqp::client_config(
+                ferrohealth_config::tls::TlsVersion::Tls13,
+                ferrobridge_server::events::amqp::webpki_roots(),
+            )?),
             exchange: String::from("ferroehr.events"),
             queues: vec![Queue {
                 name: String::from("ferroehr.events.analytics"),

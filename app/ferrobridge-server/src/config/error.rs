@@ -414,6 +414,13 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    /// The events lane's TLS configuration could not be built.
+    #[error("[events] does not make a TLS configuration for the broker")]
+    EventsTls {
+        /// What the TLS client reported.
+        #[source]
+        source: Box<ferrohealth_server::tls_client::TlsClientError>,
+    },
     /// The HL7 v2 face's TLS material does not make an acceptor.
     #[error("[hl7v2.tls] does not make a TLS listener")]
     Hl7v2Tls {

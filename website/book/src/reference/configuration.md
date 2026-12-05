@@ -458,6 +458,7 @@ The OMOP CDM database, when one is configured. Optional.
 | `idle_timeout` | string | `"10min"` | `FERROBRIDGE__CDM__IDLE_TIMEOUT` | The longest a pooled connection stays idle. |
 | `lock_timeout` | string | `"1min"` | `FERROBRIDGE__CDM__LOCK_TIMEOUT` | The longest a statement waits for a lock; `0s` disables it. |
 | `max_lifetime` | string | `"30min"` | `FERROBRIDGE__CDM__MAX_LIFETIME` | The longest a pooled connection lives. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__CDM__MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `person_policy` | string | `"existing"` | `FERROBRIDGE__CDM__PERSON_POLICY` | What the writer does for an EHR with no `PERSON` row: `existing` (a refusal, the CDM's convention) or `create_on_first_sight` (a placeholder row, a departure from it). |
 | `schema` | string | `"cdm"` | `FERROBRIDGE__CDM__SCHEMA` | The schema the CDM tables live in. |
 | `statement_cache_capacity` | integer | `100` | `FERROBRIDGE__CDM__STATEMENT_CACHE_CAPACITY` | How many prepared statements each pooled connection keeps. |
@@ -752,6 +753,7 @@ The AMQP publisher of the commit events, off until its section turns it on.
 | `confirm_timeout` | string | `"30s"` | `FERROBRIDGE__EVENTS__CONFIRM_TIMEOUT` | How long one publish may wait for the broker's confirm. |
 | `enabled` | boolean | `false` | `FERROBRIDGE__EVENTS__ENABLED` | Whether the lane publishes. |
 | `exchange` | string | `""` | `FERROBRIDGE__EVENTS__EXCHANGE` | The durable topic exchange the events are published to. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__EVENTS__MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a broker that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `reader` | string | `""` | `FERROBRIDGE__EVENTS__READER` | The reader name the lane follows the change feed under. |
 | `tls` | boolean | `false` | `FERROBRIDGE__EVENTS__TLS` | Whether an `amqp://` URL is upgraded to `amqps://`. |
 | `url` | string, optional | none | `FERROBRIDGE__EVENTS__URL` | The AMQP 0.9.1 broker URL, which may carry credentials. |
@@ -881,6 +883,7 @@ How a reference the request does not carry is resolved.
 |---|---|---|---|---|
 | `fetch_bases` | array of string | `[]` | `FERROBRIDGE__FACADE__REFERENCES__FETCH_BASES` | The FHIR service bases an absolute reference may be fetched from. |
 | `max_depth` | integer | `2` | `FERROBRIDGE__FACADE__REFERENCES__MAX_DEPTH` | How many levels of references are followed. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__FACADE__REFERENCES__MIN_VERSION` | The oldest TLS version a fetch speaks: `"1.3"` unless lowered to `"1.2"` for a sending site that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `timeout` | string | `"10s"` | `FERROBRIDGE__FACADE__REFERENCES__TIMEOUT` | How long one fetch may take, connection included. |
 
 ## `[facade.summary]`
@@ -1083,6 +1086,7 @@ The TLS the MLLP listener serves, with the client certificates it requires; unse
 | `certificate_file` | string, optional | none | `FERROBRIDGE__HL7V2__TLS__CERTIFICATE_FILE` | The PEM file of the listener's certificate chain. |
 | `client_ca_file` | string, optional | none | `FERROBRIDGE__HL7V2__TLS__CLIENT_CA_FILE` | The PEM file of the authorities a client certificate must chain to. |
 | `key_file` | string, optional | none | `FERROBRIDGE__HL7V2__TLS__KEY_FILE` | The PEM file of the listener's private key. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__HL7V2__TLS__MIN_VERSION` | The oldest TLS version the listener speaks: `"1.3"` unless lowered to `"1.2"` for senders that cannot speak TLS 1.3, as for `[server.tls]`. |
 
 ## `[identity_source]`
 
@@ -1267,6 +1271,7 @@ The inbound intake, off until its section turns it on.
 | `lease` | string | `"1min"` | `FERROBRIDGE__INBOUND__LEASE` | How long a claimed item and a slot stay held before another worker may take them. |
 | `max_attempts` | integer | `10` | `FERROBRIDGE__INBOUND__MAX_ATTEMPTS` | The attempts before a failing item parks. |
 | `max_backoff` | string | `"10min"` | `FERROBRIDGE__INBOUND__MAX_BACKOFF` | The longest delay between repeats. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__INBOUND__MIN_VERSION` | The oldest TLS version a recovery call speaks: `"1.3"` unless lowered to `"1.2"` for a source that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `parked_body_retention` | string | `"7d"` | `FERROBRIDGE__INBOUND__PARKED_BODY_RETENTION` | How long a parked item's event bodies are kept before they are cleared (GDPR Art 5(1)(e)). |
 | `recovery_tick` | string | `"30s"` | `FERROBRIDGE__INBOUND__RECOVERY_TICK` | How often each replica looks for a source whose recovery is due. |
 | `workers` | integer | `4` | `FERROBRIDGE__INBOUND__WORKERS` | The workers on each replica. |
@@ -1393,6 +1398,7 @@ The PostgreSQL state store, when one is configured. Optional.
 | `lock_timeout` | string | `"5s"` | `FERROBRIDGE__STATE__LOCK_TIMEOUT` | The longest a statement waits for a lock; `0s` disables it. |
 | `max_connections` | integer | `10` | `FERROBRIDGE__STATE__MAX_CONNECTIONS` | The most connections the pool holds. |
 | `max_lifetime` | string | `"30min"` | `FERROBRIDGE__STATE__MAX_LIFETIME` | The longest a pooled connection lives. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__STATE__MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
 | `statement_cache_capacity` | integer | `100` | `FERROBRIDGE__STATE__STATEMENT_CACHE_CAPACITY` | How many prepared statements each pooled connection keeps. |
 | `statement_timeout` | string | `"30s"` | `FERROBRIDGE__STATE__STATEMENT_TIMEOUT` | The longest one statement runs before the server cancels it; `0s` disables it. |
 | `tls_ca` | string, optional | none | `FERROBRIDGE__STATE__TLS_CA` | The PEM CA the database's certificate is checked against. |

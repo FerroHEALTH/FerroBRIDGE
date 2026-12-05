@@ -5,6 +5,7 @@
 //!
 //! No specification governs an inbound intake: our own design.
 
+use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_config::units::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,10 @@ pub struct Inbound {
     /// How long a parked item's event bodies are kept before they are
     /// cleared (GDPR Art 5(1)(e)).
     pub parked_body_retention: Duration,
+    /// The oldest TLS version a recovery call speaks: `"1.3"` unless lowered
+    /// to `"1.2"` for a source that cannot speak TLS 1.3, as for
+    /// `[server.tls]`.
+    pub min_version: TlsVersion,
 }
 
 impl Default for Inbound {
@@ -52,6 +57,7 @@ impl Default for Inbound {
             idle: Duration::from_secs(5),
             recovery_tick: Duration::from_secs(30),
             parked_body_retention: Duration::from_secs(7 * 24 * 60 * 60),
+            min_version: TlsVersion::Tls13,
         }
     }
 }
