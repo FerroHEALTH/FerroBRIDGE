@@ -20,10 +20,10 @@ uses it:
 
 ```toml
 [dependencies]
-ferrobridge-hl7v2 = "0.49"
+ferrobridge-hl7v2 = "0.50"
 ```
 
-Name a patch (`"0.49.N"`) when you need the first release that carries what
+Name a patch (`"0.50.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## What it does
@@ -94,7 +94,7 @@ With `map` off the crate is the listener, the decoder, the parser, the writer
 and the acknowledgment:
 
 ```toml
-ferrobridge-hl7v2 = { version = "0.49", default-features = false }
+ferrobridge-hl7v2 = { version = "0.50", default-features = false }
 ```
 
 ## Example
