@@ -6,7 +6,8 @@
 //! (<https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-SSL>)
 //! and presents a certificate a synthetic root signed, the pool's first
 //! message arrives over TLS when the root is the configured CA, and no
-//! message arrives when another root is.
+//! message arrives when another root is. An ML-DSA chain (RFC 9881) is
+//! verified alike in TLS 1.3.
 //!
 //! Every certificate is synthetic, generated at run time and never
 //! committed. No specification governs the stand-in: our own design.
@@ -15,8 +16,10 @@ use ferrobridge_testkit::post_quantum::{Peer, agreed};
 use omop_cdm::connection::{CdmConnection, ConnectionError};
 use omop_cdm::database::CdmPool;
 use omop_cdm::ddl::SchemaName;
-use rcgen::KeyPair;
-use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+    SignatureAlgorithm,
+};
 use rustls::NamedGroup;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use sqlx::postgres::{PgPoolOptions, PgSslMode};
@@ -41,9 +44,16 @@ struct Material {
     server_key: Vec<u8>,
 }
 
-/// Generates a root named `name` and a server certificate it signs.
+/// Generates a root named `name` and a server certificate it signs, each key
+/// ECDSA P-256.
 fn material(name: &str) -> Result<Material, BoxError> {
-    let root_key = KeyPair::generate()?;
+    material_for(name, &rcgen::PKCS_ECDSA_P256_SHA256)
+}
+
+/// Generates a root named `name` and a server certificate it signs, each key
+/// of `algorithm`.
+fn material_for(name: &str, algorithm: &'static SignatureAlgorithm) -> Result<Material, BoxError> {
+    let root_key = KeyPair::generate_for(algorithm)?;
     let mut root_params = CertificateParams::new(Vec::<String>::new())?;
     root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     root_params
@@ -51,7 +61,7 @@ fn material(name: &str) -> Result<Material, BoxError> {
         .push(DnType::CommonName, name);
     let root = root_params.self_signed(&root_key)?;
     let issuer = Issuer::new(root_params, root_key);
-    let server_key = KeyPair::generate()?;
+    let server_key = KeyPair::generate_for(algorithm)?;
     let mut server = CertificateParams::new(vec![String::from("127.0.0.1")])?;
     server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let server = server.signed_by(&server_key, &issuer)?;
@@ -149,6 +159,25 @@ async fn the_pool_agrees_on_the_hybrid_group_and_still_reaches_a_classical_serve
         let (group, _) = seen.ok_or("the handshake completed")?;
         assert_eq!(peer.agreed(), group, "{peer:?}");
     }
+    Ok(())
+}
+
+// NOTE: RFC 9881 and draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0905); the server's chain
+// is ML-DSA-65 from root to leaf, so its CertificateVerify can only be ML-DSA in TLS 1.3.
+#[tokio::test]
+async fn the_pool_reaches_a_server_whose_chain_is_ml_dsa() -> Result<(), BoxError> {
+    let material = material_for("Synthetic ML-DSA CDM root", &rcgen::PKCS_ML_DSA_65)?;
+    let (address, served) = stand_in(&material, Peer::Hybrid).await?;
+    let url = format!("postgres://bridge:secret@{address}/cdm?sslmode=verify-full");
+    let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?;
+    try_pool(&connection).await?;
+    let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
+    let (_, startup) = seen.ok_or("the handshake completed")?;
+    assert_eq!(
+        Some(&[0, 3, 0, 0][..]),
+        startup.get(4..8),
+        "the pool's StartupMessage arrives over the ML-DSA handshake"
+    );
     Ok(())
 }
 

@@ -458,7 +458,9 @@ fn tree(port: u16) -> Result<tempfile::TempDir, Box<dyn Error>> {
 /// Writes the MLLP listener's TLS material under `tree` and returns the
 /// `[hl7v2.tls]` table naming it; no key is committed, each is generated here.
 fn mllp_tls(tree: &Path) -> Result<String, Box<dyn Error>> {
-    let pki = ferrobridge_testkit::mllp_tls::Pki::generate()?;
+    let pki = ferrobridge_testkit::mllp_tls::Pki::generate(
+        ferrobridge_testkit::mllp_tls::Keys::EcdsaP256,
+    )?;
     let [chain, key, ca] =
         ["mllp-chain.pem", "mllp-key.pem", "mllp-ca.pem"].map(|name| tree.join(name));
     std::fs::write(&chain, pki.server_certificate())?;
