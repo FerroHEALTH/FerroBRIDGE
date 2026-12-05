@@ -71,10 +71,6 @@ stamp_dir="${PROFILE_PACKAGES_STAMPS:-$vendor_dir/.verified}"
 lock_dir="$vendor_dir/.lock"
 lock_wait="${PROFILE_PACKAGES_LOCK_WAIT:-1800}"
 
-# What stamped_state found: the count and digest, and whether the stamp
-# answered.
-stamped=""
-from_stamp=0
 # The trees a default run already found at their pin, one ref per line, which
 # its closing check does not read again.
 kept=""
@@ -171,48 +167,6 @@ source_gap() {
   elif ! grep -qxF -- "- SHA-256 (tarball): $sum" "$1"; then
     echo "$1 does not record the sha256 $sum the pin names"
   fi
-}
-
-# The file count and tree digest of the tree $1, without PROVENANCE.md.
-tree_state() {
-  if [[ -d "$1" ]]; then
-    printf '%s %s\n' "$(corpus_file_count "$1")" "$(corpus_tree_digest "$1")"
-  fi
-}
-
-# The path, size and modification time of every file of the tree $1 but
-# PROVENANCE.md, hashed: what tells a tree its stamp still describes. The
-# change time is left out: a metadata write such as an extended attribute moves
-# it without touching a byte, and then every tree was hashed again (#1725).
-tree_fingerprint() {
-  local format=(-f '%N %z %Fm')
-  if stat --version > /dev/null 2>&1; then
-    format=(-c '%n %s %y')
-  fi
-  (
-    cd "$1" || exit 1
-    find . -type f ! -name PROVENANCE.md -print0 | LC_ALL=C sort -z |
-      xargs -0 -r stat "${format[@]}" | shasum -a 256 | cut -d' ' -f1
-  )
-}
-
-# Sets stamped to the file count and tree digest of the tree $1, as tree_state
-# answers them: read from the stamp file $2 when its fingerprint still matches
-# the tree (from_stamp=1), computed and stamped otherwise (from_stamp=0).
-stamped_state() {
-  local dir="$1" stamp="$2" fingerprint files digest recorded
-  stamped=""
-  from_stamp=0
-  [[ -d "$dir" ]] || return 0
-  fingerprint="$(tree_fingerprint "$dir")"
-  if [[ -f "$stamp" ]] && read -r files digest recorded < "$stamp" && [[ "$recorded" = "$fingerprint" ]]; then
-    stamped="$files $digest"
-    from_stamp=1
-    return 0
-  fi
-  stamped="$(tree_state "$dir")"
-  mkdir -p "$(dirname "$stamp")"
-  printf '%s %s\n' "$stamped" "$fingerprint" > "$stamp"
 }
 
 # Refuses a reference that is not `<package>#<plain version>`.
@@ -346,7 +300,7 @@ fetch_one() {
   if [[ -n "$pinned_sha256" ]]; then
     origin="the guide's canonical site, $(jq -r '.canonical // "unstated"' "$tmp/x/package/package.json")"
   fi
-  read -r files digest <<< "$(tree_state "$tmp/x")"
+  read -r files digest <<< "$(corpus_tree_state "$tmp/x")"
   if [[ "$stamp" -eq 0 ]]; then
     [[ "$files" = "$want_files" ]] || die "$pkg $ver stages $files files, the pin records $want_files"
     [[ "$digest" = "$want_digest" ]] || die "$pkg $ver stages the digest $digest, the pin records $want_digest"
@@ -659,9 +613,9 @@ check_all() {
         reread=$((reread + 1))
         continue
       fi
-      stamped_state "$vendor_dir/$ref" "$stamp_dir/$ref"
-      [[ "$from_stamp" -eq 0 ]] || stamps=$((stamps + 1))
-      if [[ "$stamped" != "$files $digest" ]]; then
+      corpus_stamped_state "$vendor_dir/$ref" "$stamp_dir/$ref"
+      [[ "$corpus_from_stamp" -eq 0 ]] || stamps=$((stamps + 1))
+      if [[ "$corpus_stamped" != "$files $digest" ]]; then
         echo "   $ref: the fetched tree is not at the pinned $files files and digest $digest"
         failed=1
       fi
@@ -874,24 +828,24 @@ PINS
   mkdir -p "$work/stamped/package"
   printf 'one\n' > "$work/stamped/package/a.json"
   local first
-  stamped_state "$work/stamped" "$work/stamps/tree"
-  [[ "$from_stamp" -eq 0 ]] || die "self-test: a tree with no stamp is read from one"
-  first="$stamped"
-  [[ "$first" = "$(tree_state "$work/stamped")" ]] || die "self-test: the first stamped state is not the tree's"
-  stamped_state "$work/stamped" "$work/stamps/tree"
-  [[ "$from_stamp" -eq 1 && "$stamped" = "$first" ]] || die "self-test: an unchanged tree is hashed again"
+  corpus_stamped_state "$work/stamped" "$work/stamps/tree"
+  [[ "$corpus_from_stamp" -eq 0 ]] || die "self-test: a tree with no stamp is read from one"
+  first="$corpus_stamped"
+  [[ "$first" = "$(corpus_tree_state "$work/stamped")" ]] || die "self-test: the first stamped state is not the tree's"
+  corpus_stamped_state "$work/stamped" "$work/stamps/tree"
+  [[ "$corpus_from_stamp" -eq 1 && "$corpus_stamped" = "$first" ]] || die "self-test: an unchanged tree is hashed again"
   printf 'two\n' >> "$work/stamped/package/a.json"
-  stamped_state "$work/stamped" "$work/stamps/tree"
-  [[ "$from_stamp" -eq 0 ]] || die "self-test: a changed file is read from the stamp"
-  [[ "$stamped" != "$first" && "$stamped" = "$(tree_state "$work/stamped")" ]] \
+  corpus_stamped_state "$work/stamped" "$work/stamps/tree"
+  [[ "$corpus_from_stamp" -eq 0 ]] || die "self-test: a changed file is read from the stamp"
+  [[ "$corpus_stamped" != "$first" && "$corpus_stamped" = "$(corpus_tree_state "$work/stamped")" ]] \
     || die "self-test: a changed file keeps the old digest"
   printf 'three\n' > "$work/stamped/package/b.json"
-  stamped_state "$work/stamped" "$work/stamps/tree"
-  [[ "$from_stamp" -eq 0 ]] || die "self-test: an added file is read from the stamp"
+  corpus_stamped_state "$work/stamped" "$work/stamps/tree"
+  [[ "$corpus_from_stamp" -eq 0 ]] || die "self-test: an added file is read from the stamp"
   # A metadata change that moves only the change time keeps the stamp.
   chmod 600 "$work/stamped/package/b.json"
-  stamped_state "$work/stamped" "$work/stamps/tree"
-  [[ "$from_stamp" -eq 1 ]] || die "self-test: a mode change alone hashes the tree again"
+  corpus_stamped_state "$work/stamped" "$work/stamps/tree"
+  [[ "$corpus_from_stamp" -eq 1 ]] || die "self-test: a mode change alone hashes the tree again"
   mkdir -p "$work/listed/.verified" "$work/listed/a.pkg#1.0.0"
   [[ "$(vendored_refs "$work/listed")" = "a.pkg#1.0.0" ]] || die "self-test: the stamp directory is listed as a tree"
 
@@ -1019,10 +973,10 @@ while read -r ref files digest; do
   if [[ "$stamp" -eq 0 ]]; then
     grep -qE '^[0-9]+$' <<< "$files" || die "the $ref pin names no file count"
     grep -qE '^[0-9a-f]{64}$' <<< "$digest" || die "the $ref pin names no tree digest"
-    stamped_state "$vendor_dir/$ref" "$stamp_dir/$ref"
-    if [[ "$stamped" = "$files $digest" ]]; then
+    corpus_stamped_state "$vendor_dir/$ref" "$stamp_dir/$ref"
+    if [[ "$corpus_stamped" = "$files $digest" ]]; then
       kept+="$ref"$'\n'
-      if [[ "$from_stamp" -eq 1 ]]; then
+      if [[ "$corpus_from_stamp" -eq 1 ]]; then
         echo "   $ref: $files files at digest $digest, kept (verified before, unchanged since)"
       else
         echo "   $ref: $files files at digest $digest, kept"

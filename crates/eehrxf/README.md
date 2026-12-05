@@ -65,7 +65,12 @@ published proxies carry it until the Art 15(1) implementing act is adopted.
   `laboratory`), the HL7 Europe Laboratory Report 2.1.0 report with its
   results and specimens over `ferrobridge_laborbericht.v1.0.0`, the published
   `KDS_Laborbericht` template with the composition's Comment added, which
-  ships as `mappings/laboratory/ferrobridge_laborbericht.opt`, and
+  ships as `mappings/laboratory/ferrobridge_laborbericht.opt`. A result that
+  is a panel (`hasMember`, no `value[x]`) becomes an event of its own, its
+  code the event's test name and its members the event's analytes; a
+  member's own members stay unread, and a composition holding more than one
+  event refuses `$tofhir`, since no FHIRconnect construct says which event is
+  the report's. And
   `HDR` (feature `discharge`), the HL7 Europe Hospital Discharge Report
   1.0.0 composition, encounter, diagnostic summary, significant procedures
   and discharge medications over FerroBRIDGE's discharge report template, and
@@ -154,10 +159,10 @@ uses it:
 
 ```toml
 [dependencies]
-eehrxf = "0.61"
+eehrxf = "0.62"
 ```
 
-Name a patch (`"0.61.N"`) when you need the first release that carries what
+Name a patch (`"0.62.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## Licence

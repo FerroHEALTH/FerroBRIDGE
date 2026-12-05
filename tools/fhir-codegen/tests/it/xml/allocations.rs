@@ -8,17 +8,18 @@
 //! a `valueString`, under `Parameters.parameter.value[x]` and its choice of
 //! every datatype. Every ceiling is the measured value; a change that lowers
 //! one lowers its ceiling. Joining each key on the stack took `to_xml` from 474
-//! allocations to 57 and `from_xml` from 280 to 118. No specification governs these counts: our own
-//! design.
+//! allocations to 57 and `from_xml` from 280 to 118, and keeping the path in one
+//! buffer (#2618) took them to 46 and 110. No specification governs these
+//! counts: our own design.
 
 use fhir_types::codec::Value;
 use fhir_types::xml::{from_xml, to_xml};
 
 /// The allocations `to_xml` may make for the resource.
-const ENCODE: u64 = 57;
+const ENCODE: u64 = 46;
 
 /// The allocations `from_xml` may make for the resource's XML.
-const DECODE: u64 = 118;
+const DECODE: u64 = 110;
 
 /// The resource, with synthetic identifiers under the OID arc 2.999 (ITU-T
 /// X.660, examples).

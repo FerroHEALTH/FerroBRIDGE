@@ -298,3 +298,176 @@ mappings:
               fhir:
                 - path: "type"
                   value: "ServiceRequest"
+
+  # NOTE: HL7 Europe Laboratory Report 2.1.0 gives DiagnosticReport-eu-lab effective[x] 0..1 and
+  # Observation-resultslab-eu-lab effective[x] 1..1, so a report stating no time takes its results';
+  # of several, the last one written wins (recurrence/Overwriting.adoc).
+  - name: "eventParent.eventTime"
+    extension: "overwrite"
+    with:
+      fhir: "$fhirRoot"
+      openehr: "time"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "resultTimes"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "effective"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "resultTime"
+                with:
+                  fhir: "result"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "resultEffective"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$openehrRoot"
+
+        - name: "reportTime"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "effective"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "reportEffective"
+                with:
+                  fhir: "effective.as(DateTime)"
+                  openehr: "$openehrRoot"
+
+  # NOTE: Laboratory Report 2.1.0 eu-lab-1 admits a result that is a panel (hasMember, value[x] absent,
+  # obs-6), and an analyte requires its Messwert (items[at0001], 1..*), so only a result with no
+  # members, or with a value of its own, is an analyte.
+  - name: "eventParent.result"
+    extension: "overwrite"
+    with:
+      fhir: "result"
+      openehr: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+    followedBy:
+      mappings:
+        - name: "observationReference"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$reference"
+          reference:
+            resourceType: "Observation"
+            mappings:
+              - name: "observationRecurring"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "hasMember"
+                  operator: "empty"
+                slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+
+              - name: "groupingValue"
+                unidirectional: "fhir->openehr"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                  type: "NONE"
+                fhirCondition:
+                  targetRoot: "$fhirRoot"
+                  targetAttribute: "hasMember"
+                  operator: "not empty"
+                followedBy:
+                  mappings:
+                    - name: "valued"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "value"
+                        operator: "not empty"
+                      slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+
+  # NOTE: ferrobridge_laborbericht holds no analyte inside an analyte, so a panel result (hasMember)
+  # is an event of its own (data[at0001]/events[at0002], 0..*): its code the test name items[at0005],
+  # its members the analytes; a member's own members bind to that event and so stay unread.
+  - name: "panels"
+    extension: "add"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.result"
+      openehr: "$reference"
+    reference:
+      resourceType: "Observation"
+      mappings:
+        - name: "panelEvent"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype/data[at0001]/events[at0002]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "hasMember"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "panelTime"
+                with:
+                  fhir: "effective.as(DateTime)"
+                  openehr: "time"
+              - name: "panelName"
+                with:
+                  fhir: "code"
+                  openehr: "data[at0003]/items[at0005]"
+              - name: "panelMembers"
+                with:
+                  fhir: "hasMember"
+                  openehr: "data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
+                followedBy:
+                  mappings:
+                    - name: "memberReference"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$reference"
+                      reference:
+                        resourceType: "Observation"
+                        mappings:
+                          - name: "memberAnalyte"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot"
+                              targetAttribute: "hasMember"
+                              operator: "empty"
+                            slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
+                          - name: "memberGroupingValue"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot"
+                              targetAttribute: "hasMember"
+                              operator: "not empty"
+                            followedBy:
+                              mappings:
+                                - name: "memberValued"
+                                  with:
+                                    fhir: "$fhirRoot"
+                                    openehr: "$openehrRoot"
+                                  fhirCondition:
+                                    targetRoot: "$fhirRoot"
+                                    targetAttribute: "value"
+                                    operator: "not empty"
+                                  slotArchetype: "CLUSTER.laboratory_test_analyte.v1"

@@ -52,9 +52,11 @@ jobs:
         with:
           toolchain: nightly
           cache-shared-key: fuzz
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
-        with:
-          tool: cargo-fuzz@0.13.2
+      - name: Install cargo-fuzz
+        # install-action has no cargo-fuzz manifest, so it would fall back to
+        # cargo-binstall with no checksum; cargo install checks the crate against
+        # the crates.io index checksum and builds it with its own lock.
+        run: cargo install --locked cargo-fuzz --version 0.13.2
       - name: Run the target over its seeds
         env:
           TARGET: ${{ matrix.target }}
