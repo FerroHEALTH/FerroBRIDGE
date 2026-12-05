@@ -107,14 +107,14 @@ program ferrobridge_eu_laboratory.context
                 unidirectional openehr->fhir
                 manual profileUrl
                   fhir $resource.meta.profile -> Meta.profile primitive writable = http://hl7.eu/fhir/laboratory/StructureDefinition/Specimen-eu-lab
-    mapping eventParent.eventParent.result from ferrobridge_eu_laboratory_result
+    mapping eventParent.result from ferrobridge_eu_laboratory_result
       fhir $resource.result -> DiagnosticReport.result complex writable
       openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
       derived anchor
-      mapping eventParent.eventParent.result.observationReference from ferrobridge_eu_laboratory_result
+      mapping eventParent.result.observationReference from ferrobridge_eu_laboratory_result
         fhir $resource.result -> DiagnosticReport.result complex writable
         reference Observation
-          mapping eventParent.eventParent.result.observationReference.observationRecurring from ferrobridge_eu_laboratory_result
+          mapping eventParent.result.observationReference.observationRecurring from ferrobridge_eu_laboratory_result
             fhir $resource -> Observation complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
             fhirCondition empty [] on fhir $resource -> Observation complex writable (element)
@@ -332,14 +332,14 @@ program ferrobridge_eu_laboratory.context
                 manual unknown
                   fhir $resource.performer.extension.url -> Extension.url attribute writable = http://hl7.org/fhir/StructureDefinition/data-absent-reason
                   fhir $resource.performer.extension.valueCode -> Extension.value[x] primitive writable = unknown
-          mapping eventParent.eventParent.result.observationReference.groupingValue from ferrobridge_eu_laboratory_result
+          mapping eventParent.result.observationReference.groupingValue from ferrobridge_eu_laboratory_result
             fhir $resource -> Observation complex writable
             openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
             type NONE
             unidirectional fhir->openehr
             fhirCondition not empty [] on fhir $resource -> Observation complex writable (element)
               attribute fhir $resource.hasMember -> Observation.hasMember complex writable
-            mapping eventParent.eventParent.result.observationReference.groupingValue.valued from ferrobridge_eu_laboratory_result
+            mapping eventParent.result.observationReference.groupingValue.valued from ferrobridge_eu_laboratory_result
               fhir $resource -> Observation complex writable
               openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
               unidirectional fhir->openehr
