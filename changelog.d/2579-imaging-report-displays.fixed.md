@@ -1,1 +1,0 @@
-- `eehrxf` 0.58.1 writes a display on the imaging report's `Medical-Imaging` category under the HL7 Europe Imaging Report 1.0.0-alpha code system URL and on the Study Instance UID identifier type `0020000D`, so a gateway with no terminology server receives another gateway's imaging report (#2579).

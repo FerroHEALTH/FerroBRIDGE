@@ -1,1 +1,0 @@
-- The `annex-x` project of the `eehrxf` crate maps a laboratory report as the `laboratory` project does: a report with no `effective[x]` takes its results' time, and a panel result (`hasMember` with no `value[x]`) is an event of its own in `KDS_Laborbericht` with its members as analytes.

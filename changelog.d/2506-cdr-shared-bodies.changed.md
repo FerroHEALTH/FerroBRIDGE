@@ -1,1 +1,0 @@
-- The bridge and its crates take the `openehr-*` crates at 0.6.0, whose ITS-REST client carries request and answer bodies as shared `Bytes`. The CDR client no longer copies a request body before sending it in case a `401` asks for a retry under a renewed OAuth token, and keeps each answer body without copying it. `openehr-mapping-core` 0.11.0 and `fhirconnect` 0.19.0 follow.

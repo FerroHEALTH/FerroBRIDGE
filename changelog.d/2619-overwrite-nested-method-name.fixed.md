@@ -1,1 +1,0 @@
-- An extension `overwrite` of a nested mapping method, named by its dotted path such as `eventParent.eventTime`, now keeps that method's own name under its parent, as FHIRconnect `extension-methods.adoc` §Overwrite reads. Diagnostics and the compiled program name it `eventParent.eventTime`, where they named it `eventParent.eventParent.eventTime` (#2619).
