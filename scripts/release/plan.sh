@@ -260,6 +260,11 @@ check_ehds_fresh() {
   bash "$SYSTEM_DOCUMENTS" fresh
 }
 
+# The generated configuration reference names the product version in a default
+# (`[operations] device_reference`), so a cut that moves the version and leaves
+# the page behind fails CI's drift test; the plan refuses it first (#2646).
+check_generated_pages() { cargo run --locked --quiet -p config-reference -- --check; }
+
 # Every crate the release would publish moves its version as Cargo SemVer
 # asks, judged against its newest release on crates.io (#1745).
 check_crate_semver() { bash scripts/release/publish-crates.sh semver; }
@@ -276,6 +281,7 @@ check_prev_tag The previous release resolves from the pushed tags
 check_notes The changelog section for this tag becomes the release notes, with the support period, the CRA user information link and the EHDS system documents
 check_ehds_documents The EHDS system documents at the pinned revision, with this release's facts, and the notes naming them
 check_ehds_fresh The EHDS system-documents pin names the newest revision of every page, or says why it keeps an older one
+check_generated_pages The generated configuration reference matches the configuration types at this version
 check_crate_semver Each crate the release publishes bumps the minor for a breaking change (cargo-semver-checks)
 EOF
 }
