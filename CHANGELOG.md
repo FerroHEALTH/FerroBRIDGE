@@ -128,6 +128,7 @@ Each breaking change below names what an operator or a crate user changes.
   `ferrobridge-validator` 0.32.1, `ferrobridge-hl7v2` 0.48.1 and `eehrxf`
   0.61.1 (#2618).
 - Breaking: `ferrobridge-term` 0.32.0 builds its `smart` feature on `ferrohealth-smart` 0.41, so `Client::from_endpoint` takes a `ferrohealth-smart` 0.41 endpoint table, and a product moves to `ferrohealth-smart` 0.41 and `ferrohealth-server` 0.16 with it. `ferrobridge-validator` 0.33.0, `ferrobridge-hl7v2` 0.49.0 and `eehrxf` 0.62.0 take `ferrobridge-term` 0.32. The server and the operator console move to `ferrohealth-smart` 0.41.0, `ferrohealth-server` 0.16.1, `ferrohealth-session` 0.39.0 and `ihe-iti` 0.36.0, one copy of each (#2622).
+- The post-quantum inventory counts TLS certificate authentication and both outbound certificate verification rows as safe, and the post-quantum badge reads 23/23. With an ML-DSA-44, ML-DSA-65 or ML-DSA-87 certificate and key (RFC 9881), every listener and client authenticates in TLS 1.3 with the ML-DSA signature schemes (IANA TLS SignatureScheme 0x0904 to 0x0906). Tests now cover the MLLP listener, the HTTP listener, the CDR client against its trust roots and the PostgreSQL pool (#2332).
 
 ### Fixed
 
