@@ -335,7 +335,7 @@ mod tests {
             "[identity_source]\npseudonym_domain = \"urn:oid:2.999.9\"\nsource_domains = [\"urn:oid:2.999.1\"]\n\n\
              [identity_source.endpoint]\nurl = \"{}/fhir\"\n\n\
              [identity_source.cache]\nfeed_url = \"https://bridge.example.org/pmir/feed\"\nfeed_clients = [\"ferropix\"]\n\n\
-             [state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable\"\n",
+             [state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n",
             registry.uri()
         );
         let settings = crate::config::Config::from_sources(Some(&text), &BTreeMap::new())

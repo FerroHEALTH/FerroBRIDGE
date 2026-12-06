@@ -12,6 +12,7 @@
 //!
 //! No specification governs the harness; it is FerroBRIDGE's own design.
 
+use crate::facility_cdr::Placement;
 use crate::tls::TlsMaterial;
 use std::sync::atomic::AtomicU32;
 use std::time::Duration;
@@ -86,6 +87,10 @@ const POSTGRES_ROLE: &str = "ferrobridge";
 
 /// The database the reference CDR image creates for its own role.
 pub(crate) const CDR_DATABASE_ROLE: &str = "ferroehr";
+
+/// Where the CA of the CDR database's certificate is copied in the CDR
+/// container.
+pub(crate) const CDR_DATABASE_CA: &str = "/etc/ferroehr/database-ca.pem";
 
 /// How long the readiness poll of the CDR waits before it gives up.
 const READINESS_BUDGET: Duration = Duration::from_secs(120);
@@ -270,6 +275,15 @@ pub enum HarnessError {
         source: Box<HarnessError>,
         /// What the container wrote on stdout and stderr.
         log: String,
+    },
+    /// The TLS material of a database could not be generated.
+    #[error("the TLS material of the {image} database could not be generated")]
+    Tls {
+        /// The image of the database.
+        image: &'static str,
+        /// Why.
+        #[source]
+        source: crate::tls::TlsError,
     },
     /// A step of packing the value package could not run.
     #[error("could not {step}")]
@@ -585,7 +599,7 @@ pub(crate) const INITDB_ARGS: (&str, &str) = ("POSTGRES_INITDB_ARGS", "--no-sync
 /// copied into the container does not, so the line installs the copies
 /// before it hands over to the image's entrypoint. The `pg_hba.conf` it
 /// writes admits TCP connections over TLS only.
-const TLS_ENTRYPOINT: &str = "set -e; \
+pub(crate) const TLS_ENTRYPOINT: &str = "set -e; \
     install -d -o postgres -g postgres -m 700 /run/ferrobridge-tls; \
     install -o postgres -g postgres -m 600 /tls/server.key /run/ferrobridge-tls/server.key; \
     install -o postgres -g postgres -m 644 /tls/server.crt /run/ferrobridge-tls/server.crt; \
@@ -657,7 +671,7 @@ pub async fn postgres_tls(material: &TlsMaterial) -> Result<Postgres, HarnessErr
 /// [`HarnessError::NotReady`] when the CDR does not answer it in time.
 pub async fn cdr() -> Result<Cdr, HarnessError> {
     let (database, placement) = crate::facility_cdr::database(CDR_POSTGRES).await?;
-    let request = cdr_request(placement.dsn.clone(), placement.network.clone());
+    let request = cdr_request(placement);
     crate::facility_cdr::serve(database, request).await
 }
 
@@ -669,7 +683,7 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
 /// As [`cdr`].
 pub async fn cdr_main() -> Result<Cdr, HarnessError> {
     let (database, placement) = crate::facility_cdr::database(CDR_MAIN_POSTGRES).await?;
-    let request = cdr_of(CDR_MAIN, placement.dsn.clone(), placement.network.clone());
+    let request = cdr_of(CDR_MAIN, placement);
     crate::facility_cdr::serve(database, request).await
 }
 
@@ -700,28 +714,29 @@ fn terminology_request(directories: &[(&str, &str)]) -> ContainerRequest<Generic
     request
 }
 
-/// Returns the request that starts the released reference CDR against `dsn`
-/// on `network`, serving its outbox feed to [`CDR_READERS`].
-pub(crate) fn cdr_request(dsn: String, network: String) -> ContainerRequest<GenericImage> {
-    cdr_of(CDR, dsn, network).with_env_var(
+/// Returns the request that starts the released reference CDR against the
+/// database of `placement`, serving its outbox feed to [`CDR_READERS`].
+pub(crate) fn cdr_request(placement: Placement) -> ContainerRequest<GenericImage> {
+    cdr_of(CDR, placement).with_env_var(
         "FERROEHR__RECORD__CHANGE_FEED__READERS",
         CDR_READERS.join(","),
     )
 }
 
-/// Returns the request that starts the reference CDR of `image` against
-/// `dsn` on `network`.
+/// Returns the request that starts the reference CDR of `image` against the
+/// database of `placement`, with the CA that database's certificate chains to.
 ///
 /// The usage report is switched off: a container does not inherit the CI
 /// runner's environment, so the CDR's own CI detection cannot see that it runs
 /// in a test, and every run would report itself as an installation. The EHR
 /// index is the CDR's own, since the harness runs no patient identity source.
-fn cdr_of(image: PinnedImage, dsn: String, network: String) -> ContainerRequest<GenericImage> {
+fn cdr_of(image: PinnedImage, placement: Placement) -> ContainerRequest<GenericImage> {
     image
         .image()
         .with_exposed_port(CDR_PORT.tcp())
-        .with_network(network)
-        .with_env_var("FERROEHR__DATABASE__URL", dsn)
+        .with_network(placement.network)
+        .with_copy_to(CDR_DATABASE_CA, placement.ca)
+        .with_env_var("FERROEHR__DATABASE__URL", placement.dsn)
         .with_env_var("FERROEHR__AUTH__ENABLED", "false")
         .with_env_var("FERROEHR__RECORD__SUBJECT_INDEX", "local")
         .with_env_var("FERROEHR__USAGE_REPORT__ENABLED", "false")
@@ -845,7 +860,8 @@ pub async fn rabbitmq() -> Result<RabbitMq, HarnessError> {
 mod tests {
     use super::{
         CDR, CDR_MAIN, CDR_MAIN_POSTGRES, CDR_POSTGRES, FERROPIX, FERROSMART, POSTGRES,
-        PinnedImage, TERMINOLOGY, TERMINOLOGY_FIXTURES, cdr_request, terminology_request,
+        PinnedImage, Placement, TERMINOLOGY, TERMINOLOGY_FIXTURES, cdr_request,
+        terminology_request,
     };
 
     #[test]
@@ -881,7 +897,11 @@ mod tests {
 
     #[test]
     fn the_cdr_starts_with_its_usage_report_off() {
-        let request = cdr_request("postgres://cdr".to_owned(), "net".to_owned());
+        let request = cdr_request(Placement {
+            network: "net".to_owned(),
+            dsn: "postgres://cdr".to_owned(),
+            ca: Vec::new(),
+        });
         let usage_report = request
             .env_vars()
             .find(|(name, _)| name == "FERROEHR__USAGE_REPORT__ENABLED")

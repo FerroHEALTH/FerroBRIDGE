@@ -435,9 +435,23 @@ back to plaintext
 `prefer` and `allow` are refused when the configuration is read, naming the
 mode: a client that honours them connects in plaintext when the server offers
 no TLS, and that fallback is silent. A URL that names no `sslmode` is refused
-the same way, because libpq's default is `prefer`: write `sslmode=disable`
-for a database on a trusted local network or in a test container, and one of
-the three TLS modes everywhere else. Any other `ssl` parameter in the URL
+the same way, because libpq's default is `prefer`.
+
+A URL to a host on the network must say `verify-full`, the one mode that checks
+both the chain and the host name (PostgreSQL 19 documentation, section
+32.19, Table 32.1): `disable`, `require` and `verify-ca` are refused at start,
+naming the key and the mode. `require` encrypts and verifies nothing, and
+`verify-ca` takes any certificate the CA signed. A loopback host (`localhost`,
+`127.0.0.0/8`, `::1`) or a Unix socket crosses no network, so any of the four
+modes passes there. Switching on `unverified_transport` in the section accepts
+a weaker mode for a host on the network, and the server then warns at every
+start, naming the section and the mode. As environment variables, the keys read
+`FERROBRIDGE__CDM__UNVERIFIED_TRANSPORT` and
+`FERROBRIDGE__STATE__UNVERIFIED_TRANSPORT`. It is an operator's escape hatch for a
+database that cannot present a verifiable certificate; no example the project
+ships sets it, and a guard fails on any committed file that does.
+
+Any other `ssl` parameter in the URL
 (`sslrootcert`, `sslcert`, `sslkey` and the rest) is refused too: the CA
 comes from `tls_ca_file`, and the bridge sends no client certificate. For the
 same reason the bridge refuses to start when `PGSSLROOTCERT`, `PGSSLCERT` or
@@ -523,7 +537,8 @@ lock, so replicas that start together migrate once; readiness carries a
 
 The URL and the CA follow the rules of `[cdm]` above: the same four
 `sslmode` values, the same refusals of `prefer`, `allow`, a missing mode,
-`options` and any other `ssl` parameter, the same relay for TLS, the same
+the same `verify-full` rule for a host on the network and its
+`unverified_transport` escape hatch, `options` and any other `ssl` parameter, the same relay for TLS, the same
 `tls_min_version`, and the same session timeouts, read back once the store connects. Give the bridge a
 role that owns the database it migrates. When a role named
 `ferrobridge_state_reader` exists, the migrations grant it read access to
@@ -1440,7 +1455,8 @@ are refused:
 - a `[basic_grants]` table naming a user `[[auth.basic.users]]` does not
   list, or granting a `system/` scope;
 - a `[cdm] url` that names no `sslmode`, or one that falls back to plaintext
-  or is not a libpq mode, a `[cdm]` CA that holds no PEM certificate, and a
+  or is not a libpq mode, a `[cdm] url` to a host on the network whose `sslmode` is
+  short of `verify-full` while `unverified_transport` is off, a `[cdm]` CA that holds no PEM certificate, and a
   `PGSSLROOTCERT`, `PGSSLCERT` or `PGSSLKEY` in the environment;
 - the same faults of the `[state]` URL and CA, a `[state] max_connections`
   of 0 or an `acquire_timeout` of `0s`, and a `[state.seal]` key that is not

@@ -71,7 +71,8 @@ which PostgreSQL refuses at the pinned OHDSI tag; see
 Both clients the ETL opens to the CDM database, the concept resolver and the
 writer, connect over the TLS the `sslmode` of `[cdm] url` names: `disable`,
 `require`, `verify-ca` or `verify-full`, with the CA from `[cdm] tls_ca_file`.
-The URL must name one; see [Configuring the server](../operate/configuration.md#cdm).
+The URL must name one, and a database host on the network takes
+`verify-full` alone; see [Configuring the server](../operate/configuration.md#cdm).
 
 ## Concept resolution is SQL, not terminology
 

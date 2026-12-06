@@ -23,6 +23,7 @@
 #   FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__PASSWORD_FILE=/run/secrets/cdr_password
 #   FERROBRIDGE__TERMINOLOGY__ENDPOINT__URL=https://tx.example.org/r4
 #   FERROBRIDGE__CDM__URL_FILE=/run/secrets/cdm_url
+#   FERROBRIDGE__CDM__TLS_CA_FILE=/etc/cdm-ca/ca.pem
 #
 # INBOUND AUTHENTICATION is on by default. A lane that serves FHIR (the facade,
 # the operator API, or the FHIRconnect operations over a mapping directory)
@@ -65,7 +66,7 @@
 # commit them.
 #
 #   mkdir -p secrets
-#   printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=disable' "$PASSWORD" > secrets/cdm_url
+#   printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full' "$PASSWORD" > secrets/cdm_url
 #   printf '%s' "$PASSWORD" > secrets/cdm_password
 #   printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 #   printf '%s' "$TX_PASSWORD" > secrets/terminology_password
@@ -87,6 +88,12 @@
 # process is up, and GET /health/readiness answers 503 with a JSON body naming
 # each indicator and its state otherwise. `ferrobridge config check` prints the
 # running configuration with every secret redacted.
+#
+# DATABASE TLS. Every connection to the CDM database is TLS 1.3 with the
+# server verified: the URL says sslmode=verify-full, and the bridge checks the
+# certificate against FERROBRIDGE__CDM__TLS_CA_FILE. The `cdm` profile makes a
+# development CA for its database, NOT for anything real (the cdm-tls service);
+# for your own database, put its CA at that path instead.
 #
 # PROFILES. The `cdm` profile stands up the OMOP CDM database and applies the
 # DDL; the `vocab` profile loads an OHDSI Athena export you downloaded
@@ -130,6 +137,9 @@ services:
       FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_SECRET_FILE:
       FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__OAUTH__AUDIENCE:
       FERROBRIDGE__CDM__URL_FILE:
+      # The CA the CDM database's certificate is checked against:
+      # /etc/cdm-ca/ca.pem for the `cdm` profile's database.
+      FERROBRIDGE__CDM__TLS_CA_FILE:
       # The configuration file under ./config that holds the [auth.issuer.<name>]
       # tables, and the inbound authentication switch, passed through when set.
       FERROBRIDGE_CONFIG:
@@ -165,6 +175,8 @@ services:
     read_only: true
     volumes:
       - ferrobridge-state:/home/nonroot
+      # The `cdm` profile's development CA, empty until cdm-tls has run.
+      - cdm-ca:/etc/cdm-ca:ro
       - type: bind
         source: ${FERROBRIDGE_CONFIG_DIR:-./config}
         target: /etc/ferrobridge
@@ -184,10 +196,28 @@ services:
   # The password never reaches the environment: the official image reads
   # POSTGRES_PASSWORD_FILE, so the value lives in ./secrets/cdm_password and in
   # the connection URL in ./secrets/cdm_url, which must agree.
+  #
+  # It serves TLS 1.3 alone, under the certificate cdm-tls makes, and its
+  # pg_hba.conf admits a TCP connection over TLS only.
   cdm:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
     profiles: [cdm, vocab]
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/etc/cdm-tls/server.crt
+      - -c
+      - ssl_key_file=/etc/cdm-tls/server.key
+      - -c
+      - hba_file=/etc/cdm-tls/pg_hba.conf
+    depends_on:
+      cdm-tls:
+        condition: service_completed_successfully
     environment:
       POSTGRES_DB: ${CDM_DATABASE:-omop}
       POSTGRES_USER: ${CDM_USER:-ferrobridge}
@@ -196,6 +226,7 @@ services:
       - cdm_password
     volumes:
       - cdm-data:/var/lib/postgresql
+      - cdm-tls:/etc/cdm-tls:ro
     # What gates cdm-init and vocab-load below: the server accepts connections
     # only after the first-run initialisation has finished.
     healthcheck:
@@ -208,6 +239,29 @@ services:
     # The entrypoint starts as root to fix ownership and drops to the postgres
     # user itself, so this image keeps the capabilities that needs and gains no
     # new ones. The bridge above drops everything.
+    security_opt:
+      - no-new-privileges:true
+
+  # One shot: the CDM database's development CA and certificate (the
+  # cdm-tls-sh config), on the pinned PostgreSQL image for its `openssl`, with
+  # no network. It keeps a pair it made before.
+  cdm-tls:
+    image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+    profiles: [cdm, vocab]
+    entrypoint: ["sh", "/cdm-tls.sh"]
+    restart: "no"
+    network_mode: none
+    configs:
+      - source: cdm-tls-sh
+        target: /cdm-tls.sh
+    volumes:
+      - cdm-tls:/tls
+      - cdm-ca:/ca
+    # Root writes the files; CHOWN alone hands the key to the postgres user.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
     security_opt:
       - no-new-privileges:true
 
@@ -225,8 +279,11 @@ services:
         condition: service_healthy
     environment:
       FERROBRIDGE__CDM__URL_FILE: /run/secrets/cdm_url
+      FERROBRIDGE__CDM__TLS_CA_FILE: /etc/cdm-ca/ca.pem
     secrets:
       - cdm_url
+    volumes:
+      - cdm-ca:/etc/cdm-ca:ro
     read_only: true
     cap_drop:
       - ALL
@@ -249,9 +306,11 @@ services:
         condition: service_healthy
     environment:
       FERROBRIDGE__CDM__URL_FILE: /run/secrets/cdm_url
+      FERROBRIDGE__CDM__TLS_CA_FILE: /etc/cdm-ca/ca.pem
     secrets:
       - cdm_url
     volumes:
+      - cdm-ca:/etc/cdm-ca:ro
       - type: bind
         source: ${FERROBRIDGE_VOCAB_DIR:-./vocabulary}
         target: /vocabulary
@@ -361,6 +420,54 @@ secrets:
   console_oidc_client_secret:
     file: ${FERROBRIDGE_CONSOLE_OIDC_CLIENT_SECRET_FILE:-./secrets/console_oidc_client_secret}
 
+configs:
+  # The CDM database's development CA and certificate (the cdm-tls service).
+  cdm-tls-sh:
+    content: |
+      #!/bin/sh
+      # SPDX-FileCopyrightText: Cadasto B.V.
+      # SPDX-License-Identifier: BUSL-1.1
+      #
+      # The quickstart CDM database's TLS (compose.yaml, the `cdm-tls` service).
+      # It makes a development CA, NOT for anything real, and with it a
+      # certificate for the name `cdm`: the certificate, its key (0600, owned
+      # by postgres) and a pg_hba.conf that admits TCP over TLS alone go onto
+      # the cdm-tls volume the database mounts, the CA's certificate onto the
+      # cdm-ca volume its clients trust, and the CA's key is deleted. A set
+      # already on the volumes is kept. No specification governs this: our own
+      # design.
+      set -eu
+
+      if [ -f /tls/server.crt ] && [ -f /tls/server.key ] && [ -f /tls/pg_hba.conf ] && [ -f /ca/ca.pem ]; then
+        exit 0
+      fi
+      work="$$(mktemp -d)"
+      cleanup() {
+        rm -f "$$work/ca-key.pem" "$$work/ca.pem" "$$work/server.key" "$$work/server.csr" \
+          "$$work/server.ext" "$$work/server.crt" "$$work/pg_hba.conf"
+        rmdir "$$work"
+      }
+      trap cleanup EXIT
+      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+        -subj /CN=ferrobridge-quickstart-cdm-ca -addext 'basicConstraints = critical, CA:TRUE' \
+        -addext 'keyUsage = critical, keyCertSign, cRLSign' \
+        -keyout "$$work/ca-key.pem" -out "$$work/ca.pem" 2> /dev/null
+      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -subj /CN=cdm -keyout "$$work/server.key" -out "$$work/server.csr" 2> /dev/null
+      printf '%s\n' 'subjectAltName = DNS:cdm' 'basicConstraints = critical, CA:FALSE' \
+        'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/server.ext"
+      openssl x509 -req -in "$$work/server.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
+        -set_serial 1 -days 3650 -extfile "$$work/server.ext" -out "$$work/server.crt" 2> /dev/null
+      printf '%s\n' 'local all all trust' 'hostssl all all all scram-sha-256' > "$$work/pg_hba.conf"
+      # PostgreSQL reads a key it owns at 0600 and nothing looser.
+      chmod 0600 "$$work/server.key"
+      chmod 0444 "$$work/server.crt" "$$work/pg_hba.conf" "$$work/ca.pem"
+      chown postgres:postgres "$$work/server.key"
+      cp -p "$$work/server.crt" "$$work/server.key" "$$work/pg_hba.conf" /tls/
+      cp -p "$$work/ca.pem" /ca/
+
 volumes:
   cdm-data:
+  cdm-tls:
+  cdm-ca:
   ferrobridge-state:

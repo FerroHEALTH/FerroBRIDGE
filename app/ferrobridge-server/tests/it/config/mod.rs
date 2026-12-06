@@ -32,6 +32,7 @@ mod secrets;
 mod shl;
 mod state;
 mod summary;
+mod transport;
 mod usage_report;
 
 use ferrobridge_server::config::Config;
@@ -66,7 +67,7 @@ endpoint.url = "http://tx.invalid/r4"
 wire_version = "r4b"
 
 [cdm]
-url = "postgres://bridge@db.invalid/cdm?sslmode=disable"
+url = "postgres://bridge@127.0.0.1:1/cdm?sslmode=disable"
 
 [mappings]
 directory = "/srv/ferrobridge/mappings"

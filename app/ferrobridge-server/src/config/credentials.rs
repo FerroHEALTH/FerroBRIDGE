@@ -69,6 +69,8 @@ pub(super) struct ConnectionKeys<'a> {
     pub tls_ca_file: Option<&'a Path>,
     /// The oldest TLS version the connection speaks.
     pub min_version: ferrohealth_config::tls::TlsVersion,
+    /// Whether a URL that does not verify a host on the network is accepted.
+    pub unverified_transport: bool,
 }
 
 /// The connection keys that refuse a value, and the error a refusal of one is.
@@ -132,6 +134,28 @@ impl ConnectionKeys<'_> {
             })
             .and_then(|connection| connection.with_session(session))
             .map_err(|source| refusal(self.refused(&source), source))
+    }
+
+    /// Judges the transport of `url` under the shared PostgreSQL rule of
+    /// `ferrohealth-config`, held always: the bridge has no development
+    /// profile, so a host on the network takes `sslmode=verify-full` unless
+    /// `unverified_transport` accepts a weaker mode.
+    ///
+    /// # Errors
+    /// Returns [`Error::Transport`] naming the URL's key and the mode for a
+    /// host on the network short of `verify-full` the section does not
+    /// accept, or for a URL libpq does not read.
+    pub(super) fn transport(
+        &self,
+        url: &str,
+    ) -> Result<ferrohealth_config::libpq::Transport, Error> {
+        let key = if self.url_file { "url_file" } else { "url" };
+        Ok(ferrohealth_config::libpq::judge_transport(
+            &format!("{}.{key}", self.section),
+            &ferrohealth_secret::secret_url::SecretUrl::new(url),
+            ferrohealth_config::libpq::Profile::Production,
+            self.unverified_transport,
+        )?)
     }
 
     /// Returns the key whose value `error` refuses: the CA's for a CA fault,

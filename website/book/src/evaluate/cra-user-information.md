@@ -177,8 +177,10 @@ The ones to know before you deploy:
   set, a token that carries `[auth] product_scope` can save and reload the
   mappings that decide what the facade writes into the CDR
   ([the operator API](../operate/operator-api.md)).
-- **`sslmode=disable` on the CDM URL** sends the clinical rows the ETL writes
-  in plaintext; use it only on a trusted local network
+- **`unverified_transport` on `[cdm]` or `[state]`** lets the bridge reach a
+  database on the network with an `sslmode` short of `verify-full`: the rows
+  then cross the network unencrypted or to an unverified server. The server
+  warns at every start while it is on, and refuses such a URL while it is off
   ([`[cdm]`](../operate/configuration.md#cdm)).
 
 ## 6. The EU declaration of conformity

@@ -12,7 +12,7 @@ use super::refusal;
 
 /// A CDR section the feed can read and a state store it keeps its cursors
 /// in.
-const CDR: &str = "[cdr]\nendpoint.url = \"http://cdr.invalid/v1\"\n\n[state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable\"\n\n";
+const CDR: &str = "[cdr]\nendpoint.url = \"http://cdr.invalid/v1\"\n\n[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n\n";
 
 #[test]
 fn the_change_feed_is_off_by_default() -> Result<(), Box<dyn std::error::Error>> {

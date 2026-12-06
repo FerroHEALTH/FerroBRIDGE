@@ -31,6 +31,10 @@ pub struct State {
     /// `"1.2"` for a database that cannot speak TLS 1.3, as for
     /// `[server.tls]`.
     pub tls_min_version: TlsVersion,
+    /// Whether a URL to a host on the network whose `sslmode` does not verify
+    /// the server's certificate and host name is accepted; the start then
+    /// warns, naming the mode. Off, and set by no shipped example.
+    pub unverified_transport: bool,
     /// The most connections the pool holds.
     pub max_connections: u32,
     /// How long a request waits for a connection before the store answers
@@ -65,6 +69,7 @@ impl Default for State {
             tls_ca: None,
             tls_ca_file: None,
             tls_min_version: TlsVersion::Tls13,
+            unverified_transport: false,
             max_connections: 10,
             acquire_timeout: Duration::from_secs(5),
             // NOTE: PostgreSQL 19 docs, "Client Connection Defaults": a state statement is one short

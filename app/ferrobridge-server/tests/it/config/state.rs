@@ -24,7 +24,7 @@ const KEY_B: &str = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";
 
 /// A `[state]` table on a local database, with `rest` after it.
 fn with_state(rest: &str) -> String {
-    format!("[state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable\"\n{rest}")
+    format!("[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n{rest}")
 }
 
 /// Resolves `text` for a job.
@@ -172,7 +172,7 @@ fn a_sealing_key_that_is_not_32_bytes_or_named_twice_is_refused() {
 fn the_url_reaches_the_store_through_the_environment() -> Result<(), Box<dyn std::error::Error>> {
     let environment = BTreeMap::from([(
         String::from("FERROBRIDGE__STATE__URL"),
-        String::from("postgres://bridge@db.invalid/state?sslmode=disable"),
+        String::from("postgres://bridge@127.0.0.1:1/state?sslmode=disable"),
     )]);
     let settings = Config::from_sources(None, &environment)?.resolve(Process::Job)?;
     assert!(settings.state.is_some());
@@ -199,7 +199,7 @@ fn every_session_takes_the_state_defaults() -> Result<(), Box<dyn std::error::Er
 
 #[test]
 fn the_cdm_sessions_set_no_statement_timeout() -> Result<(), Box<dyn std::error::Error>> {
-    let cdm = resolve("[cdm]\nurl = \"postgres://bridge@db.invalid/cdm?sslmode=disable\"\n")?
+    let cdm = resolve("[cdm]\nurl = \"postgres://bridge@127.0.0.1:1/cdm?sslmode=disable\"\n")?
         .cdm
         .ok_or("the CDM is configured")?;
     let session = cdm.connection.session();
@@ -224,7 +224,7 @@ fn versions(connection: &omop_cdm::connection::CdmConnection) -> Vec<rustls::Pro
 #[test]
 fn both_databases_speak_tls_1_2_only_where_tls_min_version_lowers_it()
 -> Result<(), Box<dyn std::error::Error>> {
-    let cdm_url = "[cdm]\nurl = \"postgres://bridge@db.invalid/cdm?sslmode=require\"\n";
+    let cdm_url = "[cdm]\nurl = \"postgres://bridge@127.0.0.1:1/cdm?sslmode=require\"\n";
     let strict = resolve(&format!("{cdm_url}{}", with_state("")))?;
     for connection in [
         &strict.cdm.ok_or("the CDM is configured")?.connection,
@@ -355,7 +355,7 @@ fn a_timeout_past_postgresqls_largest_or_a_zero_lifetime_is_refused_naming_it() 
 #[test]
 fn a_url_that_carries_options_is_refused_naming_the_url() {
     assert!(matches!(
-        resolve("[state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable&options=-c%20lock_timeout%3D0\"\n"),
+        resolve("[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable&options=-c%20lock_timeout%3D0\"\n"),
         Err(Error::StateConnection { key, .. }) if key == "state.url"
     ));
 }
@@ -370,7 +370,7 @@ fn the_identity_copy_holds_ten_thousand_entries_unless_configured()
     let environment = BTreeMap::from([
         (
             String::from("FERROBRIDGE__STATE__URL"),
-            String::from("postgres://bridge@db.invalid/state?sslmode=disable"),
+            String::from("postgres://bridge@127.0.0.1:1/state?sslmode=disable"),
         ),
         (
             String::from("FERROBRIDGE__STATE__IDENTITY_COPY_ENTRIES"),

@@ -12,8 +12,9 @@ use crate::config::section::state::{State, StateSeal};
 use crate::store::Settings;
 use crate::store::seal::{KeyId, LookupKey, SealKeys, SealingKey};
 
-/// Returns the store `state` describes, its URL, CA and sealing keys read.
-fn settings(state: &State) -> Result<Settings, Error> {
+/// Returns the store `state` describes, its URL, CA and sealing keys read,
+/// with the transport the shared rule judged it.
+fn settings(state: &State) -> Result<(Settings, ferrohealth_config::libpq::Transport), Error> {
     let url = secret("state.url", state.url.as_ref(), state.url_file.as_deref())?.ok_or(
         Error::Missing {
             key: String::from("state.url"),
@@ -25,6 +26,7 @@ fn settings(state: &State) -> Result<Settings, Error> {
         tls_ca: state.tls_ca.as_deref(),
         tls_ca_file: state.tls_ca_file.as_deref(),
         min_version: state.tls_min_version,
+        unverified_transport: state.unverified_transport,
     };
     let ca = keys.ca()?;
     let session = omop_cdm::connection::session::Session {
@@ -41,6 +43,7 @@ fn settings(state: &State) -> Result<Settings, Error> {
         session,
         |key, source| Error::StateConnection { key, source },
     )?;
+    let transport = keys.transport(url.expose_secret())?;
     if state.max_connections == 0 {
         return Err(Error::Bound {
             key: String::from("state.max_connections"),
@@ -55,13 +58,14 @@ fn settings(state: &State) -> Result<Settings, Error> {
             reason: "a request waits longer than no time for a connection",
         });
     }
-    Ok(Settings {
+    let settings = Settings {
         connection,
         max_connections: state.max_connections,
         acquire_timeout: state.acquire_timeout.get(),
         identity_copy_entries: state.identity_copy_entries,
         seal: state.seal.as_ref().map(resolve_seal).transpose()?,
-    })
+    };
+    Ok((settings, transport))
 }
 
 /// Returns the sealing keys `seal` lists, the first sealing.
@@ -118,15 +122,18 @@ fn resolve_seal(seal: &StateSeal) -> Result<SealKeys, Error> {
 }
 
 /// Returns the state store of `[state]`, when it is present, boxed so the
-/// settings stay small enough to move through a job's future.
+/// settings stay small enough to move through a job's future, with the
+/// transport the shared rule judged it.
 ///
 /// # Errors
 ///
 /// Returns the [`Error`] of the section's first fault.
-pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Box<Settings>>, Error> {
+pub(in crate::config) fn resolve(
+    config: &Config,
+) -> Result<Option<(Box<Settings>, ferrohealth_config::libpq::Transport)>, Error> {
     config
         .state
         .as_ref()
-        .map(|state| settings(state).map(Box::new))
+        .map(|state| settings(state).map(|(settings, transport)| (Box::new(settings), transport)))
         .transpose()
 }

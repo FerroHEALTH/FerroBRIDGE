@@ -21,10 +21,10 @@ endpoint.url = "http://cdr.invalid/v1"
 enabled = true
 
 [state]
-url = "postgres://bridge@db.invalid/state?sslmode=disable"
+url = "postgres://bridge@127.0.0.1:1/state?sslmode=disable"
 
 [cdm]
-url = "postgres://db.invalid/cdm?sslmode=disable"
+url = "postgres://127.0.0.1:1/cdm?sslmode=disable"
 
 [etl]
 aql = "SELECT e/ehr_id/value AS ehr_id, vo/uid/value AS versioned_object_uid, v/uid/value AS version_uid, c AS composition FROM EHR e CONTAINS VERSIONED_OBJECT vo CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c ORDER BY v/uid/value"

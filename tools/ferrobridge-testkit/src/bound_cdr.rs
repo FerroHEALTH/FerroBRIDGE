@@ -214,11 +214,7 @@ pub async fn bound(provider: &Provider, templates: &[(&str, &str)]) -> Result<Bo
     let (password, password_hash) = password()?;
     let keys = serde_json::to_vec(&provider.jwks()).map_err(BoundError::Keys)?;
     let (database, placement) = database(CDR_POSTGRES).await?;
-    let first = serve(
-        database,
-        cdr_request(placement.dsn.clone(), placement.network.clone()),
-    )
-    .await?;
+    let first = serve(database, cdr_request(placement.clone())).await?;
     let http = reqwest::Client::new();
     for (id, adl) in [
         (
@@ -247,7 +243,7 @@ pub async fn bound(provider: &Provider, templates: &[(&str, &str)]) -> Result<Bo
         server, database, ..
     } = first;
     server.rm().await.map_err(BoundError::Remove)?;
-    let request = cdr_request(placement.dsn, placement.network)
+    let request = cdr_request(placement)
         .with_env_var("FERROEHR__AUTH__ENABLED", "true")
         .with_env_var("FERROEHR_CONFIG", CONFIG_PATH)
         .with_copy_to(

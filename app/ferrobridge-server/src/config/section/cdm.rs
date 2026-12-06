@@ -30,6 +30,10 @@ pub struct Cdm {
     /// `"1.2"` for a database that cannot speak TLS 1.3, as for
     /// `[server.tls]`.
     pub tls_min_version: TlsVersion,
+    /// Whether a URL to a host on the network whose `sslmode` does not verify
+    /// the server's certificate and host name is accepted; the start then
+    /// warns, naming the mode. Off, and set by no shipped example.
+    pub unverified_transport: bool,
     /// The schema the CDM tables live in.
     pub schema: String,
     /// The schema the bridge keeps its natural-key side table in.
@@ -65,6 +69,7 @@ impl Default for Cdm {
             tls_ca: None,
             tls_ca_file: None,
             tls_min_version: TlsVersion::Tls13,
+            unverified_transport: false,
             schema: String::from("cdm"),
             bridge_schema: String::from("ferrobridge"),
             // NOTE: OMOP CDM v5.4 `person.year_of_birth`: "If no year of birth is available all

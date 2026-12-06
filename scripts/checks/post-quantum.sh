@@ -15,6 +15,12 @@
 # inventory:begin and inventory:end markers. No specification governs the
 # badge: our own design.
 #
+# It also holds every committed configuration, Compose or values file, script,
+# workflow and book page outside the tests to verified database TLS: a
+# PostgreSQL URL to a host on the network names sslmode=verify-full, and no
+# file sets unverified_transport true. A loopback host or a Unix socket
+# crosses no network (PostgreSQL 19 documentation, section 32.19.1).
+#
 #   scripts/checks/post-quantum.sh              # fail when the badge or table disagrees
 #   scripts/checks/post-quantum.sh --update     # rewrite the badge and the table
 #   scripts/checks/post-quantum.sh --self-test  # the helper's cases and the location check
@@ -66,9 +72,97 @@ with_table() {
   ' "$1"
 }
 
+# The committed files the database transport rule reads: configuration,
+# Compose and Helm values, scripts, workflows and the book, outside the tests,
+# the test harness and the vendored or historical trees. $@ = the listing.
+transport_candidates() {
+  "$@" | grep -E '\.(toml|ya?ml|sh|md|env|conf)$' |
+    grep -vE '(^|/)tests/|^tools/ferrobridge-testkit/|^docs/specs/|^vendor/|/vendor/|^\.claude/|^changelog\.d/|^CHANGELOG\.md$|^scripts/checks/post-quantum\.sh$' |
+    sort
+}
+
+# Prints file:line: finding for each PostgreSQL URL to a host on the network
+# whose sslmode is not verify-full, and each unverified_transport set true,
+# in the files $@ lists. A loopback host or a Unix socket crosses no network
+# (PostgreSQL 19 documentation, section 32.19.1).
+transport_findings() {
+  local f
+  while IFS= read -r f; do
+    [[ -f "$f" ]] || continue
+    awk -v file="$f" '
+      function local_host(h) {
+        return h == "" || h == "localhost" || h ~ /^127\./ || h == "[::1]" || h ~ /^(%2[Ff]|\/)/
+      }
+      {
+        line = $0
+        if (line ~ /[Uu][Nn][Vv][Ee][Rr][Ii][Ff][Ii][Ee][Dd]_[Tt][Rr][Aa][Nn][Ss][Pp][Oo][Rr][Tt]["\047]?[[:space:]]*[=:][[:space:]]*["\047]?[Tt][Rr][Uu][Ee]/) {
+          printf "%s:%d: unverified_transport is set true\n", file, FNR
+        }
+        while (match(line, /postgres(ql)?:\/\/[^[:space:]"\047`<>]*/)) {
+          url = substr(line, RSTART, RLENGTH)
+          line = substr(line, RSTART + RLENGTH)
+          rest = url
+          sub(/^postgres(ql)?:\/\//, "", rest)
+          authority = rest
+          sub(/[\/?].*$/, "", authority)
+          sub(/^.*@/, "", authority)
+          host = authority
+          if (host ~ /^\[/) { sub(/\].*$/, "]", host) } else { sub(/:.*$/, "", host) }
+          mode = ""
+          if (match(rest, /[?&]sslmode=[^&#]*/)) {
+            mode = substr(rest, RSTART, RLENGTH)
+            sub(/^[?&]sslmode=/, "", mode)
+          }
+          if (mode != "" && mode != "verify-full" && !local_host(host)) {
+            printf "%s:%d: %s reached with sslmode=%s\n", file, FNR, host, mode
+          }
+        }
+      }' "$f"
+  done < <(transport_candidates "$@")
+}
+
+# Lists the self-test's fixture tree the way `git ls-files` lists the repo.
+# shellcheck disable=SC2329 # transport_findings runs it by name
+transport_fixtures() { find . -type f | sed 's|^\./||'; }
+
+transport_self_test() {
+  local scratch found failures=0 name
+  scratch="$(mktemp -d)"
+  mkdir -p "$scratch/website" "$scratch/app/x/tests" "$scratch/scripts"
+  printf '%s\n' "url = \"postgres://u@db.example.org/x?sslmode=require\"" >"$scratch/a.toml"
+  printf '%s\n' "printf 'postgresql://u:%s@cdm:5432/omop?sslmode=disable' x" >"$scratch/website/b.md"
+  printf '%s\n' "unverified_transport = true" >"$scratch/c.toml"
+  printf '%s\n' "      FERROBRIDGE__CDM__UNVERIFIED_TRANSPORT: \"true\"" >"$scratch/d.yaml"
+  # shellcheck disable=SC2016 # the fixture is literal shell text, never expanded here
+  printf '%s\n' 'DSN=postgres://u@${db}:5432/x?sslmode=verify-ca' >"$scratch/scripts/e.sh"
+  printf '%s\n' "url = \"postgres://u@db.example.org/x?sslmode=verify-full\"" >"$scratch/ok1.toml"
+  printf '%s\n' "url = \"postgres://u@127.0.0.1:5432/x?sslmode=disable\"" >"$scratch/ok2.toml"
+  printf '%s\n' "url = \"postgres://u@localhost/x?sslmode=require\" # and [::1]" >"$scratch/ok3.toml"
+  printf '%s\n' "url = \"postgres://u@[::1]:5432/x?sslmode=disable\"" >"$scratch/ok4.toml"
+  printf '%s\n' "url = \"postgres://u@db.example.org/x?sslmode=disable\"" >"$scratch/app/x/tests/ok5.toml"
+  printf '%s\n' "unverified_transport = false" >"$scratch/ok6.toml"
+  found="$(cd "$scratch" && transport_findings transport_fixtures)"
+  for name in a.toml:1 website/b.md:1 c.toml:1 d.yaml:1 scripts/e.sh:1; do
+    grep -q "^$name:" <<<"$found" || {
+      echo "post-quantum self-test: $name was not caught" >&2
+      failures=$((failures + 1))
+    }
+  done
+  for name in ok1 ok2 ok3 ok4 ok5 ok6; do
+    if grep -q "$name" <<<"$found"; then
+      echo "post-quantum self-test: $name was wrongly caught" >&2
+      failures=$((failures + 1))
+    fi
+  done
+  find "$scratch" -type f -delete
+  find "$scratch" -depth -type d -empty -delete
+  [[ "$failures" -eq 0 ]]
+}
+
 self_test() {
   local scratch failures=0
   badge_post_quantum_self_test || return 1
+  transport_self_test || return 1
   scratch="$(mktemp -d)"
   trap 'rm -rf "$scratch"' RETURN
   printf '%s\n%s\n' "$badge_post_quantum_header" \
@@ -116,7 +210,7 @@ self_test() {
     echo "post-quantum self-test: a malformed row renders a badge" >&2
     failures=$((failures + 1))
   fi
-  [[ "$failures" -eq 0 ]] && echo "post-quantum self-test: locations and badge ok"
+  [[ "$failures" -eq 0 ]] && echo "post-quantum self-test: locations and badge ok, database transport ok"
   [[ "$failures" -eq 0 ]]
 }
 
@@ -129,6 +223,12 @@ case "${1:-}" in
 esac
 
 failed=0
+transport="$(transport_findings git ls-files)"
+if [[ -n "$transport" ]]; then
+  echo "post-quantum: a PostgreSQL connection is not verified TLS (sslmode=verify-full for a host on the network, no unverified_transport):" >&2
+  while IFS= read -r finding; do printf '  %s\n' "$finding" >&2; done <<<"$transport"
+  failed=1
+fi
 document="$(badge_post_quantum "$TSV")" || exit 1
 locations_exist "$TSV" || failed=1
 table="$(mktemp)"

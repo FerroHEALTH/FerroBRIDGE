@@ -60,7 +60,7 @@ fn material() -> Result<Option<TlsMaterial>, Box<dyn std::error::Error>> {
 fn a_fallback_sslmode_is_refused_naming_the_mode() -> Result<(), Box<dyn std::error::Error>> {
     for mode in ["prefer", "allow"] {
         let error = refusal(&format!(
-            "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode={mode}\"\n"
+            "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode={mode}\"\n"
         ))?;
         assert!(
             matches!(&error, Error::CdmConnection { key, .. } if key == "cdm.url"),
@@ -110,7 +110,7 @@ fn every_libpq_mode_that_never_falls_back_resolves() -> Result<(), Box<dyn std::
         SslMode::VerifyCa,
         SslMode::VerifyFull,
     ] {
-        let text = format!("[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode={mode}\"\n");
+        let text = format!("[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode={mode}\"\n");
         let settings =
             Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
         let cdm = settings.cdm.ok_or("the CDM lane is on")?;
@@ -269,7 +269,7 @@ fn an_unreadable_ca_file_is_refused_naming_the_key() -> Result<(), Box<dyn std::
 #[test]
 fn a_ca_with_sslmode_disable_is_refused() -> Result<(), Box<dyn std::error::Error>> {
     let error =
-        refusal("[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=disable\"\ntls_ca = \"x\"\n")?;
+        refusal("[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\ntls_ca = \"x\"\n")?;
     assert!(
         matches!(&error, Error::CdmConnection { key, .. } if key == "cdm.tls_ca"),
         "{error:?}"

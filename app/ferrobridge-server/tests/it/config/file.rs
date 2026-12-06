@@ -40,7 +40,7 @@ fn a_file_states_every_section_and_the_resolver_reads_it() -> Result<(), Box<dyn
         terminology.config().wire_version
     );
     assert_eq!(
-        Some("postgres://bridge@db.invalid/cdm?sslmode=disable"),
+        Some("postgres://bridge@127.0.0.1:1/cdm?sslmode=disable"),
         settings.cdm.as_ref().map(|cdm| cdm.url.expose_secret())
     );
     let mappings = settings.mappings.as_ref().ok_or("the mapping set is on")?;

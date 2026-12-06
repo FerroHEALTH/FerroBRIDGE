@@ -465,6 +465,7 @@ The OMOP CDM database, when one is configured. Optional.
 | `tls_ca` | string, optional | none | `FERROBRIDGE__CDM__TLS_CA` | The PEM CA the database's certificate is checked against, for the URL's `sslmode` of `require`, `verify-ca` or `verify-full`. |
 | `tls_ca_file` | string, optional | none | `FERROBRIDGE__CDM__TLS_CA_FILE` | A file holding that CA, read at boot. |
 | `tls_min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__CDM__TLS_MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
+| `unverified_transport` | boolean | `false` | `FERROBRIDGE__CDM__UNVERIFIED_TRANSPORT` | Whether a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name is accepted; the start then warns, naming the mode. Off, and set by no shipped example. |
 | `url` | string, optional | none | `FERROBRIDGE__CDM__URL` | The PostgreSQL connection URL. |
 | `url_file` | string, optional | none | `FERROBRIDGE__CDM__URL_FILE` | A file holding the connection URL, read at boot. |
 
@@ -1403,6 +1404,7 @@ The PostgreSQL state store, when one is configured. Optional.
 | `tls_ca` | string, optional | none | `FERROBRIDGE__STATE__TLS_CA` | The PEM CA the database's certificate is checked against. |
 | `tls_ca_file` | string, optional | none | `FERROBRIDGE__STATE__TLS_CA_FILE` | A file holding that CA, read at boot. |
 | `tls_min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__STATE__TLS_MIN_VERSION` | The oldest TLS version the client speaks: `"1.3"` unless lowered to `"1.2"` for a database that cannot speak TLS 1.3, as for `[server.tls]`. |
+| `unverified_transport` | boolean | `false` | `FERROBRIDGE__STATE__UNVERIFIED_TRANSPORT` | Whether a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name is accepted; the start then warns, naming the mode. Off, and set by no shipped example. |
 | `url` | string, optional | none | `FERROBRIDGE__STATE__URL` | The PostgreSQL connection URL; it must name its `sslmode`. |
 | `url_file` | string, optional | none | `FERROBRIDGE__STATE__URL_FILE` | A file holding the connection URL, read at boot. |
 

@@ -38,12 +38,12 @@ fn a_secret_file_sibling_is_read_at_boot() -> Result<(), Box<dyn std::error::Err
 #[test]
 fn a_cdm_url_file_sibling_is_read_at_boot() -> Result<(), Box<dyn std::error::Error>> {
     let mut file = tempfile::NamedTempFile::new()?;
-    writeln!(file, "postgres://bridge@db.invalid/cdm?sslmode=disable")?;
+    writeln!(file, "postgres://bridge@127.0.0.1:1/cdm?sslmode=disable")?;
     let text = format!("[cdm]\nurl_file = {:?}\n", file.path());
 
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     assert_eq!(
-        Some("postgres://bridge@db.invalid/cdm?sslmode=disable"),
+        Some("postgres://bridge@127.0.0.1:1/cdm?sslmode=disable"),
         settings.cdm.as_ref().map(|cdm| cdm.url.expose_secret())
     );
     Ok(())
@@ -195,7 +195,7 @@ fn no_inline_secret_reaches_the_debug_rendering_of_the_tree_or_the_settings()
         "[cdr.endpoint.credentials]\nuser = \"bridge\"\npassword = \"synthetic-cdr-password\"\n\n",
         "[terminology]\nendpoint.url = \"http://tx.invalid/fhir\"\n\n",
         "[terminology.endpoint.credentials]\nuser = \"bridge\"\npassword = \"synthetic-tx-password\"\n\n",
-        "[cdm]\nurl = \"postgres://bridge:synthetic-db-password@db.invalid/cdm?sslmode=disable\"\n",
+        "[cdm]\nurl = \"postgres://bridge:synthetic-db-password@127.0.0.1:1/cdm?sslmode=disable\"\n",
     );
     let config = Config::from_sources(Some(text), &BTreeMap::new())?;
     let tree = format!("{config:?}");

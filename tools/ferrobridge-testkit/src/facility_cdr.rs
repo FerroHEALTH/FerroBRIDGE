@@ -15,9 +15,11 @@
 //! design.
 
 use crate::containers::{
-    CDR, CDR_DATABASE_ROLE, CDR_PORT, CDR_POSTGRES, Cdr, HarnessError, NETWORK_SEQUENCE,
-    POSTGRES_PORT, PinnedImage, await_readiness, cdr_request, log_of, postgres_health_check,
+    CDR, CDR_DATABASE_CA, CDR_DATABASE_ROLE, CDR_PORT, CDR_POSTGRES, Cdr, HarnessError,
+    NETWORK_SEQUENCE, POSTGRES_PORT, PinnedImage, TLS_ENTRYPOINT, await_readiness, cdr_request,
+    log_of, postgres_health_check,
 };
+use crate::tls::TlsMaterial;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -35,16 +37,21 @@ const JWKS_PATH: &str = "/etc/ferroehr/machines.jwks.json";
 pub(crate) struct Placement {
     /// The network the database and the CDR share.
     pub(crate) network: String,
-    /// The connection URL of the CDR's role, by container name.
+    /// The connection URL of the CDR's role, by container name, verifying
+    /// the database's certificate against [`Placement::ca`].
     pub(crate) dsn: String,
+    /// The PEM CA the database's certificate chains to.
+    pub(crate) ca: Vec<u8>,
 }
 
 /// Starts the PostgreSQL of `image`, the one the reference CDR image documents, on a network of
-/// its own, and returns it with where the CDR reaches it.
+/// its own, serving TCP over TLS only under a throwaway CA, and returns it with where the CDR
+/// reaches it.
 ///
 /// # Errors
 ///
-/// Returns [`HarnessError::Container`] when Docker refuses the container.
+/// Returns [`HarnessError::Tls`] when the TLS material cannot be generated, and
+/// [`HarnessError::Container`] when Docker refuses the container.
 pub(crate) async fn database(
     image: PinnedImage,
 ) -> Result<(ContainerAsync<GenericImage>, Placement), HarnessError> {
@@ -52,23 +59,35 @@ pub(crate) async fn database(
     let process = std::process::id();
     let network = format!("ferrobridge-e2e-{process}-{sequence}");
     let database_name = format!("ferrobridge-e2e-db-{process}-{sequence}");
+    let material =
+        TlsMaterial::generate_for(&database_name).map_err(|source| HarnessError::Tls {
+            image: image.repository,
+            source,
+        })?;
     let database = image
         .image()
+        .with_entrypoint("/bin/sh")
         .with_wait_for(WaitFor::healthcheck())
         .with_health_check(postgres_health_check(CDR_DATABASE_ROLE, CDR_DATABASE_ROLE))
         .with_env_var("POSTGRES_PASSWORD", "postgres")
         .with_network(network.clone())
         .with_container_name(database_name.clone())
+        .with_copy_to("/tls/server.key", material.server_key().to_vec())
+        .with_copy_to("/tls/server.crt", material.server_certificate().to_vec())
+        .with_cmd(["-c", TLS_ENTRYPOINT])
         .start()
         .await
         .map_err(|source| HarnessError::Container {
             image: image.repository,
             source,
         })?;
+    // NOTE: PostgreSQL 19 documentation, section 32.19.1: verify-full checks the chain and that
+    // the certificate names the container the CDR dials.
     let dsn = format!(
-        "postgres://{CDR_DATABASE_ROLE}:{CDR_DATABASE_ROLE}@{database_name}:{POSTGRES_PORT}/{CDR_DATABASE_ROLE}"
+        "postgres://{CDR_DATABASE_ROLE}:{CDR_DATABASE_ROLE}@{database_name}:{POSTGRES_PORT}/{CDR_DATABASE_ROLE}?sslmode=verify-full&sslrootcert={CDR_DATABASE_CA}"
     );
-    Ok((database, Placement { network, dsn }))
+    let ca = material.ca().to_vec();
+    Ok((database, Placement { network, dsn, ca }))
 }
 
 /// Starts the CDR `request` describes beside `database` and waits for its
@@ -303,17 +322,13 @@ pub async fn relay(client: &RelayClient) -> Result<Cdr, RelayError> {
     let configuration = client.configuration()?;
     let keys = serde_json::to_vec(&client.keys).map_err(RelayError::Keys)?;
     let (database, placement) = database(CDR_POSTGRES).await?;
-    let first = serve(
-        database,
-        cdr_request(placement.dsn.clone(), placement.network.clone()),
-    )
-    .await?;
+    let first = serve(database, cdr_request(placement.clone())).await?;
     upload(first.base_url(), &client.templates).await?;
     let Cdr {
         server, database, ..
     } = first;
     server.rm().await.map_err(RelayError::Remove)?;
-    let request = cdr_request(placement.dsn, placement.network)
+    let request = cdr_request(placement)
         .with_env_var("FERROEHR__AUTH__ENABLED", "true")
         .with_env_var("FERROEHR_CONFIG", CONFIG_PATH)
         .with_copy_to(CONFIG_PATH, configuration.into_bytes())

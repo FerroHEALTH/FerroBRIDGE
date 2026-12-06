@@ -16,7 +16,7 @@ use ferrobridge_server::config::error::Error;
 /// A `[state]` table on a local database, then `[inbound]` with `rest`.
 fn with_inbound(rest: &str) -> String {
     format!(
-        "[state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable\"\n\n[inbound]\nenabled = true\n{rest}"
+        "[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n\n[inbound]\nenabled = true\n{rest}"
     )
 }
 

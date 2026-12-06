@@ -230,6 +230,11 @@ pub enum Error {
         #[source]
         source: omop_cdm::connection::ConnectionError,
     },
+    /// A database URL to a host on the network names an `sslmode` short of
+    /// `verify-full`, or is not one libpq reads; the error names the key and
+    /// the mode.
+    #[error(transparent)]
+    Transport(#[from] ferrohealth_config::libpq::TransportError),
     /// A sealing key of `[state.seal]`, or its id, is refused.
     #[error("{key} is refused")]
     SealKey {
