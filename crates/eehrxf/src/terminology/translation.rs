@@ -114,7 +114,7 @@ pub struct Binding {
 const ICD_O_3: &str = "http://terminology.hl7.org/CodeSystem/icd-o-3";
 
 /// The IPS absent and unknown codes, which the MyHealth@EU `WithExceptions`
-/// problem and allergen value sets include.
+/// problem, allergen and procedure value sets include.
 const ABSENT_UNKNOWN: &str = "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips";
 
 /// The EMA SPOR substance identifiers, which MyHealth@EU `eHDSISubstance`
@@ -126,13 +126,13 @@ const SPOR_SUBSTANCE: &str = "https://spor.ema.europa.eu/v2/SubstanceDefinition"
 ///
 /// Each names every system its value set draws on, resolved through the
 /// Master Value Sets Catalogue 9.1.0 Core depends on, and asks a concept in
-/// none of them for its ICD-10 or ATC code. The Hospital Discharge Report 9.2.0 and
-/// Vaccination 10.0.0-preview guides add no binding beyond these on an element
-/// the shipped mappings write: the discharge report's `Condition.code` is the
-/// binding here and its `Condition.bodySite` takes SNOMED CT
-/// (`eHDSIBodySiteWithExceptions`); the vaccination's `Immunization.vaccineCode`
-/// takes SNOMED CT and ATC (`eHDSIVaccine`), and no shipped mapping writes its
-/// `Immunization.protocolApplied.targetDisease`.
+/// none of them for its ICD-10 or ATC code. The Vaccination 10.0.0-preview
+/// guide adds no binding beyond these on an element the shipped mappings
+/// write: the vaccination's `Immunization.vaccineCode` takes SNOMED CT and
+/// ATC (`eHDSIVaccine`), and no shipped mapping writes its
+/// `Immunization.protocolApplied.targetDisease`. The Hospital Discharge
+/// Report 9.2.0 guide adds the procedure binding of
+/// [`MYHEALTH_EU_DISCHARGE`].
 // NOTE: MyHealth@EU Core 1.0.1 eHDSIProblemWithExceptions draws on ICD-10, Orphacode and ICD-O-3,
 // and eHDSIAllergenWithExceptions on SNOMED CT, ATC and SPOR, both beside absent-unknown codes.
 pub const MYHEALTH_EU_CORE: [Binding; 2] = [
@@ -147,6 +147,31 @@ pub const MYHEALTH_EU_CORE: [Binding; 2] = [
         value_set: "http://fhir.ehdsi.eu/core/ValueSet/eHDSIAllergenWithExceptions",
         systems: &[ehn::SNOMED_CT, ehn::ATC, SPOR_SUBSTANCE, ABSENT_UNKNOWN],
         targets: &[ehn::ATC],
+    },
+];
+
+/// The MyHealth@EU Hospital Discharge Report 9.2.0 required bindings a
+/// source's codes may not meet: [`MYHEALTH_EU_CORE`], and `Procedure.code`
+/// to `eHDSIProcedureWithExceptions`.
+///
+/// The guide's procedure section entries take Core's
+/// `procedure-myhealtheu-core`, which binds `Procedure.code` to a value set
+/// of SNOMED CT procedures, the IPS absent and unknown procedures and the
+/// exceptional null flavors, so a procedure recorded in a local code system
+/// is asked for its SNOMED CT code. The report's `Condition.code` is Core's
+/// binding, and its `Condition.bodySite` takes SNOMED CT
+/// (`eHDSIBodySiteWithExceptions`), the system the source records.
+// NOTE: MyHealth@EU HDR 9.2.0, CI build of 2026-12-04, tarball sha256
+// a56f7bba0da6633ff5f96ebf352a98e551579506897726c83ebdb9fda92acf21: composition-hdr-myhealtheu
+// points its procedure section entries at Core 1.0.1's procedure-myhealtheu-core.
+pub const MYHEALTH_EU_DISCHARGE: [Binding; 3] = [
+    MYHEALTH_EU_CORE[0],
+    MYHEALTH_EU_CORE[1],
+    Binding {
+        element: "Procedure.code",
+        value_set: "http://fhir.ehdsi.eu/core/ValueSet/eHDSIProcedureWithExceptions",
+        systems: &[ehn::SNOMED_CT, ABSENT_UNKNOWN],
+        targets: &[ehn::SNOMED_CT],
     },
 ];
 

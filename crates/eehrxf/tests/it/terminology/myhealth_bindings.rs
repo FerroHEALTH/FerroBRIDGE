@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use eehrxf::terminology::ehn;
 use eehrxf::terminology::translation::Binding;
 use eehrxf::terminology::translation::MYHEALTH_EU_CORE;
+use eehrxf::terminology::translation::MYHEALTH_EU_DISCHARGE;
 use eehrxf::terminology::translation::MYHEALTH_EU_LABORATORY;
 use flate2::read::GzDecoder;
 use serde_json::Value;
@@ -33,6 +34,14 @@ use crate::support::profile_set;
 
 /// The guide.
 const LABORATORY: &str = "myhealth.eu.fhir.laboratory#9.2.0";
+
+/// The Hospital Discharge Report guide, whose procedure entries take Core's
+/// procedure profile.
+const DISCHARGE: &str = "myhealth.eu.fhir.hdr#9.2.0";
+
+/// The Core procedure profile the discharge report's procedure entries take.
+const CORE_PROCEDURE: &str =
+    "http://fhir.ehdsi.eu/core/StructureDefinition/procedure-myhealtheu-core";
 
 /// MyHealth@EU Core, the guide `MYHEALTH_EU_CORE` is held to.
 const CORE: &str = "myhealth.eu.fhir.core#1.0.1";
@@ -248,6 +257,72 @@ fn each_core_binding_is_a_required_binding_of_core_on_its_systems() -> Result<()
         return Ok(());
     }
     hold(CORE, &MYHEALTH_EU_CORE)
+}
+
+#[test]
+fn each_discharge_binding_is_a_required_binding_of_core_on_its_systems()
+-> Result<(), Box<dyn Error>> {
+    if profile_set()?.is_none() {
+        return Ok(());
+    }
+    assert!(
+        MYHEALTH_EU_CORE
+            .iter()
+            .all(|binding| MYHEALTH_EU_DISCHARGE.contains(binding)),
+        "the discharge set carries Core's bindings"
+    );
+    hold(CORE, &MYHEALTH_EU_DISCHARGE)
+}
+
+#[test]
+fn the_discharge_reports_procedure_entries_take_cores_procedure_profile()
+-> Result<(), Box<dyn Error>> {
+    if profile_set()?.is_none() {
+        return Ok(());
+    }
+    let compositions: Vec<Value> = resources(DISCHARGE, "StructureDefinition")?
+        .into_iter()
+        .filter(|profile| profile["type"] == "Composition")
+        .collect();
+    let mut procedure_entries = 0;
+    for composition in &compositions {
+        let elements = composition["snapshot"]["element"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for element in elements {
+            let id = element["id"].as_str().unwrap_or_default();
+            if !id.starts_with("Composition.section:") || id.rsplit('.').next() != Some("entry") {
+                continue;
+            }
+            let targets: Vec<&str> = element["type"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|kind| kind["targetProfile"].as_array().into_iter().flatten())
+                .filter_map(Value::as_str)
+                .collect();
+            if targets.iter().any(|target| target.contains("procedure")) {
+                procedure_entries += 1;
+                assert!(
+                    targets.contains(&CORE_PROCEDURE),
+                    "{id} takes a procedure outside Core's profile: {targets:?}"
+                );
+            }
+        }
+    }
+    assert!(procedure_entries > 0, "the guide has procedure entries");
+    let procedure = MYHEALTH_EU_DISCHARGE
+        .iter()
+        .find(|binding| binding.element == "Procedure.code")
+        .ok_or("the discharge set binds Procedure.code")?;
+    assert!(
+        required_bindings(CORE)?
+            .contains(&(procedure.element.to_owned(), procedure.value_set.to_owned())),
+        "Core's procedure profile binds Procedure.code required to {}",
+        procedure.value_set
+    );
+    Ok(())
 }
 
 #[test]
