@@ -91,6 +91,8 @@ ferrobridge-testkit.workspace = true
 ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }
 # The sign-in cases sign a shared-secret ID Token the console must refuse.
 jsonwebtoken.workspace = true
+# The TLS floor case names the version and the group a handshake agreed on.
+rustls.workspace = true
 tempfile.workspace = true
 # The router driven in-process with `ServiceExt::oneshot`.
 tower.workspace = true

@@ -1699,6 +1699,7 @@ dependencies = [
  "jsonwebtoken",
  "openehr-mapping-core",
  "reqwest",
+ "rustls",
  "secrecy",
  "serde",
  "serde_json",

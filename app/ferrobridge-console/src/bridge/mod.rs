@@ -7,7 +7,8 @@
 //! The console compiles and runs no mapping itself, so every check,
 //! transform and save goes through a call here. An answer the bridge refused
 //! is a [`BridgeError::Refused`] carrying its status and body, never an
-//! empty value. No specification governs the console: our own design.
+//! empty value. A call speaks TLS 1.3 alone unless `[bridge] min_version`
+//! lowers the floor. No specification governs the console: our own design.
 
 use std::fmt;
 
@@ -190,6 +191,22 @@ pub struct Bridge {
     base: Url,
 }
 
+/// Returns the HTTP client builder of the calls `settings` describes: no
+/// redirect followed, each call given the timeout, and TLS from
+/// `min_version` on, TLS 1.3 (RFC 8446) alone unless lowered to TLS 1.2
+/// (RFC 9325 §3.1.1).
+fn builder(settings: &BridgeSettings) -> reqwest::ClientBuilder {
+    // NOTE: no specification governs this: our own design; the bridge is
+    // called server to server and only its own answer counts.
+    reqwest::Client::builder()
+        .timeout(settings.timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .tls_version_min(match settings.min_version {
+            ferrohealth_config::tls::TlsVersion::Tls12 => reqwest::tls::Version::TLS_1_2,
+            ferrohealth_config::tls::TlsVersion::Tls13 => reqwest::tls::Version::TLS_1_3,
+        })
+}
+
 impl Bridge {
     /// Builds the client for the bridge `settings` names.
     ///
@@ -197,11 +214,7 @@ impl Bridge {
     /// Returns [`BridgeError::Transport`] when the HTTP client cannot be
     /// built.
     pub fn new(settings: &BridgeSettings) -> Result<Self, BridgeError> {
-        // NOTE: no specification governs this: our own design; the bridge is
-        // called server to server and only its own answer counts.
-        let client = reqwest::Client::builder()
-            .timeout(settings.timeout)
-            .redirect(reqwest::redirect::Policy::none())
+        let client = builder(settings)
             .build()
             .map_err(|source| BridgeError::Transport { source })?;
         Ok(Self {
@@ -707,4 +720,61 @@ async fn read(
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use ferrobridge_testkit::mllp_tls::{Keys, Pki};
+    use ferrobridge_testkit::post_quantum::{Peer, handshake_once};
+    use ferrohealth_config::tls::TlsVersion;
+    use rustls::{NamedGroup, ProtocolVersion};
+
+    use super::builder;
+    use crate::config::settings::BridgeSettings;
+
+    // NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; a call offers TLS 1.3 alone until
+    // `min_version` lowers it, so a TLS 1.2 bridge is reached only then.
+    #[tokio::test]
+    async fn a_call_speaks_tls_1_2_only_where_min_version_lowers_it() {
+        let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
+        let ca = reqwest::Certificate::from_pem(pki.ca().as_bytes()).expect("the CA reads");
+        for (min_version, peer, expected) in [
+            (
+                TlsVersion::Tls13,
+                Peer::Hybrid,
+                Some((ProtocolVersion::TLSv1_3, NamedGroup::X25519MLKEM768)),
+            ),
+            (TlsVersion::Tls13, Peer::Tls12, None),
+            (
+                TlsVersion::Tls12,
+                Peer::Tls12,
+                Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+            ),
+        ] {
+            let (address, served) = handshake_once(&pki, peer)
+                .await
+                .expect("the stand-in starts");
+            let base: url::Url = format!("https://localhost:{}/", address.port())
+                .parse()
+                .expect("a legal URL");
+            let client = builder(&BridgeSettings {
+                base: base.clone(),
+                timeout: Duration::from_secs(5),
+                min_version,
+            })
+            .tls_certs_only([ca.clone()])
+            .build()
+            .expect("the client builds");
+            let called = client.get(base.as_str()).send().await;
+            assert!(called.is_err(), "the stand-in answers no request");
+            let negotiated = tokio::time::timeout(Duration::from_secs(10), served)
+                .await
+                .expect("the handshake ends in time")
+                .expect("the stand-in task ends")
+                .expect("a client connects");
+            assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
+        }
+    }
 }

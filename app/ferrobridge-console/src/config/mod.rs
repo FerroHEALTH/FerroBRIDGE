@@ -124,6 +124,10 @@ pub struct Bridge {
     pub base_url: String,
     /// How long one call to the bridge may take.
     pub timeout: Duration,
+    /// The oldest TLS version a call to an `https` bridge speaks: `"1.3"`
+    /// unless lowered to `"1.2"` for a bridge behind a proxy that cannot
+    /// speak TLS 1.3, as for `[server.tls]`.
+    pub min_version: ferrohealth_config::tls::TlsVersion,
 }
 
 impl Default for Bridge {
@@ -131,6 +135,7 @@ impl Default for Bridge {
         Self {
             base_url: String::from("http://127.0.0.1:8080/"),
             timeout: Duration::from_secs(30),
+            min_version: ferrohealth_config::tls::TlsVersion::Tls13,
         }
     }
 }

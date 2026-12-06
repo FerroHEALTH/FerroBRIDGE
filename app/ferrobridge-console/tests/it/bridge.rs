@@ -40,6 +40,7 @@ fn client(server: &MockServer, root: &str) -> Bridge {
     Bridge::new(&BridgeSettings {
         base,
         timeout: Duration::from_secs(5),
+        min_version: ferrohealth_config::tls::TlsVersion::Tls13,
     })
     .expect("the client builds")
 }
@@ -178,6 +179,7 @@ async fn a_bridge_that_does_not_answer_is_a_transport_error() {
     let bridge = Bridge::new(&BridgeSettings {
         base: format!("http://{address}/").parse().expect("a URL"),
         timeout: Duration::from_secs(5),
+        min_version: ferrohealth_config::tls::TlsVersion::Tls13,
     })
     .expect("the client builds");
     let error = bridge
