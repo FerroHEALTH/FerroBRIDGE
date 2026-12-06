@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use rustls::crypto::CryptoProvider;
-use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+use rustls::crypto::aws_lc_rs::{cipher_suite, default_provider, kx_group};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion};
@@ -35,6 +35,9 @@ pub enum Peer {
     /// TLS 1.2 alone, over X25519, P-256 and P-384: a peer that cannot
     /// speak TLS 1.3.
     Tls12,
+    /// TLS 1.2 alone with only the ChaCha20-Poly1305 suites, none of the
+    /// four RFC 9325 §4.2 recommends.
+    Tls12ChaCha20,
 }
 
 impl Peer {
@@ -47,10 +50,16 @@ impl Peer {
         let mut provider = default_provider();
         provider.kx_groups = match self {
             Self::Hybrid => vec![kx_group::X25519MLKEM768, kx_group::X25519],
-            Self::Classical | Self::Tls12 => {
+            Self::Classical | Self::Tls12 | Self::Tls12ChaCha20 => {
                 vec![kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1]
             }
         };
+        if self == Self::Tls12ChaCha20 {
+            provider.cipher_suites = vec![
+                cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+                cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+            ];
+        }
         Arc::new(provider)
     }
 
@@ -61,7 +70,7 @@ impl Peer {
         static TLS12_ONLY: &[&SupportedProtocolVersion] = &[&rustls::version::TLS12];
         match self {
             Self::Hybrid | Self::Classical => rustls::DEFAULT_VERSIONS,
-            Self::Tls12 => TLS12_ONLY,
+            Self::Tls12 | Self::Tls12ChaCha20 => TLS12_ONLY,
         }
     }
 
@@ -71,7 +80,7 @@ impl Peer {
     pub const fn agreed(self) -> NamedGroup {
         match self {
             Self::Hybrid => NamedGroup::X25519MLKEM768,
-            Self::Classical | Self::Tls12 => NamedGroup::X25519,
+            Self::Classical | Self::Tls12 | Self::Tls12ChaCha20 => NamedGroup::X25519,
         }
     }
 }
@@ -115,7 +124,7 @@ pub async fn https_once(
     peer: Peer,
     answer: &'static [u8],
 ) -> Result<(SocketAddr, JoinHandle<Result<NamedGroup, PkiError>>), PkiError> {
-    let (address, accepted) = accept_once(pki, peer).await?;
+    let (address, accepted) = accept_once(pki, peer, false).await?;
     let served = tokio::spawn(async move {
         let mut tls = accepted.await??;
         let group = agreed(tls.get_ref().1)
@@ -131,12 +140,18 @@ pub async fn https_once(
 /// The server half of one accepted handshake.
 type Accepted = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
 
+/// The `SSLRequest` message: length 8, request code 80877103 (PostgreSQL
+/// protocol, "Message Formats").
+const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
+
 /// Binds a local port for `peer` and returns its address and the future of
 /// the one connection it accepts: `Err` when no client connects, `Ok(Err)`
-/// when the handshake fails.
+/// when the handshake fails. With `ssl_request`, the stand-in first takes
+/// PostgreSQL's `SSLRequest` and answers `S`.
 async fn accept_once(
     pki: &Pki,
     peer: Peer,
+    ssl_request: bool,
 ) -> Result<
     (
         SocketAddr,
@@ -148,7 +163,15 @@ async fn accept_once(
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     Ok((address, async move {
-        let (tcp, _) = listener.accept().await?;
+        let (mut tcp, _) = listener.accept().await?;
+        if ssl_request {
+            let mut request = [0_u8; 8];
+            tcp.read_exact(&mut request).await?;
+            if request != SSL_REQUEST {
+                return Err(std::io::Error::other("the client sent no SSLRequest").into());
+            }
+            tcp.write_all(b"S").await?;
+        }
         Ok(acceptor.accept(tcp).await)
     }))
 }
@@ -169,7 +192,33 @@ pub async fn handshake_once(
     pki: &Pki,
     peer: Peer,
 ) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
-    let (address, accepted) = accept_once(pki, peer).await?;
+    negotiated_once(pki, peer, false).await
+}
+
+/// Starts a PostgreSQL TLS stand-in that agrees one handshake as `peer`.
+///
+/// It answers one `SSLRequest` with `S`, takes the handshake, then closes,
+/// and resolves to what the handshake agreed on, or `None` when it failed
+/// (<https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-SSL>).
+///
+/// # Errors
+///
+/// As [`handshake_once`]; the task also fails when the client sends no
+/// `SSLRequest`.
+pub async fn postgres_handshake_once(
+    pki: &Pki,
+    peer: Peer,
+) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
+    negotiated_once(pki, peer, true).await
+}
+
+/// The stand-in of [`handshake_once`], after `SSLRequest` with `ssl_request`.
+async fn negotiated_once(
+    pki: &Pki,
+    peer: Peer,
+    ssl_request: bool,
+) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
+    let (address, accepted) = accept_once(pki, peer, ssl_request).await?;
     let served = tokio::spawn(async move {
         let Ok(tls) = accepted.await? else {
             return Ok(None);

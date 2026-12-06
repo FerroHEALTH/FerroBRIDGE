@@ -258,6 +258,68 @@ fn both_databases_speak_tls_1_2_only_where_tls_min_version_lowers_it()
     Ok(())
 }
 
+/// Returns what one handshake of the `[state]` connection `extra` configures
+/// agrees on with a PostgreSQL stand-in speaking as `peer`, or `None` when
+/// it fails.
+async fn state_handshake(
+    pki: &ferrobridge_testkit::mllp_tls::Pki,
+    peer: ferrobridge_testkit::post_quantum::Peer,
+    extra: &str,
+) -> Result<Option<ferrobridge_testkit::post_quantum::Negotiated>, Box<dyn std::error::Error>> {
+    let (address, served) =
+        ferrobridge_testkit::post_quantum::postgres_handshake_once(pki, peer).await?;
+    let text = format!(
+        "[state]\nurl = \"postgres://bridge:secret@localhost:{}/state?sslmode=verify-full\"\ntls_ca = '''\n{}'''\n{extra}",
+        address.port(),
+        pki.ca()
+    );
+    let state = resolve(&text)?.state.ok_or("the store is configured")?;
+    let attempt = omop_cdm::database::CdmPool::connect(
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(5)),
+        state.connection.pool_options()?,
+        omop_cdm::ddl::SchemaName::new("cdm")?,
+    )
+    .await;
+    assert!(attempt.is_err(), "the stand-in speaks no PostgreSQL");
+    Ok(tokio::time::timeout(Duration::from_secs(10), served).await???)
+}
+
+// NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1 and §4.2; the state connection speaks
+// TLS 1.3 alone, preferring X25519MLKEM768, until `tls_min_version` lowers it, and
+// then offers only the four recommended TLS 1.2 suites.
+#[tokio::test]
+async fn the_state_connection_takes_the_family_tls() -> Result<(), Box<dyn std::error::Error>> {
+    use ferrobridge_testkit::post_quantum::Peer;
+    use rustls::{NamedGroup, ProtocolVersion};
+    let pki = ferrobridge_testkit::mllp_tls::Pki::generate(
+        ferrobridge_testkit::mllp_tls::Keys::EcdsaP256,
+    )?;
+    let lowered = "tls_min_version = \"1.2\"\n";
+    for (extra, peer, expected) in [
+        (
+            "",
+            Peer::Hybrid,
+            Some((ProtocolVersion::TLSv1_3, NamedGroup::X25519MLKEM768)),
+        ),
+        ("", Peer::Tls12, None),
+        (
+            lowered,
+            Peer::Tls12,
+            Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+        ),
+        (lowered, Peer::Tls12ChaCha20, None),
+    ] {
+        assert_eq!(
+            expected,
+            state_handshake(&pki, peer, extra).await?,
+            "{extra:?} against {peer:?}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn a_configured_session_reaches_the_connection() -> Result<(), Box<dyn std::error::Error>> {
     let state = resolve(&with_state(

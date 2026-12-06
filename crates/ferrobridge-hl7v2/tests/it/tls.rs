@@ -73,6 +73,7 @@ async fn start_over(
         pki.server_certificate().as_bytes(),
         pki.server_key().as_bytes(),
         pki.ca().as_bytes(),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
         versions,
     )
     .expect("the acceptor builds");
@@ -242,6 +243,7 @@ async fn an_acceptor_without_authorities_is_refused() {
         pki.server_certificate().as_bytes(),
         pki.server_key().as_bytes(),
         b"",
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
         TLS13,
     );
     assert!(matches!(refused, Err(tls::TlsError::NoAuthority)));

@@ -206,6 +206,9 @@ impl ClientCertVerifier for Authorities {
 /// on, requiring a client certificate that chains to the authorities
 /// `authorities` holds, read again when that file changes.
 ///
+/// It offers the `ferrohealth-server` provider: X25519MLKEM768 first, and
+/// the four TLS 1.2 suites RFC 9325 §4.2 recommends.
+///
 /// # Errors
 /// Returns [`MaterialError`] when the material does not read or rustls
 /// refuses it.
@@ -215,7 +218,7 @@ pub fn acceptor(
     authorities: &Path,
     min_version: ferrohealth_config::tls::TlsVersion,
 ) -> Result<tokio_rustls::TlsAcceptor, MaterialError> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let provider = ferrohealth_server::tls::provider();
     let chain = CertificateDer::pem_slice_iter(chain)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|source| MaterialError::Pem {
@@ -228,7 +231,7 @@ pub fn acceptor(
     })?;
     let verifier = Arc::new(Authorities::open(authorities, Arc::clone(&provider))?);
     let config = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(crate::tls::protocol_versions(min_version))?
+        .with_protocol_versions(ferrohealth_server::tls::protocol_versions(min_version))?
         .with_client_cert_verifier(verifier)
         .with_single_cert(chain, key)?;
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))

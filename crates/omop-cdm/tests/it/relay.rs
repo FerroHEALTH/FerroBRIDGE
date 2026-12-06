@@ -183,8 +183,10 @@ async fn a_tls_1_2_server_is_reached_only_where_the_floor_is_lowered() -> Result
 
     let (address, served) = stand_in(&material, Peer::Tls12).await?;
     let url = format!("postgres://bridge:secret@{address}/cdm?sslmode=verify-full");
-    let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?
-        .with_protocol_versions(rustls::ALL_VERSIONS)?;
+    let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?.with_tls(
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        rustls::ALL_VERSIONS,
+    )?;
     try_pool(&connection).await?;
     let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
     let (version, group, startup) = seen.ok_or("the handshake completed")?;

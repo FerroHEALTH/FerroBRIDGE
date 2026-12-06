@@ -275,6 +275,17 @@ async fn the_mllp_listener_speaks_tls_1_2_only_where_min_version_lowers_it()
     Ok(())
 }
 
+// NOTE: RFC 9325 §4.2; lowered to TLS 1.2, the listener offers only the four
+// recommended suites, so a peer with ChaCha20-Poly1305 alone finds none.
+#[tokio::test]
+async fn the_mllp_listener_offers_only_the_rfc_9325_suites_in_tls_1_2()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lowered = format!("{}min_version = \"1.2\"\n", with_face(""));
+    assert_eq!(None, handshake(&lowered, Peer::Tls12ChaCha20).await?);
+    assert!(handshake(&lowered, Peer::Tls12).await?.is_some());
+    Ok(())
+}
+
 /// The `[hl7v2.plain]` table binding `bind`.
 fn plain_table(bind: &str) -> String {
     format!("\n[hl7v2.plain]\nbind = \"{bind}\"\n")

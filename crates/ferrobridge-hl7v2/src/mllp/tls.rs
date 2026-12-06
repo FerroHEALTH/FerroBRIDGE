@@ -12,8 +12,9 @@
 //! through `rustls` and `rustls-webpki`; a sender is tied to the DNS name
 //! its certificate's subject alternative name carries (RFC 6125 §6.4, as
 //! `rustls-webpki` matches it). Requiring a certificate, and tying each
-//! sender to one, is our own design. The caller names the protocol versions
-//! the listener speaks: TLS 1.3 (RFC 8446) alone, or TLS 1.3 and 1.2, which
+//! sender to one, is our own design. The caller names the crypto provider,
+//! whose cipher suites and groups the listener offers, and the protocol
+//! versions it speaks: TLS 1.3 (RFC 8446) alone, or TLS 1.3 and 1.2, which
 //! RFC 9325 §3.1.1 allows, for senders that cannot speak TLS 1.3.
 
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use rustls::RootCertStore;
 use rustls::ServerConfig;
 use rustls::SupportedProtocolVersion;
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::pki_types::ServerName;
@@ -57,9 +59,11 @@ pub enum TlsError {
     Config(#[source] rustls::Error),
 }
 
-/// Returns the acceptor serving `chain` with `key`, both PEM, over the
-/// protocol versions `versions`, and requiring every client to present a
-/// certificate that chains to one of `authorities`, PEM.
+/// Returns the acceptor serving `chain` with `key`, both PEM, to clients
+/// whose certificate chains to one of `authorities`, PEM.
+///
+/// The listener offers the cipher suites and key exchange groups of
+/// `provider` over the protocol versions `versions`.
 ///
 /// # Errors
 ///
@@ -73,9 +77,9 @@ pub fn acceptor(
     chain: &[u8],
     key: &[u8],
     authorities: &[u8],
+    provider: Arc<CryptoProvider>,
     versions: &[&'static SupportedProtocolVersion],
 ) -> Result<TlsAcceptor, TlsError> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let chain = CertificateDer::pem_slice_iter(chain)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|source| TlsError::Pem {
