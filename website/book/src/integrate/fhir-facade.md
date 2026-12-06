@@ -277,11 +277,13 @@ Regulation (EU) 2025/327 Art 13(4) has a record identify the health
 professional who registered or updated it, and the RM makes
 `COMPOSITION.composer` the person primarily responsible for its content. When
 a mapping sets no composer, a write from an authenticated caller names the
-party its token identifies, as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`
-issued under the token's `iss`:
+party its token identifies, as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
+issued under the token's `iss` unless the row says otherwise. The first row
+that applies wins:
 
 | Caller | `name` and `id` | `type` |
 |---|---|---|
+| a professional whose issuer's `[auth.issuer.<name>.attributes]` table reads `professional.hp_identifier` (IHE IUA) | `professional.name`, or else the identifier, and the identifier, issued by `professional.issuing_authority_name` or else the token's `iss` | `hp_identifier` |
 | a token whose `fhirUser` is a `Practitioner` or `PractitionerRole` | the `fhirUser`, as written | `Practitioner` or `PractitionerRole` |
 | the patient's own token, whose `fhirUser` is the `Patient` of its `patient` launch context (Art 5) | the `fhirUser` | `Patient` |
 | a `RelatedPerson` with a `patient` launch context, a representative of Art 4(2) | the `fhirUser` | `RelatedPerson` |
@@ -308,15 +310,15 @@ whose `device_identifier_issuer` is the token's issuer.
 
 When the bridge reaches the CDR under its own credential (client credentials,
 Basic, or none), a create, update, conditional update or transaction whose
-caller is none of these, a `Person`, or a user whose token carries no
-`fhirUser`, is refused with `403 forbidden` before any CDR call: the bridge
+caller is none of these, such as a `Person` or a user whose token carries
+neither a professional identifier nor a `fhirUser`, is refused with `403 forbidden` before any CDR call: the bridge
 never commits a person's act under an anonymous composer. Under
 [`[cdr.endpoint.credentials.onward]`](../operate/configuration.md#cdrendpointcredentialsonward)
 the CDR authenticates the caller itself, so such a write is committed with the
 default composer, and a professional's write still names them. With `[auth]`
 off the surface has no caller, and the facade names its default composer,
-`FerroBRIDGE`. Naming the party by its `fhirUser` or client under the token's
-`iss` is FerroBRIDGE's own design.
+`FerroBRIDGE`. Naming the party by its professional identifier, its
+`fhirUser` or its client is FerroBRIDGE's own design.
 
 ## Writes
 

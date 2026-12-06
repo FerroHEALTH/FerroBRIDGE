@@ -1507,7 +1507,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "eehrxf"
-version = "0.64.0"
+version = "0.64.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.51.0"
+version = "0.51.1"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1855,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.33.0"
+version = "0.33.1"
 dependencies = [
  "async-trait",
  "backon",
@@ -1919,7 +1919,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.34.0"
+version = "0.34.1"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -2043,9 +2043,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.0"
+version = "0.41.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3862ec30d7728b0beed1cfdab01ff92a4f7bd5cfdc155455acd1b25fa856e796"
+checksum = "a765639e4f87c9fc18cae2ba2a87f592b9d3c0ed4f307855d29fb2ccfb07300e"
 dependencies = [
  "argon2",
  "aws-lc-rs",
