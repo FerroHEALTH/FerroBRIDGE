@@ -46,7 +46,7 @@ fn chain(error: &dyn std::error::Error) -> String {
     reason = "a case that cannot generate its certificates says it skipped"
 )]
 fn material() -> Result<Option<TlsMaterial>, Box<dyn std::error::Error>> {
-    match TlsMaterial::generate() {
+    match TlsMaterial::generate_for("localhost") {
         Ok(material) => Ok(Some(material)),
         Err(TlsError::MissingOpenssl) => {
             eprintln!("skipped: the TLS cases generate their certificates with openssl");
@@ -225,13 +225,24 @@ fn the_etl_lane_reports_the_sslmode_and_no_credential() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn a_ca_inline_and_in_a_file_together_are_refused() -> Result<(), Box<dyn std::error::Error>> {
+fn a_root_certificate_named_twice_is_refused() -> Result<(), Box<dyn std::error::Error>> {
     let error = refusal(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full\"\n\
-         tls_ca = \"x\"\ntls_ca_file = \"/nonexistent\"\n",
+        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full&sslrootcert=/a.pem&sslrootcert=/b.pem\"\n",
     )?;
     assert!(
-        matches!(&error, Error::Conflict { key } if key == "cdm.tls_ca"),
+        matches!(&error, Error::CdmConnection { key, source: omop_cdm::connection::ConnectionError::RepeatedRootCertificate } if key == "cdm.url"),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_system_root_store_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let error = refusal(
+        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full&sslrootcert=system\"\n",
+    )?;
+    assert!(
+        matches!(&error, Error::CdmConnection { key, source: omop_cdm::connection::ConnectionError::SystemRootCertificate } if key == "cdm.url"),
         "{error:?}"
     );
     Ok(())
@@ -243,11 +254,11 @@ fn a_ca_file_that_holds_no_certificate_is_refused_naming_the_key()
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(file, "not a certificate")?;
     let error = refusal(&format!(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full\"\ntls_ca_file = {:?}\n",
-        file.path()
+        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full&sslrootcert={}\"\n",
+        file.path().display()
     ))?;
     assert!(
-        matches!(&error, Error::CdmConnection { key, .. } if key == "cdm.tls_ca_file"),
+        matches!(&error, Error::CdmConnection { key, source: omop_cdm::connection::ConnectionError::NoCertificate } if key == "cdm.url"),
         "{error:?}"
     );
     Ok(())
@@ -256,11 +267,10 @@ fn a_ca_file_that_holds_no_certificate_is_refused_naming_the_key()
 #[test]
 fn an_unreadable_ca_file_is_refused_naming_the_key() -> Result<(), Box<dyn std::error::Error>> {
     let error = refusal(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full\"\n\
-         tls_ca_file = \"/nonexistent/ca.pem\"\n",
+        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full&sslrootcert=/nonexistent/ca.pem\"\n",
     )?;
     assert!(
-        matches!(&error, Error::Secret { key, .. } if key == "cdm.tls_ca_file"),
+        matches!(&error, Error::CdmConnection { key, source: omop_cdm::connection::ConnectionError::RootCertificateFile { .. } } if key == "cdm.url"),
         "{error:?}"
     );
     Ok(())
@@ -268,10 +278,14 @@ fn an_unreadable_ca_file_is_refused_naming_the_key() -> Result<(), Box<dyn std::
 
 #[test]
 fn a_ca_with_sslmode_disable_is_refused() -> Result<(), Box<dyn std::error::Error>> {
-    let error =
-        refusal("[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\ntls_ca = \"x\"\n")?;
+    let mut file = tempfile::NamedTempFile::new()?;
+    writeln!(file, "x")?;
+    let error = refusal(&format!(
+        "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable&sslrootcert={}\"\n",
+        file.path().display()
+    ))?;
     assert!(
-        matches!(&error, Error::CdmConnection { key, .. } if key == "cdm.tls_ca"),
+        matches!(&error, Error::CdmConnection { key, source: omop_cdm::connection::ConnectionError::CaWithoutTls } if key == "cdm.url"),
         "{error:?}"
     );
     Ok(())
@@ -285,8 +299,8 @@ fn a_ca_file_is_read_at_configuration() -> Result<(), Box<dyn std::error::Error>
     let mut file = tempfile::NamedTempFile::new()?;
     file.write_all(material.ca())?;
     let text = format!(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full\"\ntls_ca_file = {:?}\n",
-        file.path()
+        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=verify-full&sslrootcert={}\"\n",
+        file.path().display()
     );
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     let cdm = settings.cdm.ok_or("the CDM lane is on")?;
@@ -431,7 +445,7 @@ async fn cdm_init_with_constraints_reports_the_refused_statement()
 }
 
 #[tokio::test]
-async fn cdm_init_connects_over_verify_full_with_the_ca_file()
+async fn cdm_init_connects_over_verify_full_with_the_ca_its_url_names()
 -> Result<(), Box<dyn std::error::Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -443,8 +457,12 @@ async fn cdm_init_connects_over_verify_full_with_the_ca_file()
     let mut ca = tempfile::NamedTempFile::new()?;
     ca.write_all(material.ca())?;
     let output = cdm_init(
-        &format!("{}?sslmode=verify-full", postgres.url()),
-        &format!("tls_ca_file = {:?}", ca.path()),
+        &format!(
+            "{}?sslmode=verify-full&sslrootcert={}",
+            postgres.url(),
+            ca.path().display()
+        ),
+        "",
         &[],
     )?;
     assert!(output.status.success(), "{}", text(&output));

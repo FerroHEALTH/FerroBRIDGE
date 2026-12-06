@@ -23,7 +23,6 @@
 #   FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__PASSWORD_FILE=/run/secrets/cdr_password
 #   FERROBRIDGE__TERMINOLOGY__ENDPOINT__URL=https://tx.example.org/r4
 #   FERROBRIDGE__CDM__URL_FILE=/run/secrets/cdm_url
-#   FERROBRIDGE__CDM__TLS_CA_FILE=/etc/cdm-ca/ca.pem
 #
 # INBOUND AUTHENTICATION is on by default. A lane that serves FHIR (the facade,
 # the operator API, or the FHIRconnect operations over a mapping directory)
@@ -66,7 +65,7 @@
 # commit them.
 #
 #   mkdir -p secrets
-#   printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full' "$PASSWORD" > secrets/cdm_url
+#   printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' "$PASSWORD" > secrets/cdm_url
 #   printf '%s' "$PASSWORD" > secrets/cdm_password
 #   printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 #   printf '%s' "$TX_PASSWORD" > secrets/terminology_password
@@ -90,10 +89,10 @@
 # running configuration with every secret redacted.
 #
 # DATABASE TLS. Every connection to the CDM database is TLS 1.3 with the
-# server verified: the URL says sslmode=verify-full, and the bridge checks the
-# certificate against FERROBRIDGE__CDM__TLS_CA_FILE. The `cdm` profile makes a
-# development CA for its database, NOT for anything real (the cdm-tls service);
-# for your own database, put its CA at that path instead.
+# server verified: the URL says sslmode=verify-full and names the CA file in
+# sslrootcert. The `cdm` profile makes a development CA for its database, NOT
+# for anything real (the cdm-tls service), at /etc/cdm-ca/ca.pem in every
+# client; for your own database, mount its CA and name that path instead.
 #
 # PROFILES. The `cdm` profile stands up the OMOP CDM database and applies the
 # DDL; the `vocab` profile loads an OHDSI Athena export you downloaded
@@ -137,9 +136,6 @@ services:
       FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_SECRET_FILE:
       FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__OAUTH__AUDIENCE:
       FERROBRIDGE__CDM__URL_FILE:
-      # The CA the CDM database's certificate is checked against:
-      # /etc/cdm-ca/ca.pem for the `cdm` profile's database.
-      FERROBRIDGE__CDM__TLS_CA_FILE:
       # The configuration file under ./config that holds the [auth.issuer.<name>]
       # tables, and the inbound authentication switch, passed through when set.
       FERROBRIDGE_CONFIG:
@@ -167,12 +163,16 @@ services:
     # The server writes one thing to a volume: the usage report's state under
     # the image's home directory (owned by its runtime user, uid 65532, so a
     # fresh named volume there is writable). The console's saved mapping files
-    # live in the state store. No cache, no scratch file, no upload directory,
-    # and every secret is read once at boot, so the root filesystem is
-    # read-only.
+    # live in the state store. No cache, no upload directory, and every secret
+    # is read once at boot, so the root filesystem is read-only. The one scratch
+    # file is the Unix socket of the TLS relay each PostgreSQL pool reaches its
+    # database through, in a private directory under /tmp: a small tmpfs that
+    # holds no program and no set-id file.
     # Should a lane ever need another writable path, mount it for that path
     # alone rather than dropping this line.
     read_only: true
+    tmpfs:
+      - /tmp:size=1m,noexec,nosuid,nodev
     volumes:
       - ferrobridge-state:/home/nonroot
       # The `cdm` profile's development CA, empty until cdm-tls has run.
@@ -279,12 +279,14 @@ services:
         condition: service_healthy
     environment:
       FERROBRIDGE__CDM__URL_FILE: /run/secrets/cdm_url
-      FERROBRIDGE__CDM__TLS_CA_FILE: /etc/cdm-ca/ca.pem
     secrets:
       - cdm_url
     volumes:
       - cdm-ca:/etc/cdm-ca:ro
     read_only: true
+    # The TLS relay's socket, as for the bridge above.
+    tmpfs:
+      - /tmp:size=1m,noexec,nosuid,nodev
     cap_drop:
       - ALL
     security_opt:
@@ -306,7 +308,6 @@ services:
         condition: service_healthy
     environment:
       FERROBRIDGE__CDM__URL_FILE: /run/secrets/cdm_url
-      FERROBRIDGE__CDM__TLS_CA_FILE: /etc/cdm-ca/ca.pem
     secrets:
       - cdm_url
     volumes:
@@ -316,6 +317,9 @@ services:
         target: /vocabulary
         read_only: true
     read_only: true
+    # The TLS relay's socket, as for the bridge above.
+    tmpfs:
+      - /tmp:size=1m,noexec,nosuid,nodev
     cap_drop:
       - ALL
     security_opt:
@@ -459,12 +463,14 @@ configs:
       openssl x509 -req -in "$$work/server.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
         -set_serial 1 -days 3650 -extfile "$$work/server.ext" -out "$$work/server.crt" 2> /dev/null
       printf '%s\n' 'local all all trust' 'hostssl all all all scram-sha-256' > "$$work/pg_hba.conf"
+      # A set an interrupted run left half written is replaced.
+      rm -f /tls/server.crt /tls/server.key /tls/pg_hba.conf /ca/ca.pem
+      cp "$$work/server.crt" "$$work/server.key" "$$work/pg_hba.conf" /tls/
+      cp "$$work/ca.pem" /ca/
+      chmod 0444 /tls/server.crt /tls/pg_hba.conf /ca/ca.pem
       # PostgreSQL reads a key it owns at 0600 and nothing looser.
-      chmod 0600 "$$work/server.key"
-      chmod 0444 "$$work/server.crt" "$$work/pg_hba.conf" "$$work/ca.pem"
-      chown postgres:postgres "$$work/server.key"
-      cp -p "$$work/server.crt" "$$work/server.key" "$$work/pg_hba.conf" /tls/
-      cp -p "$$work/ca.pem" /ca/
+      chmod 0600 /tls/server.key
+      chown postgres:postgres /tls/server.key
 
 volumes:
   cdm-data:

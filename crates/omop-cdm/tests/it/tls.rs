@@ -28,7 +28,7 @@ async fn server() -> Result<Option<(Postgres, TlsMaterial)>, Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(None);
     }
-    let material = match TlsMaterial::generate() {
+    let material = match TlsMaterial::generate_for("localhost") {
         Ok(material) => material,
         Err(TlsError::MissingOpenssl) => {
             eprintln!("skipped: the TLS cases generate their certificates with openssl");
@@ -111,6 +111,23 @@ async fn verify_full_with_the_ca_connects_both_clients() -> Result<(), Box<dyn E
     };
     let url = format!("{}?sslmode=verify-full", postgres.url());
     both_connect(&CdmConnection::new(&url, Some(material.ca()))?).await
+}
+
+#[tokio::test]
+async fn verify_full_with_the_ca_its_url_names_connects_both_clients() -> Result<(), Box<dyn Error>>
+{
+    let Some((postgres, material)) = server().await? else {
+        return Ok(());
+    };
+    let directory = tempfile::tempdir()?;
+    let ca = directory.path().join("ca.pem");
+    std::fs::write(&ca, material.ca())?;
+    let url = format!(
+        "{}?sslmode=verify-full&sslrootcert={}",
+        postgres.url(),
+        ca.display()
+    );
+    both_connect(&CdmConnection::new(&url, None)?).await
 }
 
 #[tokio::test]

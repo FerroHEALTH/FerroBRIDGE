@@ -42,6 +42,7 @@ database = [
     "dep:futures-util",
     "dep:tempfile",
     "dep:aws-lc-rs",
+    "dep:url",
 ]
 
 [dependencies]
@@ -60,6 +61,8 @@ tokio-postgres-rustls = { workspace = true, optional = true }
 webpki-roots = { workspace = true, optional = true }
 # The private directory the pool's TLS relay puts its socket in.
 tempfile = { workspace = true, optional = true }
+# The percent-decoding of the URL's `sslrootcert`, as sqlx decodes its query.
+url = { workspace = true, optional = true }
 # The keyed pseudonyms and date shifts of a pseudonymised write (HMAC-SHA-256).
 aws-lc-rs = { workspace = true, optional = true }
 

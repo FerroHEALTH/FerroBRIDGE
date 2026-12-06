@@ -291,9 +291,9 @@ const CDM: [Row; 4] = [
         &[("cdm.url", Shape::Secret)],
     ),
     row(
-        Msg::RowTlsCa,
-        Msg::RowTlsCaDesc,
-        &[("cdm.tls_ca_file", Shape::Code)],
+        Msg::RowUnverifiedTransport,
+        Msg::RowUnverifiedTransportDesc,
+        &[("cdm.unverified_transport", Shape::Switch)],
     ),
     row(
         Msg::RowSchemas,

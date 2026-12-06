@@ -60,7 +60,7 @@ no checkout. Download it, create the secret files beside it, and start:
 curl -fsSLO https://github.com/FerroHEALTH/FerroBRIDGE/releases/latest/download/compose.yaml
 mkdir -p secrets
 printf '%s' "$CDM_PASSWORD" > secrets/cdm_password
-printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full' "$CDM_PASSWORD" > secrets/cdm_url
+printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' "$CDM_PASSWORD" > secrets/cdm_url
 printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 printf '%s' "$TX_PASSWORD" > secrets/terminology_password
 
@@ -163,7 +163,6 @@ FERROBRIDGE__TERMINOLOGY__WIRE_VERSION=r4
 FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__USER=ferrobridge
 FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__PASSWORD_FILE=/run/secrets/terminology_password
 FERROBRIDGE__CDM__URL_FILE=/run/secrets/cdm_url
-FERROBRIDGE__CDM__TLS_CA_FILE=/etc/cdm-ca/ca.pem
 ```
 
 The CDR takes basic authentication, as above, or a token the bridge obtains
@@ -388,20 +387,20 @@ CA, which is not for anything real, and a certificate it signs for the name
 `cdm`. The certificate and its key (mode `0600`, owned by the `postgres` user)
 go onto the `cdm-tls` volume the database mounts, the CA's certificate onto
 the `cdm-ca` volume, and the CA's key is deleted. `cdm-init`, `vocab-load` and
-the bridge mount `cdm-ca` at `/etc/cdm-ca` and connect with
-`sslmode=verify-full`, so each checks the chain and that the certificate names
-`cdm` ([PostgreSQL 19 documentation, section
-32.19.1](https://www.postgresql.org/docs/19/libpq-ssl.html)). For the bridge,
-set `FERROBRIDGE__CDM__TLS_CA_FILE=/etc/cdm-ca/ca.pem` beside
-`FERROBRIDGE__CDM__URL_FILE`. To check from inside the database:
+the bridge mount `cdm-ca` at `/etc/cdm-ca`, and the URL in `secrets/cdm_url`
+says `sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem`, so each checks the
+chain and that the certificate names `cdm` ([PostgreSQL 19 documentation,
+section 32.19.1](https://www.postgresql.org/docs/19/libpq-ssl.html)). Each also
+mounts a 1 MB tmpfs at `/tmp` for the socket of the TLS relay its connection
+pool goes through, so the root filesystem stays read-only. To check from inside
+the database:
 
 ```sh
 docker compose exec cdm psql -U ferrobridge -d omop \
   -c 'SELECT ssl, version, cipher FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE backend_type = ''client backend'''
 ```
 
-For your own database, put its CA at the path `FERROBRIDGE__CDM__TLS_CA_FILE`
-names.
+For your own database, mount its CA and name that path in `sslrootcert`.
 
 The `vocab` profile loads an OHDSI Athena vocabulary export. The export is a
 licensed download you obtain yourself; it is bind-mounted read only and no

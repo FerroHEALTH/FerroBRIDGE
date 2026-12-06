@@ -23,12 +23,9 @@ fn settings(state: &State) -> Result<(Settings, ferrohealth_config::libpq::Trans
     let keys = ConnectionKeys {
         section: "state",
         url_file: state.url_file.is_some(),
-        tls_ca: state.tls_ca.as_deref(),
-        tls_ca_file: state.tls_ca_file.as_deref(),
         min_version: state.tls_min_version,
         unverified_transport: state.unverified_transport,
     };
-    let ca = keys.ca()?;
     let session = omop_cdm::connection::session::Session {
         statement_timeout: state.statement_timeout.get(),
         lock_timeout: state.lock_timeout.get(),
@@ -37,12 +34,9 @@ fn settings(state: &State) -> Result<(Settings, ferrohealth_config::libpq::Trans
         max_lifetime: state.max_lifetime.get(),
         idle_timeout: state.idle_timeout.get(),
     };
-    let connection = keys.connection(
-        url.expose_secret(),
-        ca.as_deref(),
-        session,
-        |key, source| Error::StateConnection { key, source },
-    )?;
+    let connection = keys.connection(url.expose_secret(), session, |key, source| {
+        Error::StateConnection { key, source }
+    })?;
     let transport = keys.transport(url.expose_secret())?;
     if state.max_connections == 0 {
         return Err(Error::Bound {

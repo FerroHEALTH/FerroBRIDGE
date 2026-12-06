@@ -168,8 +168,8 @@ pub enum ConnectionError {
     RepeatedMode,
     /// The URL carries a TLS parameter the CDM clients do not read.
     #[error(
-        "the URL carries `{name}`, which the CDM clients do not read; the CA comes from the \
-         configuration and no client certificate is sent"
+        "the URL carries `{name}`, which the CDM clients do not read; the CA comes from \
+         sslrootcert and no client certificate is sent"
     )]
     Parameter {
         /// The parameter the URL carries.
@@ -186,6 +186,26 @@ pub enum ConnectionError {
         /// Why.
         #[source]
         source: SessionError,
+    },
+    /// The URL names `sslrootcert` more than once.
+    #[error("the URL names sslrootcert more than once")]
+    RepeatedRootCertificate,
+    /// The URL names `sslrootcert=system`, a store the CDM clients do not
+    /// read.
+    #[error(
+        "the URL names sslrootcert=system; name the CA file, or leave sslrootcert out to trust \
+         the webpki root set"
+    )]
+    SystemRootCertificate,
+    /// The URL names `sslrootcert` and the caller hands a CA as well.
+    #[error("the URL names sslrootcert and a CA is handed beside it; name one")]
+    RootCertificateTwice,
+    /// The file `sslrootcert` names cannot be read.
+    #[error("the CA file the URL names in sslrootcert cannot be read")]
+    RootCertificateFile {
+        /// What the file system reported.
+        #[source]
+        source: std::io::Error,
     },
     /// A CA is configured for a connection that uses no TLS.
     #[error("a CA is configured and the URL says sslmode=disable")]
@@ -287,7 +307,8 @@ impl fmt::Debug for CdmConnection {
 }
 
 impl CdmConnection {
-    /// Reads `url` and the PEM CA `ca`, when one is configured.
+    /// Reads `url` and its PEM CA: the file the URL names in `sslrootcert`, as
+    /// libpq names it, or `ca` when the caller hands one instead.
     ///
     /// The URL must name its `sslmode`: libpq's default when it names none is
     /// `prefer`, which these clients never honour.
@@ -305,7 +326,13 @@ impl CdmConnection {
     /// [`ConnectionError::FallbackMode`] for `prefer` and `allow`,
     /// [`ConnectionError::UnknownMode`] and [`ConnectionError::RepeatedMode`]
     /// for a mode that is not one of the four, [`ConnectionError::Parameter`]
-    /// for any other `ssl` parameter, [`ConnectionError::Options`] for
+    /// for any other `ssl` parameter,
+    /// [`ConnectionError::RepeatedRootCertificate`],
+    /// [`ConnectionError::SystemRootCertificate`],
+    /// [`ConnectionError::RootCertificateTwice`] and
+    /// [`ConnectionError::RootCertificateFile`] for an `sslrootcert` named
+    /// twice, naming `system`, beside `ca`, or naming a file that cannot be
+    /// read, [`ConnectionError::Options`] for
     /// `options`, [`ConnectionError::CaWithoutTls`] for a CA with `disable`,
     /// the CA errors when `ca` does not parse, and
     /// [`ConnectionError::Url`] or [`ConnectionError::PoolUrl`] when a client
@@ -326,7 +353,16 @@ impl CdmConnection {
         {
             return Err(ConnectionError::Environment { name });
         }
-        let (bare, mode) = split_ssl(url)?;
+        let (bare, mode, root) = split_ssl(url)?;
+        let file = match (root, ca) {
+            (Some(_), Some(_)) => return Err(ConnectionError::RootCertificateTwice),
+            (Some(path), None) => Some(
+                std::fs::read(path)
+                    .map_err(|source| ConnectionError::RootCertificateFile { source })?,
+            ),
+            (None, _) => None,
+        };
+        let ca = file.as_deref().or(ca);
         if mode == SslMode::Disable && ca.is_some() {
             return Err(ConnectionError::CaWithoutTls);
         }
@@ -523,12 +559,14 @@ fn upstream_of(writer: &tokio_postgres::Config) -> Result<Upstream, ConnectionEr
 /// (<https://www.postgresql.org/docs/current/libpq-envars.html>).
 const SQLX_TLS_ENVIRONMENT: [&str; 3] = ["PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY"];
 
-/// Returns `url` without its `sslmode`, and the mode it named.
-fn split_ssl(url: &str) -> Result<(String, SslMode), ConnectionError> {
+/// Returns `url` without its `sslmode` and `sslrootcert`, the mode it named,
+/// and the CA file it named, percent-decoded as sqlx decodes the query.
+fn split_ssl(url: &str) -> Result<(String, SslMode, Option<String>), ConnectionError> {
     let Some((address, query)) = url.split_once('?') else {
         return Err(ConnectionError::MissingMode);
     };
     let mut mode = None;
+    let mut root = None;
     let mut kept = Vec::new();
     for pair in query.split('&') {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -537,6 +575,18 @@ fn split_ssl(url: &str) -> Result<(String, SslMode), ConnectionError> {
                 return Err(ConnectionError::RepeatedMode);
             }
             mode = Some(mode_of(value)?);
+        } else if key == "sslrootcert" {
+            if root.is_some() {
+                return Err(ConnectionError::RepeatedRootCertificate);
+            }
+            let path: String = url::form_urlencoded::parse(pair.as_bytes())
+                .next()
+                .map(|(_, decoded)| decoded.into_owned())
+                .unwrap_or_default();
+            if path == "system" {
+                return Err(ConnectionError::SystemRootCertificate);
+            }
+            root = Some(path);
         } else if key == "options" {
             return Err(ConnectionError::Options);
         } else if key.starts_with("ssl") {
@@ -552,7 +602,7 @@ fn split_ssl(url: &str) -> Result<(String, SslMode), ConnectionError> {
     } else {
         format!("{address}?{}", kept.join("&"))
     };
-    Ok((bare, mode.ok_or(ConnectionError::MissingMode)?))
+    Ok((bare, mode.ok_or(ConnectionError::MissingMode)?, root))
 }
 
 /// Returns the mode libpq spells `value`.
@@ -763,6 +813,46 @@ mod tests {
     const URL: &str = "postgres://bridge:secret@db.invalid:5432/cdm";
 
     #[test]
+    fn sslrootcert_names_the_ca_file_once_and_never_the_system_store() {
+        let directory = tempfile::tempdir().expect("a scratch directory");
+        let file = directory.path().join("ca.pem");
+        std::fs::write(&file, "not a certificate").expect("the fixture is written");
+        let named = format!("{URL}?sslmode=verify-full&sslrootcert={}", file.display());
+        let read =
+            CdmConnection::new(&named, None).expect_err("the file is read, and holds no PEM");
+        assert!(matches!(read, ConnectionError::NoCertificate), "{read:?}");
+        let twice =
+            CdmConnection::new(&format!("{named}&sslrootcert=/x"), None).expect_err("one CA file");
+        assert!(
+            matches!(twice, ConnectionError::RepeatedRootCertificate),
+            "{twice:?}"
+        );
+        let beside = CdmConnection::new(&named, Some(b"x")).expect_err("one CA");
+        assert!(
+            matches!(beside, ConnectionError::RootCertificateTwice),
+            "{beside:?}"
+        );
+        let system = CdmConnection::new(
+            &format!("{URL}?sslmode=verify-full&sslrootcert=system"),
+            None,
+        )
+        .expect_err("no operating-system store");
+        assert!(
+            matches!(system, ConnectionError::SystemRootCertificate),
+            "{system:?}"
+        );
+        let missing = CdmConnection::new(
+            &format!("{URL}?sslmode=verify-full&sslrootcert=%2Fno%2Fsuch%2Fca.pem"),
+            None,
+        )
+        .expect_err("an unreadable file");
+        assert!(
+            matches!(missing, ConnectionError::RootCertificateFile { .. }),
+            "{missing:?}"
+        );
+    }
+
+    #[test]
     fn an_absent_mode_is_refused_naming_the_four_and_each_libpq_mode_reads() {
         for url in [URL.to_owned(), format!("{URL}?application_name=x")] {
             let absent = CdmConnection::new(&url, None).expect_err("a URL names its mode");
@@ -806,10 +896,13 @@ mod tests {
         assert!(matches!(unknown, Err(ConnectionError::UnknownMode { .. })));
         let repeated = CdmConnection::new(&format!("{URL}?sslmode=require&sslmode=disable"), None);
         assert!(matches!(repeated, Err(ConnectionError::RepeatedMode)));
-        let root = CdmConnection::new(&format!("{URL}?sslmode=verify-full&sslrootcert=/ca"), None);
+        let certificate = CdmConnection::new(
+            &format!("{URL}?sslmode=verify-full&sslcert=/client.pem"),
+            None,
+        );
         assert!(
-            matches!(&root, Err(ConnectionError::Parameter { name }) if name == "sslrootcert"),
-            "{root:?}"
+            matches!(&certificate, Err(ConnectionError::Parameter { name }) if name == "sslcert"),
+            "{certificate:?}"
         );
     }
 

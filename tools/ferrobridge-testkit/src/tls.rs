@@ -63,23 +63,13 @@ pub enum TlsError {
 }
 
 impl TlsMaterial {
-    /// Generates a CA, a server certificate it signs for `localhost` and
-    /// `127.0.0.1`, and an unrelated CA.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TlsError::MissingOpenssl`] when no `openssl` is on `PATH`,
-    /// and the other [`TlsError`] variants when a step fails.
-    pub fn generate() -> Result<Self, TlsError> {
-        Self::generate_for("localhost")
-    }
-
     /// Generates a CA, a server certificate it signs for `host`, `localhost`
     /// and `127.0.0.1`, and an unrelated CA.
     ///
     /// # Errors
     ///
-    /// As [`TlsMaterial::generate`].
+    /// Returns [`TlsError::MissingOpenssl`] when no `openssl` is on `PATH`,
+    /// and the other [`TlsError`] variants when a step fails.
     pub fn generate_for(host: &str) -> Result<Self, TlsError> {
         let scratch = tempfile::tempdir().map_err(|source| TlsError::Scratch { source })?;
         let dir = scratch.path();

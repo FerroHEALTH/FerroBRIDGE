@@ -58,15 +58,11 @@ pub(super) fn resolve_credentials(
 }
 
 /// The keys of one PostgreSQL connection section, `[cdm]` or `[state]`.
-pub(super) struct ConnectionKeys<'a> {
+pub(super) struct ConnectionKeys {
     /// The section's name.
     pub section: &'static str,
     /// Whether the URL comes from `url_file`.
     pub url_file: bool,
-    /// The PEM CA, inline.
-    pub tls_ca: Option<&'a str>,
-    /// The file holding the PEM CA.
-    pub tls_ca_file: Option<&'a Path>,
     /// The oldest TLS version the connection speaks.
     pub min_version: ferrohealth_config::tls::TlsVersion,
     /// Whether a URL that does not verify a host on the network is accepted.
@@ -76,31 +72,10 @@ pub(super) struct ConnectionKeys<'a> {
 /// The connection keys that refuse a value, and the error a refusal of one is.
 type Refusal = fn(String, omop_cdm::connection::ConnectionError) -> Error;
 
-impl ConnectionKeys<'_> {
-    /// Returns the configured CA, read from `tls_ca` or `tls_ca_file`.
-    ///
-    /// # Errors
-    /// Returns [`Error::Conflict`] when both are set and [`Error::Secret`]
-    /// when the file cannot be read.
-    pub(super) fn ca(&self) -> Result<Option<Vec<u8>>, Error> {
-        match (self.tls_ca, self.tls_ca_file) {
-            (Some(_), Some(_)) => Err(Error::Conflict {
-                key: format!("{}.tls_ca", self.section),
-            }),
-            (Some(pem), None) => Ok(Some(pem.as_bytes().to_vec())),
-            (None, Some(path)) => std::fs::read(path)
-                .map(Some)
-                .map_err(|source| Error::Secret {
-                    key: format!("{}.tls_ca_file", self.section),
-                    path: path.to_path_buf(),
-                    source,
-                }),
-            (None, None) => Ok(None),
-        }
-    }
-
-    /// Returns the connection to `url` over the CA `ca` from the section's
-    /// `min_version` on, every session started with `session`.
+impl ConnectionKeys {
+    /// Returns the connection to `url`, over the CA its `sslrootcert` names,
+    /// from the section's `min_version` on, every session started with
+    /// `session`.
     ///
     /// # Errors
     /// Returns [`Error::Bound`] for a pooled connection's lifetime or idle
@@ -109,7 +84,6 @@ impl ConnectionKeys<'_> {
     pub(super) fn connection(
         &self,
         url: &str,
-        ca: Option<&[u8]>,
         session: omop_cdm::connection::session::Session,
         refusal: Refusal,
     ) -> Result<omop_cdm::connection::CdmConnection, Error> {
@@ -125,7 +99,7 @@ impl ConnectionKeys<'_> {
                 });
             }
         }
-        omop_cdm::connection::CdmConnection::new(url, ca)
+        omop_cdm::connection::CdmConnection::new(url, None)
             .and_then(|connection| {
                 connection.with_tls(
                     ferrohealth_server::tls::provider(),
@@ -158,8 +132,8 @@ impl ConnectionKeys<'_> {
         )?)
     }
 
-    /// Returns the key whose value `error` refuses: the CA's for a CA fault,
-    /// the timeout's for a timeout fault, the URL's for every other.
+    /// Returns the key whose value `error` refuses: the timeout's for a
+    /// timeout fault, the URL's for every other, its CA included.
     pub(super) fn refused(&self, error: &omop_cdm::connection::ConnectionError) -> String {
         use omop_cdm::connection::ConnectionError;
         use omop_cdm::connection::session::SessionError;
@@ -167,16 +141,6 @@ impl ConnectionKeys<'_> {
             ConnectionError::Session {
                 source: SessionError::TooLong { name },
             } => name,
-            ConnectionError::NoCertificate
-            | ConnectionError::Pem { .. }
-            | ConnectionError::Root { .. }
-            | ConnectionError::CaWithoutTls => {
-                if self.tls_ca_file.is_some() {
-                    "tls_ca_file"
-                } else {
-                    "tls_ca"
-                }
-            }
             _ => {
                 if self.url_file {
                     "url_file"

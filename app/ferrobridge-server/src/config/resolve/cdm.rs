@@ -40,12 +40,9 @@ fn settings(cdm: &Cdm) -> Result<(CdmSettings, ferrohealth_config::libpq::Transp
     let keys = ConnectionKeys {
         section: "cdm",
         url_file: cdm.url_file.is_some(),
-        tls_ca: cdm.tls_ca.as_deref(),
-        tls_ca_file: cdm.tls_ca_file.as_deref(),
         min_version: cdm.tls_min_version,
         unverified_transport: cdm.unverified_transport,
     };
-    let ca = keys.ca()?;
     let pseudonymiser = cdm
         .pseudonymisation
         .as_ref()
@@ -59,12 +56,9 @@ fn settings(cdm: &Cdm) -> Result<(CdmSettings, ferrohealth_config::libpq::Transp
         max_lifetime: cdm.max_lifetime.get(),
         idle_timeout: cdm.idle_timeout.get(),
     };
-    let connection = keys.connection(
-        url.expose_secret(),
-        ca.as_deref(),
-        session,
-        |key, source| Error::CdmConnection { key, source },
-    )?;
+    let connection = keys.connection(url.expose_secret(), session, |key, source| {
+        Error::CdmConnection { key, source }
+    })?;
     let transport = keys.transport(url.expose_secret())?;
     let settings = CdmSettings {
         url,

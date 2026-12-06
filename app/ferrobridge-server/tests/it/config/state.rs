@@ -83,11 +83,18 @@ fn a_url_that_names_no_sslmode_is_refused_naming_the_url() {
 }
 
 #[test]
-fn a_ca_with_a_plaintext_url_is_refused_naming_the_ca() {
+fn a_ca_with_a_plaintext_url_is_refused_naming_the_url() -> Result<(), Box<dyn std::error::Error>> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    writeln!(file, "-----BEGIN CERTIFICATE-----")?;
+    let text = format!(
+        "[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable&sslrootcert={}\"\n",
+        file.path().display()
+    );
     assert!(matches!(
-        resolve(&with_state("tls_ca = \"-----BEGIN CERTIFICATE-----\"\n")),
-        Err(Error::StateConnection { key, .. }) if key == "state.tls_ca"
+        resolve(&text),
+        Err(Error::StateConnection { key, source: omop_cdm::connection::ConnectionError::CaWithoutTls }) if key == "state.url"
     ));
+    Ok(())
 }
 
 #[test]
@@ -253,7 +260,7 @@ fn both_databases_speak_tls_1_2_only_where_tls_min_version_lowers_it()
             resolve(&with_state("min_version = \"1.2\"\n")),
             Err(Error::Parse { .. })
         ),
-        "the key is tls_min_version, beside tls_ca"
+        "the key is tls_min_version"
     );
     Ok(())
 }
@@ -272,10 +279,12 @@ async fn state_handshake(
         ferrobridge_testkit::post_quantum::Preamble::SslRequest,
     )
     .await?;
+    let mut ca = tempfile::NamedTempFile::new()?;
+    ca.write_all(pki.ca().as_bytes())?;
     let text = format!(
-        "[state]\nurl = \"postgres://bridge:secret@localhost:{}/state?sslmode=verify-full\"\ntls_ca = '''\n{}'''\n{extra}",
+        "[state]\nurl = \"postgres://bridge:secret@localhost:{}/state?sslmode=verify-full&sslrootcert={}\"\n{extra}",
         address.port(),
-        pki.ca()
+        ca.path().display()
     );
     let state = resolve(&text)?.state.ok_or("the store is configured")?;
     let attempt = omop_cdm::database::CdmPool::connect(
