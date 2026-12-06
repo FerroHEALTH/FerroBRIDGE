@@ -114,9 +114,9 @@ readonly ITI83_CEILING=100
 # FerroPIX's configuration and its two throwaway secrets, outside $WORK so
 # the server's non-root user reads them.
 readonly PIX_FILES=target/perf-pix
-# The role the CDR database image creates, in the gate's own throwaway
-# containers, which the run removes when it ends.
-readonly CDR_DB_PASSWORD="${PERF_CDR_DB_PASSWORD:-ferroehr}"
+# The database CA's certificate, the server certificates it signed and the
+# pg_hba.conf every PostgreSQL of the run serves, under $WORK.
+readonly DB_TLS=tls/db
 readonly TEMPLATES=(tools/ferrobridge-testkit/fixtures/opt/diagnoses.opt tools/ferrobridge-testkit/fixtures/opt/diagnose.opt)
 # The facade's mapping set and the HL7 v2 face's Observation context, under
 # each arm's own tree.
@@ -181,8 +181,18 @@ port() {
 
 facade() { echo "http://127.0.0.1:$(port "$1" facade)"; }
 cdr_origin() { echo "http://127.0.0.1:$(port "$1" cdr)"; }
-state_url() { echo "postgresql://postgres:postgres@127.0.0.1:$(port "$1" state)/postgres?sslmode=disable"; }
-admin_url() { echo "postgresql://postgres:postgres@127.0.0.1:$(port "$1" db)/ferroehr?sslmode=disable"; }
+# The state store's URL: TLS with the server verified against the run's
+# database CA (PostgreSQL 19 documentation, section 32.19).
+state_url() {
+  local arm="$1"
+  echo "postgresql://postgres:${pg_password}@127.0.0.1:$(port "$arm" state)/postgres?sslmode=verify-full&sslrootcert=$root/$WORK/$DB_TLS/ca.pem"
+}
+# The CDR database's URL for ferrohealth-perf's instruments, over the Unix
+# socket the container shares, since the tool's database client speaks no TLS.
+admin_url() {
+  local arm="$1"
+  echo "postgresql:///ferroehr?user=postgres&host=/${root#/}/$WORK/$arm/db-socket"
+}
 
 # pin ITEM [MATRIX]: the pin of the docs/VERSIONS.md row whose first cell is
 # ITEM, backticks off.
@@ -467,6 +477,10 @@ unpack() {
   base_source "$rev"
 }
 
+# The run's PostgreSQL passwords: the superuser of every database the gate
+# starts, and the role the CDR database image creates for the CDR.
+pg_password=""
+cdr_db_password=""
 head_pid=""
 base_pid=""
 head_pid_2=""
@@ -480,6 +494,10 @@ cleanup() {
     [[ -n "$pid" ]] && wait "$pid" 2> /dev/null || true
   done
   for arm in "${INSTANCES[@]}"; do
+    # The database's socket and lock, owned by its postgres user in a sticky
+    # directory, would otherwise keep the next run from removing $WORK.
+    "$engine" exec "ferrobridge-perf-$arm-db" sh -c 'rm -f /var/run/postgresql/.s.PGSQL.*' \
+      > /dev/null 2>&1 || true
     "$engine" rm --force "ferrobridge-perf-$arm-cdr" "ferrobridge-perf-$arm-db" \
       "ferrobridge-perf-$arm-state" > /dev/null 2>&1 || true
   done
@@ -509,54 +527,78 @@ tls() {
   cat "$dir/perflab-cert.pem" "$dir/perflab-key.pem" > "$dir/perflab.pem"
 }
 
-# database_tls NAME: a server certificate for the database container NAME,
-# signed by the gate's CA, as $WORK/tls/NAME.pem and NAME-key.pem.
+# database_tls NAME...: the run's database CA, a development CA for nothing
+# else, and with it a server certificate for each database container NAME,
+# valid for its name and for 127.0.0.1, as $WORK/$DB_TLS/NAME.pem and
+# NAME-key.pem, beside a pg_hba.conf that admits TCP over TLS alone. The CA's
+# key is deleted once the certificates are signed.
 database_tls() {
-  local dir="$WORK/tls" name="$1"
-  openssl req -newkey rsa:2048 -nodes -subj "/CN=$name" \
-    -keyout "$dir/$name-key.pem" -out "$dir/$name.csr" 2> /dev/null
-  printf 'subjectAltName = DNS:%s\nextendedKeyUsage = serverAuth\n' "$name" > "$dir/$name.cnf"
-  openssl x509 -req -in "$dir/$name.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
-    -CAcreateserial -days 1 -extfile "$dir/$name.cnf" -out "$dir/$name.pem" 2> /dev/null
+  local dir="$WORK/$DB_TLS" name
+  mkdir -p "$dir"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+    -subj "/CN=ferrobridge perf database CA" -addext 'basicConstraints = critical, CA:TRUE' \
+    -addext 'keyUsage = critical, keyCertSign, cRLSign' \
+    -keyout "$dir/ca-key.pem" -out "$dir/ca.pem" 2> /dev/null
+  for name in "$@"; do
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$name" \
+      -keyout "$dir/$name-key.pem" -out "$dir/$name.csr" 2> /dev/null
+    printf '%s\n' "subjectAltName = DNS:$name, DNS:localhost, IP:127.0.0.1" \
+      'basicConstraints = critical, CA:FALSE' 'keyUsage = critical, digitalSignature' \
+      'extendedKeyUsage = serverAuth' > "$dir/$name.ext"
+    openssl x509 -req -in "$dir/$name.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca-key.pem" \
+      -CAcreateserial -days 1 -extfile "$dir/$name.ext" -out "$dir/$name.pem" 2> /dev/null
+    rm -f "$dir/$name.csr" "$dir/$name.ext"
+  done
+  rm -f "$dir/ca-key.pem" "$dir/ca.srl"
+  printf '%s\n' 'local all all trust' 'hostnossl all all all reject' \
+    'hostssl all all all scram-sha-256' > "$dir/pg_hba.conf"
 }
 
-# The CDR database's start: the key handed to the postgres user at 0600, as
+# A database's start: its key handed to the postgres user at 0600, as
 # PostgreSQL asks (<https://www.postgresql.org/docs/current/ssl-tcp.html>),
-# then the image's entrypoint with TLS 1.3 on.
+# then the image's entrypoint with TLS 1.3 on and the pg_hba.conf that
+# refuses TCP without TLS.
 # shellcheck disable=SC2016 # expanded by the container's shell
 readonly DATABASE_TLS_START='install -d -o postgres -g postgres -m 700 /run/perf-tls &&
   install -o postgres -g postgres -m 600 "/tls/$NAME-key.pem" /run/perf-tls/server.key &&
   install -o postgres -g postgres -m 644 "/tls/$NAME.pem" /run/perf-tls/server.crt &&
+  install -o postgres -g postgres -m 644 /tls/pg_hba.conf /run/perf-tls/pg_hba.conf &&
   exec docker-entrypoint.sh postgres -c ssl=on -c ssl_min_protocol_version=TLSv1.3 \
-    -c ssl_cert_file=/run/perf-tls/server.crt -c ssl_key_file=/run/perf-tls/server.key'
+    -c ssl_cert_file=/run/perf-tls/server.crt -c ssl_key_file=/run/perf-tls/server.key \
+    -c hba_file=/run/perf-tls/pg_hba.conf'
 
 # cdr ARM: starts ARM's CDR database and CDR on the gate's network. The CDR
-# reaches its database over TLS with sslmode=verify-full against the gate's CA
-# (PostgreSQL 19 documentation, section 32.19).
+# reaches its database over TLS with sslmode=verify-full against the run's
+# database CA (PostgreSQL 19 documentation, section 32.19); the database's
+# Unix socket directory is ARM's db-socket, which admin_url names.
 cdr() {
   local arm="$1" db_image="$2" cdr_image="$3" db="ferrobridge-perf-$1-db"
-  database_tls "$db"
+  mkdir -p "$WORK/$arm/db-socket"
   "$engine" run --quiet --detach --name "$db" --network "$NETWORK" \
-    --publish "127.0.0.1:$(port "$arm" db):5432" --env POSTGRES_PASSWORD=postgres \
-    --volume "$root/$WORK/tls:/tls:ro" --env "NAME=$db" \
+    --publish "127.0.0.1:$(port "$arm" db):5432" --env "POSTGRES_PASSWORD=$pg_password" \
+    --env "PG_INIT_PASSWORD=$cdr_db_password" \
+    --volume "$root/$WORK/$DB_TLS:/tls:ro" --env "NAME=$db" \
+    --volume "$root/$WORK/$arm/db-socket:/var/run/postgresql" \
     --entrypoint /bin/sh "$db_image" -c "$DATABASE_TLS_START" > /dev/null
   wait_for "the $arm CDR's PostgreSQL" 120 "$engine" exec "$db" \
     pg_isready --host 127.0.0.1 --username ferroehr --dbname ferroehr
   "$engine" run --quiet --detach --name "ferrobridge-perf-$arm-cdr" --network "$NETWORK" \
     --publish "127.0.0.1:$(port "$arm" cdr):8080" \
-    --volume "$root/$WORK/tls/ca.pem:/etc/ferroehr/database-ca.pem:ro" \
-    --env "FERROEHR__DATABASE__URL=postgres://ferroehr:${CDR_DB_PASSWORD}@${db}:5432/ferroehr?sslmode=verify-full&sslrootcert=/etc/ferroehr/database-ca.pem" \
+    --volume "$root/$WORK/$DB_TLS/ca.pem:/etc/ferroehr/database-ca.pem:ro" \
+    --env "FERROEHR__DATABASE__URL=postgres://ferroehr:${cdr_db_password}@${db}:5432/ferroehr?sslmode=verify-full&sslrootcert=/etc/ferroehr/database-ca.pem" \
     --env FERROEHR__AUTH__ENABLED=false --env FERROEHR__RECORD__SUBJECT_INDEX=local \
     --env FERROEHR__USAGE_REPORT__ENABLED=false --env "FERROEHR__RECORD__CHANGE_FEED__READERS=${READER}" \
     "$cdr_image" > /dev/null
 }
 
-# state ARM IMAGE: starts ARM's state store, a PostgreSQL of IMAGE.
+# state ARM IMAGE: starts ARM's state store, a PostgreSQL of IMAGE serving
+# TLS alone, as state_url reaches it.
 state() {
   local arm="$1" image="$2" name="ferrobridge-perf-$1-state"
   "$engine" run --quiet --detach --name "$name" \
-    --publish "127.0.0.1:$(port "$arm" state):5432" --env POSTGRES_PASSWORD=postgres \
-    "$image" > /dev/null
+    --publish "127.0.0.1:$(port "$arm" state):5432" --env "POSTGRES_PASSWORD=$pg_password" \
+    --volume "$root/$WORK/$DB_TLS:/tls:ro" --env "NAME=$name" \
+    --entrypoint /bin/sh "$image" -c "$DATABASE_TLS_START" > /dev/null
   wait_for "the $arm state store" 120 "$engine" exec "$name" \
     pg_isready --host 127.0.0.1 --username postgres --dbname postgres
 }
@@ -596,15 +638,15 @@ fill() {
     [[ "$line" =~ ^(FERROBRIDGE__[A-Z0-9_]+)=(.*)$ ]] || die "$file: not a FERROBRIDGE__ assignment: $line"
     name="${BASH_REMATCH[1]}"
     value="${BASH_REMATCH[2]}"
-    value="${value//@ARM@/$arm}"
-    value="${value//@FACADE_PORT@/$(port "$arm" facade)}"
-    value="${value//@MLLP_PORT@/$(port "$arm" mllp)}"
-    value="${value//@CDR@/$(cdr_origin "$arm")}"
-    value="${value//@FACADE@/$(facade "$arm")}"
-    value="${value//@DIR@/$root/$WORK/$arm}"
-    value="${value//@TLS@/$root/$WORK/tls}"
-    value="${value//@TERMINOLOGY@/$TERMINOLOGY}"
-    value="${value//@STATE@/$(state_url "$arm")}"
+    value="${value//@ARM@/"$arm"}"
+    value="${value//@FACADE_PORT@/"$(port "$arm" facade)"}"
+    value="${value//@MLLP_PORT@/"$(port "$arm" mllp)"}"
+    value="${value//@CDR@/"$(cdr_origin "$arm")"}"
+    value="${value//@FACADE@/"$(facade "$arm")"}"
+    value="${value//@DIR@/"$root/$WORK/$arm"}"
+    value="${value//@TLS@/"$root/$WORK/tls"}"
+    value="${value//@TERMINOLOGY@/"$TERMINOLOGY"}"
+    value="${value//@STATE@/"$(state_url "$arm")"}"
     if [[ "$value" =~ @[A-Z][A-Z0-9_]*@ ]]; then
       die "$file: $name names the unknown placeholder ${BASH_REMATCH[0]}"
     fi
@@ -709,7 +751,8 @@ identity() {
     --env 'JSON_CONFIG={"tokenCallbacks":[{"issuerId":"perf","requestMappings":[{"requestParam":"grant_type","match":"client_credentials","typeHeader":"at+jwt","claims":{"sub":"${clientId}","client_id":"${clientId}","aud":["'"$PIX"'/fhir","'"$(facade head)"'/fhir","'"$(facade base)"'/fhir","'"$(facade head-2)"'/fhir","'"$(facade base-2)"'/fhir"],"scope":"${scope}"}}]}]}' \
     "$issuer_image" > /dev/null
   "$engine" run --quiet --detach --name "$PIX_DB_NAME" --publish "127.0.0.1:$PIX_DB_PORT:5432" \
-    --env POSTGRES_PASSWORD=postgres "$state_image" > /dev/null
+    --env "POSTGRES_PASSWORD=$pg_password" --volume "$root/$WORK/$DB_TLS:/tls:ro" --env "NAME=$PIX_DB_NAME" \
+    --entrypoint /bin/sh "$state_image" -c "$DATABASE_TLS_START" > /dev/null
   wait_for "the identity source's PostgreSQL" 120 "$engine" exec "$PIX_DB_NAME" \
     pg_isready --host 127.0.0.1 --username postgres --dbname postgres
   # FerroPIX refuses a superuser, so it connects as a role that owns its
@@ -720,7 +763,9 @@ identity() {
   wait_for "the stub issuer" 120 curl --fail --silent "$ISSUER/.well-known/openid-configuration"
   rm -rf "$files"
   mkdir -p "$files"
-  printf 'postgresql://ferropix:%s@127.0.0.1:%s/ferropix?sslmode=disable' "$pix_db_password" "$PIX_DB_PORT" > "$files/db-url"
+  cp "$WORK/$DB_TLS/ca.pem" "$files/database-ca.pem"
+  printf 'postgresql://ferropix:%s@127.0.0.1:%s/ferropix?sslmode=verify-full&sslrootcert=/run/ferropix/database-ca.pem' \
+    "$pix_db_password" "$PIX_DB_PORT" > "$files/db-url"
   openssl rand -base64 32 | tr -d '\n' > "$files/data-key"
   printf perf > "$files/feed-secret"
   # The development profile admits the plain http loopback channel of the
@@ -872,6 +917,13 @@ start() {
   done
   chmod 0700 "$WORK"
   tls
+  pg_password="$(openssl rand -hex 16)"
+  cdr_db_password="$(openssl rand -hex 16)"
+  local databases=("$PIX_DB_NAME")
+  for arm in "${INSTANCES[@]}"; do
+    databases+=("ferrobridge-perf-$arm-db" "ferrobridge-perf-$arm-state")
+  done
+  database_tls "${databases[@]}"
 
   "$engine" network create "$NETWORK" > /dev/null
   "$engine" run --quiet --detach --name "$BROKER_NAME" --publish 127.0.0.1:15672:5672 \
@@ -1162,8 +1214,8 @@ GATE
   check "a tree's perf/arm.env is filled for the arm, before its gate" \
     "$(printf '%s\n' FERROBRIDGE__CDR__ENDPOINT__URL=http://127.0.0.1:18090/v1 FERROBRIDGE__X__LISTEN=127.0.0.1:12575 \
       "FERROBRIDGE__Y__DIR=$root/$WORK/head/a $root/$WORK/tls http://127.0.0.1:18080 18080 head $TERMINOLOGY" \
-      "FERROBRIDGE__STATE__URL=postgresql://postgres:postgres@127.0.0.1:15442/postgres?sslmode=disable")" \
-    "$(arm_env head "$layout")"
+      "FERROBRIDGE__STATE__URL=postgresql://postgres:self-test@127.0.0.1:15442/postgres?sslmode=verify-full&sslrootcert=$root/$WORK/$DB_TLS/ca.pem")" \
+    "$(pg_password=self-test arm_env head "$layout")"
   printf 'FERROBRIDGE__CDR__URL=@NOPE@\n' > "$layout/$ARM_ENV"
   check "an unknown placeholder is refused" 2 "$( (arm_env head "$layout") > /dev/null 2>&1; echo $?)"
   printf 'cdr.url=x\n' > "$layout/$ARM_ENV"
