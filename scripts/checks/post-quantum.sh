@@ -82,7 +82,7 @@ transport_candidates() {
 }
 
 # Prints file:line: finding for each PostgreSQL URL to a host on the network
-# whose sslmode is not verify-full, and each unverified_transport set true,
+# whose sslmode is not verify-full or is missing (libpq then reads prefer), and each unverified_transport set true,
 # in the files $@ lists. A loopback host or a Unix socket crosses no network
 # (PostgreSQL 19 documentation, section 32.19.1).
 transport_findings() {
@@ -90,8 +90,9 @@ transport_findings() {
   while IFS= read -r f; do
     [[ -f "$f" ]] || continue
     awk -v file="$f" '
-      function local_host(h) {
-        return h == "" || h == "localhost" || h ~ /^127\./ || h == "[::1]" || h ~ /^(%2[Ff]|\/)/
+      function local_host(h, rest) {
+        if (h == "") return rest ~ /[?&]host=(%2[Ff]|\/)/
+        return h == "localhost" || h ~ /^127\./ || h == "[::1]" || h ~ /^(%2[Ff]|\/)/
       }
       {
         line = $0
@@ -103,6 +104,7 @@ transport_findings() {
           line = substr(line, RSTART + RLENGTH)
           rest = url
           sub(/^postgres(ql)?:\/\//, "", rest)
+          if (rest == "") continue
           authority = rest
           sub(/[\/?].*$/, "", authority)
           sub(/^.*@/, "", authority)
@@ -113,8 +115,9 @@ transport_findings() {
             mode = substr(rest, RSTART, RLENGTH)
             sub(/^[?&]sslmode=/, "", mode)
           }
-          if (mode != "" && mode != "verify-full" && !local_host(host)) {
-            printf "%s:%d: %s reached with sslmode=%s\n", file, FNR, host, mode
+          if (mode != "verify-full" && !local_host(host, rest)) {
+            if (mode == "") printf "%s:%d: %s reached with no sslmode, which libpq reads as prefer\n", file, FNR, host
+            else printf "%s:%d: %s reached with sslmode=%s\n", file, FNR, host, mode
           }
         }
       }' "$f"
@@ -135,20 +138,24 @@ transport_self_test() {
   printf '%s\n' "      FERROBRIDGE__CDM__UNVERIFIED_TRANSPORT: \"true\"" >"$scratch/d.yaml"
   # shellcheck disable=SC2016 # the fixture is literal shell text, never expanded here
   printf '%s\n' 'DSN=postgres://u@${db}:5432/x?sslmode=verify-ca' >"$scratch/scripts/e.sh"
+  printf '%s\n' "url = \"postgres://u@db.example.org/x\"" >"$scratch/f.toml"
+  printf '%s\n' "url = \"postgres:///x?sslmode=require\"" >"$scratch/g.toml"
   printf '%s\n' "url = \"postgres://u@db.example.org/x?sslmode=verify-full\"" >"$scratch/ok1.toml"
+  printf '%s\n' "url = \"postgres://u@127.0.0.1/x\" and ''postgres://'' in prose" >"$scratch/ok7.md"
+  printf '%s\n' "url = \"postgres:///x?host=/var/run/postgresql&sslmode=disable\"" >"$scratch/ok8.toml"
   printf '%s\n' "url = \"postgres://u@127.0.0.1:5432/x?sslmode=disable\"" >"$scratch/ok2.toml"
   printf '%s\n' "url = \"postgres://u@localhost/x?sslmode=require\" # and [::1]" >"$scratch/ok3.toml"
   printf '%s\n' "url = \"postgres://u@[::1]:5432/x?sslmode=disable\"" >"$scratch/ok4.toml"
   printf '%s\n' "url = \"postgres://u@db.example.org/x?sslmode=disable\"" >"$scratch/app/x/tests/ok5.toml"
   printf '%s\n' "unverified_transport = false" >"$scratch/ok6.toml"
   found="$(cd "$scratch" && transport_findings transport_fixtures)"
-  for name in a.toml:1 website/b.md:1 c.toml:1 d.yaml:1 scripts/e.sh:1; do
+  for name in a.toml:1 website/b.md:1 c.toml:1 d.yaml:1 scripts/e.sh:1 f.toml:1 g.toml:1; do
     grep -q "^$name:" <<<"$found" || {
       echo "post-quantum self-test: $name was not caught" >&2
       failures=$((failures + 1))
     }
   done
-  for name in ok1 ok2 ok3 ok4 ok5 ok6; do
+  for name in ok1 ok2 ok3 ok4 ok5 ok6 ok7 ok8; do
     if grep -q "$name" <<<"$found"; then
       echo "post-quantum self-test: $name was wrongly caught" >&2
       failures=$((failures + 1))

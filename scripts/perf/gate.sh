@@ -505,17 +505,43 @@ tls() {
   cat "$dir/perflab-cert.pem" "$dir/perflab-key.pem" > "$dir/perflab.pem"
 }
 
-# cdr ARM: starts ARM's CDR database and CDR on the gate's network.
+# database_tls NAME: a server certificate for the database container NAME,
+# signed by the gate's CA, as $WORK/tls/NAME.pem and NAME-key.pem.
+database_tls() {
+  local dir="$WORK/tls" name="$1"
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=$name" \
+    -keyout "$dir/$name-key.pem" -out "$dir/$name.csr" 2> /dev/null
+  printf 'subjectAltName = DNS:%s\nextendedKeyUsage = serverAuth\n' "$name" > "$dir/$name.cnf"
+  openssl x509 -req -in "$dir/$name.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
+    -CAcreateserial -days 1 -extfile "$dir/$name.cnf" -out "$dir/$name.pem" 2> /dev/null
+}
+
+# The CDR database's start: the key handed to the postgres user at 0600, as
+# PostgreSQL asks (<https://www.postgresql.org/docs/current/ssl-tcp.html>),
+# then the image's entrypoint with TLS 1.3 on.
+# shellcheck disable=SC2016 # expanded by the container's shell
+readonly DATABASE_TLS_START='install -d -o postgres -g postgres -m 700 /run/perf-tls &&
+  install -o postgres -g postgres -m 600 "/tls/$NAME-key.pem" /run/perf-tls/server.key &&
+  install -o postgres -g postgres -m 644 "/tls/$NAME.pem" /run/perf-tls/server.crt &&
+  exec docker-entrypoint.sh postgres -c ssl=on -c ssl_min_protocol_version=TLSv1.3 \
+    -c ssl_cert_file=/run/perf-tls/server.crt -c ssl_key_file=/run/perf-tls/server.key'
+
+# cdr ARM: starts ARM's CDR database and CDR on the gate's network. The CDR
+# reaches its database over TLS with sslmode=verify-full against the gate's CA
+# (PostgreSQL 19 documentation, section 32.19).
 cdr() {
   local arm="$1" db_image="$2" cdr_image="$3" db="ferrobridge-perf-$1-db"
+  database_tls "$db"
   "$engine" run --quiet --detach --name "$db" --network "$NETWORK" \
     --publish "127.0.0.1:$(port "$arm" db):5432" --env POSTGRES_PASSWORD=postgres \
-    "$db_image" > /dev/null
+    --volume "$root/$WORK/tls:/tls:ro" --env "NAME=$db" \
+    --entrypoint /bin/sh "$db_image" -c "$DATABASE_TLS_START" > /dev/null
   wait_for "the $arm CDR's PostgreSQL" 120 "$engine" exec "$db" \
     pg_isready --host 127.0.0.1 --username ferroehr --dbname ferroehr
   "$engine" run --quiet --detach --name "ferrobridge-perf-$arm-cdr" --network "$NETWORK" \
     --publish "127.0.0.1:$(port "$arm" cdr):8080" \
-    --env "FERROEHR__DATABASE__URL=postgres://ferroehr:${CDR_DB_PASSWORD}@${db}:5432/ferroehr" \
+    --volume "$root/$WORK/tls/ca.pem:/etc/ferroehr/database-ca.pem:ro" \
+    --env "FERROEHR__DATABASE__URL=postgres://ferroehr:${CDR_DB_PASSWORD}@${db}:5432/ferroehr?sslmode=verify-full&sslrootcert=/etc/ferroehr/database-ca.pem" \
     --env FERROEHR__AUTH__ENABLED=false --env FERROEHR__RECORD__SUBJECT_INDEX=local \
     --env FERROEHR__USAGE_REPORT__ENABLED=false --env "FERROEHR__RECORD__CHANGE_FEED__READERS=${READER}" \
     "$cdr_image" > /dev/null

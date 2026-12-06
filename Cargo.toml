@@ -161,8 +161,10 @@ ferrohealth-smart = { version = "0.41.2", default-features = false, features = [
 ferrohealth-secret = "=0.2.2"
 # The family's configuration loader (FerroSYS): the file, the `FERROBRIDGE__`
 # environment and its aliases, `--set`, strict with the closest known key, the
-# provenance of every key and the `config check` rendering.
-ferrohealth-config = "=0.5.1"
+# provenance of every key and the `config check` rendering. A caret
+# requirement, as a crate of this line takes on a family shared crate:
+# ferrobridge-term publishes against it.
+ferrohealth-config = "0.5.1"
 # The family's health document, indicator registry and process lifecycle
 # (FerroSYS). The default build is the document alone, which the operator
 # console reads; the server takes `registry`.
