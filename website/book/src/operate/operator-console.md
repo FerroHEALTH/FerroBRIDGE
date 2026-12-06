@@ -24,6 +24,11 @@ with every secret as `***` and exits 78 when the console would not start.
 `GET /health/readiness` and exits 0 only on `200`; the image's `HEALTHCHECK`
 runs it.
 
+`[bridge]` names the bridge the console calls: `base_url`, `timeout` and
+`min_version`. A call to an `https` bridge speaks TLS 1.3 alone, as every
+FerroHEALTH client does; `min_version = "1.2"` lowers the floor for a bridge
+behind a proxy that cannot speak TLS 1.3 (RFC 9325 §3.1.1).
+
 ## Signing in
 
 Operators sign in at your OpenID Provider. The console is an OAuth 2.0

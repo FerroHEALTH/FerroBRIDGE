@@ -41,6 +41,8 @@ pub struct BridgeSettings {
     pub base: Url,
     /// How long one call to the bridge may take.
     pub timeout: Duration,
+    /// The oldest TLS version a call speaks.
+    pub min_version: ferrohealth_config::tls::TlsVersion,
 }
 
 /// The resolved `[oidc]`: the section `ferrohealth-session` checked, and
@@ -134,7 +136,11 @@ impl Config {
         Ok(Settings {
             listen,
             locale,
-            bridge: BridgeSettings { base, timeout },
+            bridge: BridgeSettings {
+                base,
+                timeout,
+                min_version: self.bridge.min_version,
+            },
             session,
             oidc,
             telemetry: self.telemetry.clone(),
