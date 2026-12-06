@@ -11,6 +11,7 @@
 //! `src.a -> tgt.a` copies a primitive and runs the default group of the
 //! type pair for a complex value (§7.7.0.8, §7.7.0.9).
 
+mod rule;
 mod transform;
 pub mod translate;
 
@@ -23,8 +24,7 @@ use self::translate::{Translate, Upstream};
 use super::expression::{ExpressionError, evaluate, holds};
 use super::model::{Known, Structures};
 use super::syntax::{
-    Dependent, Group, InputMode, Rule, Source, SourceListMode, StructureMap, Target,
-    TargetListMode, Transform, TypeMode,
+    Group, InputMode, Rule, Source, SourceListMode, StructureMap, Target, Transform, TypeMode,
 };
 
 /// How deep groups and dependent rules may nest before a map is refused as
@@ -434,87 +434,6 @@ impl Run<'_> {
             .map(|(name, value)| (name.as_str(), value))
             .collect();
         Ok(evaluate(text, focus, &borrowed)?)
-    }
-
-    /// Applies `rule` in `scope`.
-    fn rule(&mut self, rule: &Rule, scope: &Scope, depth: usize) -> Result<(), MapError> {
-        if depth > DEPTH {
-            return Err(MapError::Depth);
-        }
-        let name = rule.name.clone().unwrap_or_default();
-        let mut selections = Vec::new();
-        for source in &rule.sources {
-            selections.push(self.select(source, scope, &name)?);
-        }
-        let combinations = product(&selections);
-        let simple = simple_form(rule);
-        let mut shared: BTreeMap<usize, Place> = BTreeMap::new();
-        let count = combinations.len();
-        for (position, combination) in combinations.into_iter().enumerate() {
-            let mut inner = scope.clone();
-            for (variable, value, type_name) in &combination {
-                if let Some(variable) = variable {
-                    inner = inner.with(variable, Bound::Source(value.clone(), type_name.clone()));
-                }
-            }
-            if let (true, Some((_, value, type_name))) = (simple, combination.first()) {
-                self.simple(rule, &inner, value, type_name.as_deref(), depth)?;
-                continue;
-            }
-            for (index, target) in rule.targets.iter().enumerate() {
-                let applies = match target.list_mode {
-                    Some(TargetListMode::First) => position == 0,
-                    Some(TargetListMode::Last) => position + 1 == count,
-                    _ => true,
-                };
-                if !applies {
-                    continue;
-                }
-                let sharing = matches!(
-                    target.list_mode,
-                    Some(TargetListMode::Share | TargetListMode::Collate)
-                );
-                if let (true, Some(place), Some(variable)) =
-                    (sharing, shared.get(&index), target.variable.as_ref())
-                {
-                    inner = inner.with(variable, Bound::Target(place.clone()));
-                    continue;
-                }
-                let bound = self.target(target, &inner)?;
-                if let (true, Some(Bound::Target(place))) = (sharing, &bound) {
-                    shared.insert(index, place.clone());
-                }
-                if let (Some(variable), Some(bound)) = (&target.variable, bound) {
-                    inner = inner.with(variable, bound);
-                }
-            }
-            match &rule.dependent {
-                Some(Dependent::Rules(rules)) => {
-                    for nested in rules {
-                        self.rule(nested, &inner, depth + 1)?;
-                    }
-                }
-                Some(Dependent::Invocation(invocation)) => {
-                    let group = self.engine.group_named(&invocation.name)?;
-                    let arguments = invocation
-                        .params
-                        .iter()
-                        .map(|param| match param {
-                            super::syntax::Param::Variable(variable) => inner
-                                .get(variable)
-                                .cloned()
-                                .ok_or_else(|| MapError::UnknownVariable(variable.clone())),
-                            super::syntax::Param::Literal(literal) => {
-                                Ok(Bound::Source(transform::literal(literal), None))
-                            }
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    self.group(group, arguments, depth + 1)?;
-                }
-                None => {}
-            }
-        }
-        Ok(())
     }
 
     /// Selects the occurrences `source` reads in `scope`.

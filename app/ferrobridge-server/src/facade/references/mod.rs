@@ -61,16 +61,18 @@ use futures_util::StreamExt;
 use http::StatusCode;
 use url::Url;
 
+mod level;
 mod literal;
 
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::handlers::read;
+use crate::facade::references::level::hold;
+use crate::facade::references::level::pending;
 use crate::facade::references::literal::Target;
 use crate::facade::references::literal::references_in;
 use crate::facade::references::literal::target;
 use crate::facade::references::literal::trimmed;
-use crate::facade::references::literal::type_of;
 use crate::identity::FhirResourceId;
 use crate::outcome_excerpt::OutcomeExcerpt;
 
@@ -463,36 +465,14 @@ async fn resolve_from(
     let mut tried: BTreeSet<String> = BTreeSet::new();
     let mut frontier = references_in(document);
     for _level in 0..policy.max_depth() {
-        let mut pending = Vec::new();
-        for literal in frontier {
-            if literal.starts_with('#')
-                || answered.contains(&literal)
-                || !tried.insert(literal.clone())
-            {
-                continue;
-            }
-            let target = match target(&literal, policy, &facade.settings().base_url) {
-                Ok(target) => target,
-                Err(reason) => {
-                    if type_of(&literal).is_some_and(|kind| wanted.contains(&kind)) {
-                        skip(&mut resolved, literal, reason, "-");
-                    }
-                    continue;
-                }
-            };
-            let kind = match target {
-                Target::Local {
-                    ref resource_type, ..
-                }
-                | Target::Remote {
-                    ref resource_type, ..
-                } => resource_type.clone(),
-            };
-            if !wanted.contains(&kind) {
-                continue;
-            }
-            pending.push((literal, target));
-        }
+        let pending = pending(
+            facade,
+            frontier,
+            answered,
+            &wanted,
+            &mut tried,
+            &mut resolved,
+        );
         let fetched: Vec<(String, Target, Result<Value, Reason>)> =
             futures_util::stream::iter(pending)
                 .map(|(literal, target)| async move {
@@ -502,22 +482,7 @@ async fn resolve_from(
                 .buffered(FETCHES_IN_FLIGHT)
                 .collect()
                 .await;
-        let mut next = Vec::new();
-        for (literal, target, found) in fetched {
-            match found {
-                Ok(found) => {
-                    next.extend(references_in(&found));
-                    resolved.held.insert(literal, found);
-                }
-                Err(reason) => {
-                    let base = match target {
-                        Target::Local { .. } => String::from("local"),
-                        Target::Remote { base, .. } => base,
-                    };
-                    skip(&mut resolved, literal, reason, &base);
-                }
-            }
-        }
+        let next = hold(fetched, &mut resolved);
         if next.is_empty() {
             break;
         }

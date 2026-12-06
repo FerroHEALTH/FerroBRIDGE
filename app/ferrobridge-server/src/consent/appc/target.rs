@@ -245,6 +245,18 @@ pub(super) fn read(target: Option<&Node>, element: &str) -> Result<Scope, Refuse
     let Some(target) = target else {
         return Ok(scope);
     };
+    read_subjects(target, element, &mut scope)?;
+    if let Some(resources) = target.first("Resources") {
+        read_resources(resources, element, &mut scope)?;
+    }
+    if let Some(actions) = target.first("Actions") {
+        read_actions(actions, element, &mut scope)?;
+    }
+    Ok(scope)
+}
+
+/// Reads the `Subjects` of `target` into the actors and purposes of `scope`.
+fn read_subjects(target: &Node, element: &str, scope: &mut Scope) -> Result<(), Refused> {
     let subjects: Vec<&Node> = target
         .first("Subjects")
         .map(|s| s.all("Subject").collect())
@@ -276,54 +288,61 @@ pub(super) fn read(target: Option<&Node>, element: &str) -> Result<Scope, Refuse
             scope.actors.push(actor);
         }
     }
-    if let Some(resources) = target.first("Resources") {
-        for resource in resources.all("Resource") {
-            let at = format!("{element}/Resources/Resource");
-            let mut data = blank_data();
-            let mut named = false;
-            for Match { attribute, value } in matches(resource, "Resource", &at)? {
-                let at = format!("{at}/ResourceMatch");
-                named |= attribute != PATIENT_ID;
-                match attribute {
-                    PATIENT_ID => scope.patient = true,
-                    CONFIDENTIALITY_CODE => push(&mut data.sensitivities, cv(value, &at)?),
-                    CLASS_CODE | TYPE_CODE => push(&mut data.categories, cv(value, &at)?),
-                    SOURCE_SYSTEM_ID | AUTHOR_INSTITUTION_ID => {
-                        push(&mut data.origins, value.text.trim().to_owned());
-                    }
-                    other => {
-                        return Err(Refused::new(Format::Appc, at, Loss::Code(other.to_owned())));
-                    }
+    Ok(())
+}
+
+/// Reads each `Resource` of `resources` into the data scopes and the patient
+/// flag of `scope`.
+fn read_resources(resources: &Node, element: &str, scope: &mut Scope) -> Result<(), Refused> {
+    for resource in resources.all("Resource") {
+        let at = format!("{element}/Resources/Resource");
+        let mut data = blank_data();
+        let mut named = false;
+        for Match { attribute, value } in matches(resource, "Resource", &at)? {
+            let at = format!("{at}/ResourceMatch");
+            named |= attribute != PATIENT_ID;
+            match attribute {
+                PATIENT_ID => scope.patient = true,
+                CONFIDENTIALITY_CODE => push(&mut data.sensitivities, cv(value, &at)?),
+                CLASS_CODE | TYPE_CODE => push(&mut data.categories, cv(value, &at)?),
+                SOURCE_SYSTEM_ID | AUTHOR_INSTITUTION_ID => {
+                    push(&mut data.origins, value.text.trim().to_owned());
+                }
+                other => {
+                    return Err(Refused::new(Format::Appc, at, Loss::Code(other.to_owned())));
                 }
             }
-            if named {
-                scope.data.push(data);
-            }
+        }
+        if named {
+            scope.data.push(data);
         }
     }
-    if let Some(actions) = target.first("Actions") {
-        for action in actions.all("Action") {
-            let at = format!("{element}/Actions/Action");
-            for Match { attribute, value } in matches(action, "Action", &at)? {
-                let at = format!("{at}/ActionMatch");
-                if attribute != ACTION_ID {
-                    return Err(Refused::new(
-                        Format::Appc,
-                        at,
-                        Loss::Code(attribute.to_owned()),
-                    ));
-                }
-                let uri = value.text.trim();
-                let class = ACTIONS
-                    .iter()
-                    .find(|(known, _)| *known == uri)
-                    .map(|(_, class)| *class)
-                    .ok_or_else(|| Refused::new(Format::Appc, at, Loss::Code(uri.to_owned())))?;
-                scope.operations.push(term(class));
+    Ok(())
+}
+
+/// Reads each `Action` of `actions` into the operations of `scope`.
+fn read_actions(actions: &Node, element: &str, scope: &mut Scope) -> Result<(), Refused> {
+    for action in actions.all("Action") {
+        let at = format!("{element}/Actions/Action");
+        for Match { attribute, value } in matches(action, "Action", &at)? {
+            let at = format!("{at}/ActionMatch");
+            if attribute != ACTION_ID {
+                return Err(Refused::new(
+                    Format::Appc,
+                    at,
+                    Loss::Code(attribute.to_owned()),
+                ));
             }
+            let uri = value.text.trim();
+            let class = ACTIONS
+                .iter()
+                .find(|(known, _)| *known == uri)
+                .map(|(_, class)| *class)
+                .ok_or_else(|| Refused::new(Format::Appc, at, Loss::Code(uri.to_owned())))?;
+            scope.operations.push(term(class));
         }
     }
-    Ok(scope)
+    Ok(())
 }
 
 fn blank_data() -> AccessDataScope {
@@ -541,26 +560,7 @@ pub(super) fn write(directive: &AccessDirective) -> Result<Option<Node>, Refused
     if !purposes.is_empty() && actors.len() > 1 {
         return Err(not_stated("purposes"));
     }
-    let mut subjects = Vec::new();
-    for actor in actors {
-        if actor.relationship.is_some() {
-            return Err(not_stated("applies_to.relationship"));
-        }
-        if actor.organisation_type.is_some() {
-            return Err(not_stated("applies_to.organisation_type"));
-        }
-        if actor.caller_kind.is_some() {
-            return Err(not_stated("applies_to.caller_kind"));
-        }
-        let mut subject = Node::new("Subject");
-        if let Some(party) = &actor.party {
-            subject = subject.child(party_match(party)?);
-        }
-        if let Some(role) = &actor.role {
-            subject = subject.child(cv_match("Subject", role, ROLE));
-        }
-        subjects.push(subject);
-    }
+    let mut subjects = actors.iter().map(subject).collect::<Result<Vec<_>, _>>()?;
     if subjects.is_empty() && !purposes.is_empty() {
         subjects.push(Node::new("Subject"));
     }
@@ -569,50 +569,14 @@ pub(super) fn write(directive: &AccessDirective) -> Result<Option<Node>, Refused
             first.children.push(cv_match("Subject", purpose, PURPOSE));
         }
     }
-    let mut resources = Vec::new();
-    for data in members(directive.data.as_ref()) {
-        if data.objects.is_some() {
-            return Err(not_stated("data.objects"));
-        }
-        if data.templates.is_some() {
-            return Err(not_stated("data.templates"));
-        }
-        if data.archetypes.is_some() {
-            return Err(not_stated("data.archetypes"));
-        }
-        if data.recorded.is_some() {
-            return Err(not_stated("data.recorded"));
-        }
-        let mut resource = Node::new("Resource");
-        for coded in members(data.sensitivities.as_ref()) {
-            resource = resource.child(cv_match("Resource", coded, CONFIDENTIALITY_CODE));
-        }
-        for coded in members(data.categories.as_ref()) {
-            resource = resource.child(cv_match("Resource", coded, CLASS_CODE));
-        }
-        for origin in members(data.origins.as_ref()) {
-            resource = resource.child(text_match("Resource", origin, SOURCE_SYSTEM_ID, XS_ANY_URI));
-        }
-        resources.push(resource);
-    }
-    let mut actions = Vec::new();
-    for operation in members(directive.operations.as_ref()) {
-        let class =
-            OperationClass::read(TERMINOLOGY_ID_ACCESS, &operation.defining_code.code_string)
-                .map_err(|error| {
-                    Refused::new(
-                        Format::Directive,
-                        "operations",
-                        Loss::Code(error.to_string()),
-                    )
-                })?;
-        let uri = ACTIONS
-            .iter()
-            .find(|(_, known)| *known == class)
-            .map(|(uri, _)| *uri)
-            .ok_or_else(|| not_stated("operations"))?;
-        actions.push(Node::new("Action").child(text_match("Action", uri, ACTION_ID, XS_ANY_URI)));
-    }
+    let resources = members(directive.data.as_ref())
+        .iter()
+        .map(resource)
+        .collect::<Result<Vec<_>, _>>()?;
+    let actions = members(directive.operations.as_ref())
+        .iter()
+        .map(action)
+        .collect::<Result<Vec<_>, _>>()?;
     if subjects.is_empty() && resources.is_empty() && actions.is_empty() {
         return Ok(None);
     }
@@ -627,4 +591,82 @@ pub(super) fn write(directive: &AccessDirective) -> Result<Option<Node>, Refused
         }
     }
     Ok(Some(target))
+}
+
+/// The `Subject` stating `actor`.
+///
+/// # Errors
+/// [`Refused`] naming `relationship`, `organisation_type` or `caller_kind`
+/// when `actor` states one.
+fn subject(actor: &AccessActorScope) -> Result<Node, Refused> {
+    if actor.relationship.is_some() {
+        return Err(not_stated("applies_to.relationship"));
+    }
+    if actor.organisation_type.is_some() {
+        return Err(not_stated("applies_to.organisation_type"));
+    }
+    if actor.caller_kind.is_some() {
+        return Err(not_stated("applies_to.caller_kind"));
+    }
+    let mut subject = Node::new("Subject");
+    if let Some(party) = &actor.party {
+        subject = subject.child(party_match(party)?);
+    }
+    if let Some(role) = &actor.role {
+        subject = subject.child(cv_match("Subject", role, ROLE));
+    }
+    Ok(subject)
+}
+
+/// The `Resource` stating `data`.
+///
+/// # Errors
+/// [`Refused`] naming `objects`, `templates`, `archetypes` or `recorded`
+/// when `data` states one.
+fn resource(data: &AccessDataScope) -> Result<Node, Refused> {
+    if data.objects.is_some() {
+        return Err(not_stated("data.objects"));
+    }
+    if data.templates.is_some() {
+        return Err(not_stated("data.templates"));
+    }
+    if data.archetypes.is_some() {
+        return Err(not_stated("data.archetypes"));
+    }
+    if data.recorded.is_some() {
+        return Err(not_stated("data.recorded"));
+    }
+    let mut resource = Node::new("Resource");
+    for coded in members(data.sensitivities.as_ref()) {
+        resource = resource.child(cv_match("Resource", coded, CONFIDENTIALITY_CODE));
+    }
+    for coded in members(data.categories.as_ref()) {
+        resource = resource.child(cv_match("Resource", coded, CLASS_CODE));
+    }
+    for origin in members(data.origins.as_ref()) {
+        resource = resource.child(text_match("Resource", origin, SOURCE_SYSTEM_ID, XS_ANY_URI));
+    }
+    Ok(resource)
+}
+
+/// The `Action` stating `operation`.
+///
+/// # Errors
+/// [`Refused`] when `operation` is no operation of the access terminology,
+/// or one APPC names no action for.
+fn action(operation: &DvCodedText) -> Result<Node, Refused> {
+    let class = OperationClass::read(TERMINOLOGY_ID_ACCESS, &operation.defining_code.code_string)
+        .map_err(|error| {
+        Refused::new(
+            Format::Directive,
+            "operations",
+            Loss::Code(error.to_string()),
+        )
+    })?;
+    let uri = ACTIONS
+        .iter()
+        .find(|(_, known)| *known == class)
+        .map(|(uri, _)| *uri)
+        .ok_or_else(|| not_stated("operations"))?;
+    Ok(Node::new("Action").child(text_match("Action", uri, ACTION_ID, XS_ANY_URI)))
 }

@@ -137,6 +137,29 @@ pub(super) type Leaf<'l, 'c> = (&'l Line<'c>, Value, String, String);
 /// The lines of one label: the element name, the label, and the lines.
 pub(super) type Slot<'l, 'c> = (String, Option<Label>, Vec<&'l Line<'c>>);
 
+/// The lines that step below `depth`, grouped by the element name and label
+/// of their step at `depth`, in the order each group is first seen.
+pub(super) fn slots<'l, 'c>(lines: &[&'l Line<'c>], depth: usize) -> Vec<Slot<'l, 'c>> {
+    let mut slots: Vec<Slot<'l, 'c>> = Vec::new();
+    for line in lines
+        .iter()
+        .copied()
+        .filter(|line| line.steps.len() > depth)
+    {
+        let Some(step) = line.steps.get(depth) else {
+            continue;
+        };
+        match slots
+            .iter_mut()
+            .find(|(name, label, _)| *name == step.name && *label == step.label)
+        {
+            Some((_, _, members)) => members.push(line),
+            None => slots.push((step.name.clone(), step.label.clone(), vec![line])),
+        }
+    }
+    slots
+}
+
 /// The leaves with the rows that have no condition first, each group in row
 /// order.
 pub(super) fn order<'l, 'c>(leaves: Vec<Leaf<'l, 'c>>) -> Vec<Leaf<'l, 'c>> {
