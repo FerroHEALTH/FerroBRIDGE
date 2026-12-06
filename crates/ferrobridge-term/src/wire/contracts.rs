@@ -196,12 +196,17 @@ macro_rules! modern_contracts {
 
         /// Returns every `warning` the answer carries, the output the
         /// terminology ecosystem IG adds to `$lookup` in R4 to R6
-        /// (`icd-11.html`, Display Terms).
+        /// (`icd-11.html`, Display Terms), one with no text as
+        /// [`crate::outcome::UNTEXTED_WARNING`].
         fn lookup_warnings(found: &CodeSystemLookupResponse) -> Vec<String> {
             found
                 .warning
                 .iter()
-                .filter_map(|text| text.value.clone())
+                .map(|text| {
+                    text.value
+                        .clone()
+                        .unwrap_or_else(|| String::from(crate::outcome::UNTEXTED_WARNING))
+                })
                 .collect()
         }
 

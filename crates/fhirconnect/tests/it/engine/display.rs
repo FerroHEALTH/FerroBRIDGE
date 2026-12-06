@@ -49,6 +49,8 @@ enum Answer {
     Found(&'static str),
     /// The server names this display with this `warning`.
     Warned(&'static str, &'static str),
+    /// The server names this display with a `warning` that has no text.
+    Untexted(&'static str),
     /// The server does not know the code.
     Unknown,
     /// The server failed.
@@ -118,6 +120,12 @@ impl Terminology for Stub {
                 name: primitives::String::from("ferrobridge problems"),
                 display: primitives::String::from(display),
                 warning: vec![primitives::String::from(warning)],
+                ..CodeSystemLookupResponse::default()
+            })),
+            Answer::Untexted(display) => Ok(Some(CodeSystemLookupResponse {
+                name: primitives::String::from("ferrobridge problems"),
+                display: primitives::String::from(display),
+                warning: vec![primitives::String::default()],
                 ..CodeSystemLookupResponse::default()
             })),
             Answer::Unknown => Ok(None),
@@ -257,6 +265,23 @@ fn a_display_the_server_answers_with_a_warning_declares_it() -> Result<(), Box<d
     assert_eq!(system, SYSTEM);
     assert_eq!(code, "P-17");
     assert_eq!(warnings, &vec![String::from(warning)]);
+    Ok(())
+}
+
+#[test]
+fn a_warning_with_no_text_still_declares_the_display_warning() -> Result<(), Box<dyn Error>> {
+    let stub = Stub::new(Answer::Untexted("Synthetic problem"), false);
+    let outcome = mapped(&condition(&undisplayed(None)), &stub)?;
+    let declared = display_warnings(&outcome);
+    let [Loss::DisplayWarned { warnings, .. }] = declared.as_slice() else {
+        panic!("one display warning is declared: {:?}", outcome.warnings());
+    };
+    assert_eq!(
+        warnings,
+        &vec![String::from(
+            "the terminology server sent a warning with no text"
+        )]
+    );
     Ok(())
 }
 

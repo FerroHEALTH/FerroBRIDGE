@@ -8,6 +8,7 @@ use crate::support::{RELEASES, client, parameter, release_path, request_body, re
 use ferrobridge_term::config::WireVersion;
 use ferrobridge_term::error::Error;
 use ferrobridge_term::outcome::LookupOutcome;
+use ferrobridge_term::outcome::UNTEXTED_WARNING;
 use ferrobridge_testkit::fixtures;
 use ferrobridge_testkit::stubs::terminology;
 use wiremock::matchers::{method, path};
@@ -129,6 +130,63 @@ async fn a_found_code_carries_every_warning_the_server_sent()
             warnings.map(String::from).to_vec(),
             carried,
             "the warnings were dropped or reordered in {}",
+            version.as_str()
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_warning_with_no_text_is_carried_as_an_untexted_warning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut parameters = terminology::lookup_body(
+        "FerroBridgeSyntheticSource",
+        fixtures::TERM_MEMBER_DISPLAY,
+        None,
+        &[],
+        &[],
+    );
+    parameters.push(serde_json::json!({"name": "warning", "valueString": "A synthetic warning"}));
+    parameters.push(serde_json::json!({
+        "name": "warning",
+        "_valueString": {"extension": [{
+            "url": "http://example.org/fhir/StructureDefinition/synthetic-note",
+            "valueCode": "untexted"
+        }]}
+    }));
+    let body = terminology::parameters_resource(&parameters).to_string();
+    for &version in RELEASES {
+        let server = MockServer::start().await;
+        mount(
+            &server,
+            version,
+            ResponseTemplate::new(200)
+                .insert_header("Content-Type", "application/fhir+json")
+                .set_body_string(body.clone()),
+        )
+        .await;
+
+        let outcome = client(&server, version)?
+            .lookup(
+                fixtures::TERM_SOURCE_SYSTEM,
+                fixtures::TERM_MEMBER_CODE,
+                None,
+            )
+            .await?;
+        let LookupOutcome::Found { warnings, .. } = outcome else {
+            return Err(format!(
+                "expected a found code in {}, got {outcome:?}",
+                version.as_str()
+            )
+            .into());
+        };
+        assert_eq!(
+            vec![
+                String::from("A synthetic warning"),
+                String::from(UNTEXTED_WARNING)
+            ],
+            warnings,
+            "the warning with no text was dropped in {}",
             version.as_str()
         );
     }

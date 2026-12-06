@@ -44,6 +44,11 @@ const LOCAL: &str = "local";
 /// The openEHR terminology, whose rubrics the `openehr-term` bundle carries.
 const OPENEHR: &str = "openehr";
 
+/// The warning a [`Loss::DisplayWarned`] names for a `warning` the server sent
+/// with no text, so the loss still fires (no specification governs this: our
+/// own design).
+const UNTEXTED_WARNING: &str = "the terminology server sent a warning with no text";
+
 impl<T: Table + ?Sized> Run<'_, T> {
     /// Resolves the display of a coded text, or of a text, whose value the
     /// cell filled from a code, and returns the loss the run declares when
@@ -172,7 +177,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let warnings: Vec<String> = found
             .iter()
             .flat_map(|answer| answer.warning.iter())
-            .filter_map(|text| text.value.clone())
+            .map(|text| {
+                text.value
+                    .clone()
+                    .unwrap_or_else(|| String::from(UNTEXTED_WARNING))
+            })
             .collect();
         match display {
             Some(display) => Ok(Some(Answered {

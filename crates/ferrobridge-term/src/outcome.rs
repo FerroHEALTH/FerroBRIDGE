@@ -11,6 +11,11 @@
 use crate::concept::{CodeableConcept, Designation, Match, Property, PropertyValue};
 use crate::error::{Outcome, UpstreamError};
 
+/// The entry [`LookupOutcome::Found`] carries for a `warning` the server sent
+/// with no text, an extension-only value, so the warning still counts (no
+/// specification governs this: our own design).
+pub const UNTEXTED_WARNING: &str = "the terminology server sent a warning with no text";
+
 /// What `CodeSystem/$lookup` answered.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -26,7 +31,8 @@ pub enum LookupOutcome {
         /// `definition`, which R5 and R6 declare
         /// (<https://hl7.org/fhir/R5/codesystem-operation-lookup.html>).
         definition: Option<String>,
-        /// Every `warning` the server returned, in its order: the output the
+        /// Every `warning` the server returned, in its order, one with no text
+        /// as [`UNTEXTED_WARNING`]: the output the
         /// terminology ecosystem IG adds to `$lookup`, which says, for ICD-11
         /// and ICF, that the display is in English because WHO publishes none
         /// in the requested language (`icd-11.html`, Display Terms).
