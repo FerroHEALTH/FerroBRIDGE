@@ -26,6 +26,44 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.34] - 2026-12-06
+
+v0.0.33 was tagged and never published: MyHealth@EU rebuilt the
+`myhealth.eu.fhir.hdr` 9.2.0 package in place after the tag, so the release
+lane's validation evidence refused the tarball it fetched. The package pins
+now name the rebuilt hdr and imaging tarballs, and when a publisher rebuilds
+a pinned CC0 tarball in place again, the fetch reads the pinned bytes from
+the project's `vendor-mirror` release. v0.0.34 carries everything the changelog's 0.0.33
+section lists, which reaches users with this release, and the changes below.
+A FHIR facade write names its composer from the caller's token, by
+`fhirUser`, client id or IHE IUA health professional identifier, and is
+refused with `403` under the bridge's own CDR credential when the token
+identifies nobody. Every TLS listener and client speaks TLS 1.3 alone by
+default, and each takes a key that lowers the floor to TLS 1.2; the MLLP
+listener and the PostgreSQL clients offer the FerroHEALTH family's suites and
+key exchange groups. A `CodeSystem/$lookup`
+answer's `warning` outputs reach the facade's outcome. The workspace moves to
+the `openehr-*` crates 0.8.0 and `fhir-types` 0.9.0, with
+`openehr-mapping-core` 0.12.0, `fhirconnect` 0.24.0, `ferrobridge-term`
+0.34.0, `ferrobridge-fhirpath` 0.11.0, `ferrobridge-validator` 0.35.0,
+`ferrobridge-hl7v2` 0.52.0 and `eehrxf` 0.65.0. Each breaking change below
+names what an operator or a crate user changes.
+
+### Changed
+
+- Breaking: `fhir-types` 0.9.0 adds a `warning` output (`*`, `string`) to the `CodeSystem/$lookup` response of R4, R4B, R5 and R6. The terminology ecosystem IG has `$lookup` return this warning when ICD-11 or ICF answers a display in a language WHO does not publish with the English one (`icd-11.html`, Display Terms). No FHIR version's `OperationDefinition` declares it. The response struct gains a field, which breaks any struct literal of it (#2643).
+- The bridge and its crates take the `openehr-*` crates at 0.8.0. An open archetype slot of an ADL 2 template now admits fillers by the ADL 2 rule, where a lone `includes` or `excludes` list is a recommendation, and an ADL 2 template that specialises no parent archetype is refused when its operational template is built (AOM2 `TEMPLATE` `Inv_is_specialised`). `openehr-mapping-core` 0.12.0, `fhirconnect` 0.22.0, `eehrxf` 0.63.0 and `ferrobridge-hl7v2` 0.50.0 follow (#2648).
+- Breaking: the bridge and its published crates build on `fhir-types` 0.9.0 again, the copy in this workspace, in place of the published 0.8.2. `ferrobridge-term` 0.33.0, `ferrobridge-fhirpath` 0.11.0, `ferrobridge-validator` 0.34.0, `ferrobridge-hl7v2` 0.51.0, `fhirconnect` 0.23.0 and `eehrxf` 0.64.0 expose `fhir-types` types in their public API, so each takes its next minor. The server moves to `ihe-atna` 0.43.0, `ehds-logging` 0.43.0 and `ihe-iti` 0.38.0, the releases that take `fhir-types` 0.9, so one copy of the FHIR model serves the facade, the audit spool and the identity source (#2649).
+- A FHIR facade write names the professional by their IHE IUA health professional identifier when the issuer's `[auth.issuer.<name>.attributes]` table reads `professional.hp_identifier`: the composer's `DV_IDENTIFIER` carries that identifier with type `hp_identifier`, issued by `professional.issuing_authority_name` (or the token's `iss`), and the composer is named by `professional.name` when the token states one. Such a caller is identified even without a `fhirUser`. The bridge moves to `ferrohealth-smart` 0.41.2 (#2663).
+- The MLLP listener, the PostgreSQL clients of `[cdm]` and `[state]`, the AMQP client of `[events]`, the reference fetcher and the inbound recovery clients speak TLS 1.3 alone by default, as the HTTP listener and every endpoint client already did, and each takes a key that lowers the floor to `"1.2"` for a peer that cannot speak TLS 1.3: `min_version` in `[hl7v2.tls]`, `[events]`, `[facade.references]` and `[inbound]`, and `tls_min_version` in `[cdm]` and `[state]`. A deployment with a TLS 1.2-only HL7 v2 sender, database, broker or source sets that key to `"1.2"` in its table. `ferrobridge-hl7v2` 0.52.0 follows: `mllp::tls::acceptor` takes the protocol versions it serves (#2666).
+- The operator console calls an `https` bridge over TLS 1.3 alone by default, as every FerroHEALTH client does, and `[bridge] min_version` lowers the floor to `"1.2"` for a bridge behind a proxy that cannot speak TLS 1.3 (#2668).
+- The MLLP listener and the PostgreSQL clients of `[cdm]` and `[state]` offer the cipher suites and key exchange groups of every FerroHEALTH listener and client: X25519MLKEM768 first and, where a `min_version` or `tls_min_version` lowers the floor to TLS 1.2, only the four AES-GCM suites RFC 9325 §4.2 recommends, so a TLS 1.2 peer offering only ChaCha20-Poly1305 is refused. The usage report client speaks TLS 1.3 alone unless `[usage_report] min_version` lowers it (`ferrohealth-usage-report` 0.8.0, with `ferrohealth-server` 0.16.3). `ferrobridge-hl7v2`'s `mllp::tls::acceptor` takes the crypto provider beside the protocol versions (#2672).
+
+### Fixed
+
+- A FHIR facade write names the party the caller's token identifies as the composition's composer when the mapping sets none: a `PARTY_IDENTIFIED` whose one `DV_IDENTIFIER` is the `fhirUser` of a `Practitioner` or `PractitionerRole`, of the patient writing in their own record or of their `RelatedPerson`, or a machine's client id with type `device`, each issued under the token's `iss`. Under the bridge's own CDR credential a write whose caller identifies none of these is refused with `403 forbidden` before any CDR call (Regulation (EU) 2025/327 Art 13(4)), so a CDR that checks a relayed person act, such as FerroEHR under a client credentials `relay` grant, no longer answers `422`. The onward lane names the professional too (#2661).
+- The bridge no longer drops the `warning` outputs of a `CodeSystem/$lookup` answer. The terminology ecosystem IG has `$lookup` answer an ICD-11 or ICF display in English with a `warning` when WHO publishes none in the requested language (`icd-11.html`, Display Terms). Breaking: `ferrobridge-term`'s `LookupOutcome::Found` gains `warnings`, read from the R4 to R6 answers, with a warning the server sent with no text carried as `UNTEXTED_WARNING`. Breaking: `fhirconnect`'s `Loss` gains `DisplayWarned`, which a run into openEHR declares when the display it wrote came with a warning; `of_warning` renders it as a `warning` issue of type `informational`. The facade reports it in the `outcome` of `$toopenehr` and `$validate`, and the loss log names it `display-warned`. `ferrobridge-term` 0.34.0 and `fhirconnect` 0.24.0 carry the change, and `ferrobridge-validator` 0.35.0, `ferrobridge-hl7v2` 0.52.0 and `eehrxf` 0.65.0 follow (#2665).
+
 ## [0.0.33] - 2026-12-05
 
 Every eehrxf project runs from the CLI, laboratory reports reach the CDM, and the
@@ -8014,7 +8052,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.33...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.34...HEAD
+[0.0.34]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.33...v0.0.34
 [0.0.33]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.32...v0.0.33
 [0.0.32]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.31...v0.0.32
 [0.0.31]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.30...v0.0.31

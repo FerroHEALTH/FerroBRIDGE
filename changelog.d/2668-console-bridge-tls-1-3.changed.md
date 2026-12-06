@@ -1,1 +1,0 @@
-- The operator console calls an `https` bridge over TLS 1.3 alone by default, as every FerroHEALTH client does, and `[bridge] min_version` lowers the floor to `"1.2"` for a bridge behind a proxy that cannot speak TLS 1.3.
