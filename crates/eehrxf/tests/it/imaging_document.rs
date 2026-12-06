@@ -901,7 +901,7 @@ fn canonical(package: &std::path::Path, kind: &str, url: &str) -> Result<Value, 
         let file = file?.path();
         let named = file
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|name| name.starts_with(&format!("{kind}-")));
         if !named {
             continue;

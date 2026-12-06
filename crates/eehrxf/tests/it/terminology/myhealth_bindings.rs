@@ -111,7 +111,7 @@ fn imaging_resources(kind: &str) -> Result<Vec<Value>, Box<dyn Error>> {
         let named = entry
             .path()?
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|name| is_resource(name, kind));
         if named {
             let mut text = String::new();
@@ -129,7 +129,7 @@ fn resources(package: &str, kind: &str) -> Result<Vec<Value>, Box<dyn Error>> {
         let path = entry?.path();
         let named = path
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|name| is_resource(name, kind));
         if named {
             found.push(serde_json::from_str(&std::fs::read_to_string(&path)?)?);

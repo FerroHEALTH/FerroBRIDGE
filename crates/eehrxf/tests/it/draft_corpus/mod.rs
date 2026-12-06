@@ -429,7 +429,7 @@ fn measure(category: &Category, dir: &Path) -> Result<Value, Box<dyn Error>> {
         .collect::<Result<_, _>>()?;
     documents.retain(|path| {
         path.file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|name| {
                 category
                     .every_prefix()
@@ -445,7 +445,7 @@ fn measure(category: &Category, dir: &Path) -> Result<Value, Box<dyn Error>> {
     for document in &documents {
         let name = document
             .file_stem()
-            .and_then(|stem| stem.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .ok_or("a document name")?;
         let bundle: Value = serde_json::from_str(&std::fs::read_to_string(document)?)?;
         if category
@@ -625,7 +625,7 @@ fn snapshot(url: &str) -> Result<Value, Box<dyn Error>> {
     let mut found: Vec<(String, String, Value)> = Vec::new();
     for package in std::fs::read_dir(&root)? {
         let package = package?.path();
-        let Some(name) = package.file_name().and_then(|name| name.to_str()) else {
+        let Some(name) = package.file_name().and_then(std::ffi::OsStr::to_str) else {
             continue;
         };
         if !name.starts_with("hl7.fhir.eu.") {
@@ -640,7 +640,7 @@ fn snapshot(url: &str) -> Result<Value, Box<dyn Error>> {
             let file = file?.path();
             let is_definition = file
                 .file_name()
-                .and_then(|name| name.to_str())
+                .and_then(std::ffi::OsStr::to_str)
                 .is_some_and(|name| name.starts_with("StructureDefinition-"));
             if !is_definition {
                 continue;
