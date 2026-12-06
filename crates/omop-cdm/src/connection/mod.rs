@@ -17,7 +17,7 @@
 //! silently downgrades when the server offers no TLS.
 //!
 //! Both clients speak TLS 1.3 (RFC 8446) alone unless the caller lowers the
-//! floor to TLS 1.2 with [`CdmConnection::with_protocol_versions`], which
+//! floor to TLS 1.2 with [`CdmConnection::with_tls`], which
 //! RFC 9325 §3.1.1 allows for a server that cannot speak TLS 1.3. No
 //! specification governs the client's TLS beyond PostgreSQL's own
 //! documentation: our own design.
@@ -334,7 +334,12 @@ impl CdmConnection {
             Some(pem) => Some(roots_of(pem)?),
             None => None,
         };
-        let tls = Arc::new(client_config(mode, roots, TLS13_ONLY)?);
+        let tls = Arc::new(client_config(
+            mode,
+            roots,
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+            TLS13_ONLY,
+        )?);
         let mut writer: tokio_postgres::Config = bare
             .parse()
             .map_err(|source| ConnectionError::Url { source })?;
@@ -394,24 +399,26 @@ impl CdmConnection {
         Ok(self)
     }
 
-    /// Returns the connection with both clients speaking `versions`: TLS 1.3
-    /// alone unless this lowers the floor to TLS 1.2 for a server that
-    /// cannot speak TLS 1.3 (RFC 9325 §3.1.1).
+    /// Returns the connection with both clients offering the cipher suites
+    /// and key exchange groups of `provider` over `versions`: TLS 1.3 alone
+    /// unless this lowers the floor to TLS 1.2 for a server that cannot speak
+    /// TLS 1.3 (RFC 9325 §3.1.1).
     ///
     /// # Errors
     ///
     /// Returns [`ConnectionError::Tls`] when `versions` names no version the
     /// provider speaks, and the CA errors when the configured CA does not
     /// parse.
-    pub fn with_protocol_versions(
+    pub fn with_tls(
         mut self,
+        provider: Arc<CryptoProvider>,
         versions: &'static [&'static SupportedProtocolVersion],
     ) -> Result<Self, ConnectionError> {
         let roots = match &self.ca {
             Some(pem) => Some(roots_of(pem)?),
             None => None,
         };
-        self.tls = Arc::new(client_config(self.mode, roots, versions)?);
+        self.tls = Arc::new(client_config(self.mode, roots, provider, versions)?);
         self.versions = versions;
         Ok(self)
     }
@@ -585,9 +592,9 @@ fn roots_of(pem: &[u8]) -> Result<RootCertStore, ConnectionError> {
 fn client_config(
     mode: SslMode,
     roots: Option<RootCertStore>,
+    provider: Arc<CryptoProvider>,
     versions: &[&'static SupportedProtocolVersion],
 ) -> Result<ClientConfig, ConnectionError> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(versions)
         .map_err(|source| ConnectionError::Tls { source })?;

@@ -125,7 +125,10 @@ impl ConnectionKeys<'_> {
         }
         omop_cdm::connection::CdmConnection::new(url, ca)
             .and_then(|connection| {
-                connection.with_protocol_versions(crate::tls::protocol_versions(self.min_version))
+                connection.with_tls(
+                    ferrohealth_server::tls::provider(),
+                    ferrohealth_server::tls::protocol_versions(self.min_version),
+                )
             })
             .and_then(|connection| connection.with_session(session))
             .map_err(|source| refusal(self.refused(&source), source))

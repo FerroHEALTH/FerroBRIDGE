@@ -79,35 +79,38 @@ then X25519, P-256 and P-384 for a peer that lacks the hybrid group:
 - The HTTP listeners of the bridge and the console, every outbound client
   built from an endpoint table (the CDR, the terminology server, the
   outbound FHIR server, the audit feed, the token issuers and their token
-  endpoints), the reference fetcher, the inbound recovery clients and the
-  AMQP client take the provider of `ferrohealth-server`, which orders the
-  groups so.
-- The rustls configurations FerroBRIDGE builds itself (the MLLP listener and
-  the PostgreSQL clients of the CDM and the state store) and every client
-  that takes rustls's default provider (reqwest's own configuration) take
-  the same order from rustls's `prefer-post-quantum` feature, which the
-  workspace enables.
+  endpoints), the reference fetcher, the inbound recovery clients, the
+  usage report client, the AMQP client, the MLLP listener and the
+  PostgreSQL clients of the CDM and the state store take the provider of
+  `ferrohealth-server` (`tls::provider`), which orders the groups so and
+  offers in TLS 1.2 only the four suites RFC 9325 §4.2 recommends.
+- The operator console's client of the bridge takes reqwest's own rustls
+  configuration, whose default provider takes the same order from rustls's
+  `prefer-post-quantum` feature, which the workspace enables.
 
 Every TLS session FerroBRIDGE configures is TLS 1.3 alone by default, as
 `ferrohealth-server` configures its listeners and clients. The MLLP listener
 (`[hl7v2.tls]`), the AMQP client (`[events]`), the reference fetcher
-(`[facade.references]`), the inbound recovery clients (`[inbound]`) and the
-operator console's client of the bridge (`[bridge]` of the console) each
-take a `min_version` key, and the PostgreSQL clients a `tls_min_version` key
+(`[facade.references]`), the inbound recovery clients (`[inbound]`), the
+usage report client (`[usage_report]`) and the operator console's client of
+the bridge (`[bridge]` of the console) each take a `min_version` key, and the PostgreSQL clients a `tls_min_version` key
 in `[cdm]` and `[state]`, beside those tables' other `tls_` keys, each with
 the semantics of the `ferrohealth-server` tables: `"1.3"` unless lowered to
 `"1.2"` for a peer that cannot speak TLS 1.3, which RFC 9325 §3.1.1 allows.
-One client takes reqwest's default of TLS 1.2 and 1.3 instead: the usage
-report client of `ferrohealth-usage-report`.
+Every one resolves the key through `ferrohealth-server`'s
+`tls::protocol_versions`.
 
 The tests hold this for the HTTP listener, the MLLP listener in the crate and
 in the bridge, the CDR, terminology and outbound FHIR clients and the
 PostgreSQL pool: each agrees on X25519MLKEM768 with a peer that offers it and
 on X25519 with a peer that offers only classical groups. For the MLLP
-listener, the PostgreSQL pool, the AMQP client, the reference fetcher and
-the inbound recovery clients the tests also hold the floor: by default each
-agrees on TLS 1.3 with X25519MLKEM768 and refuses a peer that speaks only
-TLS 1.2, and with `min_version = "1.2"` it reaches that peer.
+listener, the PostgreSQL pool, the AMQP client, the reference fetcher, the
+inbound recovery clients and the console's client of the bridge the tests
+also hold the floor: by default each agrees on TLS 1.3 with X25519MLKEM768
+and refuses a peer that speaks only TLS 1.2, and with `min_version = "1.2"`
+it reaches that peer. For the MLLP listener and the state store's
+connection they also hold the suites: lowered to TLS 1.2, each refuses a
+peer that offers only ChaCha20-Poly1305.
 
 The key exchange protects what a session carries against an attacker who
 records it now and decrypts it later, the risk the roadmap gives first
@@ -143,8 +146,7 @@ Token.
 Two kinds of use stay classical:
 
 - **TLS 1.2.** A listener or client whose `min_version` an operator lowers
-  to `"1.2"`, and the usage report client by default, accept
-  TLS 1.2, whose key exchange is ECDHE.
+  to `"1.2"` accepts TLS 1.2, whose key exchange is ECDHE.
 - **Release signing.** crates.io Trusted Publishing and the Sigstore
   attestations use the keys GitHub and Sigstore issue, RS256 for the
   Trusted Publishing token and ECDSA P-256 for the attestations.
@@ -159,13 +161,13 @@ collision weakness is classical.
 <!-- inventory:begin -->
 | Use | Algorithm | Safe | Post-quantum standard | Location |
 |---|---|---|---|---|
-| TLS 1.3 key exchange of the HTTP listeners of the bridge and the console | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `Cargo.toml (ferrohealth-server =0.12.4), app/ferrobridge-server/src/lib.rs (serve_until)` |
-| TLS 1.3 key exchange of the MLLP listener | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a peer without it; TLS 1.3 alone unless [hl7v2.tls] min_version lowers it | yes | RFC 10024 | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, app/ferrobridge-server/src/tls.rs` |
-| TLS 1.3 key exchange of the CDR, terminology, outbound FHIR, audit feed, issuer and token endpoint clients, the reference fetcher and the inbound recovery clients | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it (TlsClient::platform_config) | yes | RFC 10024 | `app/ferrobridge-server/src/config/resolve/cdr.rs, app/ferrobridge-server/src/config/resolve/terminology.rs, app/ferrobridge-server/src/config/resolve/fhir_outbound.rs, app/ferrobridge-server/src/config/resolve/audit.rs, app/ferrobridge-server/src/config/resolve/auth.rs, app/ferrobridge-server/src/config/credentials.rs, crates/ferrobridge-term/src/client/mod.rs, app/ferrobridge-server/src/facade/references/mod.rs, app/ferrobridge-server/src/inbound/clients.rs` |
-| TLS 1.3 key exchange of the PostgreSQL clients of the CDM and the state store, writer and pool | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a server without it; TLS 1.3 alone unless [cdm] or [state] tls_min_version lowers it | yes | RFC 10024 | `crates/omop-cdm/src/connection/mod.rs, crates/omop-cdm/src/connection/relay.rs, app/ferrobridge-server/src/config/credentials.rs` |
-| TLS 1.3 key exchange of the other HTTP clients: usage report, console to bridge | X25519MLKEM768 first (rustls prefer-post-quantum, reqwest's default provider); the console to bridge client TLS 1.3 alone unless [bridge] min_version lowers it | yes | RFC 10024 | `app/ferrobridge-console/src/bridge/mod.rs, Cargo.toml (rustls features, ferrohealth-usage-report)` |
+| TLS 1.3 key exchange of the HTTP listeners of the bridge and the console | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `Cargo.toml (ferrohealth-server =0.16.3), app/ferrobridge-server/src/lib.rs (serve_until)` |
+| TLS 1.3 key exchange of the MLLP listener | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it (the ferrohealth-server tls::provider); TLS 1.3 alone unless [hl7v2.tls] min_version lowers it | yes | RFC 10024 | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs` |
+| TLS 1.3 key exchange of the CDR, terminology, outbound FHIR, audit feed, issuer and token endpoint clients, the reference fetcher, the inbound recovery clients and the usage report client | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it (TlsClient::platform_config) | yes | RFC 10024 | `app/ferrobridge-server/src/config/resolve/cdr.rs, app/ferrobridge-server/src/config/resolve/terminology.rs, app/ferrobridge-server/src/config/resolve/fhir_outbound.rs, app/ferrobridge-server/src/config/resolve/audit.rs, app/ferrobridge-server/src/config/resolve/auth.rs, app/ferrobridge-server/src/config/credentials.rs, crates/ferrobridge-term/src/client/mod.rs, app/ferrobridge-server/src/facade/references/mod.rs, app/ferrobridge-server/src/inbound/clients.rs, Cargo.toml (ferrohealth-usage-report =0.8.0)` |
+| TLS 1.3 key exchange of the PostgreSQL clients of the CDM and the state store, writer and pool | X25519MLKEM768 first; X25519, P-256, P-384 for a server without it (the ferrohealth-server tls::provider); TLS 1.3 alone unless [cdm] or [state] tls_min_version lowers it | yes | RFC 10024 | `crates/omop-cdm/src/connection/mod.rs, crates/omop-cdm/src/connection/relay.rs, app/ferrobridge-server/src/config/credentials.rs` |
+| TLS 1.3 key exchange of the console to bridge client | X25519MLKEM768 first (rustls prefer-post-quantum, reqwest's default provider); TLS 1.3 alone unless [bridge] min_version lowers it | yes | RFC 10024 | `app/ferrobridge-console/src/bridge/mod.rs, Cargo.toml (rustls features)` |
 | TLS 1.3 key exchange of the AMQP events client | X25519MLKEM768 first; X25519, P-256, P-384 for a broker without it (the ferrohealth-server provider through TlsClient::client_config, handed to lapin's rustls connector); TLS 1.3 alone unless [events] min_version lowers it | yes | RFC 10024 | `app/ferrobridge-server/src/events/amqp.rs, app/ferrobridge-server/src/config/resolve/events.rs` |
-| TLS 1.2 key exchange, only where a min_version lowers the floor: the MLLP listener ([hl7v2.tls]), the PostgreSQL clients ([cdm] and [state] tls_min_version), the AMQP client ([events]), the reference fetcher ([facade.references]), the inbound recovery clients ([inbound]), the console to bridge client (the console's [bridge]) and a listener or client of a ferrohealth-server table; and by default the usage report client | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs, app/ferrobridge-server/src/events/amqp.rs, app/ferrobridge-server/src/facade/references/mod.rs, app/ferrobridge-server/src/inbound/clients.rs, app/ferrobridge-console/src/bridge/mod.rs (RFC 9851 §2: TLS 1.2 gets no post-quantum key exchange; every site defaults to TLS 1.3 alone except the usage report client, which takes reqwest's default of TLS 1.2 and 1.3)` |
+| TLS 1.2 key exchange, only where a min_version lowers the floor: the MLLP listener ([hl7v2.tls]), the PostgreSQL clients ([cdm] and [state] tls_min_version), the AMQP client ([events]), the reference fetcher ([facade.references]), the inbound recovery clients ([inbound]), the usage report client ([usage_report]), the console to bridge client (the console's [bridge]) and a listener or client of a ferrohealth-server table | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs, app/ferrobridge-server/src/events/amqp.rs, app/ferrobridge-server/src/facade/references/mod.rs, app/ferrobridge-server/src/inbound/clients.rs, app/ferrobridge-console/src/bridge/mod.rs (RFC 9851 §2: TLS 1.2 gets no post-quantum key exchange; every site defaults to TLS 1.3 alone, and a lowered floor offers only the four TLS 1.2 suites of RFC 9325 §4.2 where the ferrohealth-server provider serves it)` |
 | TLS server and client certificate authentication | ML-DSA-44, ML-DSA-65 or ML-DSA-87 in TLS 1.3, or ECDSA, RSA or Ed25519, as the operator's certificates hold | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `crates/ferrobridge-hl7v2/src/mllp/tls.rs, app/ferrobridge-server/src/hl7v2/authorities.rs, crates/omop-cdm/src/connection/mod.rs, ferrohealth-server tls (the HTTP listeners)` |
 | Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3, or ECDSA, RSA or Ed25519, verified by webpki over the provider's algorithms on every operating system, the first file with a revocation check | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/src/config/resolve/cdr.rs, crates/ferrobridge-term/src/client/mod.rs (ferrohealth-smart ServerTls over ferrohealth-server PlatformTls)` |
 | Outbound TLS certificate verification, a chain to a platform root | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3 on the release targets, or ECDSA, RSA or Ed25519: the bridge ships Linux tarballs and images only, and on Linux rustls-platform-verifier 0.7.1 verifies with webpki over the provider's algorithms, ML-DSA included; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) and the Windows verifier is untested, neither a release target | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferrobridge-server/tests/it/post_quantum.rs (platform_root: on Linux the CDR client verifies an ML-DSA chain to the one root SSL_CERT_FILE names), .github/workflows/release.yml (Linux targets only), app/ferrobridge-server/src/config/resolve/cdr.rs, app/ferrobridge-server/src/config/resolve/terminology.rs (ferrobridge-server chooses the platform verifier by passing ferrohealth-smart ServerTls over ferrohealth-server PlatformTls; the published ferrobridge-term only takes its caller's TlsBuilder)` |

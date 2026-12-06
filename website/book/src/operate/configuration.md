@@ -1391,6 +1391,8 @@ sends nothing until `state_dir` names a writable directory, and a CI
 environment (`GITHUB_ACTIONS` or `CI` set to `true` or `1`) keeps it off
 whatever `enabled` says. [The usage report](usage-report.md) lists every field
 it carries.
+The report travels over TLS 1.3 alone; `min_version = "1.2"` lowers the
+floor for a collector that cannot speak TLS 1.3.
 
 ## The secrets, in one place
 

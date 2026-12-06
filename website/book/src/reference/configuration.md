@@ -1635,4 +1635,5 @@ The installation report to `FerroPULSE`.
 | `deployment` | `helm`, `compose`, `binary` or `unknown` | `"unknown"` | `FERROBRIDGE__USAGE_REPORT__DEPLOYMENT` | How the product is deployed. |
 | `enabled` | boolean | `true` | `FERROBRIDGE__USAGE_REPORT__ENABLED` | The off switch: `false` sends nothing. |
 | `endpoint` | string | `"https://report.ferropulse.eu/v1/report"` | `FERROBRIDGE__USAGE_REPORT__ENDPOINT` | The collector. |
+| `min_version` | `1.2` or `1.3` | `"1.3"` | `FERROBRIDGE__USAGE_REPORT__MIN_VERSION` | The oldest TLS version the report speaks to the collector: `"1.3"` unless lowered to `"1.2"`, as for every other outbound table. |
 | `state_dir` | string, optional | none | `FERROBRIDGE__USAGE_REPORT__STATE_DIR` | The directory the instance id lives in; without one nothing is sent, since every restart would count as a new installation. |

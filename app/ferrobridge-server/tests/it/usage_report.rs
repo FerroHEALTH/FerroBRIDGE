@@ -169,6 +169,7 @@ fn config(state_dir: &Path, endpoint: &str) -> UsageReportSection {
         endpoint: Endpoint::new(endpoint).expect("a collector URL"),
         state_dir: Some(state_dir.to_path_buf()),
         deployment: Deployment::Compose,
+        min_version: ferrohealth_config::tls::TlsVersion::Tls13,
     }
 }
 

@@ -327,7 +327,10 @@ pub(crate) fn listeners() -> Hl7v2Settings {
                 PKI.server_certificate().as_bytes(),
                 PKI.server_key().as_bytes(),
                 PKI.ca().as_bytes(),
-                &[&rustls::version::TLS13],
+                ferrohealth_server::tls::provider(),
+                ferrohealth_server::tls::protocol_versions(
+                    ferrohealth_config::tls::TlsVersion::Tls13,
+                ),
             )
             .expect("the acceptor builds"),
         }),
