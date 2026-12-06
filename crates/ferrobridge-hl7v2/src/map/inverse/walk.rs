@@ -14,7 +14,7 @@ use crate::map::condition::{self, Operand};
 use crate::map::convert;
 use crate::map::inverse::grid::Grid;
 use crate::map::inverse::line::{
-    Gate, Leaf, Line, Slot, choose, deprecated, dot, lines, order, segment_probe, text,
+    Gate, Leaf, Line, choose, deprecated, dot, lines, order, segment_probe, slots, text,
 };
 use crate::map::inverse::{InverseError, Outcome};
 use crate::map::maps::{Kind, Map, MappedVia, Maps};
@@ -121,38 +121,8 @@ impl<'c> Inverse<'c> {
         capacity: &dyn Fn(&Line<'c>) -> usize,
         root: bool,
     ) -> Vec<Leaf<'l, 'c>> {
-        let mut leaves = Vec::new();
-        for line in lines.iter().filter(|line| line.steps.len() == depth) {
-            if let Some(literal) = line.literal {
-                if node.as_str() == Some(literal) {
-                    self.consumed.insert(String::from(path));
-                }
-            } else {
-                leaves.push((
-                    *line,
-                    node.clone(),
-                    String::from(path),
-                    String::from(instance.unwrap_or(path)),
-                ));
-            }
-        }
-        let mut slots: Vec<Slot<'l, 'c>> = Vec::new();
-        for line in lines
-            .iter()
-            .copied()
-            .filter(|line| line.steps.len() > depth)
-        {
-            let Some(step) = line.steps.get(depth) else {
-                continue;
-            };
-            match slots
-                .iter_mut()
-                .find(|(name, label, _)| *name == step.name && *label == step.label)
-            {
-                Some((_, _, members)) => members.push(line),
-                None => slots.push((step.name.clone(), step.label.clone(), vec![line])),
-            }
-        }
+        let mut leaves = self.ending(lines, depth, node, path, instance);
+        let slots = slots(lines, depth);
         let Value::Object(object) = node else {
             return leaves;
         };
@@ -215,6 +185,35 @@ impl<'c> Inverse<'c> {
                     false,
                 );
                 leaves.extend(found);
+            }
+        }
+        leaves
+    }
+
+    /// The leaves of the lines that end at `depth` on `node`: a line with a
+    /// literal consumes `path` when `node` holds it and writes nothing back,
+    /// every other line writes `node` back.
+    fn ending<'l>(
+        &mut self,
+        lines: &[&'l Line<'c>],
+        depth: usize,
+        node: &Value,
+        path: &str,
+        instance: Option<&str>,
+    ) -> Vec<Leaf<'l, 'c>> {
+        let mut leaves = Vec::new();
+        for line in lines.iter().filter(|line| line.steps.len() == depth) {
+            if let Some(literal) = line.literal {
+                if node.as_str() == Some(literal) {
+                    self.consumed.insert(String::from(path));
+                }
+            } else {
+                leaves.push((
+                    *line,
+                    node.clone(),
+                    String::from(path),
+                    String::from(instance.unwrap_or(path)),
+                ));
             }
         }
         leaves
