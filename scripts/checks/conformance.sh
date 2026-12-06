@@ -231,7 +231,8 @@ readonly PAGE=conformance/README.md
 
 # The badge label of a corpus.
 label_of() {
-  case "$1" in
+  local corpus="$1"
+  case "$corpus" in
     fhirconnect-mapping-lib) echo "FHIRconnect mapping library" ;;
     omocl) echo "OMOCL mapping library" ;;
     roundtrip) echo "FHIR round-trip laws" ;;
@@ -267,7 +268,8 @@ label_of() {
 
 # The badge logo of a corpus: the EU emblem for an EU act, else a pictogram.
 logo_of() {
-  case "$1" in
+  local corpus="$1"
+  case "$corpus" in
     fhirconnect-mapping-lib | roundtrip) echo exchange ;;
     omocl) echo database ;;
     rest-api | fhirpath-r4 | fhirpath-r4-stu3) echo code ;;
@@ -282,7 +284,8 @@ logo_of() {
 # What a corpus's N/M counts, one word after the fraction in its badge
 # message; empty for a corpus whose label says it.
 unit_of() {
-  case "$1" in
+  local corpus="$1"
+  case "$corpus" in
     myhealth-eu-core | myhealth-eu-laboratory | myhealth-eu-hdr | myhealth-eu-imaging | myhealth-eu-euvac) echo " valid" ;;
     myhealth-eu-mvc) echo " codes" ;;
     xtehr-crosswalk) echo " resolved" ;;
@@ -293,8 +296,9 @@ unit_of() {
 
 # What the N/M of a corpus counts, in full, for conformance/README.md.
 measure_of() {
-  case "$1" in
-    myhealth-eu-*) [[ "$1" = myhealth-eu-mvc ]] && echo "codes that meet their binding" || echo "documents valid" ;;
+  local corpus="$1"
+  case "$corpus" in
+    myhealth-eu-*) [[ "$corpus" = myhealth-eu-mvc ]] && echo "codes that meet their binding" || echo "documents valid" ;;
     xtehr-crosswalk) echo "elements resolved" ;;
     eehrxf-draft-*) echo "annex elements held" ;;
     *) echo "cases passing" ;;
@@ -304,7 +308,8 @@ measure_of() {
 # The edition corpus $1 reads, beyond the version its label names, for
 # conformance/README.md; "-" when the label says it all.
 edition_of() {
-  case "$1" in
+  local corpus="$1"
+  case "$corpus" in
     myhealth-eu-euvac) echo "MyHealth@EU, the pinned preview package" ;;
     myhealth-eu-*) echo "MyHealth@EU, the CI build" ;;
     xtehr-crosswalk) echo "Xt-EHR models 1.0.0 against the $(draft_label)" ;;
@@ -343,15 +348,17 @@ pinned_version() {
 # The badge colour of k passing out of n, by the shared rule (owner decision,
 # 2026-11-25): green when all pass, yellow when some do, red when none do.
 colour_of() {
-  badge_count_color "$1" "$2" "${3:-0}"
+  local passed="$1" total="$2" held="${3:-0}"
+  badge_count_color "$passed" "$total" "$held"
 }
 
 # The badge JSON of a label, k passing out of n, and logo $4, the message
 # closing on the unit $5 when given, coloured as if the $6 cases an upstream
 # holds were out of the count.
 fraction_badge() {
+  local logo_name="$4"
   local label="$1" passed="$2" total="$3" logo unit="${5:-}" held="${6:-0}"
-  logo="$(badge_logo_fields "$4")"
+  logo="$(badge_logo_fields "$logo_name")"
   jq -cn --arg label "$label" --arg message "$passed/$total$unit" \
     --arg color "$(colour_of "$passed" "$total" "$held")" \
     --argjson logo "$logo" '{schemaVersion: 1, label: $label, message: $message, color: $color} + $logo'
@@ -360,7 +367,8 @@ fraction_badge() {
 # The rows of the upstream file of corpus $1 as case<TAB>issue, none when it
 # has no file, or status 2 naming the first malformed line.
 upstream_rows() {
-  local file="$root/$1/upstream.tsv"
+  local corpus="$1"
+  local file="$root/$corpus/upstream.tsv"
   [[ -f "$file" ]] || return 0
   awk -F'\t' -v header="$UPSTREAM_HEADER" -v file="$file" '
     /^(#|$)/ { next }
@@ -376,30 +384,35 @@ upstream_rows() {
 
 # The passing case ids of the pass list of corpus $1, sorted.
 listed_cases() {
-  grep -vE "$COUNT_LINE" "$root/$1/pass-list.txt" | LC_ALL=C sort || true
+  local corpus="$1"
+  grep -vE "$COUNT_LINE" "$root/$corpus/pass-list.txt" | LC_ALL=C sort || true
 }
 
 # The count of upstream rows of corpus $1 whose case its pass list does not
 # record, or status 2 for a malformed file.
 held_of() {
+  local corpus="$1"
   local rows
-  rows="$(upstream_rows "$1")" || return 2
-  LC_ALL=C comm -23 <(cut -f1 <<<"$rows" | sed '/^$/d' | LC_ALL=C sort) <(listed_cases "$1" | sed '/^$/d') |
+  rows="$(upstream_rows "$corpus")" || return 2
+  LC_ALL=C comm -23 <(cut -f1 <<<"$rows" | sed '/^$/d' | LC_ALL=C sort) <(listed_cases "$corpus" | sed '/^$/d') |
     wc -l | tr -d ' '
 }
 
 # What count $2 of kind $1 reads as on conformance/README.md.
 count_words() {
-  case "$1" in
-    unmapped) echo "$2 unmapped" ;;
-    reviewed) echo "$2 extensible misses reviewed" ;;
-    differ) echo "$2 differ from Xt-EHR" ;;
+  local kind="$1" count="$2"
+  case "$kind" in
+    unmapped) echo "$count unmapped" ;;
+    reviewed) echo "$count extensible misses reviewed" ;;
+    differ) echo "$count differ from Xt-EHR" ;;
+    *) echo "conformance: unknown count kind $kind" >&2; return 2 ;;
   esac
 }
 
 # The passing and total count of the pass list of corpus $1, as "<k> <n>".
 fraction_of_list() {
-  local list="$root/$1/pass-list.txt" passed total
+  local corpus="$1"
+  local list="$root/$corpus/pass-list.txt" passed total
   passed="$(grep -vEc "$COUNT_LINE" "$list" || true)"
   total="$(sed -n 's/^total \([0-9][0-9]*\)$/\1/p' "$list")"
   [[ -n "$total" ]] || { echo "conformance: $list has no total line" >&2; return 2; }
@@ -419,9 +432,10 @@ badge_of() {
 # The issues that hold the failing upstream rows of corpus $1, as markdown
 # links, ascending; "-" for none.
 held_issues_of() {
+  local corpus="$1"
   local rows
-  rows="$(upstream_rows "$1")" || return 2
-  LC_ALL=C join -t $'\t' -v 1 <(LC_ALL=C sort <<<"$rows" | sed '/^$/d') <(listed_cases "$1" | sed '/^$/d') |
+  rows="$(upstream_rows "$corpus")" || return 2
+  LC_ALL=C join -t $'\t' -v 1 <(LC_ALL=C sort <<<"$rows" | sed '/^$/d') <(listed_cases "$corpus" | sed '/^$/d') |
     cut -f2 | sort -nu |
     awk '{ out = out (out == "" ? "" : ", ") "[#" $1 "](https://github.com/FerroHEALTH/FerroBRIDGE/issues/" $1 ")" }
       END { print (out == "" ? "-" : out) }'
@@ -449,23 +463,27 @@ readonly BADGE_GROUPS=(mapping fhir hl7v2 ehds myhealth-eu)
 
 # The heading of badge group $1.
 group_heading() {
-  case "$1" in
+  local group="$1"
+  case "$group" in
     mapping) echo "Mapping languages" ;;
     fhir) echo "FHIR" ;;
     hl7v2) echo "HL7 v2" ;;
     ehds) echo "EHDS, $(draft_label)" ;;
     myhealth-eu) echo "MyHealth@EU" ;;
+    *) echo "conformance: unknown badge group $group" >&2; return 2 ;;
   esac
 }
 
 # The corpora of badge group $1, one per line.
 group_corpora() {
-  case "$1" in
+  local group="$1"
+  case "$group" in
     mapping) printf '%s\n' fhirconnect-mapping-lib rest-api omocl roundtrip ;;
     fhir) printf '%s\n' fhir-stu3 fhir-r4 fhir-r4b fhir-r5 fhir-r6 fhir-r4-facade fhirpath-r4 fhirpath-r4-stu3 validator-agreement ;;
     hl7v2) printf '%s\n' hl7v2 hl7v2-smoke ;;
     ehds) printf '%s\n' "${DRAFT_CORPORA[@]}" eehrxf-annex-x xtehr-crosswalk ;;
     myhealth-eu) printf '%s\n' myhealth-eu-core myhealth-eu-laboratory myhealth-eu-hdr myhealth-eu-imaging myhealth-eu-mvc myhealth-eu-euvac ;;
+    *) echo "conformance: unknown badge group $group" >&2; return 2 ;;
   esac
 }
 
@@ -590,25 +608,28 @@ run_self_test() {
   root="$work"
   mkdir -p "$work/$corpus"
   st_fail() {
-    echo "conformance: self-test FAILED: $1" >&2
+    local reason="$1"
+    echo "conformance: self-test FAILED: $reason" >&2
     rm -rf "$work"
     return 1
   }
   st_expect() {
+    local want_message="$1" want_color="$2" case_name="$3"
     local document
-    document="$(badge_of "$corpus")" || { st_fail "$3 renders no badge"; return 1; }
-    if [[ "$(jq -r '.message + " " + .color' <<<"$document")" != "$1 $2" ]]; then
-      st_fail "$3 reads $(jq -r '.message + " " + .color' <<<"$document"), not $1 $2"
+    document="$(badge_of "$corpus")" || { st_fail "$case_name renders no badge"; return 1; }
+    if [[ "$(jq -r '.message + " " + .color' <<<"$document")" != "$want_message $want_color" ]]; then
+      st_fail "$case_name reads $(jq -r '.message + " " + .color' <<<"$document"), not $want_message $want_color"
       return 1
     fi
   }
   st_upstream() { printf '%s\n' "$UPSTREAM_HEADER" "$@" >"$work/$corpus/upstream.tsv"; }
 
   st_row() {
+    local want_held="$1" want_also="$2" case_name="$3"
     local row
-    row="$(page_row "$corpus")" || { st_fail "$3 renders no page row"; return 1; }
-    if [[ "$row" != *"| $1 | $2 |"* ]]; then
-      st_fail "$3 reads the page row $row, not held '$1' and also '$2'"
+    row="$(page_row "$corpus")" || { st_fail "$case_name renders no page row"; return 1; }
+    if [[ "$row" != *"| $want_held | $want_also |"* ]]; then
+      st_fail "$case_name reads the page row $row, not held '$want_held' and also '$want_also'"
       return 1
     fi
   }
@@ -920,7 +941,8 @@ fi
 
 # The markdown of one badge: its alt text, its badge file, the list it links to.
 badge_link() {
-  echo "[![$1](${ENDPOINT}${2}.json)]($3)"
+  local alt="$1" badge="$2" target="$3"
+  echo "[![$alt](${ENDPOINT}${badge}.json)]($target)"
 }
 
 # The README block with its markers, in a fixed order: the project and quality
@@ -1011,9 +1033,9 @@ badge_block_check README.md || failed=1
 badge_render_check README.md || failed=1
 
 mapfile -t colour_entries < <(held_entries "$BADGES"/*.json)
-if ! badge_logo_check "$BADGES"/*.json || ! badge_logo_readme README.md || ! badge_caption_check README.md ||
-  ! badge_color_check "${colour_entries[@]}"; then
-  if [[ "$mode" = check ]]; then failed=1; fi
+if { ! badge_logo_check "$BADGES"/*.json || ! badge_logo_readme README.md || ! badge_caption_check README.md ||
+  ! badge_color_check "${colour_entries[@]}"; } && [[ "$mode" = check ]]; then
+  failed=1
 fi
 
 exit "$failed"

@@ -29,9 +29,9 @@ references() {
 }
 
 mapfile -t images < <(references)
-[ "${#images[@]}" -gt 0 ] || { echo "e2e-images: no pinned image in $SOURCE" >&2; exit 1; }
+[[ "${#images[@]}" -gt 0 ]] || { echo "e2e-images: no pinned image in $SOURCE" >&2; exit 1; }
 
-if [ "${1:-}" = "--list" ]; then
+if [[ "${1:-}" = "--list" ]]; then
   printf '%s\n' "${images[@]}"
   exit 0
 fi
@@ -41,7 +41,7 @@ for image in "${images[@]}"; do
     if docker pull --quiet "$image"; then
       break
     fi
-    if [ "$attempt" -eq "$ATTEMPTS" ]; then
+    if [[ "$attempt" -eq "$ATTEMPTS" ]]; then
       echo "::error::e2e-images: $image did not pull in $ATTEMPTS attempts" >&2
       exit 1
     fi

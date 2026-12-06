@@ -44,10 +44,11 @@ cc -shared -fPIC -O2 -o "$out/getrandom.so" perf/getrandom.c
 
 # Prints the instructions one run of `$1` executes inside `measured`.
 measure() {
-  local trace="$out/$1.$2.out"
+  local path="$1" run="$2"
+  local trace="$out/$path.$run.out"
   LD_PRELOAD="$out/getrandom.so" valgrind --tool=callgrind \
     --toggle-collect='*measured*' --callgrind-out-file="$trace" \
-    "$example" "$1" 2>/dev/null
+    "$example" "$path" 2>/dev/null
   awk '/^summary:/ { print $2 }' "$trace"
 }
 

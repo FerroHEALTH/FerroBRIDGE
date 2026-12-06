@@ -46,11 +46,11 @@ runs() {
 # verdict RUN: the conclusion of RUN's perf verdict job in its latest
 # attempt, or nothing when the run has none.
 verdict() {
-  local answer
-  answer="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?filter=latest&per_page=100")" ||
-    die "the jobs of run $1 cannot be read"
+  local run="$1" answer
+  answer="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100")" ||
+    die "the jobs of run $run cannot be read"
   jq --raw-output --arg name "$VERDICT" '.jobs[] | select(.name == $name) | .conclusion // ""' <<< "$answer" ||
-    die "the jobs of run $1 are not the API's shape"
+    die "the jobs of run $run are not the API's shape"
 }
 
 last_measured() {

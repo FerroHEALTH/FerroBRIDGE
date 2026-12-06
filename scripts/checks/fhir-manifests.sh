@@ -21,6 +21,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # offending FILE: prints why FILE names a FHIR package, nothing when it does not.
 offending() {
+  local file="$1"
   jq --raw-output '
     if type != "object" then empty else
       (if has("fhirVersions") then "declares fhirVersions" else empty end),
@@ -28,7 +29,7 @@ offending() {
         | map(select(type == "object") | keys[]) | .[]
         | select(test("(^|\\.)fhir(\\.|$)") or test("^(hl7|ihe)\\."))
         | "names the FHIR package \(.)")
-    end' "$1" 2> /dev/null || echo "is no JSON object"
+    end' "$file" 2> /dev/null || echo "is no JSON object"
 }
 
 # vendored: the path prefixes .gitattributes marks linguist-vendored.
