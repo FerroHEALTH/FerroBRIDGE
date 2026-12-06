@@ -59,15 +59,16 @@ duplicated_members() {
 
 # The `-p` value of package $1: its entry in $specs, or its bare name.
 spec() {
-  local named
-  named="$(printf '%s\n' "$specs" | sed -n "s/^$1=//p")"
-  printf '%s\n' "${named:-$1}"
+  local package="$1" named
+  named="$(printf '%s\n' "$specs" | sed -n "s/^$package=//p")"
+  printf '%s\n' "${named:-$package}"
 }
 
 # The `-p` value of package $1 for step $2: `cargo fmt` takes the bare name,
 # every other step its entry in $specs.
 step_spec() {
-  if [[ "$2" = fmt ]]; then printf '%s\n' "$1"; else spec "$1"; fi
+  local package="$1" step="$2"
+  if [[ "$step" = fmt ]]; then printf '%s\n' "$package"; else spec "$package"; fi
 }
 
 self_test() {

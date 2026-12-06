@@ -281,12 +281,13 @@ judge() {
 validate() {
   local out="$1" group="$2" java="${JAVA:-java}"
   shift 2
-  local docs=() igs=()
-  while [[ $# -gt 0 && "$1" != "--" ]]; do
-    docs+=("$1")
+  local docs=() igs=() arg
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
     shift
+    [[ "$arg" != "--" ]] || break
+    docs+=("$arg")
   done
-  shift
   local ig
   while [[ $# -gt 0 ]]; do
     ig="$1"
@@ -418,15 +419,15 @@ run_lane() {
       cp "$doc" "$copies/xshare-yb.${doc##*/}"
       summaries+=("$copies/xshare-yb.${doc##*/}")
     fi
-    if jq -e --arg bundle "$IMAGING_BUNDLE" '(.meta.profile // []) | index($bundle) != null' "$doc" > /dev/null 2>&1; then
+    if claims_profile "$doc" "$IMAGING_BUNDLE"; then
       imaging+=("$doc")
-    elif jq -e --arg bundle "$MANIFEST_BUNDLE" '(.meta.profile // []) | index($bundle) != null' "$doc" > /dev/null 2>&1; then
+    elif claims_profile "$doc" "$MANIFEST_BUNDLE"; then
       manifest+=("$doc")
-    elif jq -e --arg bundle "$HDR_BUNDLE" '(.meta.profile // []) | index($bundle) != null' "$doc" > /dev/null 2>&1; then
+    elif claims_profile "$doc" "$HDR_BUNDLE"; then
       discharge+=("$doc")
-    elif jq -e --arg bundle "$MYHEALTHEU_HDR_BUNDLE" '(.meta.profile // []) | index($bundle) != null' "$doc" > /dev/null 2>&1; then
+    elif claims_profile "$doc" "$MYHEALTHEU_HDR_BUNDLE"; then
       myhealtheu+=("$doc")
-    elif jq -e --arg bundle "$EUVAC_BUNDLE" '(.meta.profile // []) | index($bundle) != null' "$doc" > /dev/null 2>&1; then
+    elif claims_profile "$doc" "$EUVAC_BUNDLE"; then
       euvac+=("$doc")
     else
       general+=("$doc")
@@ -488,10 +489,17 @@ run_lane() {
   judge "$out/validation.json" "$documents" "$out"
 }
 
+# Whether the document DOC claims the profile PROFILE in its meta.profile.
+claims_profile() {
+  local doc="$1" profile="$2"
+  jq -e --arg profile "$profile" '(.meta.profile // []) | index($profile) != null' "$doc" > /dev/null 2>&1
+}
+
 # The version the profile packages table of docs/VERSIONS.md pins for the
 # MyHealth@EU CI build of package $1, or nothing.
 ci_build_version() {
-  awk -F'|' -v want="$1" '
+  local package="$1"
+  awk -F'|' -v want="$package" '
     NF >= 4 && $3 ~ /tarball `https:\/\/build-fhir\.ehdsi\.eu\// {
       k = $2; gsub(/[ `]/, "", k)
       if (k == want) { split($3, t, /[[:space:]]+/); print t[2]; exit }
@@ -501,12 +509,13 @@ ci_build_version() {
 # failing_cases TSV: one "file<TAB>first failing issue" line per file of the
 # summary TSV that holds an error, a fatal issue or an unchecked profile.
 failing_cases() {
+  local summary="$1"
   awk -F '\t' '
     NR > 1 && !($1 in seen) {
       unknown = ($3 ~ /^(VALIDATION_VAL_PROFILE_UNKNOWN|Validation_VAL_Profile_Unknown|Validation_VAL_Unknown_Profile|VALIDATION_VAL_GLOBAL_PROFILE_UNKNOWN)/) \
         || ($5 ~ /has not been checked because it could not be found/)
       if ($2 == "error" || $2 == "fatal" || unknown) { seen[$1] = 1; print $1 "\t" $2 " [" $3 "] at " $4 ": " $5 }
-    }' "$1"
+    }' "$summary"
 }
 
 # corpus_result NAME DIR TSV: writes the conformance result of the corpus
@@ -605,10 +614,10 @@ myhealth_eu() {
 # profile; {} when it does not, since a slice matched by type alone is
 # validated against its profile anyway.
 profile_slices() {
-  local file
-  file="$(grep -l "\"url\" *: *\"$2\"" "$1"/StructureDefinition-*.json | head -n 1)"
+  local package="$1" bundle="$2" file
+  file="$(grep -l "\"url\" *: *\"$bundle\"" "$package"/StructureDefinition-*.json | head -n 1)"
   [[ -n "$file" ]] || {
-    echo "::error::$1 holds no StructureDefinition $2" >&2
+    echo "::error::$package holds no StructureDefinition $bundle" >&2
     return 1
   }
   jq -c '[.snapshot.element[]] as $elements
@@ -630,11 +639,12 @@ profile_slices() {
 # Only the sole entry of its type must meet a required slice, so the claim
 # changes no verdict; a type the document holds twice keeps its claims.
 retag() {
-  jq --arg p "$2" --argjson slices "$3" '.meta.profile = [$p]
+  local doc="$1" bundle="$2" slices="$3"
+  jq --arg p "$bundle" --argjson slices "$slices" '.meta.profile = [$p]
     | ([.entry[]?.resource.resourceType] | group_by(.) | map({key: .[0], value: length}) | from_entries) as $count
     | .entry |= map(.resource.resourceType as $t
         | if $t != null and $slices[$t] != null and $count[$t] == 1
-          then .resource.meta.profile = [$slices[$t]] else . end)' "$1"
+          then .resource.meta.profile = [$slices[$t]] else . end)' "$doc"
 }
 
 # measure_document DOC STEM OUT PROFILES LAB HDR IMG: writes the cases the
@@ -643,15 +653,15 @@ retag() {
 # discharge or imaging report retagged by the slices LAB, HDR or IMG.
 measure_document() {
   local doc="$1" stem="$2" out="$3" profiles="$4" lab_slices="$5" hdr_slices="$6" img_slices="$7" line
-  if jq -e --arg b "$LAB_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
+  if claims_profile "$doc" "$LAB_BUNDLE"; then
     retag "$doc" "$MYHEALTHEU_LAB_BUNDLE" "$lab_slices" > "$out/laboratory/$stem.json"
-  elif jq -e --arg b "$HDR_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
+  elif claims_profile "$doc" "$HDR_BUNDLE"; then
     retag "$doc" "$MYHEALTHEU_HDR_BUNDLE" "$hdr_slices" > "$out/hdr/$stem.json"
-  elif jq -e --arg b "$MYHEALTHEU_HDR_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
+  elif claims_profile "$doc" "$MYHEALTHEU_HDR_BUNDLE"; then
     cp "$doc" "$out/hdr/$stem.json"
-  elif jq -e --arg b "$IMAGING_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
+  elif claims_profile "$doc" "$IMAGING_BUNDLE"; then
     retag "$doc" "$MYHEALTHEU_IMAGING_BUNDLE" "$img_slices" > "$out/imaging/$stem.json"
-  elif jq -e --arg b "$EUVAC_BUNDLE" '(.meta.profile // []) | index($b) != null' "$doc" > /dev/null 2>&1; then
+  elif claims_profile "$doc" "$EUVAC_BUNDLE"; then
     cp "$doc" "$out/euvac/$stem.json"
   fi
   local guide file
@@ -823,7 +833,8 @@ self_test() {
       "$file" "$name" "$mid" "$id" "$severity" "$text"
   }
   bundle() {
-    printf '{"resourceType":"Bundle","type":"collection","entry":[{"resource":%s},{"resource":%s}]}' "$1" "$2"
+    local first="$1" second="$2"
+    printf '{"resourceType":"Bundle","type":"collection","entry":[{"resource":%s},{"resource":%s}]}' "$first" "$second"
   }
   local cases=0 wrong=0
   check() {

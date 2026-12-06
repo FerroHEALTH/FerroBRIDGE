@@ -50,6 +50,7 @@ unit_hashes() {
     case "$path" in
       */build/*/out) path="${path%/out}" ;;
       */build/*/*) path="${path%/*}" ;;
+      *) ;;
     esac
     unit_hash "${path##*/}"
   done | sort -u

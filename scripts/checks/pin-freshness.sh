@@ -181,11 +181,17 @@ chrome_stable() {
   jq -er '.channels.Stable.version | select(type == "string" and length > 0)'
 }
 
+# curl held to HTTPS and TLS 1.2 or later, for every fetch this guard makes.
+https_curl() {
+  curl --proto '=https' --tlsv1.2 "$@"
+}
+
 # The release tag the releases/latest redirect URL on stdin names for the
 # GitHub repository $1; fails on any other URL, such as the releases page a
 # repository with no release redirects to.
 release_url_tag() {
-  local prefix="https://github.com/$1/releases/tag/" url tag
+  local repository="$1" url tag
+  local prefix="https://github.com/$repository/releases/tag/"
   url="$(cat)"
   [[ "$url" == "$prefix"?* ]] || return 1
   tag="${url#"$prefix"}"
@@ -201,7 +207,7 @@ newest_release_tag() {
     printf '%s\n' "$api"
     return
   fi
-  if page="$(curl --proto '=https' --tlsv1.2 -fsS -o /dev/null -w '%{redirect_url}' \
+  if page="$(https_curl -fsS -o /dev/null -w '%{redirect_url}' \
     "https://github.com/$repo/releases/latest" 2>&1)" && release_url_tag "$repo" <<< "$page"; then
     return
   fi
@@ -268,7 +274,8 @@ family_pins() {
 # family_newest PREFIX: the highest stable version among the release tags on
 # stdin that read PREFIX followed by a dotted version, without the prefix.
 family_newest() {
-  awk -v prefix="$1" '
+  local prefix="$1"
+  awk -v prefix="$prefix" '
     index($0, prefix) == 1 {
       version = substr($0, length(prefix) + 1)
       if (version ~ /^[0-9]+(\.[0-9]+)*$/) print version
@@ -303,9 +310,9 @@ family_verdict() {
 # not published; fails when the registry could not be read.
 ghcr_digest() {
   local image="$1" tag="$2" token headers status
-  token="$(curl --proto '=https' --tlsv1.2 -fsS \
+  token="$(https_curl -fsS \
     "https://ghcr.io/token?scope=repository:ferrohealth/$image:pull" | jq -er .token)" || return 1
-  headers="$(curl --proto '=https' --tlsv1.2 -sS -I -H "Authorization: Bearer $token" \
+  headers="$(https_curl -sS -I -H "Authorization: Bearer $token" \
     -H "Accept: $GHCR_INDEX" "https://ghcr.io/v2/ferrohealth/$image/manifests/$tag" | tr -d '\r')" || return 1
   status="$(awk 'NR == 1 { print $2 }' <<< "$headers")"
   case "$status" in
@@ -368,31 +375,34 @@ readonly SELF_REPO=FerroBRIDGE
 # The taiki-e/install-action commit pinned on the step of the workflow $2 that
 # installs the tool $1 at a version, or nothing.
 install_action_commit() {
-  awk -v tool="$1" '
+  local tool="$1" workflow="$2"
+  awk -v tool="$tool" '
     /uses: taiki-e\/install-action@[0-9a-f]+/ {
       commit = $0; sub(/.*install-action@/, "", commit); sub(/[^0-9a-f].*/, "", commit)
     }
     /^[ \t]*tool:/ {
       line = $0; sub(/^[ \t]*tool:[ \t]*/, "", line); n = split(line, tools, /[ ,]+/)
       for (i = 1; i <= n; i++) if (index(tools[i], tool "@") == 1) { print commit; exit }
-    }' "$2"
+    }' "$workflow"
 }
 
 # The version the workflow $2 installs the tool $1 at through
 # taiki-e/install-action, or nothing.
 install_action_pin() {
-  awk -v tool="$1" '
+  local tool="$1" workflow="$2"
+  awk -v tool="$tool" '
     /^[ \t]*tool:/ {
       line = $0; sub(/^[ \t]*tool:[ \t]*/, "", line); n = split(line, tools, /[ ,]+/)
       for (i = 1; i <= n; i++) if (index(tools[i], tool "@") == 1) { print substr(tools[i], length(tool) + 2); exit }
-    }' "$2"
+    }' "$workflow"
 }
 
 # The newest version of the tool $1 the manifest of the taiki-e/install-action
 # commit $2 lists, the newest the action installs against its checksum.
 install_action_latest() {
-  curl --proto '=https' --tlsv1.2 -fsS \
-    "https://raw.githubusercontent.com/taiki-e/install-action/$2/manifests/$1.json" \
+  local tool="$1" commit="$2"
+  https_curl -fsS \
+    "https://raw.githubusercontent.com/taiki-e/install-action/$commit/manifests/$tool.json" \
     | jq -er '.latest.version | select(type == "string" and length > 0)'
 }
 
@@ -692,7 +702,7 @@ while IFS=$'\t' read -r label url; do
 
   reader=registry_newest
   [[ "$url" != */package-list.json ]] || reader=package_list_current
-  if ! latest="$(curl --proto '=https' --tlsv1.2 -fsSL "$url" | "$reader" 2>&1)"; then
+  if ! latest="$(https_curl -fsSL "$url" | "$reader" 2>&1)"; then
     printf 'UNREADABLE %s: could not read the latest version at %s (%s)\n' "$label" "$url" "$latest"
     unreadable=1
     continue
@@ -724,7 +734,7 @@ while IFS=$'\t' read -r label initiative; do
     unreadable=1
     continue
   fi
-  if ! latest="$(curl --proto '=https' --tlsv1.2 -fsSL "$url" | initiative_newest 2>&1)"; then
+  if ! latest="$(https_curl -fsSL "$url" | initiative_newest 2>&1)"; then
     printf 'UNREADABLE %s: could not read the newest publication at %s (%s)\n' "$label" "$url" "$latest"
     unreadable=1
     continue
@@ -739,13 +749,13 @@ readonly CI_INDEX=https://build-fhir.ehdsi.eu/
 while IFS=$'\t' read -r package version url sum; do
   [[ -n "$package" ]] || continue
   manifest_url="${url%/package.tgz}/package.manifest.json"
-  if ! manifest="$(curl --proto '=https' --tlsv1.2 -fsSL "$manifest_url" 2>&1)" \
+  if ! manifest="$(https_curl -fsSL "$manifest_url" 2>&1)" \
     || ! served="$(jq -er '"\(.version) \(.date)"' <<< "$manifest" 2>&1)"; then
     printf 'UNREADABLE %s: could not read %s (%s)\n' "$package" "$manifest_url" "${served:-$manifest}"
     unreadable=1
     continue
   fi
-  if ! got="$(curl --proto '=https' --tlsv1.2 -fsSL "$url" | shasum -a 256 | cut -d' ' -f1)" || [[ "$got" = "$(printf '' | shasum -a 256 | cut -d' ' -f1)" ]]; then
+  if ! got="$(https_curl -fsSL "$url" | shasum -a 256 | cut -d' ' -f1)" || [[ "$got" = "$(printf '' | shasum -a 256 | cut -d' ' -f1)" ]]; then
     printf 'UNREADABLE %s: could not download %s\n' "$package" "$url"
     unreadable=1
     continue
@@ -759,7 +769,7 @@ while IFS=$'\t' read -r package version url sum; do
   fi
 done < <(ci_build_pins < "$MATRIX")
 
-if ! guides="$(curl --proto '=https' --tlsv1.2 -fsSL "$CI_INDEX" | ci_guides)" || [[ -z "$guides" ]]; then
+if ! guides="$(https_curl -fsSL "$CI_INDEX" | ci_guides)" || [[ -z "$guides" ]]; then
   printf 'UNREADABLE MyHealth@EU CI guides: could not read the index at %s\n' "$CI_INDEX"
   unreadable=1
 elif new_guides="$(LC_ALL=C comm -23 <(printf '%s\n' "$guides") <(printf '%s\n' "$CI_GUIDES_KNOWN" | LC_ALL=C sort))" && [[ -n "$new_guides" ]]; then
@@ -773,7 +783,7 @@ pinned="$(matrix_pin "$CHROME_LABEL")"
 if [[ -z "$pinned" ]]; then
   printf 'UNREADABLE %s: no pin row in %s\n' "$CHROME_LABEL" "$MATRIX"
   unreadable=1
-elif ! latest="$(curl --proto '=https' --tlsv1.2 -fsSL "$CHROME_FEED" | chrome_stable 2>&1)"; then
+elif ! latest="$(https_curl -fsSL "$CHROME_FEED" | chrome_stable 2>&1)"; then
   printf 'UNREADABLE %s: could not read the newest Stable release from %s (%s)\n' \
     "$CHROME_LABEL" "$CHROME_FEED" "$latest"
   unreadable=1

@@ -153,7 +153,8 @@ die() {
 # The loopback ports of each instance: the facade, the MLLP listener, the
 # CDR, its database and the bridge's state store.
 port() {
-  case "$1:$2" in
+  local arm="$1" service="$2"
+  case "$arm:$service" in
     head:facade) echo 18080 ;;
     base:facade) echo 18081 ;;
     head-2:facade) echo 18082 ;;
@@ -174,7 +175,7 @@ port() {
     base:state) echo 15443 ;;
     head-2:state) echo 15444 ;;
     base-2:state) echo 15445 ;;
-    *) die "no port $2 for $1" ;;
+    *) die "no port $service for $arm" ;;
   esac
 }
 
@@ -193,7 +194,8 @@ pin() {
 
 # placeholders PLAN: the names of PLAN's placeholders, sorted, one per line.
 placeholders() {
-  grep -oE '@[A-Z][A-Z0-9_]*@' "$1" | tr -d '@' | sort -u
+  local plan="$1"
+  grep -oE '@[A-Z][A-Z0-9_]*@' "$plan" | tr -d '@' | sort -u
 }
 
 # idle_table PLAN: the [idle] table of PLAN, blank lines off.
@@ -348,14 +350,16 @@ like_for_like() {
 # identity_at REV: whether REV's perf/ferrobridge.toml names an identity
 # source, as pseudonymous reads a tree.
 identity_at() {
-  git -C "$root" show "$1:$CONFIG" 2> /dev/null | grep -q '^\[identity_source\]'
+  local rev="$1"
+  git -C "$root" show "$rev:$CONFIG" 2> /dev/null | grep -q '^\[identity_source\]'
 }
 
 # has_contract REV: REV carries the gate contract, a perf/arm.env or a gate
 # whose serve() sets the FERROBRIDGE__ overrides an arm's are derived from.
 has_contract() {
-  git -C "$root" cat-file -e "$1:$ARM_ENV" 2> /dev/null && return 0
-  git -C "$root" show "$1:$GATE" 2> /dev/null | serve_block | grep -qE '^[[:space:]]*FERROBRIDGE__[A-Z0-9_]+='
+  local rev="$1"
+  git -C "$root" cat-file -e "$rev:$ARM_ENV" 2> /dev/null && return 0
+  git -C "$root" show "$rev:$GATE" 2> /dev/null | serve_block | grep -qE '^[[:space:]]*FERROBRIDGE__[A-Z0-9_]+='
 }
 
 # serve_block: the serve() function of the gate on stdin.
@@ -384,10 +388,10 @@ to_checkout() {
 # target/perf-base/ferrobridge, built in target/perf-build from its commit
 # with that tree's own toolchain pin.
 build_base() {
-  local rev why
+  local base="${1:-}" rev why
   cd "$root"
   why="$(mktemp)"
-  rev="$(base_rev "${1:-}" 2> "$why")" || die "the base of ${1:-the previous release} cannot be resolved: $(< "$why")"
+  rev="$(base_rev "$base" 2> "$why")" || die "the base of ${base:-the previous release} cannot be resolved: $(< "$why")"
   echo "perf-gate: the base is $rev, $(< "$why")"
   rm -rf "$BASE_TREE" "$BUILD_TREE"
   mkdir -p "$BUILD_TREE"
@@ -615,7 +619,7 @@ fill() {
 derive() {
   local arm="$1" gate="$2" line name value found=0
   # shellcheck disable=SC2034 # read by the evaluated values
-  local dir="$root/$WORK/$1"
+  local dir="$root/$WORK/$arm"
   while IFS= read -r line; do
     [[ "$line" =~ ^readonly[[:space:]]+([A-Z_][A-Z0-9_]*)=([^\(].*)$ ]] || continue
     name="${BASH_REMATCH[1]}"
@@ -668,6 +672,7 @@ serve() {
 # value package, packed and unpacked as an operator loads it, whose table
 # ConceptMaps the HL7 v2 face translates every table value through.
 terminology() {
+  local image="$1"
   local packed="$root/$WORK/hl7v2-values" tarball
   rm -rf "$packed"
   mkdir -p "$packed/unpacked"
@@ -678,14 +683,15 @@ terminology() {
     --volume "$root/$GUIDE_MAPS:/data/hl7.fhir.uv.v2mappings:ro" \
     --volume "$packed/unpacked/package:/data/hl7v2-values:ro" \
     --env 'FERROTERM__TERMINOLOGY__CODE_SYSTEMS=["/data/hl7.terminology","/data/hl7.fhir.uv.v2mappings","/data/hl7v2-values"]' \
-    --env FERROTERM__USAGE_REPORT__ENABLED=false "$1" > /dev/null
+    --env FERROTERM__USAGE_REPORT__ENABLED=false "$image" > /dev/null
 }
 
 # token CLIENT SCOPE: an access token of the stub issuer for CLIENT with
 # SCOPE, by the client credentials grant (RFC 6749 §4.4).
 token() {
-  curl --fail --silent --data grant_type=client_credentials --data "client_id=$1" \
-    --data client_secret=perf --data-urlencode "scope=$2" "$ISSUER/token" | jq --exit-status --raw-output '.access_token'
+  local client="$1" scope="$2"
+  curl --fail --silent --data grant_type=client_credentials --data "client_id=$client" \
+    --data client_secret=perf --data-urlencode "scope=$scope" "$ISSUER/token" | jq --exit-status --raw-output '.access_token'
 }
 
 # identity ISSUER_IMAGE PIX_IMAGE STATE_IMAGE: starts the stub issuer, the
@@ -695,6 +701,8 @@ token() {
 # loopback alone (RFC 8414 §2).
 identity() {
   local issuer_image="$1" pix_image="$2" state_image="$3" files="$root/$PIX_FILES" subject bearer status
+  local pix_db_password
+  pix_db_password="$(openssl rand -hex 16)"
   # shellcheck disable=SC2016 # ${clientId} and ${scope} are the issuer's own template
   "$engine" run --quiet --detach --name "$ISSUER_NAME" --publish 127.0.0.1:18180:8080 \
     --env SERVER_PORT=8080 \
@@ -707,12 +715,12 @@ identity() {
   # FerroPIX refuses a superuser, so it connects as a role that owns its
   # database alone.
   "$engine" exec "$PIX_DB_NAME" psql --quiet --username postgres --set ON_ERROR_STOP=1 \
-    --command "CREATE ROLE ferropix LOGIN PASSWORD 'ferropix'" \
+    --command "CREATE ROLE ferropix LOGIN PASSWORD '$pix_db_password'" \
     --command "CREATE DATABASE ferropix OWNER ferropix" > /dev/null
   wait_for "the stub issuer" 120 curl --fail --silent "$ISSUER/.well-known/openid-configuration"
   rm -rf "$files"
   mkdir -p "$files"
-  printf 'postgresql://ferropix:ferropix@127.0.0.1:%s/ferropix?sslmode=disable' "$PIX_DB_PORT" > "$files/db-url"
+  printf 'postgresql://ferropix:%s@127.0.0.1:%s/ferropix?sslmode=disable' "$pix_db_password" "$PIX_DB_PORT" > "$files/db-url"
   openssl rand -base64 32 | tr -d '\n' > "$files/data-key"
   printf perf > "$files/feed-secret"
   # The development profile admits the plain http loopback channel of the
@@ -809,13 +817,15 @@ TOML
 # pseudonymous TREE: whether TREE's bridge asks an identity source, its
 # perf/ferrobridge.toml naming [identity_source].
 pseudonymous() {
-  grep -q '^\[identity_source\]' "$1/$CONFIG"
+  local tree="$1"
+  grep -q '^\[identity_source\]' "$tree/$CONFIG"
 }
 
 # cached TREE: whether TREE's bridge caches its identity source's answers,
 # its perf/ferrobridge.toml naming [identity_source.cache].
 cached() {
-  grep -q '^\[identity_source\.cache\]' "$1/$CONFIG"
+  local tree="$1"
+  grep -q '^\[identity_source\.cache\]' "$tree/$CONFIG"
 }
 
 # iti83_asked: how many ITI-83 queries the arms' client sent, read from
@@ -829,9 +839,10 @@ iti83_asked() {
 # subjects' domain, asked over ITI-83 as the head's facade asks it (PIXm
 # 3.1.0 §2:3.83.4.1.2), which the head's search names its subject by.
 pseudonym() {
+  local subject="$1"
   local bearer
   bearer="$(token ferrobridge-perf system/Patient.rs)" || die "the stub issuer signed no Consumer token"
-  jq --null-input --compact-output --arg source "$SUBJECTS|$1" --arg target "$PSEUDONYMS" \
+  jq --null-input --compact-output --arg source "$SUBJECTS|$subject" --arg target "$PSEUDONYMS" \
     '{resourceType: "Parameters", parameter: [{name: "sourceIdentifier", valueString: $source},
       {name: "targetSystem", valueString: $target}]}' |
     curl --fail --silent --header "authorization: Bearer $bearer" \
@@ -1169,7 +1180,10 @@ GATE
   # Every tag of the cases below is published unless a case says otherwise.
   local PERF_PUBLISHED=$'v0.0.1\nv0.1.0\nv0.2.0\nv0.3.0'
   git init --quiet "$repo"
-  commit() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false commit --quiet --allow-empty -m "$1"; }
+  commit() {
+    local message="$1"
+    git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false commit --quiet --allow-empty -m "$message"
+  }
   mkdir -p "$repo/perf"
   printf 'FERROBRIDGE__A=1\n' > "$repo/$ARM_ENV"
   git -C "$repo" add "$ARM_ENV"
@@ -1202,7 +1216,10 @@ GATE
   git -C "$repo" tag -d v0.0.2 > /dev/null
   local release="$work/release"
   git init --quiet "$release"
-  rcommit() { git -C "$release" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet --allow-empty -m "$1"; }
+  rcommit() {
+    local message="$1"
+    git -C "$release" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet --allow-empty -m "$message"
+  }
   rcommit before-gate
   git -C "$release" -c tag.gpgsign=false tag v0.1.0
   rcommit still-before

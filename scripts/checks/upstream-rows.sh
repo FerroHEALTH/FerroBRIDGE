@@ -29,8 +29,8 @@ readonly LABEL=upstream-report
 
 # One "issue<TAB>file" record per distinct issue and upstream file under $1.
 issues_under() {
-  local file
-  for file in "$1"/*/upstream.tsv; do
+  local tree="$1" file
+  for file in "$tree"/*/upstream.tsv; do
     [[ -f "$file" ]] || continue
     awk -F'\t' -v file="$file" '/^(#|$)/ || !seen++ { next } { print $2 "\t" file }' "$file"
   done | sort -t $'\t' -k1,1n -k2,2 -u
@@ -40,10 +40,10 @@ issues_under() {
 # per file that names an issue the tracker does not answer as an open
 # upstream-report issue.
 check_rows() {
-  local records number answer state labels fail=0 checked=0
-  records="$(issues_under "$1")"
+  local tree="$1" records number answer state labels fail=0 checked=0
+  records="$(issues_under "$tree")"
   if [[ -z "$records" ]]; then
-    echo "upstream-rows: no upstream rows under $1."
+    echo "upstream-rows: no upstream rows under $tree."
     return 0
   fi
   while IFS= read -r number; do
@@ -89,14 +89,19 @@ case "$3" in
 esac
 STUB
   chmod +x "$work/bin/gh"
-  rows() { printf 'case\tissue\n' >"$work/tree/$1/upstream.tsv"; shift_rows "$@"; }
+  rows() {
+    local corpus="$1"
+    printf 'case\tissue\n' >"$work/tree/$corpus/upstream.tsv"
+    shift_rows "$@"
+  }
   shift_rows() {
     local corpus="$1"
     shift
     printf '%s\n' "$@" >>"$work/tree/$corpus/upstream.tsv"
   }
   st_fail() {
-    echo "upstream-rows: self-test FAILED: $1" >&2
+    local reason="$1"
+    echo "upstream-rows: self-test FAILED: $reason" >&2
     rm -rf "$work"
     return 1
   }

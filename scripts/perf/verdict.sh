@@ -21,16 +21,18 @@
 set -euo pipefail
 
 say() {
-  echo "$1"
+  local line="$1"
+  echo "$line"
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    echo "$1" >> "$GITHUB_STEP_SUMMARY"
+    echo "$line" >> "$GITHUB_STEP_SUMMARY"
     echo >> "$GITHUB_STEP_SUMMARY"
   fi
 }
 
 refuse() {
-  echo "::error title=Performance gate::$1"
-  say "The gate fails: $1."
+  local reason="$1"
+  echo "::error title=Performance gate::$reason"
+  say "The gate fails: $reason."
   exit 1
 }
 
@@ -83,10 +85,10 @@ self_test() {
   local failures=0
   # expect WANT RUN_CANCELLED R1 C1 R2 C2 R3 C3
   expect() {
-    local want="$1" got=0
+    local want="$1" cancelled="$2" result_1="$3" code_1="$4" result_2="$5" code_2="$6" result_3="$7" code_3="$8" got=0
     (
       unset GITHUB_STEP_SUMMARY
-      RUN_CANCELLED="$2" RESULT_1="$3" CODE_1="$4" RESULT_2="$5" CODE_2="$6" RESULT_3="$7" CODE_3="$8"
+      RUN_CANCELLED="$cancelled" RESULT_1="$result_1" CODE_1="$code_1" RESULT_2="$result_2" CODE_2="$code_2" RESULT_3="$result_3" CODE_3="$code_3"
       verdict
     ) > /dev/null 2>&1 || got=$?
     if [[ "$got" != "$want" ]]; then

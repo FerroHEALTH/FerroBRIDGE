@@ -78,9 +78,10 @@ same_line() {
 # The Cargo Book's rule: major when the left-most non-zero component moves,
 # minor when the next one does, patch otherwise, and none for no step.
 step_level() {
+  local from="$1" to="$2"
   local a1 a2 a3 b1 b2 b3
-  IFS=. read -r a1 a2 a3 <<<"$1"
-  IFS=. read -r b1 b2 b3 <<<"$2"
+  IFS=. read -r a1 a2 a3 <<<"$from"
+  IFS=. read -r b1 b2 b3 <<<"$to"
   if [[ "$a1" != "$b1" ]]; then
     echo major
   elif [[ "$a2" != "$b2" ]]; then
@@ -100,7 +101,8 @@ step_level() {
 
 # The order of a level: a patch step answers what needs none.
 rank() {
-  case "$1" in
+  local level="$1"
+  case "$level" in
     none | patch) echo 0 ;;
     minor) echo 1 ;;
     major) echo 2 ;;
@@ -153,22 +155,25 @@ baseline_kind() {
 # The third-party crates crate $1 declares public in the tree and, when $2
 # names a revision, at that revision too, one per line (#1851).
 declared_of() {
+  local crate="$1" revision="${2:-}"
   {
-    declared_public < "crates/$1/Cargo.toml"
-    [[ -z "${2:-}" ]] || git show "$2:crates/$1/Cargo.toml" 2>/dev/null | declared_public
+    declared_public < "crates/$crate/Cargo.toml"
+    [[ -z "$revision" ]] || git show "$revision:crates/$crate/Cargo.toml" 2>/dev/null | declared_public
   } | LC_ALL=C sort -u
 }
 
 # The public dependency lines (scripts/checks/lib/public-deps.sh) of crate $1
 # in the tree, given the declared third-party names $2.
 tree_lines() {
-  manifest_requirements Cargo.toml "crates/$1/Cargo.toml" | public_lines "$2"
+  local crate="$1" declared="$2"
+  manifest_requirements Cargo.toml "crates/$crate/Cargo.toml" | public_lines "$declared"
 }
 
 # The public dependency lines of the crates.io dependencies document on stdin,
 # given the declared third-party names $1.
 document_lines() {
-  jq -r '.dependencies[] | select(.kind == "normal") | "\(.crate_id) \(.req)"' | public_lines "$1"
+  local declared="$1"
+  jq -r '.dependencies[] | select(.kind == "normal") | "\(.crate_id) \(.req)"' | public_lines "$declared"
 }
 
 # The verdict on crate $1 moving from $2 to $3 while the public dependencies
@@ -200,17 +205,19 @@ self_test() {
   # The tree requiring openehr-rm $1, serde_json $2, jiff $3 and regex $4,
   # declaring $5 public.
   tree() {
+    local openehr_rm="$1" serde_json="$2" jiff="$3" regex="$4" declaration="$5"
     printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nopenehr-rm = "%s"\nserde_json = "%s"\njiff = { version = "%s", default-features = false }\nregex = "%s"\n' \
-      "$1" "$2" "$3" "$4" > "$tmp/Cargo.toml"
+      "$openehr_rm" "$serde_json" "$jiff" "$regex" > "$tmp/Cargo.toml"
     printf '[package]\nname = "demo"\nversion = "0.1.4"\n\n[package.metadata.ferrohealth]\npublic-dependencies = [%s]\n\n[dependencies]\nopenehr-rm.workspace = true\nserde_json.workspace = true\njiff.workspace = true\nregex.workspace = true\n' \
-      "$5" > "$tmp/crates/demo/Cargo.toml"
+      "$declaration" > "$tmp/crates/demo/Cargo.toml"
   }
   expect() {
+    local version="$3" baseline="$4"
     local want="$1" label="$2" got=0
     (
       cd "$tmp"
       declared="$(declared_of demo)"
-      dependency_verdict demo "$4" "$3" \
+      dependency_verdict demo "$baseline" "$version" \
         "$(moved_lines "$(document_lines "$declared" < release.json)" "$(tree_lines demo "$declared")")"
     ) > /dev/null 2>&1 || got=1
     if [[ "$got" -ne "$want" ]]; then
@@ -235,8 +242,9 @@ self_test() {
   expect 0 "an undeclared jiff on another line with a patch step" 0.1.4 0.1.3
 
   kind() {
+    local branch_version="$3" released="$4"
     local want="$1" label="$2" got
-    got="$(baseline_kind "$3" "$4")"
+    got="$(baseline_kind "$branch_version" "$released")"
     if [[ "$got" != "$want" ]]; then
       echo "semver: self-test: $label: $got, wanted $want" >&2
       failures=$((failures + 1))
@@ -250,10 +258,11 @@ self_test() {
 
   # The level of a step, cargo-semver-checks' names under The Cargo Book.
   level() {
+    local want="$1" from="$2" to="$3"
     local got
-    got="$(step_level "$2" "$3")"
-    if [[ "$got" != "$1" ]]; then
-      echo "semver: self-test: step $2 -> $3: $got, wanted $1" >&2
+    got="$(step_level "$from" "$to")"
+    if [[ "$got" != "$want" ]]; then
+      echo "semver: self-test: step $from -> $to: $got, wanted $want" >&2
       failures=$((failures + 1))
     fi
   }
@@ -267,10 +276,11 @@ self_test() {
 
   # The level read from the judge's summary, with its colour codes.
   judged() {
+    local want="$1" label="$2" summary="$3"
     local got
-    got="$(printf '%b\n' "$3" | judged_level)"
-    if [[ "$got" != "$1" ]]; then
-      echo "semver: self-test: judged $2: '$got', wanted '$1'" >&2
+    got="$(printf '%b\n' "$summary" | judged_level)"
+    if [[ "$got" != "$want" ]]; then
+      echo "semver: self-test: judged $label: '$got', wanted '$want'" >&2
       failures=$((failures + 1))
     fi
   }
@@ -281,8 +291,9 @@ self_test() {
 
   # The verdict on a step against the level the judge found.
   verdict() {
+    local from="$3" to="$4" found="$5"
     local want="$1" label="$2" got=0
-    step_verdict demo "$3" "$4" "$5" > /dev/null 2>&1 || got=1
+    step_verdict demo "$from" "$to" "$found" > /dev/null 2>&1 || got=1
     if [[ "$got" -ne "$want" ]]; then
       echo "semver: self-test: verdict $label: exit $got, wanted $want" >&2
       failures=$((failures + 1))
@@ -344,14 +355,16 @@ package_version() {
 
 # The crates.io API document at path $1 under /api/v1/crates/.
 crates_io() {
+  local path="$1"
   curl --proto '=https' --tlsv1.2 -sSL --fail \
     -H 'User-Agent: ferrobridge-semver (scripts/checks/semver.sh)' \
-    "https://crates.io/api/v1/crates/$1" 2>/dev/null
+    "https://crates.io/api/v1/crates/$path" 2>/dev/null
 }
 
 # The newest stable release of crate $1 on crates.io; empty when it has none.
 newest_release() {
-  crates_io "$1" | jq -r '.crate.max_stable_version // empty' || true
+  local crate="$1"
+  crates_io "$crate" | jq -r '.crate.max_stable_version // empty' || true
 }
 
 # The version crate $1 has at the baseline: its manifest at the revision the
@@ -367,11 +380,13 @@ baseline_version() {
 }
 
 revision_lines() {
-  manifest_requirements <(git show "$2:Cargo.toml") <(git show "$2:crates/$1/Cargo.toml") |
-    public_lines "$3"
+  local crate="$1" revision="$2" declared="$3"
+  manifest_requirements <(git show "$revision:Cargo.toml") <(git show "$revision:crates/$crate/Cargo.toml") |
+    public_lines "$declared"
 }
 release_lines() {
-  crates_io "$1/$2/dependencies" | document_lines "$3"
+  local crate="$1" version="$2" declared="$3"
+  crates_io "$crate/$version/dependencies" | document_lines "$declared"
 }
 
 # The public dependencies of crate $1 that moved to another compatibility line
@@ -399,7 +414,8 @@ moved_since() {
 # The feature selections crate $1 is judged on, one line of
 # cargo-semver-checks flags each; an empty line is the judge's own default.
 feature_sets() {
-  if [[ "$1" == "fhir-types" ]]; then
+  local crate="$1"
+  if [[ "$crate" == "fhir-types" ]]; then
     echo "--default-features"
     echo "--only-explicit-features"
     local version
@@ -407,7 +423,7 @@ feature_sets() {
       echo "--only-explicit-features --features $version,terminology"
       echo "--only-explicit-features --features $version-resources"
     done
-  elif [[ "$1" == "ferrobridge-term" ]]; then
+  elif [[ "$crate" == "ferrobridge-term" ]]; then
     echo ""
     local release
     for release in stu3 r4 r4b r5 r6; do
@@ -416,7 +432,7 @@ feature_sets() {
   else
     echo ""
     # A crate with no features has one feature set.
-    if grep -q '^\[features\]' "crates/$1/Cargo.toml"; then
+    if grep -q '^\[features\]' "crates/$crate/Cargo.toml"; then
       echo "--only-explicit-features"
     fi
   fi

@@ -97,12 +97,14 @@ self_test() {
   }
   # changelog VERSION: a CHANGELOG.md whose newest section is VERSION.
   changelog() {
+    local version="$1"
     printf '# Changelog\n\n## [Unreleased]\n\n## [%s] - 2026-11-01\n\n### Added\n\n- A release.\n' \
-      "$1" >"$work/clone/CHANGELOG.md"
+      "$version" >"$work/clone/CHANGELOG.md"
   }
   commit() {
+    local message="$1"
     stub_git add -A
-    stub_git commit -q -m "$1"
+    stub_git commit -q -m "$message"
   }
   expect() {
     local name="$1" want="$2"

@@ -234,7 +234,8 @@ self_test() {
   mkdir -p "$tree/app/demo/src" "$tree/app/demo/tests" "$tree/crates/demo/src" "$tree/tools/demo/src"
 
   fail() {
-    echo "forwarders: SELF-TEST FAILED: $1" >&2
+    local reason="$1"
+    echo "forwarders: SELF-TEST FAILED: $reason" >&2
     exit 1
   }
   run() {
@@ -247,9 +248,9 @@ self_test() {
   # self-test fails naming the code it got, so a tool that stops is never read
   # as a verdict.
   expect() {
-    local got
-    got="$(run "$1")"
-    [[ "$got" == "$2" ]] || fail "$3: $1 answered $got, expected $2: $(cat "$work/answer")"
+    local mode="$1" want="$2" case_name="$3" got
+    got="$(run "$mode")"
+    [[ "$got" == "$want" ]] || fail "$case_name: $mode answered $got, expected $want: $(cat "$work/answer")"
   }
 
   # The one forwarder the scan counts, beside every exception the rule names.

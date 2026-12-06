@@ -36,7 +36,8 @@ invoked() {
 
 # The lines inside the fenced code blocks of the Markdown file $1.
 fenced() {
-  awk '/^[[:space:]]*(```|~~~)/ { inside = !inside; next } inside' "$1"
+  local markdown="$1"
+  awk '/^[[:space:]]*(```|~~~)/ { inside = !inside; next } inside' "$markdown"
 }
 
 # The scripts the checkout at $1 runs directly, sorted and unique.

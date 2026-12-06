@@ -39,37 +39,39 @@ readonly DOC=docs/post-quantum.md
 
 # The markdown table of the inventory $1, each location in code spans.
 table_of() {
+  local inventory="$1"
   echo '| Use | Algorithm | Safe | Post-quantum standard | Location |'
   echo '|---|---|---|---|---|'
-  tail -n +2 "$1" | awk -F'\t' '{ printf "| %s | %s | %s | %s | `%s` |\n", $1, $2, $3, $4, $5 }'
+  tail -n +2 "$inventory" | awk -F'\t' '{ printf "| %s | %s | %s | %s | `%s` |\n", $1, $2, $3, $4, $5 }'
 }
 
 # Fails for each repository path a location of the inventory $1 names that
 # does not exist; a family crate or a note in parentheses is no path.
 locations_exist() {
-  local location entry path failures=0
+  local inventory="$1" location entry path failures=0
   while IFS= read -r location; do
     IFS=',' read -ra entries <<<"$location"
     for entry in "${entries[@]}"; do
       path="${entry# }"
       path="${path%% *}"
       if [[ "$path" == */* || "$path" == Cargo.toml ]] && [[ ! -e "$path" ]]; then
-        echo "post-quantum: $1 names $path, which does not exist" >&2
+        echo "post-quantum: $inventory names $path, which does not exist" >&2
         failures=$((failures + 1))
       fi
     done
-  done < <(tail -n +2 "$1" | cut -f5)
+  done < <(tail -n +2 "$inventory" | cut -f5)
   [[ "$failures" -eq 0 ]]
 }
 
 # The text of file $1 with the lines between its inventory markers replaced
 # by the file $2.
 with_table() {
-  awk -v table="$2" '
+  local file="$1" table="$2"
+  awk -v table="$table" '
     $0 == "<!-- inventory:begin -->" { print; while ((getline line < table) > 0) print line; skipping = 1; next }
     $0 == "<!-- inventory:end -->" { skipping = 0 }
     !skipping { print }
-  ' "$1"
+  ' "$file"
 }
 
 # The committed files the database transport rule reads: configuration,
@@ -185,10 +187,10 @@ self_test() {
     failures=$((failures + 1))
   fi
   pq_expect() {
-    local got
+    local want="$1" case_name="$2" got
     got="$(badge_post_quantum "$scratch/pq.tsv" | jq -r '.message + " " + .color')"
-    if [[ "$got" != "$1" ]]; then
-      echo "post-quantum self-test: $2 reads $got, not $1" >&2
+    if [[ "$got" != "$want" ]]; then
+      echo "post-quantum self-test: $case_name reads $got, not $want" >&2
       failures=$((failures + 1))
     fi
   }

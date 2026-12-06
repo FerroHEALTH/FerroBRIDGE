@@ -79,8 +79,9 @@ self_test() {
     for v in "$@"; do printf '{"name":"demo","vers":"%s","yanked":false}\n' "$v" >> "$tmp/index/de/mo/demo"; done
   }
   set_version() {
-    printf '[package]\nname = "demo"\nversion = "%s"\n' "$1" > "$tmp/repo/crates/demo/Cargo.toml"
-    printf '[[package]]\nname = "demo"\nversion = "%s"\n' "$1" > "$tmp/repo/Cargo.lock"
+    local version="$1"
+    printf '[package]\nname = "demo"\nversion = "%s"\n' "$version" > "$tmp/repo/crates/demo/Cargo.toml"
+    printf '[[package]]\nname = "demo"\nversion = "%s"\n' "$version" > "$tmp/repo/Cargo.lock"
   }
   expect() {
     local want="$1" label="$2" got=0
@@ -183,8 +184,9 @@ self_test() {
   # The #2452 cases: a path beside the same version renders the same packaged
   # requirement, and a feature or default-features change does not.
   with_serde() {
-    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nserde = %s\n\n[patch.crates-io]\nserde = { path = "vendor/serde" }\n' "$1" > "$tmp/repo/Cargo.toml"
-    t_git commit -qam "$2"
+    local requirement="$1" message="$2"
+    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nserde = %s\n\n[patch.crates-io]\nserde = { path = "vendor/serde" }\n' "$requirement" > "$tmp/repo/Cargo.toml"
+    t_git commit -qam "$message"
   }
   with_serde '{ path = "vendor/serde", version = "1" }' 'a path beside the version'
   expect 0 "a path added beside an unchanged version" patched HEAD
@@ -249,10 +251,11 @@ self_test() {
   # The #1777 cases: a public dependency moved to another compatibility line
   # breaks the crate, so its step is the minor.
   with_dependency() {
-    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nopenehr-rm = "%s"\nserde = "%s"\n' "$2" "$3" > "$tmp/repo/Cargo.toml"
-    set_version "$1"
+    local version="$1" openehr_rm="$2" serde="$3"
+    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nopenehr-rm = "%s"\nserde = "%s"\n' "$openehr_rm" "$serde" > "$tmp/repo/Cargo.toml"
+    set_version "$version"
     printf '\n[dependencies]\nopenehr-rm.workspace = true\nserde = { workspace = true, optional = true }\n' >> "$tmp/repo/crates/demo/Cargo.toml"
-    printf 'demo = "%s"\n' "$(cut -d. -f1-2 <<<"$1")" > "$tmp/repo/crates/demo/README.md"
+    printf 'demo = "%s"\n' "$(cut -d. -f1-2 <<<"$version")" > "$tmp/repo/crates/demo/README.md"
   }
   t_git checkout -q -b public main
   with_dependency 0.1.3 0.0.135 1.0.0
@@ -273,10 +276,11 @@ self_test() {
   # `[package.metadata.ferrohealth] public-dependencies` is public too.
   # $1 the version, $2 serde_json, $3 jiff, $4 the declaration.
   with_declared() {
-    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nserde_json = "%s"\njiff = { version = "%s", default-features = false }\n' "$2" "$3" > "$tmp/repo/Cargo.toml"
-    set_version "$1"
-    printf '\n[package.metadata.ferrohealth]\npublic-dependencies = [%s]\n\n[dependencies]\nserde_json.workspace = true\njiff.workspace = true\n' "$4" >> "$tmp/repo/crates/demo/Cargo.toml"
-    printf 'demo = "%s"\n' "$(cut -d. -f1-2 <<<"$1")" > "$tmp/repo/crates/demo/README.md"
+    local version="$1" serde_json="$2" jiff="$3" declaration="$4"
+    printf '[workspace]\nmembers = ["crates/demo"]\n\n[workspace.dependencies]\nserde_json = "%s"\njiff = { version = "%s", default-features = false }\n' "$serde_json" "$jiff" > "$tmp/repo/Cargo.toml"
+    set_version "$version"
+    printf '\n[package.metadata.ferrohealth]\npublic-dependencies = [%s]\n\n[dependencies]\nserde_json.workspace = true\njiff.workspace = true\n' "$declaration" >> "$tmp/repo/crates/demo/Cargo.toml"
+    printf 'demo = "%s"\n' "$(cut -d. -f1-2 <<<"$version")" > "$tmp/repo/crates/demo/README.md"
   }
   t_git checkout -q -b declared main
   with_declared 0.1.3 1.0.0 0.2.0 '"serde_json", "jiff"'
@@ -338,7 +342,8 @@ fi
 # The line a version sits on, as a caret requirement names it: `0.Y` while
 # the major is 0, the major otherwise.
 version_line() {
-  if [[ "${1%%.*}" == "0" ]]; then cut -d. -f1-2 <<<"$1"; else echo "${1%%.*}"; fi
+  local version="$1"
+  if [[ "${version%%.*}" == "0" ]]; then cut -d. -f1-2 <<<"$version"; else echo "${version%%.*}"; fi
 }
 
 package_field() {
@@ -445,8 +450,9 @@ fi
 # The sparse index path of crate $1 (Cargo Book, "Registry Index", Index
 # files): 1/, 2/, 3/<first char>/ or <first two>/<next two>/ before the name.
 index_path() {
+  local crate="$1"
   local name
-  name="$(tr '[:upper:]' '[:lower:]' <<<"$1")"
+  name="$(tr '[:upper:]' '[:lower:]' <<<"$crate")"
   case "${#name}" in
     1) echo "1/$name" ;;
     2) echo "2/$name" ;;
@@ -458,8 +464,9 @@ index_path() {
 # The newest stable, unyanked release of crate $1 on the index; empty when the
 # index has none. Exits the guard when the index cannot be read.
 published_version() {
+  local crate="$1"
   local index="${CRATE_GUARD_INDEX:-https://index.crates.io}" path body status
-  path="$(index_path "$1")"
+  path="$(index_path "$crate")"
   if [[ "$index" == file://* ]]; then
     [[ -d "${index#file://}" ]] || { echo "::error::crate-version-guard: the index ${index} is not a directory." >&2; exit 1; }
     [[ -f "${index#file://}/$path" ]] || return 0
@@ -471,7 +478,7 @@ published_version() {
     case "$status" in
       200) body="$(cat "$body")" ;;
       404) rm -f "$body"; return 0 ;;
-      *) rm -f "$body"; echo "::error::crate-version-guard: the index answered $status for $1 at $index/$path; the newest release cannot be read." >&2; exit 1 ;;
+      *) rm -f "$body"; echo "::error::crate-version-guard: the index answered $status for $crate at $index/$path; the newest release cannot be read." >&2; exit 1 ;;
     esac
   fi
   jq -r 'select(.yanked | not) | .vers | select(test("-") | not)' <<<"$body" | sort -V | tail -n 1

@@ -32,22 +32,24 @@ die() {
 
 # resources SOURCE: prints the resource files of SOURCE, one per line.
 resources() {
-  compgen -G "$1/CodeSystem-*.json" || true
-  compgen -G "$1/ValueSet-*.json" || true
-  compgen -G "$1/ConceptMap-*.json" || true
+  local source="$1"
+  compgen -G "$source/CodeSystem-*.json" || true
+  compgen -G "$source/ValueSet-*.json" || true
+  compgen -G "$source/ConceptMap-*.json" || true
 }
 
 # pack PACKAGE OUT: writes OUT/package/ and the tarball, and prints the tarball path.
 pack() {
-  local source="$TERMINOLOGY/$1" out="$2" name version tarball files
-  [[ "$1" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "$1 is no package name under terminology/"
-  [[ -f "$source/fhir-package.json" ]] || die "terminology/$1 holds no fhir-package.json"
+  local package="$1" out="$2" name version tarball files
+  local source="$TERMINOLOGY/$package"
+  [[ "$package" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "$package is no package name under terminology/"
+  [[ -f "$source/fhir-package.json" ]] || die "terminology/$package holds no fhir-package.json"
   if [[ -e "$out/package" ]]; then die "$out/package already exists"; fi
   name="$(jq --raw-output '.name // empty' "$source/fhir-package.json")"
   version="$(jq --raw-output '.version // empty' "$source/fhir-package.json")"
-  [[ -n "$name" && -n "$version" ]] || die "terminology/$1/fhir-package.json names no name and version"
+  [[ -n "$name" && -n "$version" ]] || die "terminology/$package/fhir-package.json names no name and version"
   files="$(resources "$source")"
-  [[ -n "$files" ]] || die "terminology/$1 holds no CodeSystem, ValueSet or ConceptMap"
+  [[ -n "$files" ]] || die "terminology/$package holds no CodeSystem, ValueSet or ConceptMap"
   mkdir -p "$out/package"
   cp "$source/fhir-package.json" "$out/package/package.json"
   while IFS= read -r file; do cp "$file" "$out/package/"; done <<<"$files"
