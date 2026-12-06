@@ -13,8 +13,9 @@
 //! `TERM_MAPPING` of a value written into an element with no coding, the
 //! `defining_code` of a coded text written into a `string`, a
 //! composition field the engine defaulted, the occurrences a `0..n` into a
-//! `0..1` dropped, a one-way row a data-type cell took, and a reference whose
-//! resolution belongs to the facade. Nothing else is a warning, and the
+//! `0..1` dropped, a one-way row a data-type cell took, a reference whose
+//! resolution belongs to the facade, and a display the terminology server
+//! answered with a `warning`. Nothing else is a warning, and the
 //! round-trip tests assert the set exactly. Every [`Warning`] pairs its loss
 //! with the [`Location`] it happened at.
 
@@ -443,6 +444,23 @@ pub enum Loss {
         /// The node identifier of the element in its archetype (`at0009`).
         node: String,
     },
+    /// A display the terminology server answered with a `warning` going into
+    /// openEHR.
+    ///
+    /// The terminology ecosystem IG has `CodeSystem/$lookup` answer an ICD-11
+    /// or ICF display in English, with a `warning`, when WHO publishes none in
+    /// the requested language (`icd-11.html`, Display Terms), so the value the
+    /// run wrote is the server's fallback.
+    DisplayWarned {
+        /// The dotted name of the mapping inside its model mapping.
+        mapping: String,
+        /// The terminology the code is from.
+        system: String,
+        /// The code whose display the server answered.
+        code: String,
+        /// Every `warning` the server returned, in its order.
+        warnings: Vec<String>,
+    },
 }
 
 impl fmt::Display for Loss {
@@ -482,6 +500,16 @@ impl fmt::Display for Loss {
             Self::Unread { ref node } => write!(
                 f,
                 "the composition holds the element {node}, which no mapping carries into the resource"
+            ),
+            Self::DisplayWarned {
+                ref mapping,
+                ref system,
+                ref code,
+                ref warnings,
+            } => write!(
+                f,
+                "the mapping {mapping} took the display of {code} in {system} from an answer the terminology server sent with a warning: {}",
+                warnings.join("; ")
             ),
         }
     }

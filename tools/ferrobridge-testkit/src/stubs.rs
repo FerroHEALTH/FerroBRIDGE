@@ -265,6 +265,20 @@ pub mod terminology {
         ))
     }
 
+    /// Returns the `Parameters` of `CodeSystem/$lookup` with one `warning`
+    /// out parameter per entry of `warnings`, the output the terminology
+    /// ecosystem IG adds to the operation (`icd-11.html`, Display Terms).
+    #[must_use]
+    pub fn lookup_warned(name: &str, display: &str, warnings: &[&str]) -> ResponseTemplate {
+        let mut parameters = lookup_body(name, display, None, &[], &[]);
+        parameters.extend(
+            warnings
+                .iter()
+                .map(|warning| serde_json::json!({"name": "warning", "valueString": warning})),
+        );
+        fhir_parameters(&parameters)
+    }
+
     /// Returns the out parameters of `CodeSystem/$lookup`.
     #[must_use]
     pub fn lookup_body(

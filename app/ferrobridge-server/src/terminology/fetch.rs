@@ -203,11 +203,16 @@ fn displayed(outcome: &LookupOutcome) -> Displayed {
             name,
             version,
             display,
+            warnings,
             ..
         } => Ok(Some(CodeSystemLookupResponse {
             name: primitives::String::from(name.as_str()),
             version: version.as_deref().map(primitives::String::from),
             display: primitives::String::from(display.as_str()),
+            warning: warnings
+                .iter()
+                .map(|warning| primitives::String::from(warning.as_str()))
+                .collect(),
             ..CodeSystemLookupResponse::default()
         })),
         LookupOutcome::NotFound { .. } => Ok(None),
