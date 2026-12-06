@@ -300,6 +300,14 @@ impl Declared {
         }
     }
 
+    /// Returns the resolution with every call speaking TLS from
+    /// `min_version` on.
+    #[must_use]
+    pub fn with_min_version(mut self, min_version: ferrohealth_config::tls::TlsVersion) -> Self {
+        self.clients = Clients::new(min_version);
+        self
+    }
+
     /// Reads every answer of `resolution` for `entity` of `tenant`, `None`
     /// when the first call answers `removed_on`.
     async fn answers(

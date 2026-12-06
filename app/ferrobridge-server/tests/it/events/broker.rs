@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The AMQP broker itself: an unreachable broker refuses the publish, and a
-//! real `RabbitMQ` (the container lane, behind `FERROBRIDGE_E2E`) receives
-//! every confirmed message in order in the queue `[events]` bound.
+//! The AMQP broker itself: an unreachable broker refuses the publish, an
+//! `amqps` connection speaks TLS 1.3 alone, preferring X25519MLKEM768
+//! (RFC 10024), until `min_version` lowers it to TLS 1.2, and a real
+//! `RabbitMQ` (the container lane, behind `FERROBRIDGE_E2E`) receives every
+//! confirmed message in order in the queue `[events]` bound.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -19,9 +21,15 @@ use ferrobridge_server::events::PublishError;
 use ferrobridge_server::events::Publisher;
 use ferrobridge_server::events::Queue;
 use ferrobridge_server::events::Settings;
-use ferrobridge_server::events::amqp::AmqpBroker;
+use ferrobridge_server::events::amqp::{AmqpBroker, client_config, webpki_roots};
 use ferrobridge_testkit::containers;
+use ferrobridge_testkit::mllp_tls::{Keys, Pki};
+use ferrobridge_testkit::post_quantum::{Peer, handshake_once};
+use ferrohealth_config::tls::TlsVersion;
 use lapin::options::BasicGetOptions;
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
+use rustls::{NamedGroup, ProtocolVersion, RootCertStore};
 use secrecy::SecretString;
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
@@ -36,9 +44,16 @@ const QUEUE: &str = "ferrobridge.test.compositions";
 
 /// Returns the lane settings for the broker at `url`.
 fn settings(url: &str) -> Settings {
+    let tls = client_config(TlsVersion::Tls13, webpki_roots()).expect("a TLS configuration");
+    settings_over(url, tls)
+}
+
+/// Returns the lane settings for the broker at `url`, reached over `tls`.
+fn settings_over(url: &str, tls: rustls::ClientConfig) -> Settings {
     Settings {
         reader: ReaderName::new("ferrobridge-test").expect("a valid reader name"),
         url: SecretString::from(url.to_owned()),
+        tls: Arc::new(tls),
         exchange: String::from("ferrobridge.test.events"),
         queues: vec![Queue {
             name: String::from(QUEUE),
@@ -64,6 +79,40 @@ async fn an_unreachable_broker_refuses_the_publish() -> Result<(), Box<dyn Error
         ),
         "{refused:?}"
     );
+    Ok(())
+}
+
+// NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; the broker connection offers TLS 1.3
+// alone until `min_version` lowers it, so a TLS 1.2 broker is reached only then.
+#[tokio::test]
+async fn the_broker_connection_speaks_tls_1_2_only_where_min_version_lowers_it()
+-> Result<(), Box<dyn Error>> {
+    let pki = Pki::generate(Keys::EcdsaP256)?;
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_slice(pki.ca().as_bytes())?)?;
+    for (min_version, peer, expected) in [
+        (
+            TlsVersion::Tls13,
+            Peer::Hybrid,
+            Some((ProtocolVersion::TLSv1_3, NamedGroup::X25519MLKEM768)),
+        ),
+        (TlsVersion::Tls13, Peer::Tls12, None),
+        (
+            TlsVersion::Tls12,
+            Peer::Tls12,
+            Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+        ),
+    ] {
+        let (address, served) = handshake_once(&pki, peer).await?;
+        let broker = AmqpBroker::new(settings_over(
+            &format!("amqps://guest:guest@{address}/%2f"),
+            client_config(min_version, roots.clone())?,
+        ));
+        let refused = broker.publish("COMPOSITION.249.-", b"{}").await;
+        assert!(refused.is_err(), "the stand-in speaks no AMQP");
+        let negotiated = tokio::time::timeout(Duration::from_secs(10), served).await???;
+        assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
+    }
     Ok(())
 }
 

@@ -12,9 +12,19 @@
 //! (<https://www.rabbitmq.com/docs/queues#property-equivalence>). A message
 //! is persistent, and a publish resolves only on the broker's confirm
 //! (<https://www.rabbitmq.com/docs/confirms#publisher-confirms>).
+//!
+//! An `amqps` URL is reached with the lane's own rustls configuration,
+//! handed to lapin's rustls connector (`lapin::tcp::RustlsConnector`), so the
+//! client speaks TLS 1.3 (RFC 8446) alone, preferring X25519MLKEM768
+//! (RFC 10024), until `[events] min_version` lowers the floor to TLS 1.2
+//! (RFC 9325 §3.1.1). It trusts the webpki root set, as lapin did by default.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
+use ferrohealth_server::tls_client::{TlsClient, TlsClientError};
+use lapin::AsyncTcpStream;
 use lapin::BasicProperties;
 use lapin::Channel;
 use lapin::Connection;
@@ -25,7 +35,10 @@ use lapin::options::ConfirmSelectOptions;
 use lapin::options::ExchangeDeclareOptions;
 use lapin::options::QueueBindOptions;
 use lapin::options::QueueDeclareOptions;
+use lapin::tcp::RustlsConnector;
 use lapin::types::FieldTable;
+use lapin::uri::{AMQPScheme, AMQPUri};
+use rustls::{ClientConfig, RootCertStore};
 use secrecy::ExposeSecret;
 use tokio::sync::Mutex;
 
@@ -35,6 +48,68 @@ use crate::events::Settings;
 
 /// The AMQP delivery mode of a persistent message.
 const PERSISTENT: u8 = 2;
+
+/// Returns the TLS configuration of the broker connection: TLS from
+/// `min_version` on, with the cipher suites and key exchange groups of the
+/// `ferrohealth-server` clients, trusting `roots`.
+///
+/// # Errors
+///
+/// Returns [`TlsClientError`] when rustls refuses the configuration.
+pub fn client_config(
+    min_version: TlsVersion,
+    roots: RootCertStore,
+) -> Result<ClientConfig, TlsClientError> {
+    let section = TlsClientSection {
+        min_version,
+        ..TlsClientSection::default()
+    };
+    TlsClient::read("events", &section)?.client_config(roots)
+}
+
+/// Returns the webpki root set the broker's certificate chains to.
+#[must_use]
+pub fn webpki_roots() -> RootCertStore {
+    RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
+}
+
+/// Opens the AMQP connection to `url`, an `amqps` URL over `tls`.
+///
+/// lapin's own connectors build their rustls configuration from feature
+/// flags alone, so the connection goes through `Connection::connector` with
+/// a `RustlsConnector` over `tls`, honouring the URL's `connection_timeout`
+/// as lapin does.
+async fn connect(url: &str, tls: Arc<ClientConfig>) -> lapin::Result<Connection> {
+    let uri: AMQPUri = url
+        .parse()
+        .map_err(|reason: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, reason))?;
+    let runtime = lapin::runtime::default_runtime()?;
+    let connector = RustlsConnector::from(tls);
+    Connection::connector(
+        uri,
+        runtime,
+        async move |uri, runtime| {
+            let host = uri.authority.host.clone();
+            let connect = async {
+                let addresses = runtime.to_socket_addrs((host.clone(), uri.authority.port));
+                let stream = AsyncTcpStream::connect(&runtime, addresses).await?;
+                match uri.scheme {
+                    AMQPScheme::AMQP => Ok(stream),
+                    AMQPScheme::AMQPS => stream.into_rustls(&connector, &host).await,
+                }
+            };
+            let stream = match uri.query.connection_timeout() {
+                Some(limit) => tokio::time::timeout(limit, connect)
+                    .await
+                    .map_err(|_elapsed| std::io::Error::from(std::io::ErrorKind::TimedOut))?,
+                None => connect.await,
+            }?;
+            Ok(stream)
+        },
+        ConnectionProperties::default(),
+    )
+    .await
+}
 
 /// A broker the lane publishes to, connected on demand.
 #[derive(Debug)]
@@ -67,9 +142,9 @@ impl AmqpBroker {
             return Ok(channel.clone());
         }
         *open = None;
-        let connection = Connection::connect(
+        let connection = connect(
             self.settings.url.expose_secret(),
-            ConnectionProperties::default(),
+            Arc::clone(&self.settings.tls),
         )
         .await
         .map_err(PublishError::Amqp)?;

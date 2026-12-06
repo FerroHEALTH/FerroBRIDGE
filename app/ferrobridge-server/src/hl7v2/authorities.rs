@@ -202,9 +202,9 @@ impl ClientCertVerifier for Authorities {
     }
 }
 
-/// Returns the acceptor serving the PEM `chain` and `key`, requiring a
-/// client certificate that chains to the authorities `authorities` holds,
-/// read again when that file changes.
+/// Returns the acceptor serving the PEM `chain` and `key` from `min_version`
+/// on, requiring a client certificate that chains to the authorities
+/// `authorities` holds, read again when that file changes.
 ///
 /// # Errors
 /// Returns [`MaterialError`] when the material does not read or rustls
@@ -213,6 +213,7 @@ pub fn acceptor(
     chain: &[u8],
     key: &[u8],
     authorities: &Path,
+    min_version: ferrohealth_config::tls::TlsVersion,
 ) -> Result<tokio_rustls::TlsAcceptor, MaterialError> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let chain = CertificateDer::pem_slice_iter(chain)
@@ -227,7 +228,7 @@ pub fn acceptor(
     })?;
     let verifier = Arc::new(Authorities::open(authorities, Arc::clone(&provider))?);
     let config = ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
+        .with_protocol_versions(crate::tls::protocol_versions(min_version))?
         .with_client_cert_verifier(verifier)
         .with_single_cert(chain, key)?;
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))

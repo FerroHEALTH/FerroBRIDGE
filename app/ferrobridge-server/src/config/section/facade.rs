@@ -174,6 +174,10 @@ pub struct FacadeReferences {
     pub max_depth: u32,
     /// How long one fetch may take, connection included.
     pub timeout: Duration,
+    /// The oldest TLS version a fetch speaks: `"1.3"` unless lowered to
+    /// `"1.2"` for a sending site that cannot speak TLS 1.3, as for
+    /// `[server.tls]`.
+    pub min_version: ferrohealth_config::tls::TlsVersion,
 }
 
 impl Default for FacadeReferences {
@@ -182,6 +186,7 @@ impl Default for FacadeReferences {
             fetch_bases: Vec::new(),
             max_depth: crate::facade::references::DEFAULT_MAX_DEPTH,
             timeout: Duration::from_secs(10),
+            min_version: ferrohealth_config::tls::TlsVersion::Tls13,
         }
     }
 }

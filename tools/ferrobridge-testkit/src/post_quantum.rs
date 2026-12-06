@@ -4,8 +4,9 @@
 //! The peers of the post-quantum key exchange cases.
 //!
 //! One peer offers the hybrid group X25519MLKEM768 (RFC 10024), one offers
-//! only classical groups, and a stand-in HTTPS server answers one request
-//! and reports the group its handshake agreed on.
+//! only classical groups, one speaks TLS 1.2 alone, a stand-in HTTPS server
+//! answers one request and reports the group its handshake agreed on, and a
+//! stand-in TLS server reports the version and group of one handshake.
 //!
 //! No specification governs the harness; it is FerroBRIDGE's own design.
 
@@ -16,7 +17,7 @@ use rustls::crypto::CryptoProvider;
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::{NamedGroup, ServerConfig};
+use rustls::{NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -31,6 +32,9 @@ pub enum Peer {
     Hybrid,
     /// X25519, P-256 and P-384, and no hybrid group.
     Classical,
+    /// TLS 1.2 alone, over X25519, P-256 and P-384: a peer that cannot
+    /// speak TLS 1.3.
+    Tls12,
 }
 
 impl Peer {
@@ -43,9 +47,22 @@ impl Peer {
         let mut provider = default_provider();
         provider.kx_groups = match self {
             Self::Hybrid => vec![kx_group::X25519MLKEM768, kx_group::X25519],
-            Self::Classical => vec![kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1],
+            Self::Classical | Self::Tls12 => {
+                vec![kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1]
+            }
         };
         Arc::new(provider)
+    }
+
+    /// Returns the protocol versions the peer speaks: TLS 1.3 and 1.2, or
+    /// TLS 1.2 alone.
+    #[must_use]
+    pub fn versions(self) -> &'static [&'static SupportedProtocolVersion] {
+        static TLS12_ONLY: &[&SupportedProtocolVersion] = &[&rustls::version::TLS12];
+        match self {
+            Self::Hybrid | Self::Classical => rustls::DEFAULT_VERSIONS,
+            Self::Tls12 => TLS12_ONLY,
+        }
     }
 
     /// Returns the group a bridge that prefers X25519MLKEM768 agrees on with
@@ -54,7 +71,7 @@ impl Peer {
     pub const fn agreed(self) -> NamedGroup {
         match self {
             Self::Hybrid => NamedGroup::X25519MLKEM768,
-            Self::Classical => NamedGroup::X25519,
+            Self::Classical | Self::Tls12 => NamedGroup::X25519,
         }
     }
 }
@@ -79,7 +96,7 @@ pub fn server_config(pki: &Pki, peer: Peer) -> Result<ServerConfig, PkiError> {
         .collect::<Result<Vec<_>, _>>()?;
     let key = PrivateKeyDer::from_pem_slice(pki.server_key().as_bytes())?;
     Ok(ServerConfig::builder_with_provider(peer.provider())
-        .with_safe_default_protocol_versions()?
+        .with_protocol_versions(peer.versions())?
         .with_no_client_auth()
         .with_single_cert(chain, key)?)
 }
@@ -98,18 +115,67 @@ pub async fn https_once(
     peer: Peer,
     answer: &'static [u8],
 ) -> Result<(SocketAddr, JoinHandle<Result<NamedGroup, PkiError>>), PkiError> {
-    let acceptor = TlsAcceptor::from(Arc::new(server_config(pki, peer)?));
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
+    let (address, accepted) = accept_once(pki, peer).await?;
     let served = tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await?;
-        let mut tls = acceptor.accept(tcp).await?;
+        let mut tls = accepted.await??;
         let group = agreed(tls.get_ref().1)
             .ok_or_else(|| std::io::Error::other("the handshake agreed on no group"))?;
         read_request(&mut tls).await?;
         tls.write_all(answer).await?;
         tls.shutdown().await?;
         Ok(group)
+    });
+    Ok((address, served))
+}
+
+/// The server half of one accepted handshake.
+type Accepted = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+
+/// Binds a local port for `peer` and returns its address and the future of
+/// the one connection it accepts: `Err` when no client connects, `Ok(Err)`
+/// when the handshake fails.
+async fn accept_once(
+    pki: &Pki,
+    peer: Peer,
+) -> Result<
+    (
+        SocketAddr,
+        impl Future<Output = Result<std::io::Result<Accepted>, PkiError>> + Send + 'static,
+    ),
+    PkiError,
+> {
+    let acceptor = TlsAcceptor::from(Arc::new(server_config(pki, peer)?));
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    Ok((address, async move {
+        let (tcp, _) = listener.accept().await?;
+        Ok(acceptor.accept(tcp).await)
+    }))
+}
+
+/// What one handshake agreed on: the protocol version and the group.
+pub type Negotiated = (ProtocolVersion, NamedGroup);
+
+/// Starts a TLS stand-in on a local port that takes one handshake as
+/// `peer`, then closes, and resolves to what the handshake agreed on, or
+/// `None` when it failed.
+///
+/// # Errors
+///
+/// Returns [`PkiError::Pem`] or [`PkiError::Tls`] when the configuration
+/// cannot be built, and [`PkiError::Connect`] when no local port binds. The
+/// task fails with [`PkiError::Connect`] when no client connects.
+pub async fn handshake_once(
+    pki: &Pki,
+    peer: Peer,
+) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
+    let (address, accepted) = accept_once(pki, peer).await?;
+    let served = tokio::spawn(async move {
+        let Ok(tls) = accepted.await? else {
+            return Ok(None);
+        };
+        let connection = tls.get_ref().1;
+        Ok(connection.protocol_version().zip(agreed(connection)))
     });
     Ok((address, served))
 }

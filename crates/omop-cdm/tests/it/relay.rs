@@ -7,7 +7,8 @@
 //! and presents a certificate a synthetic root signed, the pool's first
 //! message arrives over TLS when the root is the configured CA, and no
 //! message arrives when another root is. An ML-DSA chain (RFC 9881) is
-//! verified alike in TLS 1.3.
+//! verified alike in TLS 1.3. The connection speaks TLS 1.3 alone, so a
+//! server that speaks only TLS 1.2 is refused until the floor is lowered.
 //!
 //! Every certificate is synthetic, generated at run time and never
 //! committed. No specification governs the stand-in: our own design.
@@ -20,8 +21,8 @@ use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     SignatureAlgorithm,
 };
-use rustls::NamedGroup;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::{NamedGroup, ProtocolVersion};
 use sqlx::postgres::{PgPoolOptions, PgSslMode};
 use std::error::Error;
 use std::net::SocketAddr;
@@ -72,9 +73,9 @@ fn material_for(name: &str, algorithm: &'static SignatureAlgorithm) -> Result<Ma
     })
 }
 
-/// What the stand-in saw over TLS: the group the handshake agreed on and
-/// the first eight bytes the client sent.
-type Seen = Option<(NamedGroup, [u8; 8])>;
+/// What the stand-in saw over TLS: the version and the group the handshake
+/// agreed on and the first eight bytes the client sent.
+type Seen = Option<(ProtocolVersion, NamedGroup, [u8; 8])>;
 
 /// Starts a stand-in server for one connection as `peer`: it answers
 /// `SSLRequest` with `S`, handshakes with the material's certificate, and
@@ -84,7 +85,7 @@ async fn stand_in(
     peer: Peer,
 ) -> Result<(SocketAddr, JoinHandle<Result<Seen, BoxError>>), BoxError> {
     let config = rustls::ServerConfig::builder_with_provider(peer.provider())
-        .with_safe_default_protocol_versions()?
+        .with_protocol_versions(peer.versions())?
         .with_no_client_auth()
         .with_single_cert(
             vec![material.server.clone()],
@@ -105,9 +106,14 @@ async fn stand_in(
             return Ok(None);
         };
         let group = agreed(tls.get_ref().1).ok_or("the handshake agreed on no group")?;
+        let version = tls
+            .get_ref()
+            .1
+            .protocol_version()
+            .ok_or("the handshake agreed on no version")?;
         let mut startup = [0_u8; 8];
         tls.read_exact(&mut startup).await?;
-        Ok(Some((group, startup)))
+        Ok(Some((version, group, startup)))
     });
     Ok((address, served))
 }
@@ -135,7 +141,7 @@ async fn the_pool_reaches_the_server_over_tls_trusting_the_configured_ca() -> Re
     let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?;
     try_pool(&connection).await?;
     let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
-    let (_, startup) = seen.ok_or("the handshake completed")?;
+    let (_, _, startup) = seen.ok_or("the handshake completed")?;
     assert_eq!(
         Some(&[0, 3, 0, 0][..]),
         startup.get(4..8),
@@ -156,9 +162,37 @@ async fn the_pool_agrees_on_the_hybrid_group_and_still_reaches_a_classical_serve
         let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?;
         try_pool(&connection).await?;
         let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
-        let (group, _) = seen.ok_or("the handshake completed")?;
+        let (version, group, _) = seen.ok_or("the handshake completed")?;
         assert_eq!(peer.agreed(), group, "{peer:?}");
+        assert_eq!(ProtocolVersion::TLSv1_3, version, "{peer:?}");
     }
+    Ok(())
+}
+
+// NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; the connection offers TLS 1.3 alone, so a
+// server that speaks only TLS 1.2 fails the handshake until the floor is lowered to TLS 1.2.
+#[tokio::test]
+async fn a_tls_1_2_server_is_reached_only_where_the_floor_is_lowered() -> Result<(), BoxError> {
+    let material = material("Synthetic CDM root")?;
+    let (address, served) = stand_in(&material, Peer::Tls12).await?;
+    let url = format!("postgres://bridge:secret@{address}/cdm?sslmode=verify-full");
+    let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?;
+    try_pool(&connection).await?;
+    let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
+    assert_eq!(None, seen, "a TLS 1.3 client completed a TLS 1.2 handshake");
+
+    let (address, served) = stand_in(&material, Peer::Tls12).await?;
+    let url = format!("postgres://bridge:secret@{address}/cdm?sslmode=verify-full");
+    let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?
+        .with_protocol_versions(rustls::ALL_VERSIONS)?;
+    try_pool(&connection).await?;
+    let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
+    let (version, group, startup) = seen.ok_or("the handshake completed")?;
+    assert_eq!(
+        (ProtocolVersion::TLSv1_2, NamedGroup::X25519),
+        (version, group)
+    );
+    assert_eq!(Some(&[0, 3, 0, 0][..]), startup.get(4..8));
     Ok(())
 }
 
@@ -172,7 +206,7 @@ async fn the_pool_reaches_a_server_whose_chain_is_ml_dsa() -> Result<(), BoxErro
     let connection = CdmConnection::new(&url, Some(material.root.as_bytes()))?;
     try_pool(&connection).await?;
     let seen = tokio::time::timeout(Duration::from_secs(10), served).await???;
-    let (_, startup) = seen.ok_or("the handshake completed")?;
+    let (_, _, startup) = seen.ok_or("the handshake completed")?;
     assert_eq!(
         Some(&[0, 3, 0, 0][..]),
         startup.get(4..8),

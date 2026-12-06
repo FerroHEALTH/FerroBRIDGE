@@ -239,7 +239,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
             self.index.ordinal_options(node).unwrap_or_default(),
         )
         .map_err(EngineError::cell(mapping, target))?;
-        self.resolve_display(mapping, &view, &mut produced)?;
+        if let Some(loss) = self.resolve_display(mapping, &view, &mut produced)? {
+            self.warnings
+                .push(Warning::new(loss, self.locate(mapping, input)));
+        }
         self.warn_fallbacks(mapping, input, &produced.fallbacks);
         let value = self.identified(mapping, &view, produced.value, Shape::at(node))?;
         self.put_openehr_at(openehr, binding, value);

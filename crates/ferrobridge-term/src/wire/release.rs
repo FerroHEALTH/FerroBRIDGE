@@ -457,6 +457,7 @@ macro_rules! per_release {
                     version: found.version.as_ref().and_then(|text| text.value.clone()),
                     display: super::required(found.display.value.clone(), "display")?,
                     definition: lookup_definition(&found),
+                    warnings: lookup_warnings(&found),
                     designations,
                     properties,
                 })

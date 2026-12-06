@@ -12,12 +12,15 @@
 //! through `rustls` and `rustls-webpki`; a sender is tied to the DNS name
 //! its certificate's subject alternative name carries (RFC 6125 §6.4, as
 //! `rustls-webpki` matches it). Requiring a certificate, and tying each
-//! sender to one, is our own design.
+//! sender to one, is our own design. The caller names the protocol versions
+//! the listener speaks: TLS 1.3 (RFC 8446) alone, or TLS 1.3 and 1.2, which
+//! RFC 9325 §3.1.1 allows, for senders that cannot speak TLS 1.3.
 
 use std::sync::Arc;
 
 use rustls::RootCertStore;
 use rustls::ServerConfig;
+use rustls::SupportedProtocolVersion;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::pki_types::ServerName;
@@ -54,9 +57,9 @@ pub enum TlsError {
     Config(#[source] rustls::Error),
 }
 
-/// Returns the acceptor serving `chain` with `key`, both PEM, and requiring
-/// every client to present a certificate that chains to one of
-/// `authorities`, PEM.
+/// Returns the acceptor serving `chain` with `key`, both PEM, over the
+/// protocol versions `versions`, and requiring every client to present a
+/// certificate that chains to one of `authorities`, PEM.
 ///
 /// # Errors
 ///
@@ -64,8 +67,14 @@ pub enum TlsError {
 /// parse, [`TlsError::NoAuthority`] and [`TlsError::Authority`] for client
 /// authorities that make no trust anchor, [`TlsError::Verifier`] when the
 /// client verifier cannot be built, and [`TlsError::Config`] when the chain
-/// and the key do not match.
-pub fn acceptor(chain: &[u8], key: &[u8], authorities: &[u8]) -> Result<TlsAcceptor, TlsError> {
+/// and the key do not match or `versions` names no version the provider
+/// speaks.
+pub fn acceptor(
+    chain: &[u8],
+    key: &[u8],
+    authorities: &[u8],
+    versions: &[&'static SupportedProtocolVersion],
+) -> Result<TlsAcceptor, TlsError> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let chain = CertificateDer::pem_slice_iter(chain)
         .collect::<Result<Vec<_>, _>>()
@@ -93,7 +102,7 @@ pub fn acceptor(chain: &[u8], key: &[u8], authorities: &[u8]) -> Result<TlsAccep
             .build()
             .map_err(TlsError::Verifier)?;
     let config = ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(versions)
         .map_err(TlsError::Config)?
         .with_client_cert_verifier(verifier)
         .with_single_cert(chain, key)

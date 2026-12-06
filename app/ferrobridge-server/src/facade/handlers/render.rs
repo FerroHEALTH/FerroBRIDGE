@@ -538,6 +538,7 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::InapplicableOccurrences { .. } => "inapplicable-occurrences",
         Loss::Absent { .. } => "absent",
         Loss::Unread { .. } => "unread",
+        Loss::DisplayWarned { .. } => "display-warned",
     }
 }
 

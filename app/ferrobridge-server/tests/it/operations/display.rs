@@ -121,6 +121,43 @@ async fn a_display_the_server_knows_becomes_the_coded_value() -> Result<(), Box<
 }
 
 #[tokio::test]
+async fn a_display_the_server_answers_with_a_warning_reports_the_warning()
+-> Result<(), Box<dyn Error>> {
+    // The terminology ecosystem IG, icd-11.html Display Terms: a display in a
+    // language WHO does not publish is answered in English with a warning.
+    let warning = "The display is in English: no translation in zxx is published";
+    let server = MockServer::start().await;
+    mount_lookup(
+        &server,
+        terminology::lookup_warned("Synthetic certainty", DISPLAY, &[warning]),
+    )
+    .await;
+    let (status, body) = mapped(translator(&server)?).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let answer: serde_json::Value = serde_json::from_str(&body)?;
+    assert!(composition_text(&answer)?.contains(DISPLAY), "{body}");
+    let issues: Vec<&serde_json::Value> = answer["parameter"]
+        .as_array()
+        .ok_or("the answer is a Parameters")?
+        .iter()
+        .filter(|parameter| parameter["name"] == "outcome")
+        .filter_map(|parameter| parameter["resource"]["issue"].as_array())
+        .flatten()
+        .filter(|issue| {
+            issue["details"]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains(warning) && text.contains(CODE))
+        })
+        .collect();
+    let [issue] = issues.as_slice() else {
+        panic!("one issue reports the warning: {body}");
+    };
+    assert_eq!("warning", issue["severity"], "{body}");
+    assert_eq!("informational", issue["code"], "{body}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_code_the_server_does_not_know_refuses_by_default() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount_lookup(

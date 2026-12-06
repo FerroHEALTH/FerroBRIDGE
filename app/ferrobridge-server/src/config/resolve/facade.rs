@@ -291,6 +291,10 @@ fn reference_policy(facade: &Facade) -> Result<crate::facade::references::Policy
         bases,
         facade.references.max_depth,
         facade.references.timeout.get(),
+        ferrohealth_config::tls::TlsClientSection {
+            min_version: facade.references.min_version,
+            ..ferrohealth_config::tls::TlsClientSection::default()
+        },
     )
     .map_err(|source| Error::Client {
         upstream: "reference fetch",

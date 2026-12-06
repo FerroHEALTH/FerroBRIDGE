@@ -67,6 +67,8 @@ pub(super) struct ConnectionKeys<'a> {
     pub tls_ca: Option<&'a str>,
     /// The file holding the PEM CA.
     pub tls_ca_file: Option<&'a Path>,
+    /// The oldest TLS version the connection speaks.
+    pub min_version: ferrohealth_config::tls::TlsVersion,
 }
 
 /// The connection keys that refuse a value, and the error a refusal of one is.
@@ -95,8 +97,8 @@ impl ConnectionKeys<'_> {
         }
     }
 
-    /// Returns the connection to `url` over the CA `ca`, every session
-    /// started with `session`.
+    /// Returns the connection to `url` over the CA `ca` from the section's
+    /// `min_version` on, every session started with `session`.
     ///
     /// # Errors
     /// Returns [`Error::Bound`] for a pooled connection's lifetime or idle
@@ -122,6 +124,9 @@ impl ConnectionKeys<'_> {
             }
         }
         omop_cdm::connection::CdmConnection::new(url, ca)
+            .and_then(|connection| {
+                connection.with_protocol_versions(crate::tls::protocol_versions(self.min_version))
+            })
             .and_then(|connection| connection.with_session(session))
             .map_err(|source| refusal(self.refused(&source), source))
     }

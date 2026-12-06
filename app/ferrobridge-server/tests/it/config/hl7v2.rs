@@ -8,18 +8,21 @@
 use ferrobridge_server::config::Config;
 use ferrobridge_server::config::Process;
 use ferrobridge_server::config::error::Error;
+use ferrobridge_testkit::mllp_tls::{Keys, Pki, connect};
+use ferrobridge_testkit::post_quantum::{Negotiated, Peer, agreed};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::env;
 use super::refusal;
 
+/// The listener's synthetic PKI.
+static PKI: std::sync::LazyLock<Pki> =
+    std::sync::LazyLock::new(|| Pki::generate(Keys::EcdsaP256).expect("the TLS material"));
+
 /// The listener's TLS material, written once to files the cases name.
 static TLS: std::sync::LazyLock<tempfile::TempDir> = std::sync::LazyLock::new(|| {
-    let pki = ferrobridge_testkit::mllp_tls::Pki::generate(
-        ferrobridge_testkit::mllp_tls::Keys::EcdsaP256,
-    )
-    .expect("the TLS material");
+    let pki = &*PKI;
     let directory = tempfile::tempdir().expect("a directory");
     for (name, pem) in [
         ("chain.pem", pki.server_certificate().to_owned()),
@@ -207,6 +210,67 @@ fn tls_material_that_makes_no_listener_refuses_to_boot() -> Result<(), Box<dyn s
     assert!(
         matches!(refusal(&text)?, Error::Hl7v2Tls { .. }),
         "client authorities that hold nothing refuse the start"
+    );
+    Ok(())
+}
+
+/// Returns what one handshake of `peer`, presenting a certificate of the
+/// case's PKI, agrees on with the listener `text` resolves to, or `None`
+/// when the handshake fails.
+async fn handshake(
+    text: &str,
+    peer: Peer,
+) -> Result<Option<Negotiated>, Box<dyn std::error::Error>> {
+    let settings = Config::from_sources(Some(text), &BTreeMap::new())?.resolve(Process::Server)?;
+    let acceptor = settings
+        .hl7v2
+        .and_then(|face| face.tls)
+        .ok_or("the TLS listener is configured")?
+        .acceptor;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let served = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await?;
+        Ok::<_, std::io::Error>(acceptor.accept(tcp).await.is_ok())
+    });
+    let identity = PKI.client("lab.example.org")?;
+    let connector = PKI.connector(Some(&identity), peer)?;
+    let negotiated = match connect(address, &connector).await {
+        Ok(stream) => {
+            let connection = stream.get_ref().1;
+            connection.protocol_version().zip(agreed(connection))
+        }
+        Err(_) => None,
+    };
+    let _accepted = served.await?;
+    Ok(negotiated)
+}
+
+// NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; the listener speaks TLS 1.3 alone,
+// preferring X25519MLKEM768 (RFC 10024), until `min_version` lowers it to TLS 1.2.
+#[tokio::test]
+async fn the_mllp_listener_speaks_tls_1_2_only_where_min_version_lowers_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let strict = with_face("");
+    assert_eq!(
+        Some((
+            rustls::ProtocolVersion::TLSv1_3,
+            rustls::NamedGroup::X25519MLKEM768
+        )),
+        handshake(&strict, Peer::Hybrid).await?
+    );
+    assert_eq!(None, handshake(&strict, Peer::Tls12).await?);
+    let lowered = format!("{strict}min_version = \"1.2\"\n");
+    assert_eq!(
+        Some((rustls::ProtocolVersion::TLSv1_2, rustls::NamedGroup::X25519)),
+        handshake(&lowered, Peer::Tls12).await?
+    );
+    assert_eq!(
+        Some((
+            rustls::ProtocolVersion::TLSv1_3,
+            rustls::NamedGroup::X25519MLKEM768
+        )),
+        handshake(&lowered, Peer::Hybrid).await?
     );
     Ok(())
 }

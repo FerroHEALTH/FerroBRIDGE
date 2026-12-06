@@ -47,6 +47,10 @@ type Asked = (Option<String>, Option<String>, Option<String>);
 enum Answer {
     /// The server knows the code and names this display.
     Found(&'static str),
+    /// The server names this display with this `warning`.
+    Warned(&'static str, &'static str),
+    /// The server names this display with a `warning` that has no text.
+    Untexted(&'static str),
     /// The server does not know the code.
     Unknown,
     /// The server failed.
@@ -110,6 +114,18 @@ impl Terminology for Stub {
             Answer::Found(display) => Ok(Some(CodeSystemLookupResponse {
                 name: primitives::String::from("ferrobridge problems"),
                 display: primitives::String::from(display),
+                ..CodeSystemLookupResponse::default()
+            })),
+            Answer::Warned(display, warning) => Ok(Some(CodeSystemLookupResponse {
+                name: primitives::String::from("ferrobridge problems"),
+                display: primitives::String::from(display),
+                warning: vec![primitives::String::from(warning)],
+                ..CodeSystemLookupResponse::default()
+            })),
+            Answer::Untexted(display) => Ok(Some(CodeSystemLookupResponse {
+                name: primitives::String::from("ferrobridge problems"),
+                display: primitives::String::from(display),
+                warning: vec![primitives::String::default()],
                 ..CodeSystemLookupResponse::default()
             })),
             Answer::Unknown => Ok(None),
@@ -198,6 +214,72 @@ fn a_display_the_server_knows_becomes_the_value() -> Result<(), Box<dyn Error>> 
             Some(String::from(SYSTEM)),
             Some(String::from("P-17")),
             Some(String::from("2026"))
+        )]
+    );
+    Ok(())
+}
+
+/// Returns every display warning the outcome declares.
+fn display_warnings(outcome: &Outcome<CanonicalComposition>) -> Vec<&Loss> {
+    outcome
+        .warnings()
+        .iter()
+        .map(fhirconnect::engine::outcome::Warning::loss)
+        .filter(|loss| matches!(loss, Loss::DisplayWarned { .. }))
+        .collect()
+}
+
+#[test]
+fn a_display_the_server_answers_without_a_warning_declares_none() -> Result<(), Box<dyn Error>> {
+    let stub = Stub::new(Answer::Found("Synthetic problem"), false);
+    let outcome = mapped(&condition(&undisplayed(None)), &stub)?;
+    assert!(
+        display_warnings(&outcome).is_empty(),
+        "{:?}",
+        outcome.warnings()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_display_the_server_answers_with_a_warning_declares_it() -> Result<(), Box<dyn Error>> {
+    // The terminology ecosystem IG, icd-11.html Display Terms: a display in a
+    // language WHO does not publish is answered in English with a warning.
+    let warning = "The display is in English: no translation in zxx is published";
+    let stub = Stub::new(Answer::Warned("Synthetic problem", warning), false);
+    let outcome = mapped(&condition(&undisplayed(None)), &stub)?;
+    assert_eq!(certainty_value(outcome.value())?, "Synthetic problem");
+    assert!(!fell_back(&outcome), "{:?}", outcome.warnings());
+    let declared = display_warnings(&outcome);
+    let [
+        Loss::DisplayWarned {
+            system,
+            code,
+            warnings,
+            ..
+        },
+    ] = declared.as_slice()
+    else {
+        panic!("one display warning is declared: {:?}", outcome.warnings());
+    };
+    assert_eq!(system, SYSTEM);
+    assert_eq!(code, "P-17");
+    assert_eq!(warnings, &vec![String::from(warning)]);
+    Ok(())
+}
+
+#[test]
+fn a_warning_with_no_text_still_declares_the_display_warning() -> Result<(), Box<dyn Error>> {
+    let stub = Stub::new(Answer::Untexted("Synthetic problem"), false);
+    let outcome = mapped(&condition(&undisplayed(None)), &stub)?;
+    let declared = display_warnings(&outcome);
+    let [Loss::DisplayWarned { warnings, .. }] = declared.as_slice() else {
+        panic!("one display warning is declared: {:?}", outcome.warnings());
+    };
+    assert_eq!(
+        warnings,
+        &vec![String::from(
+            "the terminology server sent a warning with no text"
         )]
     );
     Ok(())

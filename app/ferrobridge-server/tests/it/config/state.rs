@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `[state]` and `[state.seal]`: absent until configured, every unknown key
-//! refused, the URL held to the `sslmode` rules `[cdm]` follows, and the
+//! refused, the URL held to the `sslmode` rules `[cdm]` follows, both
+//! databases held to TLS 1.3 until `tls_min_version` lowers it, and the
 //! sealing keys read from their files with the first one sealing.
 
 use std::collections::BTreeMap;
@@ -207,6 +208,52 @@ fn the_cdm_sessions_set_no_statement_timeout() -> Result<(), Box<dyn std::error:
     assert_eq!(
         Duration::from_mins(10),
         session.idle_in_transaction_session_timeout
+    );
+    Ok(())
+}
+
+/// Returns the protocol versions `connection` speaks.
+fn versions(connection: &omop_cdm::connection::CdmConnection) -> Vec<rustls::ProtocolVersion> {
+    connection
+        .protocol_versions()
+        .iter()
+        .map(|version| version.version)
+        .collect()
+}
+
+#[test]
+fn both_databases_speak_tls_1_2_only_where_tls_min_version_lowers_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cdm_url = "[cdm]\nurl = \"postgres://bridge@db.invalid/cdm?sslmode=require\"\n";
+    let strict = resolve(&format!("{cdm_url}{}", with_state("")))?;
+    for connection in [
+        &strict.cdm.ok_or("the CDM is configured")?.connection,
+        &strict.state.ok_or("the store is configured")?.connection,
+    ] {
+        assert_eq!(vec![rustls::ProtocolVersion::TLSv1_3], versions(connection));
+    }
+    let lowered = resolve(&format!(
+        "{cdm_url}tls_min_version = \"1.2\"\n{}",
+        with_state("tls_min_version = \"1.2\"\n")
+    ))?;
+    for connection in [
+        &lowered.cdm.ok_or("the CDM is configured")?.connection,
+        &lowered.state.ok_or("the store is configured")?.connection,
+    ] {
+        assert_eq!(
+            vec![
+                rustls::ProtocolVersion::TLSv1_3,
+                rustls::ProtocolVersion::TLSv1_2
+            ],
+            versions(connection)
+        );
+    }
+    assert!(
+        matches!(
+            resolve(&with_state("min_version = \"1.2\"\n")),
+            Err(Error::Parse { .. })
+        ),
+        "the key is tls_min_version, beside tls_ca"
     );
     Ok(())
 }

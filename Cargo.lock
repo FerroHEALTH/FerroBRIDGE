@@ -1507,7 +1507,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "eehrxf"
-version = "0.64.1"
+version = "0.65.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.51.1"
+version = "0.52.0"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1849,13 +1849,14 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "webpki-roots",
  "wiremock",
  "zip",
 ]
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.33.1"
+version = "0.34.0"
 dependencies = [
  "async-trait",
  "backon",
@@ -1919,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -2191,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",
