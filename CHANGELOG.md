@@ -31,23 +31,23 @@ crates on crates.io.
 v0.0.33 was tagged and never published: MyHealth@EU rebuilt the
 `myhealth.eu.fhir.hdr` 9.2.0 package in place after the tag, so the release
 lane's validation evidence refused the tarball it fetched. The package pins
-now name the rebuilt hdr and imaging tarballs, and when a publisher rebuilds
-a pinned CC0 tarball in place again, the fetch reads the pinned bytes from
-the project's `vendor-mirror` release. v0.0.34 carries everything the changelog's 0.0.33
-section lists, which reaches users with this release, and the changes below.
-A FHIR facade write names its composer from the caller's token, by
+now name the rebuilt hdr and imaging tarballs, and when a publisher rebuilds a
+pinned CC0 tarball in place again, the fetch reads the pinned bytes from the
+project's `vendor-mirror` release. v0.0.34 carries everything the changelog's
+0.0.33 section lists, which reaches users with this release, and the changes
+below. A FHIR facade write names its composer from the caller's token, by
 `fhirUser`, client id or IHE IUA health professional identifier, and is
 refused with `403` under the bridge's own CDR credential when the token
 identifies nobody. Every TLS listener and client speaks TLS 1.3 alone by
 default, and each takes a key that lowers the floor to TLS 1.2; the MLLP
 listener and the PostgreSQL clients offer the FerroHEALTH family's suites and
-key exchange groups. A `CodeSystem/$lookup`
-answer's `warning` outputs reach the facade's outcome. The workspace moves to
-the `openehr-*` crates 0.8.0 and `fhir-types` 0.9.0, with
-`openehr-mapping-core` 0.12.0, `fhirconnect` 0.24.0, `ferrobridge-term`
-0.34.0, `ferrobridge-fhirpath` 0.11.0, `ferrobridge-validator` 0.35.0,
-`ferrobridge-hl7v2` 0.52.0 and `eehrxf` 0.65.0. Each breaking change below
-names what an operator or a crate user changes.
+key exchange groups. A `CodeSystem/$lookup` answer's `warning` outputs reach
+the facade's outcome. The workspace moves to the `openehr-*` crates 0.8.0 and
+`fhir-types` 0.9.0, with `openehr-mapping-core` 0.12.0, `fhirconnect` 0.24.0,
+`ferrobridge-term` 0.34.0, `ferrobridge-fhirpath` 0.11.0,
+`ferrobridge-validator` 0.35.0, `ferrobridge-hl7v2` 0.52.0 and `eehrxf`
+0.65.0. Each breaking change below names what an operator or a crate user
+changes.
 
 ### Changed
 
