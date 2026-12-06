@@ -433,10 +433,12 @@ pub async fn v2_terminology() -> Result<Terminology, HarnessError> {
     )
     .await?;
     let unpacked = packed.path().join("unpacked");
-    std::fs::create_dir_all(&unpacked).map_err(|source| HarnessError::Pack {
-        step: "make the directory the tarball is unpacked into",
-        source,
-    })?;
+    tokio::fs::create_dir_all(&unpacked)
+        .await
+        .map_err(|source| HarnessError::Pack {
+            step: "make the directory the tarball is unpacked into",
+            source,
+        })?;
     run_pack_step(
         "unpack the value package",
         tokio::process::Command::new("tar")
