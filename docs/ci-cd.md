@@ -338,7 +338,8 @@ manifest's line. It then installs the toolchain and the pinned
 `cargo-semver-checks` to judge every changed crate against the same base, or
 against its newest release while the base holds an unpublished version
 (`scripts/checks/semver.sh`), on the judge's default feature set and with no
-default features: a breaking change on a patch step fails it (#1745, #1830).
+default features: the judge runs every lint and a breaking change on a patch
+step fails it (#1745, #1830, #2675).
 
 `hashFiles()` cannot do this work. It is evaluated before checkout, when the
 workspace is empty, so a `if: hashFiles('Cargo.toml') != ''` gate never sees

@@ -73,10 +73,14 @@ rule, machine-enforced by the `crate-version-guard` CI job.
   either. That is the rule Cargo reads a caret requirement by
   (<https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#caret-requirements>).
   `cargo-semver-checks` is the judge (`scripts/checks/semver.sh`, pinned in
-  `docs/VERSIONS.md`). CI judges every changed crate against the target
-  branch, or against its newest release on crates.io while the branch holds
-  an unpublished version, and the release plan judges every crate it
-  publishes against crates.io. Each crate is judged on the judge's
+  `docs/VERSIONS.md`). It runs every lint (`--release-type patch`) and
+  names the level the change needs, and the step from the baseline must reach
+  that level: left to infer the release type from the step, the judge skips
+  every lint a minor step on 0.x answers, which is all of them (#2675). CI
+  judges every changed crate against the target branch, or against its newest
+  release on crates.io while the branch holds an unpublished version, and the
+  release plan judges every crate it publishes against crates.io. Each crate
+  is judged on the judge's
   default feature set and, when it has features, on
   `--only-explicit-features`, and `fhir-types` on each FHIR version module
   with its terminology set and with its own `<version>-resources` set. The `cargo-semver-checks` README says the judge
