@@ -75,15 +75,14 @@ badge_logo_svg() {
     echo "badge logo: no pictogram named $name" >&2
     return 2
   fi
-  grep -v '^<!--' "$file" | tr -d '\n'
+  awk '!/^<!--/ { printf "%s", $0 }' "$file"
 }
 
 badge_logo_fields() {
-  local name="$1"
-  local svg
+  local name="$1" svg
   case "$name" in
-    eu) jq -cn '{labelColor: "#003399", namedLogo: "europeanunion", logoColor: "#FFCC00"}' ;;
-    openid) jq -cn '{namedLogo: "openid", logoColor: "white"}' ;;
+    eu) echo '{"labelColor":"#003399","namedLogo":"europeanunion","logoColor":"#FFCC00"}' ;;
+    openid) echo '{"namedLogo":"openid","logoColor":"white"}' ;;
     *)
       svg="$(badge_logo_svg "$name")" || return 2
       jq -cn --arg svg "$svg" '{logoSvg: $svg}'
@@ -92,30 +91,30 @@ badge_logo_fields() {
 }
 
 badge_logo_uri() {
-  local name="$1"
-  local svg
+  local name="$1" svg
   svg="$(badge_logo_svg "$name")" || return 2
   printf 'data:image/svg+xml;base64,%s' "$(printf '%s' "$svg" | base64 | tr -d '\n')" |
     sed -e 's/+/%2B/g' -e 's#/#%2F#g' -e 's/=/%3D/g' -e 's/;/%3B/g' -e 's/,/%2C/g' -e 's/:/%3A/g'
 }
 
 badge_logo_check() {
-  local file failures=0
-  for file in "$@"; do
-    if ! jq -e '(.namedLogo // .logoSvg // "") | length > 0' "$file" > /dev/null; then
-      echo "badge logo: $file carries no namedLogo or logoSvg" >&2
-      failures=$((failures + 1))
-    elif ! jq -e '.namedLogo != "europeanunion" or (.labelColor | ascii_upcase) == "#003399"' "$file" > /dev/null; then
-      echo "badge logo: $file shows the EU emblem without the EU blue label" >&2
-      failures=$((failures + 1))
-    fi
-  done
-  [[ "$failures" -eq 0 ]]
+  local refused
+  [[ "$#" -gt 0 ]] || return 0
+  refused="$(jq -r '
+    if ((.namedLogo // .logoSvg // "") | length) == 0 then
+      "badge logo: \(input_filename) carries no namedLogo or logoSvg"
+    elif .namedLogo == "europeanunion" and ((.labelColor // "") | ascii_upcase) != "#003399" then
+      "badge logo: \(input_filename) shows the EU emblem without the EU blue label"
+    else empty end
+  ' "$@")" || return 1
+  [[ -z "$refused" ]] || {
+    echo "$refused" >&2
+    return 1
+  }
 }
 
 badge_logo_readme() {
-  local readme="$1"
-  local url failures=0
+  local readme="$1" url failures=0
   while IFS= read -r url; do
     if [[ "$url" != *logo=* ]]; then
       echo "badge logo: $readme has a badge without a logo: $url" >&2
@@ -146,13 +145,12 @@ badge_caption_check() {
 
 # NOTE: owner decisions 2026-11-25 and 2026-11-27; green only when all pass, yellowgreen when every missing one is held upstream.
 badge_count_color() {
-  local passed="$1" total="$2"
-  local held="${3:-0}"
-  if [[ "$passed" -eq "$total" && "$total" -gt 0 ]]; then
+  local passing="$1" total="$2" held="${3:-0}"
+  if [[ "$passing" -eq "$total" && "$total" -gt 0 ]]; then
     echo brightgreen
-  elif [[ "$held" -gt 0 && $((passed + held)) -eq "$total" ]]; then
+  elif [[ "$held" -gt 0 && $((passing + held)) -eq "$total" ]]; then
     echo yellowgreen
-  elif [[ "$passed" -eq 0 ]]; then
+  elif [[ "$passing" -eq 0 ]]; then
     echo red
   else
     echo yellow
@@ -170,6 +168,10 @@ badge_count_color_self_test() {
       return 1
     fi
   done
+  if ! (set -u && badge_color_check < /dev/null); then
+    echo "badge colour: self-test FAILED: badge_color_check with no file does not pass under set -u" >&2
+    return 1
+  fi
   local work
   work="$(mktemp -d)"
   jq -cn '{message: "2/4", color: "yellowgreen"}' > "$work/b.json"
@@ -186,16 +188,21 @@ badge_count_color_self_test() {
 }
 
 badge_color_check() {
-  local entry file held message color want failures=0
+  local entry file held message color want failures=0 i=0
+  local -a files=() helds=()
+  [[ "$#" -gt 0 ]] || return 0
   for entry in "$@"; do
-    file="$entry"
-    held=0
     if [[ "$entry" =~ ^(.+)=([0-9]+)$ && ! -f "$entry" ]]; then
-      file="${BASH_REMATCH[1]}"
-      held="${BASH_REMATCH[2]}"
+      files+=("${BASH_REMATCH[1]}")
+      helds+=("${BASH_REMATCH[2]}")
+    else
+      files+=("$entry")
+      helds+=(0)
     fi
-    message="$(jq -r .message "$file")"
-    color="$(jq -r .color "$file")"
+  done
+  while IFS=$'\x1f' read -r file message color; do
+    held="${helds[$i]}"
+    i=$((i + 1))
     if [[ "$message" =~ ([0-9]+)\ ?/\ ?([0-9]+) ]]; then
       want="$(badge_count_color "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$held")"
     else
@@ -205,8 +212,8 @@ badge_color_check() {
       echo "badge logo: $file is $color, and its message '$message' asks for $want" >&2
       failures=$((failures + 1))
     fi
-  done
-  [[ "$failures" -eq 0 ]]
+  done < <(jq -r '[input_filename, .message, .color] | map(tostring) | join("\u001f")' ${files[@]+"${files[@]}"})
+  [[ "$i" -eq "${#files[@]}" && "$failures" -eq 0 ]]
 }
 
 # NOTE: owner decision 2026-11-27; the label names the specification, the message is the count, the breakdown sits on the linked page.
@@ -214,24 +221,24 @@ badge_label_max=30
 badge_message_max=20
 
 badge_length_check() {
-  local file label message failures=0
-  for file in "$@"; do
-    label="$(jq -r .label "$file")"
-    message="$(jq -r .message "$file")"
-    if [[ "$(jq '.label | length' "$file")" -gt "$badge_label_max" ]]; then
+  local file label message label_length message_length failures=0 seen=0
+  [[ "$#" -gt 0 ]] || return 0
+  while IFS=$'\x1f' read -r file label message label_length message_length; do
+    seen=$((seen + 1))
+    if [[ "$label_length" -gt "$badge_label_max" ]]; then
       echo "badge length: $file has a label longer than $badge_label_max characters: $label" >&2
       failures=$((failures + 1))
     fi
-    if [[ "$(jq '.message | length' "$file")" -gt "$badge_message_max" ]]; then
+    if [[ "$message_length" -gt "$badge_message_max" ]]; then
       echo "badge length: $file has a message longer than $badge_message_max characters: $message" >&2
       failures=$((failures + 1))
     fi
-    if grep -qiE '[0-9]{4}-[0-9]{2}-[0-9]{2}|by hand' <<< "$message"; then
+    if [[ "$message" =~ [0-9]{4}-[0-9]{2}-[0-9]{2}|[Bb][Yy]\ [Hh][Aa][Nn][Dd] ]]; then
       echo "badge length: $file names a date or 'by hand' in its message, which belongs on the linked page: $message" >&2
       failures=$((failures + 1))
     fi
-  done
-  [[ "$failures" -eq 0 ]]
+  done < <(jq -r '[input_filename, .label, .message, (.label | length), (.message | length)] | map(tostring) | join("\u001f")' "$@")
+  [[ "$seen" -eq "$#" && "$failures" -eq 0 ]]
 }
 
 # NOTE: owner decision 2026-11-27; a badge block is headings and badges, with at most one short line, the rest on the linked pages.
@@ -256,10 +263,13 @@ badge_block_prose() {
 }
 
 badge_block_check() {
-  local readme="$1"
-  local prose count
+  local readme="$1" prose count
   prose="$(badge_block_prose "$readme")"
-  count="$(grep -c . <<< "$prose" || true)"
+  local line
+  count=0
+  while IFS= read -r line; do
+    [[ -z "$line" ]] || count=$((count + 1))
+  done <<< "$prose"
   if [[ "$count" -gt "$badge_block_max_prose" ]]; then
     echo "badge block: $readme holds $count lines of prose among its badges, more than $badge_block_max_prose; move them to the page the badges link to:" >&2
     printf '  %s\n' "${prose//$'\n'/$'\n'  }" >&2
@@ -288,8 +298,7 @@ badge_render_raw() {
 }
 
 badge_render_check() {
-  local readme="$1"
-  local raw
+  local readme="$1" raw
   raw="$(badge_render_raw "$readme")"
   if [[ -n "$raw" ]]; then
     echo "badge render: $readme has badges that CommonMark reads as raw HTML, so GitHub shows them as text; end the HTML block with a blank line:" >&2
@@ -302,8 +311,7 @@ badge_render_check() {
 # /badge/LABEL-MESSAGE-COLOR path form, with -- for a dash, __ for an
 # underscore, _ for a space and percent-encoding (https://shields.io/badges/static-badge).
 badge_static_texts() {
-  local file="$1"
-  local url path part label message
+  local readme="$1" url path part label message
   while IFS= read -r url; do
     path="${url#https://img.shields.io/badge/}"
     path="${path%%\?*}"
@@ -325,18 +333,19 @@ badge_static_texts() {
       printf -v "$part" '%b' "${value//%/\\x}"
     done
     printf '%s\t%s\n' "$label" "$message"
-  done < <(grep -oE 'https://img\.shields\.io/badge/[^)" ]+' "$file" || true)
+  done < <(grep -oE 'https://img\.shields\.io/badge/[^)" ]+' "$readme" || true)
 }
 
 badge_length_readme() {
-  local readme="$1"
-  local label message failures=0
+  local readme="$1" label message failures=0
+  local label_length message_length
   while IFS=$'\t' read -r label message; do
-    if [[ "$(jq -rn --arg s "$label" '$s | length')" -gt "$badge_label_max" ]]; then
+    read -r label_length message_length < <(jq -rn --arg l "$label" --arg m "$message" '"\($l | length) \($m | length)"')
+    if [[ "$label_length" -gt "$badge_label_max" ]]; then
       echo "badge length: $readme has a static badge whose label runs past $badge_label_max characters: $label" >&2
       failures=$((failures + 1))
     fi
-    if [[ "$(jq -rn --arg s "$message" '$s | length')" -gt "$badge_message_max" ]]; then
+    if [[ "$message_length" -gt "$badge_message_max" ]]; then
       echo "badge length: $readme has a static badge whose message runs past $badge_message_max characters: $message" >&2
       failures=$((failures + 1))
     fi
@@ -388,7 +397,7 @@ badge_length_self_test() {
     return 1
   fi
   badge_length_case "IHE ATNA interoperability" "3/3 2026-10-29" fail || return 1
-  badge_length_case "tx 1.11.0 snomed R4B" "2/378, by hand" fail || return 1
+  badge_length_case "tx 1.12.0 snomed R4B" "2/394, by hand" fail || return 1
   badge_length_case "Xt-EHR D8.2 2026-05-19" "11/11 evidenced" pass || return 1
   printf '# T\n\n[![a](x)](y)\n\n**Group**<br>\n<sub>Self-tested; none is a certification.</sub><br>\n[![b](x)](y)\n<br>\n<!-- c -->\n</div>\n\n## Next\n\nprose\nmore prose\n' > "$work/r.md"
   if ! badge_block_check "$work/r.md" 2> /dev/null; then
@@ -448,8 +457,7 @@ badge_post_quantum_count() {
 }
 
 badge_post_quantum() {
-  local inventory="$1"
-  local counts safe standard color logo
+  local inventory="$1" counts safe standard color logo
   counts="$(badge_post_quantum_count "$inventory")" || return 1
   read -r safe standard _ <<< "$counts"
   color="$(badge_count_color "$safe" "$standard")"
@@ -459,8 +467,7 @@ badge_post_quantum() {
 }
 
 badge_post_quantum_check() {
-  local inventory="$1" badge="$2"
-  local fresh
+  local inventory="$1" badge="$2" fresh
   fresh="$(badge_post_quantum "$inventory")" || return 1
   if [[ "$(jq -c . "$badge")" != "$fresh" ]]; then
     echo "post-quantum: $badge is $(jq -c '{message, color}' "$badge"), and $inventory counts $(jq -c '{message, color}' <<< "$fresh")" >&2
@@ -469,13 +476,12 @@ badge_post_quantum_check() {
 }
 
 badge_post_quantum_self_test() {
-  local work header
+  local work header tls_standard='RFC 10024' tokens_standard='RFC 9964'
   work="$(mktemp -d)"
   header="$badge_post_quantum_header"
   badge_pq_row() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
   badge_pq_expect() {
-    local want_message="$1" want_color="$2" case_name="$3"
-    local message color
+    local want_message="$1" want_color="$2" case_name="$3" message color
     message="$(badge_post_quantum "$work/pq.tsv" | jq -r .message)"
     color="$(badge_post_quantum "$work/pq.tsv" | jq -r .color)"
     if [[ "$message $color" != "$want_message $want_color" ]]; then
@@ -494,15 +500,15 @@ badge_post_quantum_self_test() {
       return 1
     fi
   }
-  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes 'RFC 10024' a; badge_pq_row tokens ML-DSA-65 yes 'RFC 9964' b; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes "$tls_standard" a; badge_pq_row tokens ML-DSA-65 yes "$tokens_standard" b; } > "$work/pq.tsv"
   badge_pq_expect 2/2 brightgreen "every row safe" || return 1
-  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes 'RFC 10024' a; badge_pq_row tokens RS256 no 'RFC 9964' b; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes "$tls_standard" a; badge_pq_row tokens RS256 no "$tokens_standard" b; } > "$work/pq.tsv"
   badge_pq_expect 1/2 yellow "some rows safe" || return 1
-  { echo "$header"; badge_pq_row tls X25519 no 'RFC 10024' a; badge_pq_row tokens RS256 no 'RFC 9964' b; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519 no "$tls_standard" a; badge_pq_row tokens RS256 no "$tokens_standard" b; } > "$work/pq.tsv"
   badge_pq_expect 0/2 red "no row safe" || return 1
-  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes 'RFC 10024' a; badge_pq_row saml RSA yes 'no standard yet' b; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes "$tls_standard" a; badge_pq_row saml RSA yes 'no standard yet' b; } > "$work/pq.tsv"
   badge_pq_expect 1/1 brightgreen "a no-standard-yet row marked yes, out of the fraction" || return 1
-  { echo "$header"; badge_pq_row tls X25519 no 'RFC 10024' a; badge_pq_row saml RSA no 'no standard yet' b; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519 no "$tls_standard" a; badge_pq_row saml RSA no 'no standard yet' b; } > "$work/pq.tsv"
   badge_pq_expect 0/1 red "an unsafe row beside one with no standard" || return 1
   if [[ "$(badge_post_quantum_count "$work/pq.tsv")" != "0 1 2" ]]; then
     echo "post-quantum: self-test FAILED: the count names the rows with a standard and every row" >&2
@@ -510,13 +516,13 @@ badge_post_quantum_self_test() {
     rmdir "$work"
     return 1
   fi
-  { echo "$header"; badge_pq_row tls X25519 no 'RFC 10024' a; printf 'tokens\tRS256\tno\tRFC 9964\n'; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519 no "$tls_standard" a; printf 'tokens\tRS256\tno\tRFC 9964\n'; } > "$work/pq.tsv"
   badge_pq_refused "a row of four columns" || return 1
-  { echo "$header"; badge_pq_row tls X25519 maybe 'RFC 10024' a; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519 maybe "$tls_standard" a; } > "$work/pq.tsv"
   badge_pq_refused "a safe column of maybe" || return 1
-  { echo "use"; badge_pq_row tls X25519 no 'RFC 10024' a; } > "$work/pq.tsv"
+  { echo "use"; badge_pq_row tls X25519 no "$tls_standard" a; } > "$work/pq.tsv"
   badge_pq_refused "another header" || return 1
-  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes 'RFC 10024' a; badge_pq_row tokens RS256 no 'RFC 9964' b; } > "$work/pq.tsv"
+  { echo "$header"; badge_pq_row tls X25519MLKEM768 yes "$tls_standard" a; badge_pq_row tokens RS256 no "$tokens_standard" b; } > "$work/pq.tsv"
   badge_post_quantum "$work/pq.tsv" > "$work/pq.json"
   badge_post_quantum_check "$work/pq.tsv" "$work/pq.json" || {
     echo "post-quantum: self-test FAILED: a fresh badge is refused" >&2
