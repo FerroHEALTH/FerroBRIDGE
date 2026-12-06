@@ -17,19 +17,19 @@ use ferrohealth_secret::secret::Secret;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Cdm {
-    /// The PostgreSQL connection URL.
+    /// The PostgreSQL connection URL; its `sslrootcert` names the CA file the
+    /// database's certificate is checked against.
     pub url: Option<Secret>,
     /// A file holding the connection URL, read at boot.
     pub url_file: Option<PathBuf>,
-    /// The PEM CA the database's certificate is checked against, for the
-    /// URL's `sslmode` of `require`, `verify-ca` or `verify-full`.
-    pub tls_ca: Option<String>,
-    /// A file holding that CA, read at boot.
-    pub tls_ca_file: Option<PathBuf>,
     /// The oldest TLS version the client speaks: `"1.3"` unless lowered to
     /// `"1.2"` for a database that cannot speak TLS 1.3, as for
     /// `[server.tls]`.
     pub tls_min_version: TlsVersion,
+    /// Whether a URL to a host on the network whose `sslmode` does not verify
+    /// the server's certificate and host name is accepted; the start then
+    /// warns, naming the mode. Off, and set by no shipped example.
+    pub unverified_transport: bool,
     /// The schema the CDM tables live in.
     pub schema: String,
     /// The schema the bridge keeps its natural-key side table in.
@@ -62,9 +62,8 @@ impl Default for Cdm {
         Self {
             url: None,
             url_file: None,
-            tls_ca: None,
-            tls_ca_file: None,
             tls_min_version: TlsVersion::Tls13,
+            unverified_transport: false,
             schema: String::from("cdm"),
             bridge_schema: String::from("ferrobridge"),
             // NOTE: OMOP CDM v5.4 `person.year_of_birth`: "If no year of birth is available all

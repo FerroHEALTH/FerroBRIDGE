@@ -20,7 +20,7 @@ fn cached(cache: &str) -> String {
 }
 
 /// A `[state]` table on a local database.
-const STATE: &str = "[state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable\"\n";
+const STATE: &str = "[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n";
 
 /// The cache body every case but the missing-key one carries.
 const FEED: &str =

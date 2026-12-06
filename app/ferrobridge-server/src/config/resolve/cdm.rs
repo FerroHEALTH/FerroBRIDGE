@@ -14,8 +14,9 @@ use crate::config::credentials::secret;
 use crate::config::error::Error;
 use crate::config::section::cdm::Cdm;
 
-/// Returns the CDM database `cdm` describes.
-fn settings(cdm: &Cdm) -> Result<CdmSettings, Error> {
+/// Returns the CDM database `cdm` describes, with the transport
+/// the shared rule judged it.
+fn settings(cdm: &Cdm) -> Result<(CdmSettings, ferrohealth_config::libpq::Transport), Error> {
     let url =
         secret("cdm.url", cdm.url.as_ref(), cdm.url_file.as_deref())?.ok_or(Error::Missing {
             key: String::from("cdm.url"),
@@ -39,11 +40,9 @@ fn settings(cdm: &Cdm) -> Result<CdmSettings, Error> {
     let keys = ConnectionKeys {
         section: "cdm",
         url_file: cdm.url_file.is_some(),
-        tls_ca: cdm.tls_ca.as_deref(),
-        tls_ca_file: cdm.tls_ca_file.as_deref(),
         min_version: cdm.tls_min_version,
+        unverified_transport: cdm.unverified_transport,
     };
-    let ca = keys.ca()?;
     let pseudonymiser = cdm
         .pseudonymisation
         .as_ref()
@@ -57,20 +56,19 @@ fn settings(cdm: &Cdm) -> Result<CdmSettings, Error> {
         max_lifetime: cdm.max_lifetime.get(),
         idle_timeout: cdm.idle_timeout.get(),
     };
-    let connection = keys.connection(
-        url.expose_secret(),
-        ca.as_deref(),
-        session,
-        |key, source| Error::CdmConnection { key, source },
-    )?;
-    Ok(CdmSettings {
+    let connection = keys.connection(url.expose_secret(), session, |key, source| {
+        Error::CdmConnection { key, source }
+    })?;
+    let transport = keys.transport(url.expose_secret())?;
+    let settings = CdmSettings {
         url,
         connection,
         schema: schema_of("cdm.schema", &cdm.schema)?,
         bridge_schema: schema_of("cdm.bridge_schema", &cdm.bridge_schema)?,
         person_policy,
         pseudonymiser,
-    })
+    };
+    Ok((settings, transport))
 }
 
 /// Returns the pseudonymiser `section` describes, its key read and checked.
@@ -95,11 +93,14 @@ fn pseudonymiser_of(
     })
 }
 
-/// Returns the CDM database of `[cdm]`, when it is present.
+/// Returns the CDM database of `[cdm]`, when it is present, with the
+/// transport the shared rule judged it.
 ///
 /// # Errors
 ///
 /// Returns the [`Error`] of the section's first fault.
-pub(in crate::config) fn resolve(config: &Config) -> Result<Option<CdmSettings>, Error> {
+pub(in crate::config) fn resolve(
+    config: &Config,
+) -> Result<Option<(CdmSettings, ferrohealth_config::libpq::Transport)>, Error> {
     config.cdm.as_ref().map(settings).transpose()
 }

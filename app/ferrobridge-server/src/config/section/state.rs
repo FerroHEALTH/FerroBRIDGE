@@ -19,18 +19,20 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct State {
-    /// The PostgreSQL connection URL; it must name its `sslmode`.
+    /// The PostgreSQL connection URL; it must name its `sslmode`, and its
+    /// `sslrootcert` names the CA file the database's certificate is checked
+    /// against.
     pub url: Option<Secret>,
     /// A file holding the connection URL, read at boot.
     pub url_file: Option<PathBuf>,
-    /// The PEM CA the database's certificate is checked against.
-    pub tls_ca: Option<String>,
-    /// A file holding that CA, read at boot.
-    pub tls_ca_file: Option<PathBuf>,
     /// The oldest TLS version the client speaks: `"1.3"` unless lowered to
     /// `"1.2"` for a database that cannot speak TLS 1.3, as for
     /// `[server.tls]`.
     pub tls_min_version: TlsVersion,
+    /// Whether a URL to a host on the network whose `sslmode` does not verify
+    /// the server's certificate and host name is accepted; the start then
+    /// warns, naming the mode. Off, and set by no shipped example.
+    pub unverified_transport: bool,
     /// The most connections the pool holds.
     pub max_connections: u32,
     /// How long a request waits for a connection before the store answers
@@ -62,9 +64,8 @@ impl Default for State {
         Self {
             url: None,
             url_file: None,
-            tls_ca: None,
-            tls_ca_file: None,
             tls_min_version: TlsVersion::Tls13,
+            unverified_transport: false,
             max_connections: 10,
             acquire_timeout: Duration::from_secs(5),
             // NOTE: PostgreSQL 19 docs, "Client Connection Defaults": a state statement is one short

@@ -2488,8 +2488,8 @@ specification governs process plumbing: our own design.
 
 **The state store.** The bridge keeps its own state in one PostgreSQL
 database that every replica shares, configured by `[state]` (`url` or
-`url_file`, `tls_ca` or `tls_ca_file` under the same `sslmode` rules as
-`[cdm]`, `max_connections`, `acquire_timeout`) and kept apart from the OMOP
+`url_file`, its CA named by `sslrootcert`, under the same `sslmode` and
+`verify-full` rules as `[cdm]`, `max_connections`, `acquire_timeout`) and kept apart from the OMOP
 CDM, which is a research target with its own DDL and `cdm init` lifecycle
 and stays its own database (purpose limitation, GDPR Art 5(1)(b),
 <https://eur-lex.europa.eu/eli/reg/2016/679/oj>). The `store` module holds

@@ -31,7 +31,7 @@ fn config_check_prints_the_running_tree_with_every_secret_redacted() {
         &["config", "check"],
         &[(
             "FERROBRIDGE__CDM__URL",
-            "postgres://bridge:synthetic-s3cret@db.invalid/cdm?sslmode=disable",
+            "postgres://bridge:synthetic-s3cret@127.0.0.1:1/cdm?sslmode=disable",
         )],
     );
     let stdout = String::from_utf8_lossy(&output.stdout);

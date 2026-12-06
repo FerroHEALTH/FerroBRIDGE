@@ -44,7 +44,7 @@ fn file_text(password_file: &std::path::Path) -> String {
             "client_id = \"ferrobridge\"\nclient_secret = \"SYNTHETIC-CDR-CLIENT-SECRET\"\n\n",
             "[terminology]\nendpoint.url = \"http://term.invalid/fhir\"\n\n",
             "[terminology.endpoint.credentials]\nuser = \"bridge\"\npassword_file = {}\n\n",
-            "[cdm]\nurl = \"postgres://bridge:SYNTHETIC-CDM-PASSWORD@db.invalid/cdm?sslmode=disable\"\n\n",
+            "[cdm]\nurl = \"postgres://bridge:SYNTHETIC-CDM-PASSWORD@127.0.0.1:1/cdm?sslmode=disable\"\n\n",
             "[operator]\nenabled = true\n",
         ),
         toml::Value::String(password_file.display().to_string())

@@ -415,10 +415,12 @@ server says so once at start-up. Under `serve`, readiness carries a `cdm`
 indicator that reports whether the database answers.
 
 Two clients open the database: the concept resolver's pool and the CDM
-writer's own connection. Both read the `sslmode` of `url` and the CA from
-`tls_ca` or `tls_ca_file`, and both handshake with one TLS configuration:
-the writer directly, and the pool through a relay on a private Unix socket
-that the bridge starts beside it. With a CA set, both trust that CA and
+writer's own connection. Both read the `sslmode` of `url` and the PEM CA file
+its `sslrootcert` names, as libpq does, and both handshake with one TLS
+configuration: the writer directly, and the pool through a relay on a Unix
+socket in a private directory under the temporary directory (`TMPDIR`, `/tmp`
+when unset), which the bridge starts beside it. A container with a read-only
+root filesystem mounts a small tmpfs there. With a CA set, both trust that CA and
 nothing else; without one, `verify-ca` and `verify-full` trust the webpki
 root set. A URL that asks for TLS names one host and one port, the server the
 relay reaches; a list of hosts is refused. The modes are the libpq ones that never fall
@@ -435,25 +437,38 @@ back to plaintext
 `prefer` and `allow` are refused when the configuration is read, naming the
 mode: a client that honours them connects in plaintext when the server offers
 no TLS, and that fallback is silent. A URL that names no `sslmode` is refused
-the same way, because libpq's default is `prefer`: write `sslmode=disable`
-for a database on a trusted local network or in a test container, and one of
-the three TLS modes everywhere else. Any other `ssl` parameter in the URL
-(`sslrootcert`, `sslcert`, `sslkey` and the rest) is refused too: the CA
-comes from `tls_ca_file`, and the bridge sends no client certificate. For the
+the same way, because libpq's default is `prefer`.
+
+A URL to a host on the network must say `verify-full`, the one mode that checks
+both the chain and the host name (PostgreSQL 19 documentation, section
+32.19, Table 32.1): `disable`, `require` and `verify-ca` are refused at start,
+naming the key and the mode. `require` encrypts and verifies nothing, and
+`verify-ca` takes any certificate the CA signed. A loopback host (`localhost`,
+`127.0.0.0/8`, `::1`) or a Unix socket crosses no network, so any of the four
+modes passes there. Switching on `unverified_transport` in the section accepts
+a weaker mode for a host on the network, and the server then warns at every
+start, naming the section and the mode. As environment variables, the keys read
+`FERROBRIDGE__CDM__UNVERIFIED_TRANSPORT` and
+`FERROBRIDGE__STATE__UNVERIFIED_TRANSPORT`. It is an operator's escape hatch for a
+database that cannot present a verifiable certificate; no example the project
+ships sets it, and a guard fails on any committed file that does.
+
+Any other `ssl` parameter in the URL (`sslcert`, `sslkey` and the rest) is
+refused too, and so are `sslrootcert` named twice, a file it names that cannot
+be read, and `sslrootcert=system`: the clients read no operating-system store,
+and a URL without `sslrootcert` trusts the webpki root set. The bridge sends no
+client certificate. For the
 same reason the bridge refuses to start when `PGSSLROOTCERT`, `PGSSLCERT` or
 `PGSSLKEY` is set in its environment: the pool's PostgreSQL client reads
 those variables whatever the configuration says, so the TLS settings stay in
-one place. The CA is public material, so it is
-not a secret, and `FERROBRIDGE__CDM__TLS_CA` and
-`FERROBRIDGE__CDM__TLS_CA_FILE` set the two keys from the environment; setting
-both is refused. Both clients speak TLS 1.3 alone; `tls_min_version = "1.2"`
+one place. Both clients speak TLS 1.3 alone; `tls_min_version = "1.2"`
 lowers the floor for a database that cannot speak TLS 1.3, with the
 semantics of `[server.tls] min_version`. A typical production URL, with the CA mounted beside it:
 
 ```toml
 [cdm]
-url_file = "/run/secrets/cdm_url"   # postgres://bridge:...@cdm.internal:5432/omop?sslmode=verify-full
-tls_ca_file = "/run/secrets/cdm_ca.pem"
+url_file = "/run/secrets/cdm_url"
+# postgres://bridge:...@cdm.internal:5432/omop?sslmode=verify-full&sslrootcert=/run/secrets/cdm_ca.pem
 ```
 
 Both clients start every session with the three timeouts, sent in the
@@ -523,7 +538,8 @@ lock, so replicas that start together migrate once; readiness carries a
 
 The URL and the CA follow the rules of `[cdm]` above: the same four
 `sslmode` values, the same refusals of `prefer`, `allow`, a missing mode,
-`options` and any other `ssl` parameter, the same relay for TLS, the same
+the same `verify-full` rule for a host on the network and its
+`unverified_transport` escape hatch, `options` and any other `ssl` parameter, the CA from `sslrootcert`, the same relay for TLS, the same
 `tls_min_version`, and the same session timeouts, read back once the store connects. Give the bridge a
 role that owns the database it migrates. When a role named
 `ferrobridge_state_reader` exists, the migrations grant it read access to
@@ -531,8 +547,8 @@ every table of the store, for a support account that must never write.
 
 ```toml
 [state]
-url_file = "/run/secrets/state_url"   # postgres://bridge:...@state.internal:5432/ferrobridge?sslmode=verify-full
-tls_ca_file = "/run/secrets/state_ca.pem"
+url_file = "/run/secrets/state_url"
+# postgres://bridge:...@state.internal:5432/ferrobridge?sslmode=verify-full&sslrootcert=/run/secrets/state_ca.pem
 ```
 
 ### `[state.seal]`
@@ -1440,9 +1456,10 @@ are refused:
 - a `[basic_grants]` table naming a user `[[auth.basic.users]]` does not
   list, or granting a `system/` scope;
 - a `[cdm] url` that names no `sslmode`, or one that falls back to plaintext
-  or is not a libpq mode, a `[cdm]` CA that holds no PEM certificate, and a
+  or is not a libpq mode, a `[cdm] url` to a host on the network whose `sslmode` is
+  short of `verify-full` while `unverified_transport` is off, an `sslrootcert` file that cannot be read or holds no PEM certificate, and a
   `PGSSLROOTCERT`, `PGSSLCERT` or `PGSSLKEY` in the environment;
-- the same faults of the `[state]` URL and CA, a `[state] max_connections`
+- the same faults of the `[state]` URL and its CA, a `[state] max_connections`
   of 0 or an `acquire_timeout` of `0s`, and a `[state.seal]` key that is not
   the base64 of 32 bytes, an id outside its alphabet, an id listed twice, or
   a section with no key;

@@ -60,7 +60,7 @@ no checkout. Download it, create the secret files beside it, and start:
 curl -fsSLO https://github.com/FerroHEALTH/FerroBRIDGE/releases/latest/download/compose.yaml
 mkdir -p secrets
 printf '%s' "$CDM_PASSWORD" > secrets/cdm_password
-printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=disable' "$CDM_PASSWORD" > secrets/cdm_url
+printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' "$CDM_PASSWORD" > secrets/cdm_url
 printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 printf '%s' "$TX_PASSWORD" > secrets/terminology_password
 
@@ -363,6 +363,7 @@ The `cdm` profile stands up the CDM database on PostgreSQL 19.0, pinned by
 digest, with its password read from `secrets/cdm_password` rather than from the
 environment, and a `pg_isready` health check that gates the jobs below:
 
+
 ```sh
 docker compose --profile cdm up -d cdm
 docker compose --profile cdm run --rm cdm-init
@@ -378,6 +379,28 @@ is initialised and exits 0, and on one that holds only some of them it exits
 `cdm init --with-constraints`, which PostgreSQL refuses at the pinned OHDSI
 tag; the configuration page's `cdm init` section has the three states and the
 refused statement.
+
+The database speaks TLS 1.3 alone, and its `pg_hba.conf` admits a TCP
+connection over TLS only. Before it starts, the one-shot `cdm-tls` service
+runs the same pinned PostgreSQL image with no network and makes a development
+CA, which is not for anything real, and a certificate it signs for the name
+`cdm`. The certificate and its key (mode `0600`, owned by the `postgres` user)
+go onto the `cdm-tls` volume the database mounts, the CA's certificate onto
+the `cdm-ca` volume, and the CA's key is deleted. `cdm-init`, `vocab-load` and
+the bridge mount `cdm-ca` at `/etc/cdm-ca`, and the URL in `secrets/cdm_url`
+says `sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem`, so each checks the
+chain and that the certificate names `cdm` ([PostgreSQL 19 documentation,
+section 32.19.1](https://www.postgresql.org/docs/19/libpq-ssl.html)). Each also
+mounts a 1 MB tmpfs at `/tmp` for the socket of the TLS relay its connection
+pool goes through, so the root filesystem stays read-only. To check from inside
+the database:
+
+```sh
+docker compose exec cdm psql -U ferrobridge -d omop \
+  -c 'SELECT ssl, version, cipher FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE backend_type = ''client backend'''
+```
+
+For your own database, mount its CA and name that path in `sslrootcert`.
 
 The `vocab` profile loads an OHDSI Athena vocabulary export. The export is a
 licensed download you obtain yourself; it is bind-mounted read only and no

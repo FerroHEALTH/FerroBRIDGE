@@ -13,7 +13,7 @@ use std::time::Duration;
 use super::refusal;
 
 /// A CDR and a change feed the lane can follow.
-const FEED: &str = "[cdr]\nendpoint.url = \"http://cdr.invalid/v1\"\n\n[change_feed]\nenabled = true\n\n[state]\nurl = \"postgres://bridge@db.invalid/state?sslmode=disable\"\n\n";
+const FEED: &str = "[cdr]\nendpoint.url = \"http://cdr.invalid/v1\"\n\n[change_feed]\nenabled = true\n\n[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n\n";
 
 /// Returns a configuration whose `[events]` section adds `keys` to an
 /// enabled lane.

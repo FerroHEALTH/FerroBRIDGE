@@ -63,21 +63,24 @@ pub enum TlsError {
 }
 
 impl TlsMaterial {
-    /// Generates a CA, a server certificate it signs, and an unrelated CA.
+    /// Generates a CA, a server certificate it signs for `host`, `localhost`
+    /// and `127.0.0.1`, and an unrelated CA.
     ///
     /// # Errors
     ///
     /// Returns [`TlsError::MissingOpenssl`] when no `openssl` is on `PATH`,
     /// and the other [`TlsError`] variants when a step fails.
-    pub fn generate() -> Result<Self, TlsError> {
+    pub fn generate_for(host: &str) -> Result<Self, TlsError> {
         let scratch = tempfile::tempdir().map_err(|source| TlsError::Scratch { source })?;
         let dir = scratch.path();
         std::fs::write(
             dir.join("server.ext"),
-            "subjectAltName=DNS:localhost,IP:127.0.0.1\n\
-             basicConstraints=critical,CA:FALSE\n\
-             keyUsage=critical,digitalSignature\n\
-             extendedKeyUsage=serverAuth\n",
+            format!(
+                "subjectAltName=DNS:{host},DNS:localhost,IP:127.0.0.1\n\
+                 basicConstraints=critical,CA:FALSE\n\
+                 keyUsage=critical,digitalSignature\n\
+                 extendedKeyUsage=serverAuth\n"
+            ),
         )
         .map_err(|source| TlsError::Scratch { source })?;
         for name in ["ca", "stranger"] {

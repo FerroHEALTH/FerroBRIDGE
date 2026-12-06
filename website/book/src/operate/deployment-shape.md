@@ -60,7 +60,7 @@ its default:
 | Server setting | What the bridge needs | Why |
 |---|---|---|
 | `max_connections` | at least the sum, over every replica, of `[state] max_connections`, plus three for the CDM clients of one ETL run, plus the server's reserved slots | a pool that cannot open a connection makes requests wait `acquire_timeout` and then answer unavailable (<https://www.postgresql.org/docs/current/runtime-config-connection.html#GUC-MAX-CONNECTIONS>) |
-| `ssl` | `on` with a certificate when the URL names `require`, `verify-ca` or `verify-full` | the clients never fall back to plaintext (<https://www.postgresql.org/docs/current/ssl-tcp.html>) |
+| `ssl` | `on`, with `ssl_min_protocol_version = TLSv1.3` and a certificate that names the host in the URL, for a database on the network | the bridge reaches a host on the network with `sslmode=verify-full` only and speaks TLS 1.3 unless `tls_min_version` lowers it (<https://www.postgresql.org/docs/current/ssl-tcp.html>) |
 | `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout` | nothing set for the bridge's role that a session cannot override | the bridge sets the three per session from its configuration and refuses a server that does not hold them (<https://www.postgresql.org/docs/current/runtime-config-client.html>) |
 | a connection pooler | one that passes the `options` startup parameter through | the timeouts travel in that parameter, and a pooler that drops it makes the bridge refuse the server |
 

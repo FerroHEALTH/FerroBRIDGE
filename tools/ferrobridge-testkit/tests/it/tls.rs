@@ -34,7 +34,7 @@ fn line<'a>(text: &'a str, label: &str) -> Option<&'a str> {
 
 #[test]
 fn every_certificate_is_signed_with_sha_256_over_a_named_p_256_key() -> Result<(), Box<dyn Error>> {
-    let material = match TlsMaterial::generate() {
+    let material = match TlsMaterial::generate_for("localhost") {
         Ok(material) => material,
         Err(TlsError::MissingOpenssl) => return Ok(()),
         Err(error) => return Err(error.into()),

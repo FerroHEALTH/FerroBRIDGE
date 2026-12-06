@@ -363,6 +363,18 @@ impl Config {
         self.consent_onward()?;
         self.pseudonym_cache_guarded()?;
         let identity_source = resolve::identity_source::resolve(self)?;
+        let (cdm, cdm_transport) = resolve::cdm::resolve(self)?.unzip();
+        let (state, state_transport) = resolve::state::resolve(self)?.unzip();
+        let unverified_transport = [cdm_transport, state_transport]
+            .into_iter()
+            .flatten()
+            .filter(|transport| {
+                matches!(
+                    transport,
+                    ferrohealth_config::libpq::Transport::Accepted { .. }
+                )
+            })
+            .collect();
         Ok(Settings {
             server: self.server.clone(),
             telemetry: self.telemetry.clone(),
@@ -380,8 +392,9 @@ impl Config {
                     max_ttl: terminology.cache.max_ttl.into(),
                 },
             ),
-            cdm: resolve::cdm::resolve(self)?,
-            state: resolve::state::resolve(self)?,
+            cdm,
+            state,
+            unverified_transport,
             secrets: self.secrets.clone(),
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
@@ -504,6 +517,9 @@ pub struct Settings {
     /// The PostgreSQL state store, when one is configured, boxed so the
     /// settings stay small enough to move through a job's future.
     pub state: Option<Box<crate::store::Settings>>,
+    /// The database connections `unverified_transport` accepted, which the
+    /// start warns about.
+    pub unverified_transport: Vec<ferrohealth_config::libpq::Transport>,
     /// The directory of the secrets the inbound sources name, when one is
     /// configured.
     pub secrets: Option<ferrohealth_secret::dir::SecretDirConfig>,

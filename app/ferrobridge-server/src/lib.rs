@@ -182,6 +182,9 @@ async fn dispatch(cli: Cli) -> ExitCode {
         return ExitCode::from(EXIT_CONFIG.get());
     }
     ferrohealth_telemetry::panic::install_hook();
+    for unverified in &settings.unverified_transport {
+        unverified.warn();
+    }
     let terminal = std::io::stdout().is_terminal();
     tracing::info!(
         format = match settings.telemetry.format.resolve(terminal) {

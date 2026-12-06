@@ -33,7 +33,7 @@ fn refusal(text: &str) -> Result<Error, Box<dyn std::error::Error>> {
 
 #[test]
 fn the_cdm_section_defaults_its_schemas_and_policy() -> Result<(), Box<dyn std::error::Error>> {
-    let text = "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=disable\"\n";
+    let text = "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\n";
     let settings = Config::from_sources(Some(text), &BTreeMap::new())?.resolve(Process::Server)?;
     let cdm = settings.cdm.as_ref().ok_or("the CDM lane is on")?;
     assert_eq!("cdm", cdm.schema.as_str());
@@ -51,7 +51,7 @@ fn the_cdm_section_defaults_its_schemas_and_policy() -> Result<(), Box<dyn std::
 #[test]
 fn a_schema_that_is_no_identifier_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
     let error = refusal(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=disable\"\nbridge_schema = \"bridge; drop\"\n",
+        "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\nbridge_schema = \"bridge; drop\"\n",
     )?;
     match &error {
         Error::Schema { key, .. } => assert_eq!("cdm.bridge_schema", key),
@@ -63,7 +63,7 @@ fn a_schema_that_is_no_identifier_refuses_to_boot() -> Result<(), Box<dyn std::e
 #[test]
 fn an_unknown_person_policy_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
     let error = refusal(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=disable\"\nperson_policy = \"merge\"\n",
+        "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\nperson_policy = \"merge\"\n",
     )?;
     assert!(matches!(error, Error::PersonPolicy { .. }), "{error:?}");
     Ok(())
@@ -435,7 +435,7 @@ fn the_quality_checks_are_off_by_default_and_switch_on() -> Result<(), Box<dyn s
 /// A `[cdm]` section with `pseudonymisation` as its pseudonymisation table.
 fn pseudonymised(pseudonymisation: &str) -> String {
     format!(
-        "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=disable\"\n\
+        "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\n\
          [cdm.pseudonymisation]\n{pseudonymisation}"
     )
 }
@@ -443,7 +443,7 @@ fn pseudonymised(pseudonymisation: &str) -> String {
 #[test]
 fn the_pseudonymisation_is_off_until_its_section_is_present()
 -> Result<(), Box<dyn std::error::Error>> {
-    let text = "[cdm]\nurl = \"postgres://db.invalid/cdm?sslmode=disable\"\n";
+    let text = "[cdm]\nurl = \"postgres://127.0.0.1:1/cdm?sslmode=disable\"\n";
     let settings = Config::from_sources(Some(text), &BTreeMap::new())?.resolve(Process::Server)?;
     let cdm = settings.cdm.as_ref().ok_or("the CDM lane is on")?;
     assert!(cdm.pseudonymiser.is_none());

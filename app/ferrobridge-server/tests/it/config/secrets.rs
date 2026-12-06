@@ -38,33 +38,35 @@ fn a_secret_file_sibling_is_read_at_boot() -> Result<(), Box<dyn std::error::Err
 #[test]
 fn a_cdm_url_file_sibling_is_read_at_boot() -> Result<(), Box<dyn std::error::Error>> {
     let mut file = tempfile::NamedTempFile::new()?;
-    writeln!(file, "postgres://bridge@db.invalid/cdm?sslmode=disable")?;
+    writeln!(file, "postgres://bridge@127.0.0.1:1/cdm?sslmode=disable")?;
     let text = format!("[cdm]\nurl_file = {:?}\n", file.path());
 
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     assert_eq!(
-        Some("postgres://bridge@db.invalid/cdm?sslmode=disable"),
+        Some("postgres://bridge@127.0.0.1:1/cdm?sslmode=disable"),
         settings.cdm.as_ref().map(|cdm| cdm.url.expose_secret())
     );
     Ok(())
 }
 
 #[test]
-fn a_cdm_tls_ca_file_is_read_through_its_environment_name() -> Result<(), Box<dyn std::error::Error>>
-{
+fn a_cdm_root_certificate_is_read_from_the_url_its_environment_name_sets()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(file, "not a certificate")?;
     let environment = BTreeMap::from([(
-        String::from("FERROBRIDGE__CDM__TLS_CA_FILE"),
-        file.path().display().to_string(),
+        String::from("FERROBRIDGE__CDM__URL"),
+        format!(
+            "postgres://bridge@db.invalid/cdm?sslmode=verify-full&sslrootcert={}",
+            file.path().display()
+        ),
     )]);
-    let text = "[cdm]\nurl = \"postgres://bridge@db.invalid/cdm?sslmode=verify-full\"\n";
 
-    let error = Config::from_sources(Some(text), &environment)?
+    let error = Config::from_sources(None, &environment)?
         .resolve(Process::Server)
         .expect_err("the file holds no certificate");
     assert!(
-        matches!(&error, Error::CdmConnection { key, .. } if key == "cdm.tls_ca_file"),
+        matches!(&error, Error::CdmConnection { key, .. } if key == "cdm.url"),
         "the refusal names the key the variable sets: {error:?}"
     );
     Ok(())
@@ -195,7 +197,7 @@ fn no_inline_secret_reaches_the_debug_rendering_of_the_tree_or_the_settings()
         "[cdr.endpoint.credentials]\nuser = \"bridge\"\npassword = \"synthetic-cdr-password\"\n\n",
         "[terminology]\nendpoint.url = \"http://tx.invalid/fhir\"\n\n",
         "[terminology.endpoint.credentials]\nuser = \"bridge\"\npassword = \"synthetic-tx-password\"\n\n",
-        "[cdm]\nurl = \"postgres://bridge:synthetic-db-password@db.invalid/cdm?sslmode=disable\"\n",
+        "[cdm]\nurl = \"postgres://bridge:synthetic-db-password@127.0.0.1:1/cdm?sslmode=disable\"\n",
     );
     let config = Config::from_sources(Some(text), &BTreeMap::new())?;
     let tree = format!("{config:?}");
