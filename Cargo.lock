@@ -2045,9 +2045,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.0"
+version = "0.41.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3862ec30d7728b0beed1cfdab01ff92a4f7bd5cfdc155455acd1b25fa856e796"
+checksum = "a765639e4f87c9fc18cae2ba2a87f592b9d3c0ed4f307855d29fb2ccfb07300e"
 dependencies = [
  "argon2",
  "aws-lc-rs",

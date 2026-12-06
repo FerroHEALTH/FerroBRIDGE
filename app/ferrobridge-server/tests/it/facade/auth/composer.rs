@@ -3,11 +3,18 @@
 
 //! The composer a facade write names under the bridge's own CDR credential:
 //! the professional the caller's `fhirUser` names, as a `PARTY_IDENTIFIED`
-//! carrying that identifier (Regulation (EU) 2025/327 Art 13(4)), a machine
+//! carrying that identifier (Regulation (EU) 2025/327 Art 13(4)), or by the
+//! IHE IUA health professional identifier its issuer states, a machine
 //! named by its client, and a caller who names neither refused before any
 //! CDR call.
 
+use std::collections::BTreeMap;
 use std::error::Error;
+
+use ferrobridge_server::smart::SmartSettings;
+use ferrohealth_smart::federation::Field;
+use ferrohealth_smart::federation::Source;
+use ferrohealth_smart::federation::person::AttributesSection;
 
 use http::StatusCode;
 use http::header;
@@ -88,6 +95,62 @@ async fn a_professional_s_write_names_them_as_the_composer() -> Result<(), Box<d
         identified(&issuer.uri(), PRACTITIONER),
         composition["composer"],
         "the composer names the professional by an identifier"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_professional_s_iua_identifier_names_them_as_the_composer() -> Result<(), Box<dyn Error>>
+{
+    let key = ec_key("k1", Algorithm::ES256);
+    let issuer = Issuer::start(&[&key]).await;
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let mut settings = issuer.issuer_settings();
+    settings.attributes = Some(AttributesSection {
+        fields: BTreeMap::from([
+            (
+                Field::ProfessionalHpIdentifier,
+                vec![Source::Claim(String::from("hp_id"))],
+            ),
+            (
+                Field::ProfessionalIssuingAuthorityName,
+                vec![Source::Constant(String::from("urn:oid:2.999.1"))],
+            ),
+            (
+                Field::ProfessionalName,
+                vec![Source::Claim(String::from("name"))],
+            ),
+        ]),
+        ..AttributesSection::default()
+    });
+    let app = secured(&harness, &authority(SmartSettings::new(settings)).await);
+    let mut claims = issuer.claims("user/Condition.c");
+    claims["hp_id"] = serde_json::json!("hp-1");
+    claims["name"] = serde_json::json!("A. Clinician");
+
+    let response = raw(
+        app,
+        bearing(post_condition(&condition()), &mint(&key, &claims)),
+    )
+    .await?;
+
+    assert_eq!(StatusCode::CREATED, response.status());
+    let composition = posted(&harness.cdr).await?;
+    assert_eq!(
+        serde_json::json!({
+            "_type": "PARTY_IDENTIFIED",
+            "name": "A. Clinician",
+            "identifiers": [{
+                "_type": "DV_IDENTIFIER",
+                "issuer": "urn:oid:2.999.1",
+                "id": "hp-1",
+                "type": "hp_identifier"
+            }]
+        }),
+        composition["composer"],
+        "the composer names the professional by their IUA identifier"
     );
     Ok(())
 }

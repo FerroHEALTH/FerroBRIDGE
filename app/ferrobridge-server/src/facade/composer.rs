@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The composer a facade write names: the person the caller's token
-//! identifies by its `fhirUser`, or the machine it authenticates.
+//! The composer a facade write names: the professional the caller's token
+//! identifies by its IHE IUA health professional identifier or its
+//! `fhirUser`, or the machine it authenticates.
 //!
 //! Regulation (EU) 2025/327 Art 13(4) has the record "identify the health
 //! professional and healthcare provider that carried out such registration
@@ -17,10 +18,17 @@
 //! names as the originating system. A write the bridge commits under its own
 //! CDR credential whose caller is none of these is refused before any CDR
 //! call; under the onward lane the CDR authenticates the caller itself.
-//! Naming the party by its `fhirUser` or client under the token's `iss` is
-//! our own design.
+//! A token whose issuer's `[auth.issuer.<name>.attributes]` table reads
+//! `professional.hp_identifier` (ITI TF-2 §3.71.4.2.2.1.1) names the
+//! professional by that identifier, issued by its
+//! `professional.issuing_authority_name`. Naming the party by that
+//! identifier, its `fhirUser` or its client under the token's `iss` is our
+//! own design.
 
+use ferrohealth_smart::federation::Attribute;
+use ferrohealth_smart::federation::Field;
 use ferrohealth_smart::kind::CallerKind;
+use ferrohealth_smart::kind::fhir_user_parts;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Caller;
 use fhirconnect::engine::origin::ItemId;
@@ -61,10 +69,18 @@ pub fn of(access: &Access, client: &CdrClient) -> Result<Option<Composer>, Refus
 /// HL7 v2 face names a device's identifier with.
 const DEVICE: &str = "device";
 
+/// The `DV_IDENTIFIER.type` of a health professional identifier, the IUA
+/// attribute it is read from.
+const HP_IDENTIFIER: &str = "hp_identifier";
+
 /// Returns the composer `caller`'s token names: a `PARTY_IDENTIFIED` whose
-/// one `DV_IDENTIFIER`, issued under the token's `iss`, is its `fhirUser`
-/// of the type that reference names, or for a machine its client.
+/// one `DV_IDENTIFIER` is its health professional identifier, or, issued
+/// under the token's `iss`, its `fhirUser` of the type that reference names
+/// or for a machine its client.
 fn identified(caller: &Caller) -> Option<Composer> {
+    if let Some(composer) = professional(caller) {
+        return Some(composer);
+    }
     let acts = match caller.kind() {
         CallerKind::System => return machine(caller),
         CallerKind::Practitioner | CallerKind::PractitionerRole => true,
@@ -89,6 +105,29 @@ fn identified(caller: &Caller) -> Option<Composer> {
     })
 }
 
+/// Returns the professional the IUA attributes of `caller`'s token name:
+/// its `professional.hp_identifier`, issued by its
+/// `professional.issuing_authority_name` or else the token's `iss`, named
+/// by its `professional.name` when the token states one.
+///
+/// The resource server reads the professional's attributes only for a user
+/// other than a `Patient` or a `RelatedPerson` (ITI TF-2 §3.71.4.2.2.1.1).
+fn professional(caller: &Caller) -> Option<Composer> {
+    let attributes = caller.attributes()?;
+    let text = |field| attributes.field(field).and_then(Attribute::text);
+    let id = text(Field::ProfessionalHpIdentifier)?;
+    let issuer = text(Field::ProfessionalIssuingAuthorityName).or(caller.issuer())?;
+    Some(Composer {
+        name: text(Field::ProfessionalName).unwrap_or(id).to_owned(),
+        id: None,
+        identifiers: vec![ItemId {
+            id: id.to_owned(),
+            kind: String::from(HP_IDENTIFIER),
+            issuer: Some(issuer.to_owned()),
+        }],
+    })
+}
+
 /// Returns the composer a machine's write names: its client, by its client
 /// claim or its `sub`, issued under the token's `iss`.
 fn machine(caller: &Caller) -> Option<Composer> {
@@ -105,18 +144,6 @@ fn machine(caller: &Caller) -> Option<Composer> {
     })
 }
 
-/// Returns the resource type and the id of the `fhirUser` reference
-/// `fhir_user`: a relative `<type>/<id>`, or the last two path segments of
-/// an absolute URL.
-fn fhir_user_parts(fhir_user: &str) -> Option<(&str, &str)> {
-    // NOTE: SMART App Launch 2.2.0, Scopes for requesting identity data: the
-    // `fhirUser` URL MAY be absolute or relative to the FHIR base.
-    let mut segments = fhir_user.rsplit('/');
-    let id = segments.next().filter(|id| !id.is_empty())?;
-    let resource_type = segments.next().filter(|kind| !kind.is_empty())?;
-    Some((resource_type, id))
-}
-
 /// Returns the refusal of a write whose caller identifies no professional.
 fn unidentified() -> Refusal {
     reply::refusal(
@@ -124,7 +151,8 @@ fn unidentified() -> Refusal {
         Issue::error(IssueType::Forbidden).diagnosing(
             "no CDR call was made: Regulation (EU) 2025/327 Art 13(4) has a registration \
              identify the health professional who carried it out, and the caller's token names \
-             no Practitioner or PractitionerRole as its fhirUser (SMART App Launch 2.2.0), nor \
+             no health professional identifier (IHE IUA) and no Practitioner or \
+             PractitionerRole as its fhirUser (SMART App Launch 2.2.0), nor \
              the patient writing in their own record or their representative (Art 5), nor is \
              it a machine's",
         ),
@@ -133,21 +161,9 @@ fn unidentified() -> Refusal {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use ferrohealth_smart::federation::person::Attributes;
 
-    #[test]
-    fn a_reference_names_its_type_relative_or_absolute() {
-        assert_eq!(
-            Some(("Practitioner", "p-1")),
-            fhir_user_parts("Practitioner/p-1")
-        );
-        assert_eq!(
-            Some(("Practitioner", "p-1")),
-            fhir_user_parts("https://fhir.example.org/r4/Practitioner/p-1")
-        );
-        assert_eq!(None, fhir_user_parts("Practitioner/"));
-        assert_eq!(None, fhir_user_parts("Practitioner"));
-    }
+    use super::*;
 
     #[test]
     fn a_caller_without_a_fhir_user_identifies_no_one() {
@@ -161,5 +177,50 @@ mod tests {
         assert_eq!(None, identified(&user));
         let basic = Caller::basic(String::from("clinician"), "user/Condition.c");
         assert_eq!(None, identified(&basic));
+    }
+
+    /// Returns a user carrying the IUA attributes `fields`, as text.
+    fn attested(fields: &[(Field, &str)]) -> Caller {
+        let fields = fields
+            .iter()
+            .map(|(field, value)| (*field, Attribute::Text((*value).to_owned())))
+            .collect();
+        Caller::new(
+            String::from("u-1"),
+            Some(String::from("app")),
+            "user/Condition.c",
+            None,
+            CallerKind::User,
+        )
+        .with_attributes(Attributes::new(fields, Vec::new()))
+    }
+
+    #[test]
+    fn a_health_professional_identifier_names_the_professional() {
+        let caller = attested(&[
+            (Field::ProfessionalHpIdentifier, "hp-1"),
+            (Field::ProfessionalIssuingAuthorityName, "urn:oid:2.999.1"),
+            (Field::ProfessionalName, "A. Clinician"),
+        ]);
+        assert_eq!(
+            Some(Composer {
+                name: String::from("A. Clinician"),
+                id: None,
+                identifiers: vec![ItemId {
+                    id: String::from("hp-1"),
+                    kind: String::from(HP_IDENTIFIER),
+                    issuer: Some(String::from("urn:oid:2.999.1")),
+                }],
+            }),
+            identified(&caller)
+        );
+    }
+
+    #[test]
+    fn an_identifier_without_an_issuer_identifies_no_one() {
+        // A `DV_IDENTIFIER` with no issuer names no one a CDR can check, and a
+        // caller built here carries no `iss` to stand in for the authority.
+        let caller = attested(&[(Field::ProfessionalHpIdentifier, "hp-1")]);
+        assert_eq!(None, identified(&caller));
     }
 }
