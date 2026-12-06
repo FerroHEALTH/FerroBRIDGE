@@ -896,13 +896,13 @@ mod tests {
         assert!(matches!(unknown, Err(ConnectionError::UnknownMode { .. })));
         let repeated = CdmConnection::new(&format!("{URL}?sslmode=require&sslmode=disable"), None);
         assert!(matches!(repeated, Err(ConnectionError::RepeatedMode)));
-        let certificate = CdmConnection::new(
+        let parameter = CdmConnection::new(
             &format!("{URL}?sslmode=verify-full&sslcert=/client.pem"),
             None,
         );
         assert!(
-            matches!(&certificate, Err(ConnectionError::Parameter { name }) if name == "sslcert"),
-            "{certificate:?}"
+            matches!(&parameter, Err(ConnectionError::Parameter { name }) if name == "sslcert"),
+            "{parameter:?}"
         );
     }
 
