@@ -24,7 +24,7 @@ use ferrobridge_server::events::Settings;
 use ferrobridge_server::events::amqp::{AmqpBroker, client_config, webpki_roots};
 use ferrobridge_testkit::containers;
 use ferrobridge_testkit::mllp_tls::{Keys, Pki};
-use ferrobridge_testkit::post_quantum::{Peer, handshake_once};
+use ferrobridge_testkit::post_quantum::{Peer, Preamble, handshake_once};
 use ferrohealth_config::tls::TlsVersion;
 use lapin::options::BasicGetOptions;
 use rustls::pki_types::CertificateDer;
@@ -103,7 +103,7 @@ async fn the_broker_connection_speaks_tls_1_2_only_where_min_version_lowers_it()
             Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
         ),
     ] {
-        let (address, served) = handshake_once(&pki, peer).await?;
+        let (address, served) = handshake_once(&pki, peer, Preamble::None).await?;
         let broker = AmqpBroker::new(settings_over(
             &format!("amqps://guest:guest@{address}/%2f"),
             client_config(min_version, roots.clone())?,

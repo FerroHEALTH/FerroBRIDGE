@@ -179,46 +179,34 @@ async fn accept_once(
 /// What one handshake agreed on: the protocol version and the group.
 pub type Negotiated = (ProtocolVersion, NamedGroup);
 
+/// What a stand-in reads before its handshake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preamble {
+    /// Nothing: the client opens with its `ClientHello`.
+    None,
+    /// PostgreSQL's `SSLRequest`, answered `S`
+    /// (<https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-SSL>).
+    SslRequest,
+}
+
 /// Starts a TLS stand-in on a local port that takes one handshake as
 /// `peer`, then closes, and resolves to what the handshake agreed on, or
 /// `None` when it failed.
+///
+/// The stand-in first reads `preamble`.
 ///
 /// # Errors
 ///
 /// Returns [`PkiError::Pem`] or [`PkiError::Tls`] when the configuration
 /// cannot be built, and [`PkiError::Connect`] when no local port binds. The
-/// task fails with [`PkiError::Connect`] when no client connects.
+/// task fails with [`PkiError::Connect`] when no client connects or the
+/// preamble does not arrive.
 pub async fn handshake_once(
     pki: &Pki,
     peer: Peer,
+    preamble: Preamble,
 ) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
-    negotiated_once(pki, peer, false).await
-}
-
-/// Starts a PostgreSQL TLS stand-in that agrees one handshake as `peer`.
-///
-/// It answers one `SSLRequest` with `S`, takes the handshake, then closes,
-/// and resolves to what the handshake agreed on, or `None` when it failed
-/// (<https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-SSL>).
-///
-/// # Errors
-///
-/// As [`handshake_once`]; the task also fails when the client sends no
-/// `SSLRequest`.
-pub async fn postgres_handshake_once(
-    pki: &Pki,
-    peer: Peer,
-) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
-    negotiated_once(pki, peer, true).await
-}
-
-/// The stand-in of [`handshake_once`], after `SSLRequest` with `ssl_request`.
-async fn negotiated_once(
-    pki: &Pki,
-    peer: Peer,
-    ssl_request: bool,
-) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
-    let (address, accepted) = accept_once(pki, peer, ssl_request).await?;
+    let (address, accepted) = accept_once(pki, peer, preamble == Preamble::SslRequest).await?;
     let served = tokio::spawn(async move {
         let Ok(tls) = accepted.await? else {
             return Ok(None);

@@ -669,7 +669,7 @@ mod tests {
     use std::time::Duration;
 
     use ferrobridge_testkit::mllp_tls::{Keys, Pki};
-    use ferrobridge_testkit::post_quantum::{Peer, handshake_once};
+    use ferrobridge_testkit::post_quantum::{Peer, Preamble, handshake_once};
     use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
     use rustls::{NamedGroup, ProtocolVersion};
 
@@ -696,7 +696,7 @@ mod tests {
                 Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
             ),
         ] {
-            let (address, served) = handshake_once(&pki, peer)
+            let (address, served) = handshake_once(&pki, peer, Preamble::None)
                 .await
                 .expect("the stand-in starts");
             let base: url::Url = format!("https://localhost:{}/fhir/", address.port())

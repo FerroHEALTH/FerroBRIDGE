@@ -266,8 +266,12 @@ async fn state_handshake(
     peer: ferrobridge_testkit::post_quantum::Peer,
     extra: &str,
 ) -> Result<Option<ferrobridge_testkit::post_quantum::Negotiated>, Box<dyn std::error::Error>> {
-    let (address, served) =
-        ferrobridge_testkit::post_quantum::postgres_handshake_once(pki, peer).await?;
+    let (address, served) = ferrobridge_testkit::post_quantum::handshake_once(
+        pki,
+        peer,
+        ferrobridge_testkit::post_quantum::Preamble::SslRequest,
+    )
+    .await?;
     let text = format!(
         "[state]\nurl = \"postgres://bridge:secret@localhost:{}/state?sslmode=verify-full\"\ntls_ca = '''\n{}'''\n{extra}",
         address.port(),
