@@ -71,9 +71,15 @@ fn settings(config: &Config) -> Result<Settings, Error> {
             binding: queue.binding.clone(),
         });
     }
+    let tls =
+        crate::events::amqp::client_config(events.min_version, crate::events::amqp::webpki_roots())
+            .map_err(|source| Error::EventsTls {
+                source: Box::new(source),
+            })?;
     Ok(Settings {
         reader,
         url,
+        tls: std::sync::Arc::new(tls),
         exchange: events.exchange.clone(),
         queues,
         confirm_timeout: events.confirm_timeout.get(),

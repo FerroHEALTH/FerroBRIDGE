@@ -52,4 +52,6 @@ pub struct Settings {
     pub recovery_tick: std::time::Duration,
     /// How long a parked item's event bodies are kept.
     pub parked_body_retention: std::time::Duration,
+    /// The oldest TLS version a recovery call speaks.
+    pub min_version: ferrohealth_config::tls::TlsVersion,
 }

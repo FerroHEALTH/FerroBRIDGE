@@ -57,6 +57,7 @@ fn tls_of(tls: &Hl7v2Tls) -> Result<Option<hl7v2::Tls>, Error> {
         &read("hl7v2.tls.certificate_file", &chain)?,
         &read("hl7v2.tls.key_file", &key)?,
         &authorities,
+        tls.min_version,
     )
     .map_err(|source| Error::Hl7v2Tls {
         source: Box::new(source),

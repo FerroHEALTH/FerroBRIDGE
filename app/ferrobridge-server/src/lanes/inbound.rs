@@ -28,7 +28,10 @@ pub(super) fn workers(
     let inbox = crate::inbound::store::InboxStore::new(store.pool().clone())
         .with_seal(store.seal().cloned());
     let handler = crate::inbound::apply::Apply::new(
-        Arc::new(crate::inbound::resolve::Declared::new(Arc::clone(sources))),
+        Arc::new(
+            crate::inbound::resolve::Declared::new(Arc::clone(sources))
+                .with_min_version(inbound.min_version),
+        ),
         facade.settings().subject.identity_handle(),
         facade.client().clone(),
         facade.store_handle(),
@@ -70,11 +73,14 @@ pub(super) fn open_sources(settings: &Settings, state: AppState) -> anyhow::Resu
             crate::inbound::store::InboxStore::new(store.pool().clone()),
             inbound.body_limit,
         )
-        .with_recoverer(Arc::new(crate::inbound::recover::Recoverer::new(
-            store.clone(),
-            Arc::clone(&sources),
-            inbound.workers.lease,
-        )))
+        .with_recoverer(Arc::new(
+            crate::inbound::recover::Recoverer::new(
+                store.clone(),
+                Arc::clone(&sources),
+                inbound.workers.lease,
+            )
+            .with_min_version(inbound.min_version),
+        ))
     });
     let state = state.with_sources(sources);
     Ok(match intake {

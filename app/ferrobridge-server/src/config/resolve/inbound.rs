@@ -47,6 +47,7 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Settings>, Er
         body_limit: section.body_limit,
         recovery_tick: section.recovery_tick.get(),
         parked_body_retention: section.parked_body_retention.get(),
+        min_version: section.min_version,
         workers: crate::inbound::worker::Settings {
             workers: section.workers,
             lease: section.lease.get(),

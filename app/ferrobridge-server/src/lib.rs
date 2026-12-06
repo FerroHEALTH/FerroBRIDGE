@@ -54,6 +54,7 @@ pub mod state;
 pub mod store;
 pub mod structuremap;
 pub mod terminology;
+pub mod tls;
 pub mod usage_report;
 pub mod walk;
 

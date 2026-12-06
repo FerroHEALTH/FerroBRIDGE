@@ -5,7 +5,8 @@
 //! is served and its certificate reaches the handler, a peer without one never
 //! completes the handshake, and the key exchange prefers X25519MLKEM768
 //! (RFC 10024) and still serves a classical peer. An ML-DSA chain (RFC 9881)
-//! authenticates both peers in TLS 1.3. The certificate path is RFC 5280's as
+//! authenticates both peers in TLS 1.3. Over TLS 1.3 alone a TLS 1.2 peer is
+//! refused; over TLS 1.3 and 1.2 it is served. The certificate path is RFC 5280's as
 //! `rustls` validates it; requiring one is our own design.
 
 use std::sync::Arc;
@@ -53,12 +54,26 @@ fn frame(message: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// Starts a TLS listener over `pki` and returns its address and stop switch.
+/// TLS 1.3 alone, the versions a listener speaks unless lowered.
+const TLS13: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
+
+/// Starts a TLS 1.3 listener over `pki` and returns its address and stop
+/// switch.
 async fn start(pki: &Pki) -> (std::net::SocketAddr, oneshot::Sender<()>) {
+    start_over(pki, TLS13).await
+}
+
+/// Starts a TLS listener over `pki` speaking `versions` and returns its
+/// address and stop switch.
+async fn start_over(
+    pki: &Pki,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> (std::net::SocketAddr, oneshot::Sender<()>) {
     let acceptor = tls::acceptor(
         pki.server_certificate().as_bytes(),
         pki.server_key().as_bytes(),
         pki.ca().as_bytes(),
+        versions,
     )
     .expect("the acceptor builds");
     let socket = TcpListener::bind("127.0.0.1:0")
@@ -112,7 +127,44 @@ async fn the_listener_agrees_on_the_hybrid_group_and_still_serves_a_classical_pe
         let connector = pki.connector(Some(&identity), peer).expect("a connector");
         let stream = connect(address, &connector).await.expect("the handshake");
         assert_eq!(Some(peer.agreed()), agreed(stream.get_ref().1), "{peer:?}");
+        assert_eq!(
+            Some(rustls::ProtocolVersion::TLSv1_3),
+            stream.get_ref().1.protocol_version(),
+            "{peer:?}"
+        );
     }
+}
+
+// NOTE: RFC 8446 §4.2.1; a listener over TLS 1.3 alone refuses a ClientHello that
+// offers no TLS 1.3, and one lowered to TLS 1.2 serves it (RFC 9325 §3.1.1).
+#[tokio::test]
+async fn a_tls_1_2_peer_is_served_only_where_the_listener_speaks_tls_1_2() {
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
+    let identity = pki.client(SENDER).expect("a client certificate");
+    let connector = pki
+        .connector(Some(&identity), Peer::Tls12)
+        .expect("a connector");
+    let (strict, _stop) = start(&pki).await;
+    assert!(
+        connect(strict, &connector).await.is_err(),
+        "a TLS 1.3 listener served a TLS 1.2 peer"
+    );
+    let (lowered, _stop) = start_over(&pki, rustls::ALL_VERSIONS).await;
+    let mut stream = connect(lowered, &connector).await.expect("the handshake");
+    assert_eq!(
+        Some(rustls::ProtocolVersion::TLSv1_2),
+        stream.get_ref().1.protocol_version()
+    );
+    stream
+        .write_all(&frame(b"MSH|^~\\&|"))
+        .await
+        .expect("the frame is sent");
+    let mut answer = vec![0u8; 8];
+    let read = tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut answer))
+        .await
+        .expect("an answer in time")
+        .expect("the read succeeds");
+    assert_eq!(b"\x0bnamed\x1c\x0d"[..], answer[..read]);
 }
 
 // NOTE: RFC 9881 and draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0905); every key is
@@ -190,6 +242,7 @@ async fn an_acceptor_without_authorities_is_refused() {
         pki.server_certificate().as_bytes(),
         pki.server_key().as_bytes(),
         b"",
+        TLS13,
     );
     assert!(matches!(refused, Err(tls::TlsError::NoAuthority)));
 }

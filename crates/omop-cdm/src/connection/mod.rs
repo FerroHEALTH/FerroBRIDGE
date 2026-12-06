@@ -16,7 +16,10 @@
 //! `prefer` and `allow` are refused, because a client that honours them
 //! silently downgrades when the server offers no TLS.
 //!
-//! No specification governs the client's TLS beyond PostgreSQL's own
+//! Both clients speak TLS 1.3 (RFC 8446) alone unless the caller lowers the
+//! floor to TLS 1.2 with [`CdmConnection::with_protocol_versions`], which
+//! RFC 9325 §3.1.1 allows for a server that cannot speak TLS 1.3. No
+//! specification governs the client's TLS beyond PostgreSQL's own
 //! documentation: our own design.
 
 use rustls::client::WebPkiServerVerifier;
@@ -24,7 +27,9 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SupportedProtocolVersion,
+};
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -45,6 +50,9 @@ pub const MINIMUM_SERVER_VERSION: i32 = 190_000;
 /// The statement both clients read the server's version with, once per
 /// connection they open at start.
 pub(crate) const SERVER_VERSION_QUERY: &str = "SELECT current_setting('server_version_num')::int";
+
+/// The versions both clients speak unless lowered: TLS 1.3 alone.
+static TLS13_ONLY: &[&SupportedProtocolVersion] = &[&rustls::version::TLS13];
 
 /// The CDM database runs a PostgreSQL older than [`MINIMUM_SERVER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -259,6 +267,7 @@ pub struct CdmConnection {
     ca: Option<Vec<u8>>,
     writer: tokio_postgres::Config,
     pool: PgConnectOptions,
+    versions: &'static [&'static SupportedProtocolVersion],
     tls: Arc<ClientConfig>,
     upstream: Option<Upstream>,
     relay: Arc<Mutex<Option<Relay>>>,
@@ -271,6 +280,7 @@ impl fmt::Debug for CdmConnection {
         f.debug_struct("CdmConnection")
             .field("mode", &self.mode)
             .field("ca", &self.ca.is_some())
+            .field("versions", &self.versions)
             .field("session", &self.session)
             .finish_non_exhaustive()
     }
@@ -324,7 +334,7 @@ impl CdmConnection {
             Some(pem) => Some(roots_of(pem)?),
             None => None,
         };
-        let tls = Arc::new(client_config(mode, roots)?);
+        let tls = Arc::new(client_config(mode, roots, TLS13_ONLY)?);
         let mut writer: tokio_postgres::Config = bare
             .parse()
             .map_err(|source| ConnectionError::Url { source })?;
@@ -351,6 +361,7 @@ impl CdmConnection {
             ca: ca.map(<[u8]>::to_vec),
             writer,
             pool,
+            versions: TLS13_ONLY,
             tls,
             upstream,
             relay: Arc::default(),
@@ -381,6 +392,34 @@ impl CdmConnection {
             .statement_cache_capacity(session.statement_cache_capacity);
         self.session = session;
         Ok(self)
+    }
+
+    /// Returns the connection with both clients speaking `versions`: TLS 1.3
+    /// alone unless this lowers the floor to TLS 1.2 for a server that
+    /// cannot speak TLS 1.3 (RFC 9325 §3.1.1).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConnectionError::Tls`] when `versions` names no version the
+    /// provider speaks, and the CA errors when the configured CA does not
+    /// parse.
+    pub fn with_protocol_versions(
+        mut self,
+        versions: &'static [&'static SupportedProtocolVersion],
+    ) -> Result<Self, ConnectionError> {
+        let roots = match &self.ca {
+            Some(pem) => Some(roots_of(pem)?),
+            None => None,
+        };
+        self.tls = Arc::new(client_config(self.mode, roots, versions)?);
+        self.versions = versions;
+        Ok(self)
+    }
+
+    /// Returns the protocol versions both clients speak.
+    #[must_use]
+    pub fn protocol_versions(&self) -> &'static [&'static SupportedProtocolVersion] {
+        self.versions
     }
 
     /// Returns the session settings every session starts with.
@@ -540,15 +579,17 @@ fn roots_of(pem: &[u8]) -> Result<RootCertStore, ConnectionError> {
     Ok(roots)
 }
 
-/// Returns the writer's TLS configuration for `mode`, trusting `roots` when a
-/// CA is configured and the webpki root set otherwise.
+/// Returns the writer's TLS configuration for `mode` over `versions`,
+/// trusting `roots` when a CA is configured and the webpki root set
+/// otherwise.
 fn client_config(
     mode: SslMode,
     roots: Option<RootCertStore>,
+    versions: &[&'static SupportedProtocolVersion],
 ) -> Result<ClientConfig, ConnectionError> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(versions)
         .map_err(|source| ConnectionError::Tls { source })?;
     let checked = match (mode, roots) {
         (SslMode::Disable | SslMode::Require, None) => None,

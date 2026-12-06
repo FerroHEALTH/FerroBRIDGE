@@ -43,6 +43,8 @@ pub struct Settings {
     pub reader: ReaderName,
     /// The broker URL, with the TLS upgrade applied.
     pub url: SecretString,
+    /// The TLS configuration an `amqps` URL is reached with.
+    pub tls: Arc<rustls::ClientConfig>,
     /// The topic exchange.
     pub exchange: String,
     /// The durable queues, each with its binding key.
