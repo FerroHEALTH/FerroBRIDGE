@@ -26,6 +26,56 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.35] - 2026-12-06
+
+Verified database TLS. Every PostgreSQL connection the bridge ships is TLS 1.3
+with the server verified, and the server refuses a `[cdm]` or `[state]` URL to
+a host on the network whose `sslmode` is short of `verify-full`, through the
+family's shared transport rule. The CA file moves into the URL's
+`sslrootcert`, as the other family products take it, and the `tls_ca` keys are
+retired. The compose quickstart's CDM database serves TLS 1.3 alone under a
+development CA its one-shot `cdm-tls` service makes, and a quickstart set up
+for an earlier release writes the new `secrets/cdm_url` form. `eehrxf` exports
+the MyHealth@EU Hospital Discharge Report binding set.
+
+### Added
+
+- `eehrxf` 0.65.1 exports `MYHEALTH_EU_DISCHARGE`, the required bindings of the
+  MyHealth@EU Hospital Discharge Report 9.2.0 guide (the build of 2026-12-04):
+  MyHealth@EU Core's, and `Procedure.code` to `eHDSIProcedureWithExceptions`,
+  translated into SNOMED CT. The `MYHEALTH_EU_CORE` documentation no longer says
+  the guide adds no binding (#2678).
+
+### Changed
+
+- `[cdm] url` and `[state] url` to a database host on the network must say
+  `sslmode=verify-full`: `disable`, `require` and `verify-ca` are refused at
+  start, naming the key and the mode, since only `verify-full` checks both the
+  certificate chain and the host name (PostgreSQL 19 documentation, section
+  32.19.1). A loopback host or a Unix socket keeps all four modes. The new
+  `unverified_transport` key of each section accepts a weaker mode as an
+  operator's escape hatch, and the server warns at every start while it is on (#2677).
+- The compose quickstart's `cdm` database serves TLS 1.3 alone under a
+  development CA the new one-shot `cdm-tls` service makes with no network, and
+  its `pg_hba.conf` admits TCP over TLS only. `cdm-init`, `vocab-load` and the
+  bridge connect with `sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem`,
+  the URL the quickstart now writes into `secrets/cdm_url` in place of
+  `sslmode=disable`. Each mounts a 1 MB `noexec,nosuid` tmpfs at `/tmp` for
+  the socket of the TLS relay its connection pool goes through, so the root
+  filesystem stays read-only (#2677).
+- `[cdm] url` and `[state] url` take the CA file in `sslrootcert`, as libpq
+  and the other family products do. `sslrootcert` named twice, naming a file
+  that cannot be read, or naming `system` is refused at start (#2677).
+
+### Removed
+
+- `[cdm] tls_ca`, `[cdm] tls_ca_file`, `[state] tls_ca` and
+  `[state] tls_ca_file`, with their `FERROBRIDGE__CDM__TLS_CA`,
+  `FERROBRIDGE__CDM__TLS_CA_FILE`, `FERROBRIDGE__STATE__TLS_CA` and
+  `FERROBRIDGE__STATE__TLS_CA_FILE` variables: name the CA file in the URL's
+  `sslrootcert` instead. A configuration that still sets one is refused at
+  start as an unknown key (#2677).
+
 ## [0.0.34] - 2026-12-06
 
 v0.0.33 was tagged and never published: MyHealth@EU rebuilt the
@@ -8052,7 +8102,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.34...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.35...HEAD
+[0.0.35]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.34...v0.0.35
 [0.0.34]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.33...v0.0.34
 [0.0.33]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.32...v0.0.33
 [0.0.32]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.31...v0.0.32
