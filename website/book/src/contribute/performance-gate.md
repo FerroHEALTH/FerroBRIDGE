@@ -114,7 +114,15 @@ second for 60 seconds a group answered 240, its p99 was its third-slowest
 answer, and a single delay of the runner made the `CapabilityStatement`'s
 p99 of two code-identical arms differ by 62 % (#2717). The two phases
 of a pair run at once, the arrivals of one arm half an interval after the
-other's, so both arms meet the same runner at every moment. The first two
+other's, so both arms meet the same runner at every moment. Each arm cycles
+through the five groups in the plan's order, and the arm that follows starts
+its cycle three groups in, so each request of either arm lands half an
+interval after the other arm's request of the group two places later. With
+both arms starting at the same group, the leader's `metadata` landed while
+the follower's ORU^R01, longer than half an interval, was still running,
+and was 15 to 28 % slower at p50 than the follower's in every pair (#2721).
+The plan keeps an odd count of requests and messages, since an even count
+has no such start and the verdict warns about it. The first two
 pairs take each arm's first instance and the next two its second, so each
 instance meets both arms leading. The bridges run
 with `[auth] enabled = false` on the runner, so the requests carry no token.
@@ -132,7 +140,9 @@ that difference reaches only the pairs on one instance, so it widens the
 floor and does not fail the head; a regression reaches both head instances,
 so every pair. A metric fails when that median ratio is worse than the
 larger of the tolerance and the noise floor, and the head breaches in most
-of the pairs. The tolerances are the
+of the pairs. A latency quantile breaches in a pair only when the head's
+95 % interval lies wholly above the base's, scaled by that limit, so a pair
+whose two intervals overlap shows no breach. The tolerances are the
 tool's defaults: latency and CPU 25 %, throughput 20 %, memory 20 % and
 transactions 10 %; a raise is a hand edit of `perf/plan.toml` in a pull
 request that says why. The artifact `perf-report-attempt-<n>` holds the JSON
@@ -222,7 +232,7 @@ on Linux. It needs Docker, `curl`, `git`, `jq` and `openssl`, or Podman with
 `PERF_ENGINE=podman`:
 
 ```sh
-cargo install ferrohealth-perf --version =0.22.0 --locked
+cargo install ferrohealth-perf --version =0.29.0 --locked
 bash scripts/perf/gate.sh build origin/main
 bash scripts/perf/gate.sh run
 ```
