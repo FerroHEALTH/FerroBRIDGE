@@ -272,25 +272,46 @@ pub const fn route(caller: &CallerKind, issuer: IssuerKind) -> Route {
     }
 }
 
+/// The longest payload segment of an issued token [`issued_party`] decodes,
+/// in base64url characters.
+///
+/// No specification governs this: our own design. RFC 7515 and RFC 7519 set
+/// no length; 16 KiB is the bound ferrohealth-smart puts on every segment it
+/// decodes before a signature is checked.
+const PAYLOAD_LIMIT: usize = 16 * 1024;
+
+/// The two claims [`issued_party`] reads; `serde_json` skips every other one
+/// without building a value of it.
+#[derive(serde::Deserialize)]
+struct IssuedParty {
+    /// `iss` (RFC 7519 §4.1.1).
+    iss: String,
+    /// `sub` (RFC 7519 §4.1.2).
+    sub: String,
+}
+
 /// Returns the `iss` and `sub` of `token`, a JWS whose payload is a JSON
-/// object (RFC 7515 §7.1), or `None` when it is not one or names neither.
+/// object (RFC 7515 §7.1), or `None` when it is not one, names neither as a
+/// string, or its payload is longer than [`PAYLOAD_LIMIT`].
 ///
 /// The token is decoded, never verified: the onward client already checked
 /// it as it arrived from the token endpoint.
 fn issued_party(token: &str) -> Option<(String, String)> {
     use base64::Engine as _;
     let payload = token.split('.').nth(1)?;
+    if payload.len() > PAYLOAD_LIMIT {
+        return None;
+    }
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload)
         .ok()?;
-    let claims: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
-    let claim = |name: &str| {
-        claims
-            .get(name)
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
-    };
-    Some((claim("iss")?, claim("sub")?))
+    // NOTE: RFC 7515 §7.1, the payload of a JWT is a JSON object, and a derived
+    // struct would also read an array by position.
+    if bytes.trim_ascii_start().first() != Some(&b'{') {
+        return None;
+    }
+    let party: IssuedParty = serde_json::from_slice(&bytes).ok()?;
+    Some((party.iss, party.sub))
 }
 
 /// Returns the bearer token the `Authorization` field of `headers` carries.
@@ -314,7 +335,7 @@ fn credential<'a>(value: &'a str, scheme: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Route, credential, route};
+    use super::{PAYLOAD_LIMIT, Route, credential, issued_party, route};
     use ferrohealth_smart::kind::CallerKind;
     use ferrohealth_smart::kind::IssuerKind;
 
@@ -349,5 +370,38 @@ mod tests {
         assert_eq!(None, credential("Basic abc", "bearer"));
         assert_eq!(None, credential("Bearer ", "bearer"));
         assert_eq!(None, credential("Bearer", "bearer"));
+    }
+
+    #[test]
+    fn an_issued_token_names_its_party_through_two_typed_claims_alone() {
+        use base64::Engine as _;
+        let token = |payload: &str| {
+            format!(
+                "e30.{}.c2ln",
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload)
+            )
+        };
+        let deep = format!(
+            r#"{{"iss":"i","sub":"s","x":{}1{}}}"#,
+            "[".repeat(5000),
+            "]".repeat(5000)
+        );
+        let read = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || issued_party(&token(&deep)))
+            .expect("a thread starts")
+            .join()
+            .expect("the read does not overflow its stack");
+        assert_eq!(Some((String::from("i"), String::from("s"))), read);
+        for refused in [
+            r#"["i","s"]"#,
+            r#"{"iss":"i"}"#,
+            r#"{"iss":1,"sub":"s"}"#,
+            r#"{"iss":"i","iss":"j","sub":"s"}"#,
+        ] {
+            assert_eq!(None, issued_party(&token(refused)), "{refused}");
+        }
+        let long = format!("e30.{}.c2ln", "A".repeat(PAYLOAD_LIMIT + 1));
+        assert_eq!(None, issued_party(&long), "past the limit, undecoded");
     }
 }
