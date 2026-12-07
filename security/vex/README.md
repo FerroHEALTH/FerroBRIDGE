@@ -49,6 +49,7 @@ reasoning, which decays into a list nobody can re-evaluate.
 |---|---|---|
 | `rust-advisories.openvex.json` | The Rust dependency advisories the advisory gate accepts. Each statement also carries a `ferrobridge:reachability` block, our own extension since OpenVEX defines none, naming the crates the affected package is reached through. | **generated** |
 | `ferrobridge-console.openvex.json` | The operator console's findings that a dependency upgrade closed, judged for the console images that shipped before it: RUSTSEC-2026-0594 in `cookie` 0.18.2. | hand-written |
+| `serde-json.openvex.json` | RUSTSEC-2026-0649 and RUSTSEC-2026-0650 in `serde_json` before 1.0.157, for the server and both images of every release up to 0.0.35: affected, since the `raw_value` feature is compiled in and request bodies and unverified bearer tokens reach a `serde_json::Value` (#2705). The action is the upgrade to the next release. | hand-written |
 
 There is no OS document. Both images are built on
 `gcr.io/distroless/static-debian13:nonroot` and carry one statically linked
