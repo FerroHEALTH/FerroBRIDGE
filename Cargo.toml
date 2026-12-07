@@ -154,7 +154,7 @@ backon = "1.6.0"
 # The server adds `axum` for its guard and `server-tls`, the family's reader
 # of every outbound `tls` table; ferrobridge-term's `smart` feature takes the
 # token client alone.
-ferrohealth-smart = { version = "0.41.2", default-features = false, features = ["fetch"] }
+ferrohealth-smart = { version = "0.41.3", default-features = false, features = ["fetch"] }
 # The family's one secret mask (FerroSYS): `Secret`, `SecretUrl` and the
 # `<key>_file` reader, so a secret renders as `***` and a URL's userinfo and
 # query masked. Pinned exactly, as a product pins every shared crate.
