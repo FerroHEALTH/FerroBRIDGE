@@ -24,9 +24,13 @@ max_transactions_per_second = 5.0
 settle_secs = 11
 
 [load]
-rate = 20.0
+# The arrivals are spread evenly over the five groups, so each group answers
+# 40 * 126 / 5 = 1008 requests a phase and its p99 rests on its ten slowest
+# answers; at 240 a phase it rested on two or three, and one scheduler delay
+# breached code-identical arms (#2717).
+rate = 40.0
 warmup_secs = 10
-duration_secs = 60
+duration_secs = 126
 # The PERFLAB sender's certificate and key, and the CA of the face's
 # certificate, both written by the gate. The CA publishes no CRL or OCSP, so
 # its chains are trusted with no revocation check.

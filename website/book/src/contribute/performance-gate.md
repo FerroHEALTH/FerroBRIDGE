@@ -103,10 +103,16 @@ so a retry measures the same binaries and builds nothing:
 The idle phase holds the head bridge to 2 % of one core, and its CDR's
 database to five transactions a second, for 60 seconds, while the HL7 v2
 face and the events lane run with nothing to do; these are absolute limits.
-Then four pairs of load phases run, each arm sending 20 arrivals a second for
-60 seconds over the facade's hot paths, the `CapabilityStatement`, a create,
+Then four pairs of load phases run, each arm sending 40 arrivals a second for
+126 seconds over the facade's hot paths, the `CapabilityStatement`, a create,
 a read and a search, and an ORU^R01 laboratory result over MLLP with TLS as
-the `PERFLAB` sender, which the face must acknowledge `AA`. The two phases
+the `PERFLAB` sender, which the face must acknowledge `AA`. The arrivals are
+spread evenly over these five groups, so each group answers 1008 requests in
+each phase, and its p99 is set by its ten slowest answers. The gate judges a
+p99, so the phase must give each group about 1000 answers: at 20 arrivals a
+second for 60 seconds a group answered 240, its p99 was its third-slowest
+answer, and a single delay of the runner made the `CapabilityStatement`'s
+p99 of two code-identical arms differ by 62 % (#2717). The two phases
 of a pair run at once, the arrivals of one arm half an interval after the
 other's, so both arms meet the same runner at every moment. The first two
 pairs take each arm's first instance and the next two its second, so each
