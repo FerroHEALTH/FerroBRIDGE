@@ -38,8 +38,8 @@ certification.
 | R5 | 2822 of 2822 cases passing | - | - | - | [pass list](fhir-r5/pass-list.txt) |
 | R6 | 2321 of 2321 cases passing | - | - | - | [pass list](fhir-r6/pass-list.txt) |
 | R4 facade | 24 of 24 cases passing | - | - | - | [pass list](fhir-r4-facade/pass-list.txt) |
-| FHIRPath R4 N1 | 953 of 980 cases passing | 27 ([#554](https://github.com/FerroHEALTH/FerroBRIDGE/issues/554), [#634](https://github.com/FerroHEALTH/FerroBRIDGE/issues/634), [#793](https://github.com/FerroHEALTH/FerroBRIDGE/issues/793), [#1424](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1424), [#1470](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1470), [#2330](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2330)) | - | - | [pass list](fhirpath-r4/pass-list.txt) |
-| FHIRPath R4 3.0.0 STU | 117 of 130 cases passing | 13 ([#815](https://github.com/FerroHEALTH/FerroBRIDGE/issues/815), [#2330](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2330)) | - | - | [pass list](fhirpath-r4-stu3/pass-list.txt) |
+| FHIRPath R4 N1 | 1395 of 1477 cases passing | 27 ([#554](https://github.com/FerroHEALTH/FerroBRIDGE/issues/554), [#634](https://github.com/FerroHEALTH/FerroBRIDGE/issues/634), [#793](https://github.com/FerroHEALTH/FerroBRIDGE/issues/793), [#1424](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1424), [#1470](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1470), [#2330](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2330)) | - | - | [pass list](fhirpath-r4/pass-list.txt) |
+| FHIRPath R4 3.0.0 STU | 124 of 138 cases passing | 13 ([#815](https://github.com/FerroHEALTH/FerroBRIDGE/issues/815), [#2330](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2330)) | - | - | [pass list](fhirpath-r4-stu3/pass-list.txt) |
 | R4 profile validator agreement | 10 of 10 cases passing | - | - | - | [pass list](validator-agreement/pass-list.txt) |
 
 ## HL7 v2
