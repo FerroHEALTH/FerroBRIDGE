@@ -399,6 +399,11 @@ jobs:
       # counted from it (#2177).
       - run: bash scripts/checks/post-quantum.sh --self-test
       - run: bash scripts/checks/post-quantum.sh
+      # Each script another family repository owns matches the pin of its
+      # master in docs/VERSIONS.md (FerroHEALTH/FerroSYS#584). No
+      # specification governs the gate: our own design.
+      - run: bash scripts/checks/family-scripts.sh --self-test
+      - run: bash scripts/checks/family-scripts.sh --check
       # The conformance badge rendering and the upstream rows a badge names
       # as `, k upstream` (#2334), against scratch trees and a stub gh.
       - run: bash scripts/checks/conformance.sh --self-test
