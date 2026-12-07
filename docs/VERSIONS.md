@@ -565,6 +565,10 @@ names no `max_lag_ms`, as `perf/plan.toml` does not, it bounds the
 generator's lag at half the interval between two arrivals, 25 ms at the
 plan's 20 a second. A runner whose speed moves under both arms then no longer
 ends an attempt with exit 2 (FerroHEALTH/FerroSYS#357, #358; #1885).
+0.29.0 starts the arm that follows in a pair partway through the plan's
+cycle, so the order of the arms no longer biases a pair's latencies, and
+counts a latency quantile breached in a pair only when the two arms' 95 %
+intervals do not overlap (FerroHEALTH/FerroSYS#611 and FerroHEALTH/FerroSYS#522; #2721).
 
 | Item | Pin | Repeated in |
 |---|---|---|
@@ -575,7 +579,7 @@ ends an attempt with exit 2 (FerroHEALTH/FerroSYS#357, #358; #1885).
 | `cargo-deny` | 0.22.1 | `.github/workflows/ci.yml` (the `cargo-deny` job; the newest version the manifest of its pinned `taiki-e/install-action` lists, installed with `fallback: none`) |
 | `sqlx-cli` | 0.9.0 | `.github/workflows/ci.yml` (the `sqlx-offline` job) |
 | `cargo-semver-checks` | 0.51.0 | read by `scripts/checks/semver.sh --pin` for the `crate-version-guard` job of `.github/workflows/ci.yml` and the `plan` job of `.github/workflows/release.yml` |
-| `ferrohealth-perf` | 0.22.0 | `.github/workflows/perf.yml` (`FERROHEALTH_PERF_VERSION`, the performance gate) |
+| `ferrohealth-perf` | 0.29.0 | `.github/workflows/perf.yml` (`FERROHEALTH_PERF_VERSION`, the performance gate) |
 
 The clone detector of `scripts/checks/duplication.sh` (#1359) also runs on a
 developer machine, so its pins live here and the guard reads them from this
