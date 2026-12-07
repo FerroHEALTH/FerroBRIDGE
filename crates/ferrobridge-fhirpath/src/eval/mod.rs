@@ -14,10 +14,12 @@ pub mod convert;
 pub mod equality;
 pub mod error;
 mod functions;
+pub mod limits;
 mod navigate;
 mod operators;
 mod order;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -32,6 +34,7 @@ use crate::value::node::{Doc, Node};
 use crate::value::{Collection, Item};
 use convert::UCUM;
 use error::EvalError;
+use limits::{Limit, Limits};
 
 /// The functions FHIRPath 3.0.0 adds as Standard for Trial Use that the HL7
 /// FHIRPath test suite for FHIR R4 exercises
@@ -69,6 +72,7 @@ pub struct Environment<'a> {
     now: Option<jiff::Timestamp>,
     strict_ordering: bool,
     stu3_functions: bool,
+    limits: Limits,
 }
 
 impl fmt::Debug for Environment<'_> {
@@ -83,6 +87,7 @@ impl fmt::Debug for Environment<'_> {
             .field("now", &self.now)
             .field("strict_ordering", &self.strict_ordering)
             .field("stu3_functions", &self.stu3_functions)
+            .field("limits", &self.limits)
             .finish()
     }
 }
@@ -101,6 +106,7 @@ impl<'a> Environment<'a> {
             now: None,
             strict_ordering: false,
             stu3_functions: false,
+            limits: Limits::default(),
         }
     }
 
@@ -176,10 +182,24 @@ impl<'a> Environment<'a> {
         self
     }
 
+    /// Replaces the bounds the evaluation runs within, [`Limits::default`]
+    /// otherwise.
+    #[must_use]
+    pub const fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
     /// The type model.
     #[must_use]
     pub fn model(&self) -> &'a dyn Model {
         self.model
+    }
+
+    /// The bounds the evaluation runs within.
+    #[must_use]
+    pub const fn limits(&self) -> &Limits {
+        &self.limits
     }
 }
 
@@ -342,6 +362,8 @@ pub(crate) struct Engine<'e, 'a> {
     resource: Collection<'a>,
     root: Collection<'a>,
     now: jiff::Timestamp,
+    operations: Cell<u64>,
+    depth: Cell<usize>,
 }
 
 /// The variables of the expression being evaluated: the focus (`$this`), the
@@ -428,6 +450,8 @@ pub(crate) fn evaluate<'a>(
         root: as_resource(focus.root),
         now: env.now.unwrap_or_else(jiff::Timestamp::now),
         context: context.clone(),
+        operations: Cell::new(0),
+        depth: Cell::new(0),
     };
     engine.eval(expr, &Frame::top(context))
 }
@@ -438,8 +462,77 @@ impl<'e, 'a> Engine<'e, 'a> {
         self.env.model
     }
 
-    /// Evaluates one node of the syntax tree.
+    /// Evaluates one node of the syntax tree within the environment's
+    /// [`Limits`]: it counts one operation and one level of nesting, and
+    /// refuses a result past the item or string bound.
     pub(crate) fn eval(&self, expr: &Expr, frame: &Frame<'a>) -> Result<Collection<'a>, EvalError> {
+        self.charge(1)?;
+        let depth = self.depth.get().saturating_add(1);
+        if depth > self.env.limits.depth {
+            return Err(self.limit(Limit::Depth));
+        }
+        self.depth.set(depth);
+        let result = limits::grow(|| self.eval_node(expr, frame));
+        self.depth.set(depth.saturating_sub(1));
+        let items = result?;
+        self.admit(&items)?;
+        Ok(items)
+    }
+
+    /// Counts `count` operations against [`Limits::operations`].
+    pub(crate) fn charge(&self, count: u64) -> Result<(), EvalError> {
+        let spent = self.operations.get().saturating_add(count);
+        self.operations.set(spent);
+        if spent > self.env.limits.operations {
+            return Err(self.limit(Limit::Operations));
+        }
+        Ok(())
+    }
+
+    /// Counts the comparisons of a pass of `left` items over `right` items.
+    pub(crate) fn charge_pairs(&self, left: usize, right: usize) -> Result<(), EvalError> {
+        let size = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+        self.charge(size(left).saturating_mul(size(right)))
+    }
+
+    /// Refuses a collection past [`Limits::items`], or one holding a string
+    /// past [`Limits::string_bytes`].
+    pub(crate) fn admit(&self, items: &[Item<'a>]) -> Result<(), EvalError> {
+        self.admit_count(items.len())?;
+        for item in items {
+            if let Item::String(text) = item {
+                self.admit_string(text.len())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a collection of `count` items past [`Limits::items`].
+    pub(crate) fn admit_count(&self, count: usize) -> Result<(), EvalError> {
+        if count > self.env.limits.items {
+            return Err(self.limit(Limit::Items));
+        }
+        Ok(())
+    }
+
+    /// Refuses a string of `bytes` past [`Limits::string_bytes`].
+    pub(crate) fn admit_string(&self, bytes: usize) -> Result<(), EvalError> {
+        if bytes > self.env.limits.string_bytes {
+            return Err(self.limit(Limit::StringBytes));
+        }
+        Ok(())
+    }
+
+    /// The error for passing the bound `limit`.
+    pub(crate) fn limit(&self, limit: Limit) -> EvalError {
+        EvalError::Limit {
+            limit,
+            bound: limit.bound(&self.env.limits),
+        }
+    }
+
+    /// Evaluates one node of the syntax tree, uncounted.
+    fn eval_node(&self, expr: &Expr, frame: &Frame<'a>) -> Result<Collection<'a>, EvalError> {
         match expr {
             Expr::Literal(literal) => Ok(vec![literal_item(literal)]),
             Expr::Empty => Ok(Vec::new()),

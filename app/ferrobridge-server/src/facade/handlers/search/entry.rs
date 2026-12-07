@@ -39,7 +39,12 @@ pub(super) async fn render_entry(
     for (unit, rendered) in units.own {
         render::log_outcome(&rendered);
         if plan.named.iter().all(|named| named.contains(unit.as_str())) {
-            let included = include::follow(plan.includes, &rendered.body, &units.others)?;
+            let included = include::follow(
+                plan.includes,
+                &rendered.body,
+                &units.others,
+                facade.fhirpath(),
+            )?;
             matches.push(Match {
                 id: unit,
                 resource: rendered.body,

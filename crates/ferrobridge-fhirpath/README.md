@@ -20,10 +20,10 @@ uses it:
 
 ```toml
 [dependencies]
-ferrobridge-fhirpath = "0.11"
+ferrobridge-fhirpath = "0.12"
 ```
 
-Name a patch (`"0.11.N"`) when you need the first release that carries what
+Name a patch (`"0.12.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## What it does

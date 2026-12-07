@@ -8,6 +8,7 @@ use super::Call;
 use crate::eval::convert::{boolean, describe, integer, system};
 use crate::eval::equality::{contains, distinct};
 use crate::eval::error::EvalError;
+use crate::eval::limits::Limit;
 use crate::value::{Collection, Item};
 
 /// Calls the function when this module defines it.
@@ -70,6 +71,7 @@ pub(super) fn call<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>
             } else {
                 (&other, input)
             };
+            call.engine.charge_pairs(part.len(), whole.len())?;
             for item in part {
                 if !contains(model, whole, item)? {
                     return flag(false);
@@ -107,6 +109,7 @@ fn filtering<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>, Eval
             let mut out = Vec::new();
             for (index, item) in input.iter().enumerate() {
                 out.extend(call.lambda(0, item, index, None)?);
+                call.engine.admit_count(out.len())?;
             }
             Ok(Some(out))
         }
@@ -196,6 +199,8 @@ fn subsetting<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>, Eva
         "intersect" => {
             call.arity(1, 1, "1")?;
             let other = call.arg_or_empty(0)?;
+            call.engine
+                .charge_pairs(input.len(), other.len().saturating_mul(2))?;
             let mut out = Vec::new();
             for item in input {
                 if contains(model, &other, item)? && !contains(model, &out, item)? {
@@ -207,6 +212,7 @@ fn subsetting<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>, Eva
         "exclude" => {
             call.arity(1, 1, "1")?;
             let other = call.arg_or_empty(0)?;
+            call.engine.charge_pairs(input.len(), other.len())?;
             let mut out = Vec::new();
             for item in input {
                 if !contains(model, &other, item)? {
@@ -242,18 +248,26 @@ fn filter<'a>(call: &Call<'_, '_, 'a>) -> Result<Collection<'a>, EvalError> {
     Ok(out)
 }
 
-/// The projection applied while it yields new items (N1 §5.2.3).
+/// The projection applied while it yields new items (N1 §5.2.3), within
+/// [`crate::eval::limits::Limits::repeat_rounds`] rounds.
 fn repeat<'a>(call: &Call<'_, '_, 'a>) -> Result<Collection<'a>, EvalError> {
     let model = call.model();
     let mut out: Collection<'a> = Vec::new();
     let mut pending: Collection<'a> = call.input.clone();
+    let mut rounds = 0_usize;
     while !pending.is_empty() {
+        rounds = rounds.saturating_add(1);
+        if rounds > call.engine.env().limits().repeat_rounds {
+            return Err(call.engine.limit(Limit::RepeatRounds));
+        }
         let mut next = Vec::new();
         for (index, item) in pending.iter().enumerate() {
             for found in call.lambda(0, item, index, None)? {
+                call.engine.charge_pairs(1, out.len())?;
                 if !contains(model, &out, &found)? {
                     out.push(found.clone());
                     next.push(found);
+                    call.engine.admit_count(out.len())?;
                 }
             }
         }

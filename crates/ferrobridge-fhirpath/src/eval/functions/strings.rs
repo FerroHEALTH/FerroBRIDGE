@@ -103,7 +103,7 @@ pub(super) fn call<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>
             let (Some(pattern), Some(substitution)) = (text_arg(0)?, text_arg(1)?) else {
                 return none();
             };
-            some(Item::String(text.replace(&pattern, &substitution)))
+            some(Item::String(replace(call, &text, &pattern, &substitution)?))
         }
         "matches" => {
             let Some(pattern) = text_arg(0)? else {
@@ -120,15 +120,66 @@ pub(super) fn call<'a>(call: &Call<'_, '_, 'a>) -> Result<Option<Collection<'a>>
             if pattern.is_empty() {
                 return some(Item::String(text));
             }
-            some(Item::String(
-                compile(&pattern)?
-                    .replace_all(&text, substitution.as_str())
-                    .into_owned(),
-            ))
+            some(Item::String(replace_matches(
+                call,
+                &compile(&pattern)?,
+                &text,
+                &substitution,
+            )?))
         }
         "length" => some(Item::Integer(super::length(text.chars().count()))),
-        _ => Ok(Some(
-            text.chars().map(|c| Item::String(c.to_string())).collect(),
-        )),
+        _ => {
+            call.engine.admit_count(text.chars().count())?;
+            Ok(Some(
+                text.chars().map(|c| Item::String(c.to_string())).collect(),
+            ))
+        }
     }
+}
+
+/// `text` with every occurrence of `pattern` replaced by `substitution`
+/// (N1 §5.6.8), refused before it is built when it would pass
+/// [`crate::eval::limits::Limits::string_bytes`].
+fn replace(
+    call: &Call<'_, '_, '_>,
+    text: &str,
+    pattern: &str,
+    substitution: &str,
+) -> Result<String, EvalError> {
+    let found = if pattern.is_empty() {
+        text.chars().count().saturating_add(1)
+    } else {
+        text.matches(pattern).count()
+    };
+    call.engine.admit_string(
+        text.len()
+            .saturating_sub(found.saturating_mul(pattern.len()))
+            .saturating_add(found.saturating_mul(substitution.len())),
+    )?;
+    Ok(text.replace(pattern, substitution))
+}
+
+/// `text` with every match of `pattern` replaced by `substitution`, its
+/// group references expanded, refused as soon as it passes
+/// [`crate::eval::limits::Limits::string_bytes`].
+fn replace_matches(
+    call: &Call<'_, '_, '_>,
+    pattern: &Regex,
+    text: &str,
+    substitution: &str,
+) -> Result<String, EvalError> {
+    let mut out = String::new();
+    let mut last = 0;
+    for captures in pattern.captures_iter(text) {
+        let Some(whole) = captures.get(0) else {
+            continue;
+        };
+        out.push_str(text.get(last..whole.start()).unwrap_or_default());
+        captures.expand(substitution, &mut out);
+        call.engine.admit_string(out.len())?;
+        last = whole.end();
+    }
+    out.push_str(text.get(last..).unwrap_or_default());
+    call.engine.admit_string(out.len())?;
+    Ok(out)
 }

@@ -5,6 +5,7 @@
 //! resource and reported with its key, at the root of a resource and below
 //! it.
 
+use ferrobridge_fhirpath::eval::limits::Limits;
 use ferrobridge_validator::issue::IssueType;
 use ferrobridge_validator::issue::Rule;
 use ferrobridge_validator::issue::Severity;
@@ -384,6 +385,35 @@ fn ras_1_reads_the_units_of_a_range_probability() -> TestResult {
         ["RiskAssessment.prediction[0].probability.ofType(Range)"],
         "{:#?}",
         milligrams.issues()
+    );
+    Ok(())
+}
+
+#[test]
+fn an_invariant_past_the_fhirpath_bounds_is_listed_as_refused() -> TestResult {
+    let set = PackageSet::<R4>::load([core()])?;
+    let patient = instance(&json!({"resourceType": "Patient", "name": [{"family": "Doe"}]}))?;
+    let tight = Limits {
+        operations: 1,
+        ..Limits::default()
+    };
+    let report = Validator::new(&set).with_limits(tight).validate(&patient)?;
+    let entries = listed(&report, "dom-6");
+    assert_eq!(entries.len(), 1, "{:#?}", report.unevaluated());
+    assert!(
+        matches!(&entries[0].reason, Reason::InvariantRefused {
+            stage: InvariantStage::Evaluate,
+            error,
+            ..
+        } if error.contains("bound of 1 operations")),
+        "{:?}",
+        entries[0].reason
+    );
+    assert_eq!(
+        failures(&report, "dom-6").len(),
+        0,
+        "{:#?}",
+        report.issues()
     );
     Ok(())
 }

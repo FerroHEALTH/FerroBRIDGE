@@ -4,7 +4,7 @@
 name = "ferrobridge-fhirpath"
 description = "A FHIRPath Normative Release 2.0.0 evaluator with the FHIR R4 additions, over the fhir-types element table"
 # The crate line is the fhir-types line (docs/VERSIONS.md).
-version = "0.11.0"
+version = "0.12.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -38,6 +38,9 @@ regex.workspace = true
 # The exact decimal of System.Decimal and System.Quantity; `maths` carries the
 # checked exp, ln, power and square root of N1 section 5.7.
 rust_decimal = { workspace = true, features = ["maths"] }
+# Grows the stack an evaluation recurses on, so the depth
+# `eval::limits::Limits::depth` admits never overflows a small thread stack.
+stacker.workspace = true
 # The JSON string form of FHIRPath 3.0.0 escape() and unescape().
 serde_json.workspace = true
 thiserror.workspace = true
