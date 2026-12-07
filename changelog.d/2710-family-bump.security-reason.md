@@ -1,0 +1,1 @@
+Shipped with functional changes because: `main` keeps no maintenance branch, so the `serde_json` fix ships in the next release beside the family dependency moves already merged with it. Those moves change no configuration key, route or wire format; the one message they change, the refusal of a database URL short of `verify-full`, now names the section's escape hatch.
