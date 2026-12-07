@@ -12,6 +12,8 @@
 # expected R4 Bundles (MIT), the CDC ReportStream data tests (CC0-1.0), and the
 # HL7 v2-to-FHIR benchmark page with its sample Bundles (Apache-2.0), from
 # whose markdown the seven benchmark messages are extracted into derived files.
+# The ReportStream repository is gone, so that set is verified and never
+# fetched.
 #
 # Four sets are fetched at build time into ignored directories, only their
 # PROVENANCE.md committed, as scripts/vendor/v2ig.sh does: the NIST LRI, LOI
@@ -208,22 +210,20 @@ PROV
   report "$dest" "$item_converter"
 }
 
+# CDCgov/prime-reportstream answers 404 since 2026-12-07 (#2704), so the
+# committed tree is the last reachable state of the corpus: the script verifies
+# it against its pin and never fetches it. A stamp rewrites its PROVENANCE.md
+# from the committed tree.
+reportstream_fetched="2026-09-25"
+reportstream_gone="2026-12-07"
+
 vendor_reportstream() {
-  local dest="$base/reportstream" pin repo commit tree_root stage="$tmp/reportstream"
-  if [ "$stamp" -eq 0 ] && at_pin "$dest" "$item_reportstream"; then
-    report "$dest" "$item_reportstream"
-    return
-  fi
+  local dest="$base/reportstream" pin repo commit
   pin="$(corpus_pin_cell "$item_reportstream")"
   repo="$(corpus_pin_repo "$pin")"
   commit="$(corpus_pin_commit "$pin")"
-  say "$repo at $commit"
-  mkdir -p "$tmp/reportstream-fetch" "$stage"
-  tree_root="$(corpus_fetch "$repo" "$commit" "$tmp/reportstream-fetch")"
-  corpus_take "$tree_root" "$stage" LICENSE prime-router/src/testIntegration/resources/datatests
-  rm -rf "$tmp/reportstream-fetch"
-  verify_stage "$stage" "$item_reportstream" "$dest/PROVENANCE.md"
-  install_stage "$stage" "$dest"
+  at_pin "$dest" "$item_reportstream" ||
+    die "$dest is not at its pin, and $repo has answered 404 since $reportstream_gone, so it cannot be fetched; restore the committed tree with: git checkout -- $dest"
   if [ "$stamp" -eq 1 ]; then
     local files digest messages bundles
     read -r files digest <<< "$(tree_state "$dest")"
@@ -237,11 +237,13 @@ vendor_reportstream() {
 
 One directory of the repository, vendored verbatim at its upstream layout by
 \`scripts/vendor/hl7v2-samples.sh\` (.claude/rules/vendored-inputs.md). Never
-edit a file here: change the pin in docs/VERSIONS.md, run the script with
-\`--stamp\`, and record the count and digest it prints.
+edit a file here. The upstream repository is gone, so the committed files are
+the record of the corpus: the script verifies them against the pin in
+docs/VERSIONS.md and fetches nothing.
 
-- Source: <https://github.com/$repo> (archived by its owner)
-- Pin: commit \`$commit\`
+- Source: <https://github.com/$repo>, archived by its owner and answering
+  404 on GitHub since $reportstream_gone, so this tree cannot be re-fetched
+- Pin: commit \`$commit\`, the last reachable state
 - Path: \`prime-router/src/testIntegration/resources/datatests\`: $messages
   \`.hl7\` files (single messages and \`FHS\`/\`BHS\` batches) and $bundles
   \`.fhir\` R4 Bundles, with the CSV inputs and the test configuration
@@ -250,7 +252,7 @@ edit a file here: change the pin in docs/VERSIONS.md, run the script with
 - Files: $files
 - Tree digest (sha256 over the sorted per-file \`sha256  path\` listing,
   \`PROVENANCE.md\` excluded): \`$digest\`
-- Stamped: $(corpus_fetched)
+- Fetched: $reportstream_fetched
 
 The messages are test messages ReportStream's authors wrote, never patient
 data. In \`HL7_to_FHIR/\` and \`mappinginventory/\` a \`.fhir\` Bundle beside a

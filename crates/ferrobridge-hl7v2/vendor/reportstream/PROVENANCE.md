@@ -5,11 +5,13 @@
 
 One directory of the repository, vendored verbatim at its upstream layout by
 `scripts/vendor/hl7v2-samples.sh` (.claude/rules/vendored-inputs.md). Never
-edit a file here: change the pin in docs/VERSIONS.md, run the script with
-`--stamp`, and record the count and digest it prints.
+edit a file here. The upstream repository is gone, so the committed files are
+the record of the corpus: the script verifies them against the pin in
+docs/VERSIONS.md and fetches nothing.
 
-- Source: <https://github.com/CDCgov/prime-reportstream> (archived by its owner)
-- Pin: commit `5f58b4c574fa64a70b362f7881f035ec6110a933`
+- Source: <https://github.com/CDCgov/prime-reportstream>, archived by its owner and answering
+  404 on GitHub since 2026-12-07, so this tree cannot be re-fetched
+- Pin: commit `5f58b4c574fa64a70b362f7881f035ec6110a933`, the last reachable state
 - Path: `prime-router/src/testIntegration/resources/datatests`: 364
   `.hl7` files (single messages and `FHS`/`BHS` batches) and 329
   `.fhir` R4 Bundles, with the CSV inputs and the test configuration
@@ -18,7 +20,7 @@ edit a file here: change the pin in docs/VERSIONS.md, run the script with
 - Files: 732
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
   `PROVENANCE.md` excluded): `857645f53e03efed22325254f1757773c3812f58f3b9b13f8cda796ba5415f3c`
-- Stamped: 2026-09-25
+- Fetched: 2026-09-25
 
 The messages are test messages ReportStream's authors wrote, never patient
 data. In `HL7_to_FHIR/` and `mappinginventory/` a `.fhir` Bundle beside a

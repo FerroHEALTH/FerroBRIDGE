@@ -43,8 +43,10 @@
 #
 # A pin cell that ends in `held: <reason>` records why its pin stays behind
 # the newest release; such a pin is reported HELD with its reason and never
-# counts as stale. The version of a cell is the word after the package name
-# when the cell reads `package <name> <version>`, else its first word.
+# counts as stale. A held commit pin whose repository cannot be read, as one
+# that is gone, is HELD too, never unreadable. The version of a cell is the
+# word after the package name when the cell reads `package <name> <version>`,
+# else its first word.
 #
 # Every pin is read, so one unreadable source never hides another pin's line.
 # Exit 0 when every pin is current or held, 1 when at least one is behind
@@ -223,6 +225,27 @@ verdict() {
     printf 'current    %s %s (%s)\n' "$pin_name" "$pinned_version" "$source"
   else
     printf 'STALE      %s: pinned %s, newest upstream release %s (%s)\n' "$pin_name" "$pinned_version" "$newest_version" "$source"
+  fi
+}
+
+# commit_verdict LABEL PINNED REPO BRANCH HEAD HELD [ERROR]: the line one
+# commit pin gets against the newest commit HEAD of REPO BRANCH, or, when HEAD
+# is empty, against a head that could not be read (ERROR says why). A pin whose
+# cell records a held reason is HELD whether the head moved or could not be
+# read, as a corpus whose repository is gone is.
+commit_verdict() {
+  local label="$1" pinned="$2" repo="$3" branch="$4" head="$5" held="$6" error="${7:-}"
+  if [[ -z "$head" && -n "$held" ]]; then
+    printf 'HELD       %s: pinned %s, the head of %s %s could not be read, held: %s\n' "$label" "$pinned" "$repo" "$branch" "$held"
+  elif [[ -z "$head" ]]; then
+    printf 'UNREADABLE %s: could not read the head of %s %s (%s)\n' "$label" "$repo" "$branch" "$error"
+  elif [[ "$pinned" = "$head" ]]; then
+    printf 'current    %s %s (%s %s)\n' "$label" "$pinned" "$repo" "$branch"
+  elif [[ -n "$held" ]]; then
+    printf 'HELD       %s: pinned %s, newest commit on %s %s, held: %s\n' "$label" "$pinned" "$branch" "$head" "$held"
+  else
+    printf 'STALE      %s: pinned %s, newest commit on %s %s (https://github.com/%s/commit/%s)\n' \
+      "$label" "$pinned" "$branch" "$head" "$repo" "$head"
   fi
 }
 
@@ -438,6 +461,14 @@ self_test() {
   expect "2.1.0 needs THO 7.4.0" "$got" "the reason of a held pin"
   got="$(cell_held <<< 'package a 2.0.0, pin-set digest ab')"
   expect "" "$got" "a pin with no reason"
+  got="$(commit_verdict L "$(printf 'a%.0s' {1..40})" o/r main "" "the repository is gone" "HTTP 404" | cut -c1-10)"
+  expect "HELD      " "$got" "a held commit pin whose head cannot be read"
+  got="$(commit_verdict L "$(printf 'a%.0s' {1..40})" o/r main "" "" "HTTP 404" | cut -c1-10)"
+  expect "UNREADABLE" "$got" "a commit pin whose head cannot be read"
+  got="$(commit_verdict L "$(printf 'a%.0s' {1..40})" o/r main "$(printf 'b%.0s' {1..40})" "" | cut -c1-10)"
+  expect "STALE     " "$got" "a commit pin behind its branch"
+  got="$(commit_verdict L "$(printf 'a%.0s' {1..40})" o/r main "$(printf 'a%.0s' {1..40})" "" | cut -c1-10)"
+  expect "current   " "$got" "a commit pin at its branch head"
   got="$(registry_newest <<< '{"dist-tags":{"latest":"2.1.0"},"versions":{"2.0.0":{},"2.1.0":{}}}')"
   expect "2.1.0" "$got" "the latest tag of a package"
   got="$(registry_newest <<< '{"versions":{"0.9.0-ballot":{},"1.0.0-ballot":{}}}')"
@@ -639,19 +670,17 @@ while IFS=$'\t' read -r label repo branch; do
     continue
   fi
 
-  if ! head="$(gh api "repos/$repo/commits/$branch" --jq '.sha' 2>&1)"; then
-    printf 'UNREADABLE %s: could not read the head of %s %s (%s)\n' "$label" "$repo" "$branch" "$head"
-    unreadable=1
-    continue
-  fi
-
-  if [[ "$pinned" = "$head" ]]; then
-    printf 'current    %s %s (%s %s)\n' "$label" "$pinned" "$repo" "$branch"
+  held="$(matrix_cell "$label" | cell_held)"
+  if head="$(gh api "repos/$repo/commits/$branch" --jq '.sha' 2>&1)"; then
+    line="$(commit_verdict "$label" "$pinned" "$repo" "$branch" "$head" "$held")"
   else
-    printf 'STALE      %s: pinned %s, newest commit on %s %s (https://github.com/%s/commit/%s)\n' \
-      "$label" "$pinned" "$branch" "$head" "$repo" "$head"
-    stale=1
+    line="$(commit_verdict "$label" "$pinned" "$repo" "$branch" "" "$held" "$head")"
   fi
+  printf '%s\n' "$line"
+  case "$line" in
+    STALE*) stale=1 ;;
+    UNREADABLE*) unreadable=1 ;;
+  esac
 done <<< "$WATCHED_COMMITS"
 
 # One "matrix label<TAB>registry metadata URL" record per line: a FHIR package
