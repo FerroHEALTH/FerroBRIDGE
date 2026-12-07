@@ -190,40 +190,43 @@ one and logs its memory before the gate measures anything.
 
 ## Latest numbers
 
-These numbers come from the gate's run on the pull request that gave each
-group about 1000 answers a phase (#2717, CI run 47880910403), with two
-instances per arm and `ferrohealth-perf` 0.22.0. Its first attempt ran on a
-4-vCPU hosted runner, an Intel Xeon Platinum 8573C with 15 GiB of memory,
-and judged its four pairs, two on each arm's first instance and two on its
-second, each group answering 1008 requests a phase in each arm. Each figure
-is the head's median over the four pairs, with the base beside it. Both
-builds are the same code, so the two columns show how close two arms on one
-runner come. Latencies are in milliseconds and include each instance's round
-trips to its CDR.
+These numbers come from the gate's run on the pull request that moved it to
+`ferrohealth-perf` 0.29.0 (#2721, CI run 47917676522), with two instances
+per arm and each group answering 1008 requests a phase in each arm. Its
+first two attempts landed on a stall-prone AMD EPYC 9V74 and measured
+nothing. The third ran on a 4-vCPU hosted runner, an Intel Xeon 6975P-C
+with 15 GiB of memory, and judged its four pairs, two on each arm's first
+instance and two on its second, each pair's follower starting three groups
+into the cycle. Each figure is the head's median over the four pairs, with
+the base beside it. Both builds are the same code, so the two columns show
+how close two arms on one runner come. Latencies are in milliseconds and
+include each instance's round trips to its CDR.
 
 | Group | p50 | p95 | p99 | Base p50 / p95 / p99 |
 |---|---|---|---|---|
-| `metadata` | 0.68 | 0.86 | 1.09 | 0.65 / 0.82 / 1.06 |
-| `create` | 8.78 | 10.58 | 13.90 | 8.75 / 10.56 / 14.95 |
-| `read` | 4.69 | 5.51 | 7.07 | 4.74 / 5.72 / 6.99 |
-| `search` | 6.67 | 7.79 | 8.97 | 6.62 / 7.76 / 8.71 |
-| `oru` (MLLP over TLS) | 17.90 | 21.67 | 27.62 | 17.73 / 21.50 / 27.68 |
+| `metadata` | 0.48 | 0.74 | 0.85 | 0.50 / 0.74 / 0.85 |
+| `create` | 6.25 | 7.10 | 8.02 | 6.20 / 7.08 / 7.99 |
+| `read` | 3.26 | 3.94 | 4.92 | 3.43 / 4.18 / 5.19 |
+| `search` | 5.04 | 5.74 | 6.30 | 5.06 / 5.79 / 6.26 |
+| `oru` (MLLP over TLS) | 11.95 | 13.44 | 15.07 | 11.74 / 13.09 / 15.15 |
 
 | Metric | Head | Base |
 |---|---|---|
 | Throughput | 40.0 per second | 40.0 per second |
-| CPU per request | 3.21 ms | 3.22 ms |
-| CDR transactions per request | 6.17 | 6.17 |
-| Peak memory | 109.7 MiB | 109.9 MiB |
+| CPU per request | 2.26 ms | 2.26 ms |
+| CDR transactions per request | 6.18 | 6.18 |
+| Peak memory | 109.6 MiB | 110.1 MiB |
 
-Every metric's median ratio stayed between 0.96 and 1.11, and the head
-breached in at most two of the four pairs. The widest noise floor was 2.71,
-on `create` p99. At idle the head bridge used 0.10 % of one core against
-the 2 % limit and held 93 MiB. Its CDR's database ran 4.2 transactions a
-second against the limit of five. The arms sent FerroPIX 8 ITI-83 queries
-while measured, under the ceiling of 100. With the self-test's poller
-planted beside it, the database ran 13,974 transactions a second, and the
-gate failed the idle phase as it should.
+Every metric's median ratio stayed between 0.95 and 1.02, and the head
+breached in none of the four pairs. The widest noise floor was 1.22, on
+`read` p99. The leader's `metadata` p50 over the follower's was 1.06, 0.94,
+1.02 and 1.05 in the four pairs, where before 0.29.0 it was 1.15 to 1.28 in
+every pair. At idle the head bridge used 0.08 % of one core against the 2 %
+limit and held 94 MiB. Its CDR's database ran 4.6 transactions a second
+against the limit of five. The arms sent FerroPIX 8 ITI-83 queries while
+measured, under the ceiling of 100. With the self-test's poller planted
+beside it, the database ran 20,378 transactions a second, and the gate
+failed the idle phase as it should.
 
 ## Running it yourself
 
