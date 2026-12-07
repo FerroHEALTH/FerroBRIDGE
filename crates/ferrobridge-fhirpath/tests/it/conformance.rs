@@ -27,6 +27,7 @@ use ferrobridge_fhirpath::eval::{Environment, Focus, STU3_FUNCTIONS};
 use ferrobridge_fhirpath::expression::Expression;
 use ferrobridge_fhirpath::model::r4::R4;
 use ferrobridge_fhirpath::model::{FhirType, Model, named_type, resource_type};
+use ferrobridge_fhirpath::quantity::Quantity;
 use ferrobridge_fhirpath::seam::{Profiles, SeamError};
 use ferrobridge_fhirpath::value::{Collection, Item};
 use ferrobridge_testkit::conformance::{Case, Corpus, record};
@@ -128,6 +129,10 @@ fn matches(item: &Item<'_>, expected: &Output) -> Result<bool, String> {
     };
     if let (Some(a), Ok(b)) = (number(&value), text.parse::<Decimal>()) {
         return Ok(a == b);
+    }
+    // The suite's testQuantityArithmetic group: "A Quantity output is compared by its value and unit".
+    if let (Item::Quantity(a), Some(b)) = (&value, Quantity::parse(text)) {
+        return Ok(a.value == b.value && a.unit == b.unit);
     }
     Ok(value.to_string() == text)
 }

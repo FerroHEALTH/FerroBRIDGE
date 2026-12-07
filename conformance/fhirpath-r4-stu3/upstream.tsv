@@ -7,6 +7,7 @@ HighBoundary/HighBoundaryQuantity	815
 LowBoundary/LowBoundaryDateTimeMillisecond1	815
 LowBoundary/LowBoundaryDecimal15	815
 LowBoundary/LowBoundaryQuantity	815
+hacker/testHackerNumberDateBoundary	815
 period/testPeriodInvariantNew	815
 testLargeExponents/testHugeQtyLowBoundaryPrecision	2330
 testLargeExponents/testLargeExponentQtyLowBoundary	2330

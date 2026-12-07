@@ -308,3 +308,78 @@ fn fhir_variables_are_defined() {
         Some(true)
     );
 }
+
+#[test]
+fn a_quantity_has_a_decimal_value_and_a_string_unit() {
+    // N1 §4.1.8: "the value component is defined as a Decimal, and the unit element is
+    // represented as a String".
+    let value = eval_none("(1 'g' + 1 'mg').value").expect("evaluates");
+    assert_eq!(value, [Item::Decimal(rust_decimal::Decimal::from(1001))]);
+    let unit = eval_none("(1 'g' + 1 'mg').unit").expect("evaluates");
+    assert_eq!(unit, [Item::String(String::from("mg"))]);
+    let keyword = eval_none("(3 days).unit").expect("evaluates");
+    assert_eq!(keyword, [Item::String(String::from("days"))]);
+}
+
+#[test]
+fn a_quantity_has_no_other_member() {
+    // N1 §4.1.8 names a value and a unit, and no code.
+    assert!(matches!(
+        eval_none("(3 'mg').code"),
+        Err(EvalError::UnknownElement { .. })
+    ));
+}
+
+#[test]
+fn a_quantity_literal_takes_a_value_past_the_integer_range() {
+    // N1 §4.1.8: the value of a quantity literal is a Decimal.
+    let value = eval_none("(999999999999 'mg').value").expect("evaluates");
+    assert_eq!(
+        value,
+        [Item::Decimal(rust_decimal::Decimal::from(
+            999_999_999_999_i64
+        ))]
+    );
+}
+
+#[test]
+fn an_extension_on_a_primitive_child_makes_complex_values_unequal() {
+    // N1 §6.1.1: complex values are equal when all child properties are, recursively, and
+    // FHIR R4 §2.9.1.2 gives a primitive its extension children.
+    let patient = json(
+        r#"{
+            "resourceType": "Patient",
+            "name": [
+                {"family": "Smith"},
+                {"family": "Smith", "_family": {"extension": [{"url": "http://example.org/x", "valueString": "x"}]}},
+                {"family": "Smith"}
+            ]
+        }"#,
+    );
+    assert_eq!(
+        truth(&eval("name[0] = name[1]", &patient).expect("evaluates")),
+        Some(false)
+    );
+    assert_eq!(
+        truth(&eval("name[0] = name[2]", &patient).expect("evaluates")),
+        Some(true)
+    );
+}
+
+#[test]
+fn primitive_children_of_different_types_are_unequal() {
+    // N1 §6.1.1 with FHIR R4 §2.9.1.5: every primitive is an independent type.
+    let patient = json(
+        r#"{
+            "resourceType": "Patient",
+            "extension": [
+                {"url": "http://example.org/x", "valueString": "x"},
+                {"url": "http://example.org/x", "valueCode": "x"}
+            ]
+        }"#,
+    );
+    assert_eq!(
+        truth(&eval("extension[0] = extension[1]", &patient).expect("evaluates")),
+        Some(false)
+    );
+}

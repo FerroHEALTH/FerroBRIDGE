@@ -511,6 +511,31 @@ pub fn equivalent_decimals(a: Decimal, b: Decimal) -> bool {
     a.round_dp(scale) == b.round_dp(scale)
 }
 
+impl Quantity {
+    /// The unit as the string N1 §4.1.8 names it: the UCUM code, or the
+    /// calendar keyword as [`write_amount`] writes it, plural unless the
+    /// value is one.
+    #[must_use]
+    pub fn unit_text(&self) -> String {
+        self.unit.text(self.value.abs() == Decimal::ONE)
+    }
+}
+
+impl Unit {
+    /// The unit as a string: the UCUM code unquoted, or the calendar
+    /// keyword, plural unless the amount is `one`.
+    // NOTE: N1 §4.1.8 admits a keyword "singular or plural" and says no more; no specification
+    // governs which: our own design, the spelling the quantity's string form writes.
+    #[must_use]
+    pub fn text(&self, one: bool) -> String {
+        match self {
+            Self::Calendar(calendar) if one => String::from(calendar.keyword()),
+            Self::Calendar(calendar) => format!("{}s", calendar.keyword()),
+            Self::Ucum(code) => code.clone(),
+        }
+    }
+}
+
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_amount(f, &self.value, self.value.abs() == Decimal::ONE, &self.unit)
@@ -530,8 +555,7 @@ pub fn write_amount(
     unit: &Unit,
 ) -> fmt::Result {
     match unit {
-        Unit::Calendar(calendar) if one => write!(f, "{value} {}", calendar.keyword()),
-        Unit::Calendar(calendar) => write!(f, "{value} {}s", calendar.keyword()),
+        Unit::Calendar(_) => write!(f, "{value} {}", unit.text(one)),
         Unit::Ucum(code) => write!(f, "{value} '{code}'"),
     }
 }
