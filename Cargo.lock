@@ -1536,12 +1536,12 @@ dependencies = [
 
 [[package]]
 name = "ehds-logging"
-version = "0.43.0"
+version = "0.44.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d53495ec5eb6705a4c887e3d3f7e195303c795266dd0eaca3ada96fc7b5b25cf"
+checksum = "3b600060d9c7bb78fa8d37eb1c6082d6492d1599a797c0954a0b8d291114b304"
 dependencies = [
  "async-trait",
- "ihe-atna",
+ "ihe-atna 0.44.1",
  "jiff 1.0.3",
  "schemars 1.2.3",
  "secrecy",
@@ -1610,7 +1610,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1806,7 +1806,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "http",
- "ihe-atna",
+ "ihe-atna 0.44.1",
  "ihe-iti",
  "insta",
  "ipnet",
@@ -3088,6 +3088,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ihe-atna"
+version = "0.44.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33e2794875ec5818c857c75a928f484f6cccb0df25b3106fe68b1af8649f1992"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "crc32fast",
+ "ferrohealth-secret",
+ "fhir-types",
+ "http",
+ "jiff 1.0.3",
+ "secrecy",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "ihe-iti"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3097,7 +3118,7 @@ dependencies = [
  "fhir-search",
  "fhir-types",
  "http",
- "ihe-atna",
+ "ihe-atna 0.43.0",
  "jiff 1.0.3",
  "reqwest",
  "secrecy",
@@ -4677,7 +4698,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5011,7 +5032,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5083,7 +5104,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5974,7 +5995,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6906,7 +6927,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
