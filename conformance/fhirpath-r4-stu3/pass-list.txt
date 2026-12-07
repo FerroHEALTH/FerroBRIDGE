@@ -68,6 +68,13 @@ Precision/PrecisionDecimal
 Precision/PrecisionTimeMilliseconds
 Precision/PrecisionTimeMinutes
 Precision/PrecisionYear
+hacker/testHackerCollectionSplit
+hacker/testHackerNumberBoundary
+hacker/testHackerQuadraticSort
+hacker/testHackerReDoSMatchesFull
+hacker/testHackerStringEncode
+hacker/testHackerStringEscape
+hacker/testHackerStringJoin
 testEncodeDecode/testDecodeBase64A
 testEncodeDecode/testDecodeBase64B
 testEncodeDecode/testDecodeHex
@@ -115,4 +122,4 @@ testTrim/testTrim3
 testTrim/testTrim4
 testTrim/testTrim5
 testTrim/testTrim6
-total 130
+total 138
