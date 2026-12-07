@@ -178,7 +178,7 @@ ferrohealth-server = { version = "=0.16.3", default-features = false }
 # The family's telemetry (FerroSYS): the `[telemetry]` section, the console,
 # the request log and the panic line; 0.5 installs its own bridge from the
 # `log` crate beside the subscriber.
-ferrohealth-telemetry = { version = "=0.6.1", default-features = false }
+ferrohealth-telemetry = { version = "=0.6.3", default-features = false }
 # The family's installation report to FerroPULSE (FerroSYS): envelope v2, the
 # latency window the request log fills and the start and daily reporter.
 ferrohealth-usage-report = { version = "=0.8.0", default-features = false }
@@ -188,12 +188,12 @@ ferrohealth-usage-report = { version = "=0.8.0", default-features = false }
 # Feed (`feed`) through a `FeedClient` the server writes over its own
 # ferrohealth-smart `OutboundClient`, so the two requirements move apart. Pinned exactly, as a product pins every shared crate;
 # only the server links them.
-ehds-logging = { version = "=0.43.0", default-features = false }
-ihe-atna = { version = "=0.43.0", default-features = false }
+ehds-logging = { version = "=0.44.1", default-features = false }
+ihe-atna = { version = "=0.44.1", default-features = false }
 # The IHE ITI identity profiles (FerroPIX): the PIXm Consumer that asks the
 # identity source for a patient's pseudonym (ITI-83) and the Patient Identity
 # Source that feeds it (ITI-104). Pinned exactly.
-ihe-iti = { version = "=0.38.0", default-features = false }
+ihe-iti = { version = "=0.38.1", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.
