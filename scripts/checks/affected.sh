@@ -210,6 +210,8 @@ classify() {
     # run on every change.
     scripts/checks/conflict-markers.sh | scripts/checks/fhir-manifests.sh) echo inert ;;
     scripts/checks/pin-freshness.sh | scripts/checks/versions.sh) echo inert ;;
+    # The vendored family scripts' pins, checked by the guards job.
+    scripts/checks/family-scripts.sh) echo inert ;;
     scripts/checks/changelog-released.sh | scripts/checks/changelog-structure.sh) echo inert ;;
     scripts/checks/changelog-security.sh | scripts/lib/guard-args.sh) echo inert ;;
     scripts/checks/changelog-guard.sh | changelog.d/*) echo inert ;;
