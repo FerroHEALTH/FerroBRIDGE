@@ -449,7 +449,9 @@ job runs that reader over fixtures with `--self-test`. The two KDS
 fixture rows pin one file each and the UCUM row a release tag, so the script
 leaves them out. A pin cell that ends in `held: <reason>` records why the pin
 stays behind the newest release; the script reports it as HELD with that
-reason and never as stale. The workflow runs it every Monday and on dispatch. When a pin is behind it opens one issue
+reason and never as stale. A held commit pin whose repository cannot be read
+is HELD too, so a corpus whose upstream is gone, as the ReportStream samples
+are since 2026-12-07, keeps its committed tree and fails nothing. The workflow runs it every Monday and on dispatch. When a pin is behind it opens one issue
 carrying the report, and when an open issue already carries that report it
 rewrites that issue's body with the new report. The issue goes through `scripts/gh/fields.sh new` as a Task at Low
 priority and Low effort. The job's default token may not read the
