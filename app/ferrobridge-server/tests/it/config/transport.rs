@@ -48,10 +48,14 @@ fn a_weak_mode_to_a_host_on_the_network_is_refused_naming_the_key_and_the_mode()
             let error = resolve(&text).expect_err("a weak mode to a network host");
             let key = format!("{section}.url");
             assert!(
-                matches!(&error, Error::Transport(TransportError::Unverified { key: named, mode: found }) if *named == key && *found == Some(mode)),
+                matches!(&error, Error::UnverifiedTransport { section: named_section, source: TransportError::Unverified { key: named, mode: found } } if *named_section == section && *named == key && *found == Some(mode)),
                 "{error:?}"
             );
-            let message = error.to_string();
+            let message = ferrohealth_server::run::chain(&error);
+            assert!(
+                message.contains(&format!("{section}.unverified_transport is off")),
+                "{message}"
+            );
             assert!(message.contains(&format!("sslmode={mode}")), "{message}");
             assert!(message.contains("verify-full"), "{message}");
             assert!(!message.contains("s3cret"), "{message}");
@@ -66,7 +70,7 @@ fn a_url_from_its_file_is_refused_naming_the_file_key() -> Result<(), Box<dyn st
     let text = format!("[state]\nurl_file = {:?}\n", file.path());
     let error = resolve(&text).expect_err("a weak mode to a network host");
     assert!(
-        matches!(&error, Error::Transport(TransportError::Unverified { key, mode: Some(SslMode::Require) }) if key == "state.url_file"),
+        matches!(&error, Error::UnverifiedTransport { section: "state", source: TransportError::Unverified { key, mode: Some(SslMode::Require) } } if key == "state.url_file"),
         "{error:?}"
     );
     Ok(())
@@ -180,5 +184,9 @@ fn a_weak_mode_to_a_host_on_the_network_exits_seventy_eight()
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("cdm.url names sslmode=require"), "{stderr}");
+    assert!(
+        stderr.contains("cdm.unverified_transport is off"),
+        "the refusal names the escape hatch: {stderr}"
+    );
     Ok(())
 }

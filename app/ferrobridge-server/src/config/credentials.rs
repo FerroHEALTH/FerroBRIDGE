@@ -116,20 +116,29 @@ impl ConnectionKeys {
     /// `unverified_transport` accepts a weaker mode.
     ///
     /// # Errors
-    /// Returns [`Error::Transport`] naming the URL's key and the mode for a
-    /// host on the network short of `verify-full` the section does not
-    /// accept, or for a URL libpq does not read.
+    /// Returns [`Error::UnverifiedTransport`] naming the section's escape
+    /// hatch, the URL's key and the mode for a host on the network short of
+    /// `verify-full` the section does not accept, and [`Error::Transport`]
+    /// for a URL libpq does not read.
     pub(super) fn transport(
         &self,
         url: &str,
     ) -> Result<ferrohealth_config::libpq::Transport, Error> {
+        use ferrohealth_config::libpq::TransportError;
         let key = if self.url_file { "url_file" } else { "url" };
-        Ok(ferrohealth_config::libpq::judge_transport(
+        ferrohealth_config::libpq::judge_transport(
             &format!("{}.{key}", self.section),
             &ferrohealth_secret::secret_url::SecretUrl::new(url),
             ferrohealth_config::libpq::Profile::Production,
             self.unverified_transport,
-        )?)
+        )
+        .map_err(|source| match source {
+            TransportError::Unverified { .. } => Error::UnverifiedTransport {
+                section: self.section,
+                source,
+            },
+            unreadable => Error::Transport(unreadable),
+        })
     }
 
     /// Returns the key whose value `error` refuses: the timeout's for a

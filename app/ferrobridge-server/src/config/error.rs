@@ -231,10 +231,19 @@ pub enum Error {
         source: omop_cdm::connection::ConnectionError,
     },
     /// A database URL to a host on the network names an `sslmode` short of
-    /// `verify-full`, or is not one libpq reads; the error names the key and
-    /// the mode.
+    /// `verify-full` while the section's `unverified_transport` is off; the
+    /// message names the escape hatch, and its source the key and the mode.
+    #[error("{section}.unverified_transport is off")]
+    UnverifiedTransport {
+        /// The section whose URL is refused, `cdm` or `state`.
+        section: &'static str,
+        /// The shared rule's refusal, naming the key and the mode.
+        #[source]
+        source: ferrohealth_config::libpq::TransportError,
+    },
+    /// A database URL is not one libpq reads; the error names the key.
     #[error(transparent)]
-    Transport(#[from] ferrohealth_config::libpq::TransportError),
+    Transport(ferrohealth_config::libpq::TransportError),
     /// A sealing key of `[state.seal]`, or its id, is refused.
     #[error("{key} is refused")]
     SealKey {
