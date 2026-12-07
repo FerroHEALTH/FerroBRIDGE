@@ -1507,7 +1507,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "eehrxf"
-version = "0.65.2"
+version = "0.66.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-fhirpath"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
@@ -1728,6 +1728,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "stacker",
  "thiserror",
  "tracing",
 ]
@@ -1921,7 +1922,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.35.2"
+version = "0.36.0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",

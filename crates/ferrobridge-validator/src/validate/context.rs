@@ -281,7 +281,10 @@ impl<'i, R: Release> Walk<'_, '_, 'i, R> {
             Err(error) => return Fit::Unknown(format!("{}: {error}", InvariantStage::Parse)),
         };
         let focus = Focus::resource(resource).within(Some(resource), container(scope));
-        let items = match compiled.evaluate(&Environment::new(R::model()), focus) {
+        let items = match compiled.evaluate(
+            &Environment::new(R::model()).with_limits(self.validator().limits()),
+            focus,
+        ) {
             Ok(items) => items,
             Err(error) => {
                 return Fit::Unknown(format!("{}: {}", InvariantStage::Evaluate, chain(&error)));

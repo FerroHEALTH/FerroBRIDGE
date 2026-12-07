@@ -348,6 +348,7 @@ impl<'i, R: Release> Walk<'_, '_, 'i, R> {
         let terminology = Terminology::new(self.validator(), structure.origin());
         let conformance = Conformance::new(self.validator(), self.depth());
         let mut environment = Environment::new(R::model())
+            .with_limits(self.validator().limits())
             .with_resolver(&references)
             .with_terminology(&terminology)
             .with_profiles(&conformance);
@@ -357,7 +358,10 @@ impl<'i, R: Release> Walk<'_, '_, 'i, R> {
             let this = self.validator().expression("$this")?;
             let focus = Focus::element(extension, "Extension", anchor).within(resource, root);
             let items = this
-                .evaluate(&Environment::new(R::model()), focus)
+                .evaluate(
+                    &Environment::new(R::model()).with_limits(self.validator().limits()),
+                    focus,
+                )
                 .map_err(|error| chain(&error))?;
             environment = environment.with_variable("extension", items);
         }

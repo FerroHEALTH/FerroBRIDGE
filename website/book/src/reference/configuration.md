@@ -1054,6 +1054,18 @@ The TLS of the connection, built by the product's reader of TLS material.
 | `trust_roots_file` | string, optional | none | `FERROBRIDGE__FHIR_OUTBOUND__ENDPOINT__TLS__TRUST_ROOTS_FILE` | A PEM bundle of trust roots beside the platform's. A chain to one of them must clear a revocation check before a connection over it. |
 | `trust_roots_without_revocation_file` | string, optional | none | `FERROBRIDGE__FHIR_OUTBOUND__ENDPOINT__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE` | A PEM bundle of trust roots beside the platform's whose PKI publishes no CRL and no OCSP responder. A chain to one of them is trusted with no revocation check, which the product names at its start and logs at each connection. |
 
+## `[fhirpath]`
+
+The bounds every FHIRPath evaluation of the bridge runs within.
+
+| Key | Type | Default | Environment variable | Description |
+|---|---|---|---|---|
+| `depth` | integer | `1024` | `FERROBRIDGE__FHIRPATH__DEPTH` | How deep evaluations may nest, one level per node of the expression. |
+| `items` | integer | `1000000` | `FERROBRIDGE__FHIRPATH__ITEMS` | The items one collection may hold. |
+| `operations` | integer | `10000000` | `FERROBRIDGE__FHIRPATH__OPERATIONS` | The operations one evaluation may perform: every node of the expression evaluated, and every comparison a collection function makes, counts one. |
+| `repeat_rounds` | integer | `1000` | `FERROBRIDGE__FHIRPATH__REPEAT_ROUNDS` | The rounds one `repeat()` may run. |
+| `string_bytes` | integer | `10000000` | `FERROBRIDGE__FHIRPATH__STRING_BYTES` | The bytes one string may hold, in UTF-8. |
+
 ## `[hl7v2]`
 
 The HL7 v2 face, off until its section turns it on.

@@ -45,7 +45,42 @@ pub enum ParseError {
         /// The literal as written.
         text: String,
     },
+    /// Brackets nested deeper than [`MAX_NESTING`].
+    #[error("the brackets at byte {offset} nest deeper than {limit} levels")]
+    Nesting {
+        /// The byte offset of the bracket past the bound.
+        offset: usize,
+        /// The bound, [`MAX_NESTING`].
+        limit: usize,
+    },
+    /// More operators, invocations and brackets than [`MAX_OPERATORS`], each
+    /// of which can add a level to the syntax tree.
+    #[error(
+        "the expression holds more than {limit} operators, invocations and brackets, the one at byte {offset} among them"
+    )]
+    Operators {
+        /// The byte offset of the token past the bound.
+        offset: usize,
+        /// The bound, [`MAX_OPERATORS`].
+        limit: usize,
+    },
 }
+
+/// The deepest bracket nesting [`parse`] admits.
+///
+/// FHIRPath N1 sets no bound, so no specification governs it: our own
+/// design. The parser descends once per bracket, so a bound keeps a hostile
+/// expression from overflowing the stack, which aborts the process.
+pub const MAX_NESTING: usize = 100;
+
+/// The most operators, invocations and brackets [`parse`] admits in one
+/// expression.
+///
+/// Each can add one level to the syntax tree, which evaluation descends
+/// recursively, so the bound keeps a chain such as ten thousand `.not()`s
+/// from overflowing the stack. FHIRPath N1 sets no bound, so no
+/// specification governs it: our own design.
+pub const MAX_OPERATORS: usize = 1_000;
 
 /// The chumsky extra parameter of this grammar.
 #[expect(
@@ -66,6 +101,7 @@ pub fn parse(text: &str) -> Result<Expr, ParseError> {
     for (token, span) in &spanned {
         check_literal(token, span)?;
     }
+    check_depth(&spanned)?;
     let tokens: Vec<Token> = spanned.iter().map(|(token, _)| token.clone()).collect();
     grammar()
         .parse(tokens.as_slice())
@@ -80,6 +116,64 @@ pub fn parse(text: &str) -> Result<Expr, ParseError> {
                     .map_or(text.len(), |(_, span)| span.start),
             }
         })
+}
+
+/// Refuses tokens nested past [`MAX_NESTING`] or holding more than
+/// [`MAX_OPERATORS`] tokens that can add a level to the syntax tree.
+fn check_depth(spanned: &[(Token, Range<usize>)]) -> Result<(), ParseError> {
+    let mut nesting = 0_usize;
+    let mut operators = 0_usize;
+    for (token, span) in spanned {
+        match token {
+            Token::OpenParen | Token::OpenBracket | Token::OpenBrace => {
+                nesting = nesting.saturating_add(1);
+                if nesting > MAX_NESTING {
+                    return Err(ParseError::Nesting {
+                        offset: span.start,
+                        limit: MAX_NESTING,
+                    });
+                }
+            }
+            Token::CloseParen | Token::CloseBracket | Token::CloseBrace => {
+                nesting = nesting.saturating_sub(1);
+            }
+            _ => {}
+        }
+        if grows(token) {
+            operators = operators.saturating_add(1);
+            if operators > MAX_OPERATORS {
+                return Err(ParseError::Operators {
+                    offset: span.start,
+                    limit: MAX_OPERATORS,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `token` can add a level to the syntax tree: an operator, the
+/// `.` of an invocation, or an opening bracket.
+const fn grows(token: &Token) -> bool {
+    !matches!(
+        token,
+        Token::Identifier(_)
+            | Token::Delimited(_)
+            | Token::Text(_)
+            | Token::Number(_)
+            | Token::Temporal(_)
+            | Token::Calendar(_)
+            | Token::True
+            | Token::False
+            | Token::This
+            | Token::Index
+            | Token::Total
+            | Token::Percent
+            | Token::Comma
+            | Token::CloseParen
+            | Token::CloseBracket
+            | Token::CloseBrace
+    )
 }
 
 /// Refuses a number or a date and time literal that names no value.

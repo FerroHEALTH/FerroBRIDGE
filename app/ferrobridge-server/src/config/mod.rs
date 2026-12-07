@@ -48,6 +48,7 @@ use section::etl::Etl;
 use section::events::Events;
 use section::facade::Facade;
 use section::fhir_outbound::FhirOutbound;
+use section::fhirpath::Fhirpath;
 use section::hl7v2::Hl7v2;
 use section::identity_source::IdentitySource;
 use section::inbound::Inbound;
@@ -157,6 +158,8 @@ pub struct Config {
     pub shl: Shl,
     /// The inbound intake, off until its section turns it on.
     pub inbound: Inbound,
+    /// The bounds every FHIRPath evaluation of the bridge runs within.
+    pub fhirpath: Fhirpath,
     /// Where each key came from, which the load records and no file states.
     #[serde(skip)]
     provenance: Provenance,
@@ -412,6 +415,7 @@ impl Config {
             fhir_outbound: resolve::fhir_outbound::resolve(self)?,
             shl: resolve::shl::resolve(self)?,
             inbound: resolve::inbound::resolve(self)?,
+            fhirpath: self.fhirpath.into(),
             hl7v2: resolve::hl7v2::resolve(self)?,
             operations: resolve::operations::resolve(self),
             usage_report: self.usage_report.clone(),
@@ -555,6 +559,8 @@ pub struct Settings {
     pub shl: Option<crate::shl::Settings>,
     /// The inbound intake, when it is on.
     pub inbound: Option<crate::inbound::Settings>,
+    /// The bounds every FHIRPath evaluation of the bridge runs within.
+    pub fhirpath: ferrobridge_fhirpath::eval::limits::Limits,
     /// The FHIRconnect operations lane.
     pub operations: OperationsSettings,
     /// The installation report to `FerroPULSE`.

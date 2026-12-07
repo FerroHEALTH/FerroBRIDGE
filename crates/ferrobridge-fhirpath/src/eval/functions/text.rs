@@ -258,6 +258,8 @@ fn split<'a>(call: &Call<'_, '_, 'a>, text: &str) -> Result<Option<Collection<'a
     if separator.is_empty() {
         return Err(argument("split", "an empty separator"));
     }
+    call.engine
+        .admit_count(text.split(separator.as_str()).count())?;
     Ok(Some(
         text.split(separator.as_str())
             .map(|part| Item::String(String::from(part)))
@@ -279,5 +281,11 @@ fn join<'a>(call: &Call<'_, '_, 'a>) -> Result<Collection<'a>, EvalError> {
             None => return Err(EvalError::type_error(call.name, "an empty item")),
         }
     }
+    let bytes = parts
+        .iter()
+        .fold(separator.len().saturating_mul(parts.len()), |sum, part| {
+            sum.saturating_add(part.len())
+        });
+    call.engine.admit_string(bytes)?;
     Ok(vec![Item::String(parts.join(&separator))])
 }

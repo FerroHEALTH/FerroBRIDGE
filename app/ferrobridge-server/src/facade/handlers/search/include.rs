@@ -11,6 +11,7 @@
 
 use ferrobridge_fhirpath::eval::Environment;
 use ferrobridge_fhirpath::eval::Focus;
+use ferrobridge_fhirpath::eval::limits::Limits;
 use ferrobridge_fhirpath::expression::Expression;
 use ferrobridge_fhirpath::model::r4::R4;
 use ferrobridge_fhirpath::value::Item;
@@ -28,7 +29,8 @@ use crate::facade::search::criteria::Included;
 use crate::identity::FhirResourceId;
 
 /// Returns the resources of `created` that `matched` references through each
-/// of `includes`, each once, in the order `created` holds them.
+/// of `includes`, each once, in the order `created` holds them, evaluating
+/// each include within `limits`.
 ///
 /// # Errors
 ///
@@ -37,6 +39,7 @@ pub(super) fn follow(
     includes: &[Included],
     matched: &Object,
     created: &[(String, FhirResourceId, Rendered)],
+    limits: &Limits,
 ) -> Result<Vec<Inclusion>, Refusal> {
     if includes.is_empty() || created.is_empty() {
         return Ok(Vec::new());
@@ -44,7 +47,7 @@ pub(super) fn follow(
     let resource = Value::Object(matched.clone());
     let mut referenced: Vec<(Option<&str>, String)> = Vec::new();
     for include in includes {
-        for reference in references(&include.expression, &resource)? {
+        for reference in references(&include.expression, &resource, limits)? {
             referenced.push((include.target.as_deref(), reference));
         }
     }
@@ -66,7 +69,7 @@ pub(super) fn follow(
 
 /// Returns the `Reference.reference` of every reference `expression` selects
 /// on `resource`.
-fn references(expression: &str, resource: &Value) -> Result<Vec<String>, Refusal> {
+fn references(expression: &str, resource: &Value, limits: &Limits) -> Result<Vec<String>, Refusal> {
     let refuse = |detail: String| {
         reply::refusal(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -78,7 +81,7 @@ fn references(expression: &str, resource: &Value) -> Result<Vec<String>, Refusal
             "the include expression {expression} does not parse: {error}"
         ))
     })?;
-    let environment = Environment::new(&R4);
+    let environment = Environment::new(&R4).with_limits(*limits);
     let selected = parsed
         .evaluate(&environment, Focus::resource(resource))
         .map_err(|error| {

@@ -51,6 +51,7 @@ pub mod summary;
 
 use std::sync::Arc;
 
+use ferrobridge_fhirpath::eval::limits::Limits;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::demographics::IssuerDemographics;
 use fhirconnect::engine::demographics::NoDemographics;
@@ -213,6 +214,8 @@ pub struct Facade {
     endpoints: Option<endpoint::Endpoints>,
     /// Whether the IHE MHD Document Responder is served.
     mhd: bool,
+    /// The bounds the FHIRPath of a search include is evaluated within.
+    fhirpath: Limits,
 }
 
 /// Returns the demographics endpoint of a facade at `settings.base_url`: the
@@ -260,6 +263,7 @@ impl Facade {
             summary: None,
             endpoints: None,
             mhd: false,
+            fhirpath: Limits::default(),
         }
     }
 
@@ -363,6 +367,21 @@ impl Facade {
     pub fn with_cors(mut self, cors: cors::Cors) -> Self {
         self.cors = cors;
         self
+    }
+
+    /// Returns the facade evaluating the FHIRPath of a search include within
+    /// `limits`, [`Limits::default`] otherwise.
+    #[must_use]
+    pub const fn with_fhirpath(mut self, limits: Limits) -> Self {
+        self.fhirpath = limits;
+        self
+    }
+
+    /// Returns the bounds the FHIRPath of a search include is evaluated
+    /// within.
+    #[must_use]
+    pub const fn fhirpath(&self) -> &Limits {
+        &self.fhirpath
     }
 
     /// Returns the CORS policy of the FHIR base.

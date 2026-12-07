@@ -20,6 +20,7 @@ mod constraints;
 mod distinct;
 mod evaluate;
 mod large_exponents;
+mod limits;
 mod ordering;
 mod parse;
 mod seams;

@@ -118,6 +118,11 @@ fn union(a: Reach, b: Reach) -> Reach {
 impl Checker<'_> {
     /// What `expr` reaches from `focus`, with `$this` reaching `this`.
     fn infer(&self, expr: &Expr, focus: &Reach, this: &Reach) -> Result<Reach, SemanticError> {
+        crate::eval::limits::grow(|| self.infer_node(expr, focus, this))
+    }
+
+    /// What one node of the syntax tree reaches, on the current stack.
+    fn infer_node(&self, expr: &Expr, focus: &Reach, this: &Reach) -> Result<Reach, SemanticError> {
         match expr {
             Expr::Literal(_) | Expr::Empty | Expr::External(_) | Expr::Index | Expr::Total => {
                 Ok(None)

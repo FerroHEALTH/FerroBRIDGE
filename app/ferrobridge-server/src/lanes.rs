@@ -853,7 +853,8 @@ async fn build_facade(
             .with_summary(summary)
             .with_endpoints(lane.endpoints.clone())
             .with_mhd(lane.mhd)
-            .with_cors(lane.cors.clone()),
+            .with_cors(lane.cors.clone())
+            .with_fhirpath(settings.fhirpath),
         counts,
     ))
 }

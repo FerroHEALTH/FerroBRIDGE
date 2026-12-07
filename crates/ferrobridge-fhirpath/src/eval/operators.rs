@@ -90,6 +90,9 @@ impl<'a> Engine<'_, 'a> {
             return Ok(vec![Item::Boolean(true)]);
         }
         let rhs = self.eval(right, frame)?;
+        if matches!(op, BinaryOp::Equivalent | BinaryOp::NotEquivalent) && lhs.len() == rhs.len() {
+            self.charge_pairs(lhs.len(), rhs.len())?;
+        }
         match op {
             BinaryOp::And | BinaryOp::Or | BinaryOp::Xor | BinaryOp::Implies => {
                 let (a, b) = (

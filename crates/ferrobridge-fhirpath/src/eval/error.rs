@@ -5,6 +5,7 @@
 //! and signal an error to the calling environment", and the seams' failures.
 //! An error is never an empty result.
 
+use crate::eval::limits::Limit;
 use crate::seam::SeamError;
 use crate::temporal::arithmetic::ArithmeticError;
 
@@ -144,6 +145,15 @@ pub enum EvalError {
     Unwritable {
         /// The digits the fixed-point form takes.
         digits: u128,
+    },
+    /// The evaluation passed one of the bounds of its
+    /// [`crate::eval::limits::Limits`].
+    #[error("the evaluation passed its bound of {bound} {limit}")]
+    Limit {
+        /// The bound passed.
+        limit: Limit,
+        /// Its value in the environment's limits.
+        bound: u64,
     },
 }
 

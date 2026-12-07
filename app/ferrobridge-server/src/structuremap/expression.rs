@@ -11,6 +11,8 @@
 //! instance carries no FHIR type, so its values are untyped nodes, whose
 //! members are read from the JSON.
 
+use ferrobridge_fhirpath::eval::error::EvalError;
+use ferrobridge_fhirpath::eval::limits::{Limit, Limits};
 use ferrobridge_fhirpath::eval::{Environment, Focus};
 use ferrobridge_fhirpath::expression::Expression;
 use ferrobridge_fhirpath::model::r4::R4;
@@ -30,6 +32,16 @@ pub enum ExpressionError {
     /// The result holds an item no JSON value carries.
     #[error("the FHIRPath expression `{0}` answered an item no element holds")]
     Result(String),
+    /// The evaluation passed one of the bounds of `[fhirpath]`.
+    #[error("the FHIRPath expression `{expression}` passed its bound of {bound} {limit}")]
+    Limit {
+        /// The expression.
+        expression: String,
+        /// The bound passed.
+        limit: Limit,
+        /// Its value.
+        bound: u64,
+    },
 }
 
 /// Returns `text` with every bare identifier that is one of `variables`
@@ -79,8 +91,8 @@ fn bind(text: &str, variables: &[&str]) -> String {
     out
 }
 
-/// Evaluates `text` on `focus` with `variables` bound by name, and returns
-/// its result as JSON values.
+/// Evaluates `text` on `focus` with `variables` bound by name, within
+/// `limits`, and returns its result as JSON values.
 ///
 /// # Errors
 /// Returns [`ExpressionError`] when the expression does not parse, fails,
@@ -89,6 +101,7 @@ pub fn evaluate(
     text: &str,
     focus: Option<&Value>,
     variables: &[(&str, &Value)],
+    limits: Limits,
 ) -> Result<Vec<Value>, ExpressionError> {
     let names: Vec<&str> = variables.iter().map(|(name, _)| *name).collect();
     let expression = Expression::parse(&bind(text, &names))
@@ -105,7 +118,7 @@ pub fn evaluate(
         .map(|(name, value)| (*name, wrap(value)))
         .collect();
     let focus_holder = focus.map(wrap);
-    let mut environment = Environment::new(&R4);
+    let mut environment = Environment::new(&R4).with_limits(limits);
     for (name, holder) in &holders {
         environment = environment.with_variable(*name, items(&member, holder, text)?);
     }
@@ -115,7 +128,14 @@ pub fn evaluate(
     };
     let result = expression
         .evaluate(&environment, context)
-        .map_err(|_failed| ExpressionError::Evaluate(text.to_owned()))?;
+        .map_err(|failed| match failed {
+            EvalError::Limit { limit, bound } => ExpressionError::Limit {
+                expression: text.to_owned(),
+                limit,
+                bound,
+            },
+            _ => ExpressionError::Evaluate(text.to_owned()),
+        })?;
     result
         .iter()
         .map(|item| to_value(item).ok_or_else(|| ExpressionError::Result(text.to_owned())))

@@ -18,6 +18,8 @@ pub mod syntax;
 
 use std::sync::{Arc, PoisonError, RwLock};
 
+use ferrobridge_fhirpath::eval::limits::Limits;
+
 /// The maps and logical models of one mapping revision.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Set {
@@ -33,24 +35,28 @@ pub struct Set {
 pub struct Running {
     /// What `translate` calls, when a terminology server is configured.
     translator: Option<Arc<dyn engine::translate::Translate>>,
+    /// The bounds every later engine evaluates FHIRPath within.
+    limits: Limits,
     /// The engine every later run reads.
     engine: RwLock<Arc<engine::Engine>>,
 }
 
 impl Default for Running {
     fn default() -> Self {
-        Self::new(None)
+        Self::new(None, Limits::default())
     }
 }
 
 impl Running {
     /// Returns no maps, every later engine running `translate` through
-    /// `translator`.
+    /// `translator` and
+    /// evaluating FHIRPath within `limits`.
     #[must_use]
-    pub fn new(translator: Option<Arc<dyn engine::translate::Translate>>) -> Self {
-        let engine = Arc::new(build(Set::default(), translator.as_ref()));
+    pub fn new(translator: Option<Arc<dyn engine::translate::Translate>>, limits: Limits) -> Self {
+        let engine = Arc::new(build(Set::default(), translator.as_ref(), limits));
         Self {
             translator,
+            limits,
             engine: RwLock::new(engine),
         }
     }
@@ -63,19 +69,25 @@ impl Running {
 
     /// Replaces the engine every later run reads with one over `set`.
     pub fn replace(&self, set: Set) {
-        let engine = Arc::new(build(set, self.translator.as_ref()));
+        let engine = Arc::new(build(set, self.translator.as_ref(), self.limits));
         *self.engine.write().unwrap_or_else(PoisonError::into_inner) = engine;
     }
 }
 
-/// Returns the engine over `set`, translating through `translator`.
-fn build(set: Set, translator: Option<&Arc<dyn engine::translate::Translate>>) -> engine::Engine {
+/// Returns the engine over `set`, translating through `translator` and
+/// evaluating FHIRPath within `limits`.
+fn build(
+    set: Set,
+    translator: Option<&Arc<dyn engine::translate::Translate>>,
+    limits: Limits,
+) -> engine::Engine {
     let engine = engine::Engine::new(
         set.maps,
         model::Known {
             logical: set.logical,
         },
-    );
+    )
+    .with_limits(limits);
     match translator {
         Some(translator) => engine.with_translator(Arc::clone(translator)),
         None => engine,

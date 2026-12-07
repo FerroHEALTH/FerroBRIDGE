@@ -65,7 +65,10 @@ pub(super) fn open_sources(settings: &Settings, state: AppState) -> anyhow::Resu
     let sources = Arc::new(
         crate::sources::Sources::open(store, settings.secrets.as_ref())
             .context("opening the [secrets] directory the inbound sources name")?
-            .with_structuremaps(Arc::new(crate::structuremap::Running::new(translator))),
+            .with_structuremaps(Arc::new(crate::structuremap::Running::new(
+                translator,
+                settings.fhirpath,
+            ))),
     );
     let intake = settings.inbound.map(|inbound| {
         crate::inbound::intake::Intake::new(

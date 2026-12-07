@@ -65,6 +65,22 @@ test of the focus narrows it for the operand of `and`, `or`, `implies` and
 the branch of `iif()` whose outcome the test fixes, and for the output of
 `where()`; a branch no type reaches refuses nothing.
 
+## Every evaluation is bounded
+
+N1 sets no resource limits, so the bounds are our own design. `parse`
+refuses brackets nested past `MAX_NESTING` and more than `MAX_OPERATORS`
+operators, invocations and brackets, which bounds the syntax tree. Every
+evaluation runs within the `eval::limits::Limits` its `Environment` carries:
+`Engine::eval` counts each node as an operation and a level of nesting and
+refuses an oversized result, and a function that can build far past a bound
+from bounded inputs (`select()`, `repeat()`, `replace()`,
+`replaceMatches()`, `split()`, `toChars()`, `join()`) checks before or while
+it builds. A comparison a collection function makes counts as an operation
+(`subsetOf()`, `intersect()`, `exclude()`, `repeat()`, `~`). Passing a bound is
+`EvalError::Limit`, never a partial or empty result. Recursion over the tree
+(`Engine::eval`, `check`) runs through `eval::limits::grow`, which grows the
+stack on the heap, because an overflow aborts the process.
+
 ## What an evaluation calls out to is a seam
 
 `seam` holds the traits the caller supplies; `Environment::with_*` installs

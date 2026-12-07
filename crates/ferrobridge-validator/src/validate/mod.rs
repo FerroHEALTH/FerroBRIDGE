@@ -41,6 +41,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
+use ferrobridge_fhirpath::eval::limits::Limits;
 use fhir_types::codec::EncodeError;
 use fhir_types::codec::Value;
 
@@ -82,6 +83,8 @@ pub struct Validator<'set, R: Release = R4> {
     /// expression text and the type.
     checked: Mutex<BTreeMap<(String, String), Result<(), String>>>,
     best_practice: BestPractice,
+    /// The bounds every FHIRPath evaluation of the validation runs within.
+    limits: Limits,
 }
 
 /// How a best-practice invariant, one carrying the R4 extension
@@ -161,6 +164,7 @@ impl<'set, R: Release> Validator<'set, R> {
             expressions: Mutex::new(BTreeMap::new()),
             checked: Mutex::new(BTreeMap::new()),
             best_practice: BestPractice::Warning,
+            limits: Limits::default(),
         }
     }
 
@@ -170,6 +174,21 @@ impl<'set, R: Release> Validator<'set, R> {
     pub const fn with_best_practice(mut self, best_practice: BestPractice) -> Self {
         self.best_practice = best_practice;
         self
+    }
+
+    /// Sets the bounds every FHIRPath evaluation of the validation runs
+    /// within (the invariants and the `fhirpath` extension contexts);
+    /// [`Limits::default`] otherwise. An evaluation that passes one is
+    /// reported as an invariant the validation could not evaluate.
+    #[must_use]
+    pub const fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// The bounds every FHIRPath evaluation of the validation runs within.
+    pub(crate) const fn limits(&self) -> Limits {
+        self.limits
     }
 
     /// Validates `resource` against the core definition of its type.

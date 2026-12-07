@@ -17,6 +17,7 @@ mod etl;
 mod events;
 mod facade;
 mod fhir_outbound;
+mod fhirpath;
 mod file;
 mod hl7v2;
 mod inbound;

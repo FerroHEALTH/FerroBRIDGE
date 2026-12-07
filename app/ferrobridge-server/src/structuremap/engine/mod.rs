@@ -18,6 +18,7 @@ pub mod translate;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use ferrobridge_fhirpath::eval::limits::Limits;
 use fhir_types::codec::{Object, Value};
 
 use self::translate::{Translate, Upstream};
@@ -187,17 +188,28 @@ pub struct Engine {
     maps: Vec<StructureMap>,
     structures: Known,
     translator: Option<Arc<dyn Translate>>,
+    /// The bounds every embedded FHIRPath evaluation runs within.
+    limits: Limits,
 }
 
 impl Engine {
     /// Returns the engine over `maps`, reading types from `structures`.
     #[must_use]
-    pub const fn new(maps: Vec<StructureMap>, structures: Known) -> Self {
+    pub fn new(maps: Vec<StructureMap>, structures: Known) -> Self {
         Self {
             maps,
             structures,
             translator: None,
+            limits: Limits::default(),
         }
+    }
+
+    /// Returns the engine evaluating every embedded FHIRPath expression
+    /// within `limits`, [`Limits::default`] otherwise.
+    #[must_use]
+    pub const fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// Returns the engine running `translate` through `translator`; without
@@ -433,7 +445,7 @@ impl Run<'_> {
             .iter()
             .map(|(name, value)| (name.as_str(), value))
             .collect();
-        Ok(evaluate(text, focus, &borrowed)?)
+        Ok(evaluate(text, focus, &borrowed, self.engine.limits)?)
     }
 
     /// Selects the occurrences `source` reads in `scope`.

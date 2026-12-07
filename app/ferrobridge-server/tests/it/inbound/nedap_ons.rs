@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aws_lc_rs::hmac;
+use ferrobridge_fhirpath::eval::limits::Limits;
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::inbound::apply::{Resolve as _, Resolved};
 use ferrobridge_server::inbound::event::{Answered, Change, Reading};
@@ -330,9 +331,10 @@ async fn resolving(base: &str, server: &MockServer) -> Result<(Source, Declared)
     let source = Source::fixed(&write)?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable")?;
-    let running = Arc::new(Running::new(Some(Arc::new(
-        gender_translator(server).await?,
-    ))));
+    let running = Arc::new(Running::new(
+        Some(Arc::new(gender_translator(server).await?)),
+        Limits::default(),
+    ));
     running.replace(set()?);
     let sources = Arc::new(Sources::new(pool, None).with_structuremaps(running));
     Ok((source, Declared::new(sources)))
