@@ -188,6 +188,7 @@ ferrohealth-usage-report = { version = "=0.8.0", default-features = false }
 # Feed (`feed`) through a `FeedClient` the server writes over its own
 # ferrohealth-smart `OutboundClient`, so the two requirements move apart. Pinned exactly, as a product pins every shared crate;
 # only the server links them.
+# TODO(#2715): move both to 0.44 with ihe-iti 0.39, which builds on ihe-atna 0.44.
 ehds-logging = { version = "=0.43.0", default-features = false }
 ihe-atna = { version = "=0.43.0", default-features = false }
 # The IHE ITI identity profiles (FerroPIX): the PIXm Consumer that asks the
