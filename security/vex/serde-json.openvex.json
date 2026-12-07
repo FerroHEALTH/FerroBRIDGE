@@ -1,0 +1,78 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://ferrobridge.eu/vex/serde-json",
+  "author": "Cadasto B.V.",
+  "role": "vendor",
+  "timestamp": "2026-12-07T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0650"
+      },
+      "products": [
+        {
+          "@id": "pkg:cargo/ferrobridge-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferrobridge",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferrobridge-console",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        }
+      ],
+      "status": "affected",
+      "impact_statement": "Every published FerroBRIDGE release up to 0.0.35 locks serde_json 1.0.151 or 1.0.154 with the raw_value feature compiled in (fhir-types turns it on), in the server tarballs and in the ferrobridge and ferrobridge-console images. The first release after 0.0.35 locks serde_json 1.0.157, which carries the upstream fix. Through 1.0.156, an input that nests the $serde_json::private::RawValue key bypasses the parser's nesting limit of 128, so reading it into a serde_json::Value can overflow the stack and abort the process; a 16-layer input of about 6 KB overflows a 2 MiB thread stack. The facade reads FHIR bodies through fhir_types::codec::Value, which does not reach the advisory, but the consent route and the inbound lane read request bodies into serde_json::Value, and ferrohealth-smart, which checks the bridge's and the console's bearer tokens, reads a token's JWS header and payload into a serde_json Map of Values before it checks the signature, so a caller with no credentials can reach the path when authentication is on.",
+      "action_statement": "Upgrade to the first FerroBRIDGE release after 0.0.35, whose artefacts carry serde_json 1.0.157; no earlier release receives the fix. Until the upgrade, cap the size of the Authorization header and of request bodies at the reverse proxy, and restart the bridge automatically when it exits."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0649"
+      },
+      "products": [
+        {
+          "@id": "pkg:cargo/ferrobridge-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferrobridge",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferrobridge-console",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        }
+      ],
+      "status": "affected",
+      "impact_statement": "Every published FerroBRIDGE release up to 0.0.35 locks serde_json 1.0.151 or 1.0.154 with the raw_value feature compiled in (fhir-types turns it on), in the server tarballs and in the ferrobridge and ferrobridge-console images. The first release after 0.0.35 locks serde_json 1.0.157, which carries the upstream fix. Through 1.0.156, a RawValue deserialized from a serde_json Map, or through a deserializer of another crate, is not checked to hold one JSON value, so untrusted input can smuggle commas into a document that embeds it. FerroBRIDGE's own code and fhir-types read RawValue only from JSON text with serde_json::from_str or from_slice, which the advisory does not reach, but this statement does not trace every dependency's use of RawValue, so it does not argue the finding away.",
+      "action_statement": "Upgrade to the first FerroBRIDGE release after 0.0.35, whose artefacts carry serde_json 1.0.157; no earlier release receives the fix."
+    }
+  ]
+}
