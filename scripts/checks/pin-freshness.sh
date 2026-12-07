@@ -792,5 +792,16 @@ else
   [[ "$pinned" = "$latest" ]] || stale=1
 fi
 
+# Each family script pinned in docs/VERSIONS.md, against the newest commit of
+# its master for that path (scripts/checks/family-scripts.sh --stale).
+family_code=0
+family_out="$(bash scripts/checks/family-scripts.sh --stale)" || family_code=$?
+[[ -z "$family_out" ]] || printf '%s\n' "$family_out"
+case "$family_code" in
+  0) ;;
+  1) stale=1 ;;
+  *) unreadable=1 ;;
+esac
+
 [[ "$unreadable" -eq 0 ]] || exit 2
 exit "$stale"
