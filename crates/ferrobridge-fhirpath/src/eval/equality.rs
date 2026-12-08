@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 
 use super::convert::system;
 use super::error::EvalError;
-use crate::model::Model;
+use crate::model::{FhirType, Model};
 use crate::quantity::{Quantity, Unit, equivalent_decimals};
 use crate::value::node::Node;
 use crate::value::scaled::Scaled;
@@ -229,7 +229,40 @@ fn nodes_equal(
     let mut unknown = false;
     for (name, items) in &left {
         let others = right.get(name).map_or(&[][..], Vec::as_slice);
-        match collections_equal(model, items, others)? {
+        match children_equal(model, items, others)? {
+            Some(false) => return Ok(Some(false)),
+            None => unknown = true,
+            Some(true) => {}
+        }
+    }
+    Ok(if unknown { None } else { Some(true) })
+}
+
+/// Equality of the repeats of one child property of two complex nodes, in
+/// order: a primitive child compared as the element it is, its type, value,
+/// `id` and `extension` included.
+// NOTE: N1 §6.1.1 compares "all child properties ... recursively", a FHIR primitive has `id` and
+// `extension` children (R4 §2.9.1.2), and every primitive is an independent type (R4 §2.9.1.5).
+fn children_equal(
+    model: &dyn Model,
+    left: &[Item<'_>],
+    right: &[Item<'_>],
+) -> Result<Option<bool>, EvalError> {
+    if left.len() != right.len() {
+        return Ok(Some(false));
+    }
+    let mut unknown = false;
+    for (a, b) in left.iter().zip(right) {
+        let outcome = match (a, b) {
+            (Item::Node(x), Item::Node(y))
+                if x.fhir_type().is_some_and(FhirType::is_primitive)
+                    && y.fhir_type().is_some_and(FhirType::is_primitive) =>
+            {
+                nodes_equal(model, x, y)?
+            }
+            _ => equal(model, a, b)?,
+        };
+        match outcome {
             Some(false) => return Ok(Some(false)),
             None => unknown = true,
             Some(true) => {}

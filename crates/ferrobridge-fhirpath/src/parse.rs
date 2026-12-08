@@ -98,8 +98,11 @@ type Extra<'t> = chumsky::extra::Err<Simple<'t, Token>>;
 /// [`ParseError::Literal`] for a literal that names no value.
 pub fn parse(text: &str) -> Result<Expr, ParseError> {
     let spanned = lex(text)?;
-    for (token, span) in &spanned {
-        check_literal(token, span)?;
+    for (index, (token, span)) in spanned.iter().enumerate() {
+        let quantity = spanned
+            .get(index + 1)
+            .is_some_and(|(next, _)| matches!(next, Token::Text(_) | Token::Calendar(_)));
+        check_literal(token, span, quantity)?;
     }
     check_depth(&spanned)?;
     let tokens: Vec<Token> = spanned.iter().map(|(token, _)| token.clone()).collect();
@@ -176,15 +179,17 @@ const fn grows(token: &Token) -> bool {
     )
 }
 
-/// Refuses a number or a date and time literal that names no value.
-fn check_literal(token: &Token, span: &Range<usize>) -> Result<(), ParseError> {
+/// Refuses a number or a date and time literal that names no value, a
+/// number followed by a unit being the value of a quantity.
+fn check_literal(token: &Token, span: &Range<usize>, quantity: bool) -> Result<(), ParseError> {
     let refuse = |text: &str| ParseError::Literal {
         offset: span.start,
         text: String::from(text),
     };
     match token {
         Token::Temporal(text) if literal(text).is_none() => Err(refuse(text)),
-        Token::Number(text) if number(text).is_none() => Err(refuse(text)),
+        Token::Number(text) if quantity && quantity_value(text).is_none() => Err(refuse(text)),
+        Token::Number(text) if !quantity && number(text).is_none() => Err(refuse(text)),
         _ => Ok(()),
     }
 }
@@ -199,6 +204,14 @@ fn number(text: &str) -> Option<Literal> {
             .ok()
             .map(|value| Literal::Integer(i64::from(value)))
     }
+}
+
+/// The value of a quantity literal: a Decimal, whether or not the number is
+/// written with a decimal point.
+// NOTE: N1 §4.1.8 defines a Quantity's value component as a Decimal and converts an integer
+// literal to one, so the 32-bit range of a standalone Integer (§4.1.3) does not bound it.
+fn quantity_value(text: &str) -> Option<Decimal> {
+    text.parse::<Decimal>().ok()
 }
 
 /// The literal a date or time token stands for.
@@ -272,13 +285,12 @@ fn literal_term<'t>() -> impl Parser<'t, &'t [Token], Expr, Extra<'t>> + Clone {
     };
     let numeric = select! { Token::Number(text) => text }
         .then(unit.or_not())
-        .try_map(|(text, unit), span| match (number(&text), unit) {
-            (Some(Literal::Integer(value)), Some(unit)) => {
-                Ok(Literal::Quantity(Decimal::from(value), unit))
+        .try_map(|(text, unit), span| {
+            match unit {
+                Some(unit) => quantity_value(&text).map(|value| Literal::Quantity(value, unit)),
+                None => number(&text),
             }
-            (Some(Literal::Decimal(value)), Some(unit)) => Ok(Literal::Quantity(value, unit)),
-            (Some(literal), None) => Ok(literal),
-            _ => Err(Simple::new(None, span)),
+            .ok_or_else(|| Simple::new(None, span))
         });
     choice((
         just(Token::OpenBrace)

@@ -60,6 +60,34 @@ impl<'a> Engine<'_, 'a> {
                         }
                     }
                 }
+                // NOTE: N1 §4.1.8 gives a Quantity "the value component", a Decimal, and "the unit
+                // element", a String, and no other member, so another name is no element of it.
+                Item::Quantity(quantity) => match name {
+                    "value" => {
+                        defined = true;
+                        found.push(Item::Decimal(quantity.value));
+                    }
+                    "unit" => {
+                        defined = true;
+                        found.push(Item::String(quantity.unit_text()));
+                    }
+                    _ => {
+                        lacking.insert("System.Quantity");
+                    }
+                },
+                Item::Scaled(value, Some(unit)) => match name {
+                    "value" => {
+                        defined = true;
+                        found.push(Item::Scaled(value.clone(), None));
+                    }
+                    "unit" => {
+                        defined = true;
+                        found.push(Item::String(unit.text(false)));
+                    }
+                    _ => {
+                        lacking.insert("System.Quantity");
+                    }
+                },
                 Item::Type(info) => {
                     defined = true;
                     match name {
