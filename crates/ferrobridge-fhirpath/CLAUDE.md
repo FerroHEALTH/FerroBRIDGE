@@ -42,9 +42,13 @@ specifier and every singleton breach of N1 §4.5 are typed errors. A function
 of a later FHIRPath release (`lowBoundary()`, `sort()`, `trim()`) is not
 defined by default: N1 is the version R4 cites. The thirteen FHIRPath 3.0.0
 STU functions are admitted only behind
-`Environment::with_fhirpath_stu3_functions` (`docs/architecture.md` §15). Navigation over system values,
-untyped nodes and the results of `children()`, `descendants()` and
-`resolve()` stays lenient, as N1 §11 says a compiler cannot type them.
+`Environment::with_fhirpath_stu3_functions` (`docs/architecture.md` §15).
+A `System.Quantity` answers `value` (a Decimal) and `unit` (a String: the
+UCUM code, or the calendar keyword as its string form writes it), and any
+other member of one is `EvalError::UnknownElement`, since N1 §4.1.8 gives
+it those two and no more. Navigation over the other system values, untyped
+nodes and the results of `children()`, `descendants()` and `resolve()`
+stays lenient, as N1 §11 says a compiler cannot type them.
 `Environment::with_strict_ordering` refuses `first()`, `last()`, `tail()`,
 `skip()`, `take()` and the indexer over a collection derived from
 `children()` or `descendants()` (`EvalError::Unordered`, N1 §3.1); it is off
