@@ -162,8 +162,8 @@
   every family repo)
 - [Benchmark before stable](benchmark-before-stable.md): Benchmarks never
   block a release candidate, but every product measures performance against
-  its previous release before a stable release; FerroHEALTH ships enterprise-
-  grade, not slow, software
+  its previous release before a stable release; FerroHEALTH ships
+  enterprise-grade, not slow, software
 - [Challenge every conformance gap](challenge-every-conformance-gap.md): Every
   conformance badge, self-assessment or pass list below 100% is challenged,
   including rows marked not-applicable, upstream or partly met; none is
@@ -172,8 +172,8 @@
   measurement a FerroHEALTH product makes shows as a README badge generated
   from the committed data and held by CI, as FerroBRIDGE does
 - [FerroEHR v6 RC first](ferroehr-v6-rc-first.md): FerroEHR v6.0.0 ships as
-  release candidates first; the stable tag waits for the owner after hosted-
-  box testing
+  release candidates first; the stable tag waits for the owner after
+  hosted-box testing
 - [FerroSMART v1 not yet](ferrosmart-v1-not-yet.md): Do not start work on
   FerroSMART's ferrosmart-v1.0.0 milestone until the owner says so
 - [FerroTASK owner decisions](ferrotask-owner-decisions.md): FerroTASK is a
@@ -211,9 +211,9 @@
 - [An RC needs a Kubernetes test](rc-needs-kubernetes-test.md): No FerroEHR
   release candidate is cut until the Helm chart is proven on a local
   Kubernetes cluster run under podman
-- [Re-check blocked issues](recheck-blocked-issues.md): Blocked and upstream-
-  report issues are re-checked against upstream on a cadence; the open list
-  never only grows
+- [Re-check blocked issues](recheck-blocked-issues.md): Blocked and
+  upstream-report issues are re-checked against upstream on a cadence; the
+  open list never only grows
 - [Releases before v0.1.0](releases-before-v0-1-0.md): Products heading to
   v0.1.0 keep cutting v0.0.x releases for work that must ship before it;
   v0.1.0 holds the stable release with full docs
