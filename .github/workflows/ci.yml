@@ -627,7 +627,8 @@ jobs:
     steps:
       # Two commits: a pull request runs on GitHub's merge commit, whose first
       # parent is the base it merges into, so HEAD^1..HEAD is the change. A
-      # merge group's change runs from the queue base, fetched on its own.
+      # merge group's change runs from where it forked from the base branch,
+      # whose history the step below fetches.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -654,16 +655,26 @@ jobs:
         if: steps.check.outputs.cargo == 'true'
         env:
           EVENT: ${{ github.event_name }}
-          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
           RUSTUP_TOOLCHAIN: stable
         run: |
           set -euo pipefail
           parents="$(git rev-list --parents -n 1 HEAD | wc -w)"
+          # A merge group's `base_sha` is the head of the entry queued ahead of
+          # it, so a diff from it reads only the last entry, while GitHub merges
+          # every entry of a group once its last one passes (#2740). The group is
+          # measured from its merge base with the base branch, and every package
+          # is selected when that does not resolve.
+          base=""
+          if [ "$EVENT" = merge_group ]; then
+            branch="${QUEUE_BASE_REF#refs/heads/}"
+            git fetch --no-tags --depth=100 origin "+refs/heads/$branch:refs/remotes/origin/$branch" "$(git rev-parse HEAD)" || true
+            base="$(git merge-base "origin/$branch" HEAD 2>/dev/null || true)"
+          fi
           if [ "$EVENT" = pull_request ] && [ "$parents" -eq 3 ]; then
             bash scripts/checks/affected.sh --base HEAD^1 --head HEAD | tee -a "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = merge_group ]; then
-            git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
-            bash scripts/checks/affected.sh --base "$QUEUE_BASE" --head HEAD | tee -a "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = merge_group ] && [ -n "$base" ]; then
+            bash scripts/checks/affected.sh --base "$base" --head HEAD | tee -a "$GITHUB_OUTPUT"
           else
             bash scripts/checks/affected.sh --all | tee -a "$GITHUB_OUTPUT"
           fi

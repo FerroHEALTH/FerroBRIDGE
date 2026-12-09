@@ -74,8 +74,14 @@ therefore changes nothing in CI; the lanes activate by themselves.
 A pull request runs a Rust lane only when the change reaches what that lane
 reads. The `detect` job computes the reach with
 `scripts/checks/affected.sh`, from GitHub's merge commit (`HEAD^1..HEAD`), and
-publishes it as job outputs. A merge-group run measures the reach from the
-queue base to the group head. A push to `main` and a dispatch pass `--all`
+publishes it as job outputs. A merge-group run measures the reach of the
+whole group, from where it forked from the base branch (`git merge-base`) to
+the group head: the queue's `base_sha` is the head of the entry ahead, and
+GitHub merges every entry of a group once its last entry passes, so a diff
+from it would check only the last entry (#2740). A base that does not
+resolve selects every package. The crate-version guard and
+cargo-semver-checks still read the queue base, for the reason their section
+gives. A push to `main` and a dispatch pass `--all`
 and run every lane over every package, so `main` is always verified in
 full; to run everything on a pull request, dispatch the workflow on its
 branch.
