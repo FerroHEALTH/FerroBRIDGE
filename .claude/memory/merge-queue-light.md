@@ -1,6 +1,6 @@
 ---
 name: merge-queue-light
-description: The merge-group run is light (guards, rustfmt, cargo-deny, the crate-version guard, the reached packages' unit tests); the full suite runs on the pull request and on every push to main
+description: The merge-group run is light (guards, rustfmt, cargo-deny, the crate-version guard, clippy, the reached packages' unit tests); the full suite runs on the pull request and on every push to main
 metadata:
   type: project
 ---
@@ -16,7 +16,10 @@ coverage. In merge_group CI runs tier 1, rustfmt, cargo-deny, the
 crate-version guard and the `test` shards in smoke mode over the packages
 the group reaches from its base: every test target compiled, only the unit
 tests (`--lib`, or `--bins` for a binary-only package) run, since two pull
-requests that passed alone can break a test binary together. Every other Rust lane carries
+requests that passed alone can break a test binary together. Clippy runs in
+merge_group too (owner 2026-12-09, #2734): two pull requests that each pass
+clippy can fail it together, as one pair did on FerroEHR's `main` on
+2026-12-08. Every other Rust lane carries
 `github.event_name != 'merge_group'` in its job condition. `conclusion` keeps
 its name and reads skipped as passed, so the ruleset needs no edit.
 
