@@ -21,6 +21,8 @@ have my full permission to all of this when it's needed".
 
 **How to apply:** a worker inspects read-only first and sends a plan with a
 rollback; the orchestrator approves it; old data is kept (renamed volume or
-data directory) until the orchestrator releases it; no secret or private key
+data directory) only until the new posture is verified, then removed: sandbox
+data is seeded every evening and is never real, so its old volumes are always
+removable (owner, 2026-11-30); no secret or private key
 ever goes into a log, issue or message; nothing is in production
 ([[ferrohealth-not-in-production]]), so sandbox data may start fresh.
