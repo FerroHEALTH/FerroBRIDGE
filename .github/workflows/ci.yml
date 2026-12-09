@@ -16,8 +16,8 @@
 #      (scripts/checks/affected.sh): a lane whose inputs the change does not
 #      reach is skipped, the test, clippy and msrv lanes run the reached
 #      packages in shards, and a push to main and a dispatch run everything.
-#      A merge group runs tier 1, rustfmt, cargo-deny, the crate-version guard
-#      and the smoke set of the packages the group reaches (every test target
+#      A merge group runs tier 1, rustfmt, cargo-deny, the crate-version guard,
+#      clippy and the smoke set of the packages the group reaches (every test target
 #      compiled, the unit tests run); the pull request ran the rest on the
 #      same change.
 #
@@ -691,10 +691,12 @@ jobs:
   # shard with a cache of its own; a push to main lints every package. The
   # build caches of every lane are saved from main only, so a pull request
   # restores main's and never evicts it.
+  # NOTE: owner decision 2026-12-09 (#2734), superseding the 2026-11-25 skip:
+  # clippy runs in a merge group, as two PRs green alone can lint red together.
   clippy:
     name: clippy (${{ matrix.packages }})
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -772,7 +774,7 @@ jobs:
   clippy-fhir-types:
     name: clippy-fhir-types (${{ matrix.version }}-resources)
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.fhir-types == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.fhir-types == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
