@@ -196,14 +196,6 @@ pub struct Bridge {
 /// `min_version` on, TLS 1.3 (RFC 8446) alone unless lowered to TLS 1.2
 /// (RFC 9325 §3.1.1).
 fn builder(settings: &BridgeSettings) -> reqwest::ClientBuilder {
-    // NOTE: RFC 10024; reqwest takes the process default provider, so the bridge
-    // client offers the groups in the order of the family provider.
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        // An `Err` means another caller installed one first, which serves.
-        drop(rustls::crypto::CryptoProvider::install_default(
-            std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
-        ));
-    }
     // NOTE: no specification governs this: our own design; the bridge is
     // called server to server and only its own answer counts.
     reqwest::Client::builder()
@@ -742,10 +734,27 @@ mod tests {
     use super::builder;
     use crate::config::settings::BridgeSettings;
 
+    /// A binary with no argument of its own, so the case builds its client
+    /// inside `run::Run`, over the process default provider it installs.
+    #[derive(Debug, clap::Parser)]
+    struct Cli {}
+
     // NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; a call offers TLS 1.3 alone until
     // `min_version` lowers it, so a TLS 1.2 bridge is reached only then.
-    #[tokio::test]
-    async fn a_call_speaks_tls_1_2_only_where_min_version_lowers_it() {
+    #[test]
+    fn a_call_speaks_tls_1_2_only_where_min_version_lowers_it() {
+        let code = ferrohealth_server::run::Run::new("ferrobridge-console").run(
+            ["ferrobridge-console"],
+            |_: Cli| async {
+                calls_by_min_version().await;
+                Ok(std::process::ExitCode::SUCCESS)
+            },
+        );
+        assert_eq!(std::process::ExitCode::SUCCESS, code);
+    }
+
+    /// The version and group each `min_version` agrees on with each stand-in.
+    async fn calls_by_min_version() {
         let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
         let ca = reqwest::Certificate::from_pem(pki.ca().as_bytes()).expect("the CA reads");
         for (min_version, peer, expected) in [
