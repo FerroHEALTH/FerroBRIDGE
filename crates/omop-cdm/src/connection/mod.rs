@@ -54,6 +54,23 @@ pub(crate) const SERVER_VERSION_QUERY: &str = "SELECT current_setting('server_ve
 /// The versions both clients speak unless lowered: TLS 1.3 alone.
 static TLS13_ONLY: &[&SupportedProtocolVersion] = &[&rustls::version::TLS13];
 
+/// Returns the `aws-lc-rs` provider both clients take unless
+/// [`CdmConnection::with_tls`] names another: X25519MLKEM768 first, then
+/// X25519, P-256 and P-384 for a peer that lacks the hybrid group.
+fn provider() -> CryptoProvider {
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+    let mut provider = default_provider();
+    // NOTE: RFC 10024; the hybrid group leads, and the classical groups follow in
+    // the order of the `tls::provider` of `ferrohealth-server`.
+    provider.kx_groups = vec![
+        kx_group::X25519MLKEM768,
+        kx_group::X25519,
+        kx_group::SECP256R1,
+        kx_group::SECP384R1,
+    ];
+    provider
+}
+
 /// The CDM database runs a PostgreSQL older than [`MINIMUM_SERVER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
@@ -343,9 +360,7 @@ impl CdmConnection {
         // compiled in has no default, and the process's other rustls clients read it.
         if CryptoProvider::get_default().is_none() {
             // An `Err` means another caller installed one first, which serves.
-            drop(CryptoProvider::install_default(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            ));
+            drop(CryptoProvider::install_default(provider()));
         }
         if let Some(name) = SQLX_TLS_ENVIRONMENT
             .into_iter()
@@ -373,7 +388,7 @@ impl CdmConnection {
         let tls = Arc::new(client_config(
             mode,
             roots,
-            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+            Arc::new(provider()),
             TLS13_ONLY,
         )?);
         let mut writer: tokio_postgres::Config = bare

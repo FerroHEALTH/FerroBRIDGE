@@ -196,6 +196,14 @@ pub struct Bridge {
 /// `min_version` on, TLS 1.3 (RFC 8446) alone unless lowered to TLS 1.2
 /// (RFC 9325 §3.1.1).
 fn builder(settings: &BridgeSettings) -> reqwest::ClientBuilder {
+    // NOTE: RFC 10024; reqwest takes the process default provider, so the bridge
+    // client offers the groups in the order of the family provider.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // An `Err` means another caller installed one first, which serves.
+        drop(rustls::crypto::CryptoProvider::install_default(
+            std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
+        ));
+    }
     // NOTE: no specification governs this: our own design; the bridge is
     // called server to server and only its own answer counts.
     reqwest::Client::builder()

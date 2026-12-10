@@ -580,9 +580,9 @@ dependencies = [
 
 [[package]]
 name = "backon"
-version = "1.6.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cffb0e931875b666fc4fcb20fee52e9bbd1ef836fd9e9e04ec21555f9f85f7ef"
+checksum = "aa51bf3329e243b4ceebb25fddaa797b3e2d225c733b215548ffd1fa99294d5d"
 dependencies = [
  "fastrand",
  "gloo-timers",
@@ -1542,7 +1542,7 @@ checksum = "b7bf02526d4de48217a342c93bdbf5f6df98633ad4332ec711650d329b36287a"
 dependencies = [
  "async-trait",
  "ihe-atna",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "schemars 1.2.3",
  "secrecy",
  "serde",
@@ -1721,7 +1721,7 @@ dependencies = [
  "chumsky",
  "ferrobridge-testkit",
  "fhir-types",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "logos",
  "quick-xml",
  "regex",
@@ -1751,7 +1751,7 @@ dependencies = [
  "rustls",
  "rustls-webpki",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1811,7 +1811,7 @@ dependencies = [
  "ihe-iti",
  "insta",
  "ipnet",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "jsonschema",
  "jsonwebtoken",
  "lapin",
@@ -1835,7 +1835,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "similar 3.2.1",
  "sqlx",
  "tar",
@@ -1867,7 +1867,7 @@ dependencies = [
  "ferrohealth-smart",
  "fhir-types",
  "http",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "rcgen",
  "reqwest",
  "rustls",
@@ -1894,7 +1894,7 @@ dependencies = [
  "ferrobridge-server",
  "ferrohealth-ui",
  "fhir-types",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "jsonwebtoken",
  "omop-cdm",
  "png",
@@ -1904,7 +1904,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "socket2",
  "sqlx",
  "tempfile",
@@ -1997,7 +1997,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "opentelemetry",
  "pin-project-lite",
  "reqwest",
@@ -2034,7 +2034,7 @@ dependencies = [
  "ferrohealth-smart",
  "ferrohealth-ui",
  "http",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "secrecy",
  "serde",
  "serde_json",
@@ -2059,7 +2059,7 @@ dependencies = [
  "ferrohealth-server",
  "http",
  "httpdate",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "reqwest",
  "rustls",
  "schemars 1.2.3",
@@ -2132,7 +2132,7 @@ dependencies = [
  "ferrohealth-server",
  "ferrohealth-telemetry",
  "http",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "reqwest",
  "schemars 1.2.3",
  "serde",
@@ -2178,7 +2178,7 @@ dependencies = [
 name = "fhir-search"
 version = "0.2.1"
 dependencies = [
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "proptest",
  "thiserror",
  "unicode-normalization",
@@ -2215,7 +2215,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror",
  "toml",
@@ -2572,9 +2572,9 @@ dependencies = [
 
 [[package]]
 name = "gloo-timers"
-version = "0.3.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
+checksum = "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -2778,9 +2778,9 @@ dependencies = [
 
 [[package]]
 name = "http"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
 dependencies = [
  "bytes",
  "itoa",
@@ -3079,7 +3079,7 @@ dependencies = [
  "ferrohealth-secret",
  "fhir-types",
  "http",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "secrecy",
  "serde_json",
  "thiserror",
@@ -3099,7 +3099,7 @@ dependencies = [
  "fhir-types",
  "http",
  "ihe-atna",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "reqwest",
  "secrecy",
  "serde_json",
@@ -3188,9 +3188,9 @@ dependencies = [
 
 [[package]]
 name = "ipnet"
-version = "2.12.2"
+version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
+checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 dependencies = [
  "serde",
 ]
@@ -3234,12 +3234,12 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.0.3"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
- "jiff-core 1.0.2",
- "jiff-static 1.0.3",
+ "jiff-core 1.1.1",
+ "jiff-static 1.1.1",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
@@ -3259,9 +3259,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.0.2"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
 dependencies = [
  "log",
 ]
@@ -3280,11 +3280,11 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
-version = "1.0.3"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
 dependencies = [
- "jiff-core 1.0.2",
+ "jiff-core 1.1.1",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -3917,7 +3917,7 @@ dependencies = [
  "openehr-base",
  "rcgen",
  "rustls",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -3965,7 +3965,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5625cd07dd9525edf6820de13bdc30d1355fddbd9fc7473aee498650ede5b1a1"
 dependencies = [
  "indexmap 2.14.2",
- "jiff 1.0.3",
+ "jiff 1.1.1",
  "openehr-am",
  "openehr-base",
  "openehr-its",
@@ -4472,7 +4472,7 @@ dependencies = [
  "md-5",
  "memchr",
  "rand 0.10.3",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "stringprep",
 ]
 
@@ -5017,9 +5017,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -5448,9 +5448,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -5627,7 +5627,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "thiserror",
  "tokio",
@@ -5666,7 +5666,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sqlx-core",
  "sqlx-mysql",
  "sqlx-postgres",
@@ -5697,7 +5697,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sqlx-core",
  "thiserror",
  "tracing",
@@ -5730,7 +5730,7 @@ dependencies = [
  "rand 0.10.3",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "sqlx-core",
  "stringprep",
@@ -5972,7 +5972,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6194,7 +6194,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4c2ad44aa0ae96db89c4742212ed41645b2f597311ff6e1945542a4d9fadc2fb"
 dependencies = [
  "rustls",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "tokio",
  "tokio-postgres",
  "tokio-rustls",
@@ -7306,9 +7306,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.8.2"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",

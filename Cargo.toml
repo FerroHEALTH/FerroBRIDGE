@@ -264,7 +264,7 @@ tar = { version = "0.4.46", default-features = false }
 similar = { version = "3.2.1", default-features = false, features = ["std", "text"] }
 # The mapping-set archive the operator API exports and imports (#610): a ZIP
 # written with fixed timestamps in sorted order, read with a ceiling. MIT.
-zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 # The FerroHEALTH components the operator console (app/ferrobridge-console,
 # #599) draws with: the server-rendered views, the shell, the table model, the
 # highlighter, the Lucide icons, the stylesheet, the role tokens and the script
@@ -309,9 +309,9 @@ testcontainers = "0.28.0"
 tokio-postgres = "0.7.18"
 # The CDM writer's TLS: the tokio-postgres connector over rustls with the
 # aws-lc-rs provider reqwest and sqlx already carry, and the webpki root set
-# sqlx trusts when no CA file is configured. `prefer-post-quantum` puts the
-# hybrid X25519MLKEM768 (RFC 10024) first in the provider's key exchange
-# groups, so every rustls configuration the bridge builds offers it first.
+# sqlx trusts when no CA file is configured. Every rustls configuration the
+# bridge builds names its key exchange groups, X25519MLKEM768 (RFC 10024)
+# first, through the provider of ferrohealth-server or of omop-cdm.
 tokio-postgres-rustls = { version = "0.14.0", default-features = false, features = ["aws-lc-rs"] }
 rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "aws_lc_rs", "prefer-post-quantum"] }
 webpki-roots = "1.0.9"
