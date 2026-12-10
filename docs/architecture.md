@@ -2666,7 +2666,7 @@ re-verified on 2026-09-15 when the facade added it, and recorded in
 `openehr-sdt`, `openehr-query`, `openehr-term` 0.0.134 (re-verified on 2026-11-08); `serde-saphyr` 2.0.0 (the
 maintained serde YAML with anchors, aliases, merge keys and spans;
 `serde_yaml` is archived, `serde-yaml-ng` and `serde_yml` unmaintained);
-`jsonschema` 0.61.0 with `default-features = false`; `axum` 0.8.9, `tower-http`
+`jsonschema` 0.64.1 with `default-features = false`; `axum` 0.8.9, `tower-http`
 0.7.1, `reqwest` 0.13.5 with rustls, `backon` 1.6.0; `sqlx` 0.9.0 for checked
 queries and the state store, `tokio-postgres` 0.7.18 for binary `COPY`; `jiff` 1.0.3 for the bridge's own timestamps (openEHR partial
 dates stay in their lexical form in `openehr-base`; FHIR primitives keep theirs
