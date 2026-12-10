@@ -311,9 +311,10 @@ tokio-postgres = "0.7.18"
 # aws-lc-rs provider reqwest and sqlx already carry, and the webpki root set
 # sqlx trusts when no CA file is configured. Every rustls configuration the
 # bridge builds names its key exchange groups, X25519MLKEM768 (RFC 10024)
-# first, through the provider of ferrohealth-server or of omop-cdm.
+# first, through the provider of ferrohealth-server, of omop-cdm, or the
+# console's process default.
 tokio-postgres-rustls = { version = "0.14.0", default-features = false, features = ["aws-lc-rs"] }
-rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "aws_lc_rs", "prefer-post-quantum"] }
+rustls = { version = "0.23.48", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
 webpki-roots = "1.0.9"
 # Test-only for ferrobridge-term (#1180): a mutual-TLS terminology stub, its
 # synthetic CA, server and client certificates generated at run time and never
