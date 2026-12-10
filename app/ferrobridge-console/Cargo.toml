@@ -72,6 +72,8 @@ ferrohealth-session = { workspace = true, features = ["axum"] }
 ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
 # The bridge client and the OpenID Provider's client.
 reqwest.workspace = true
+# The process default provider reqwest builds the bridge client over.
+rustls.workspace = true
 # The operator's access token on its way to the bridge, zeroed when dropped.
 secrecy.workspace = true
 # `sync` keeps each document a request reads from the bridge once.
@@ -91,8 +93,6 @@ ferrobridge-testkit.workspace = true
 ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }
 # The sign-in cases sign a shared-secret ID Token the console must refuse.
 jsonwebtoken.workspace = true
-# The TLS floor case names the version and the group a handshake agreed on.
-rustls.workspace = true
 tempfile.workspace = true
 # The router driven in-process with `ServiceExt::oneshot`.
 tower.workspace = true
