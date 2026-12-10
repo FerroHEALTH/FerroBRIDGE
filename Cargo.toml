@@ -173,15 +173,16 @@ ferrohealth-health = { version = "=0.1.1", default-features = false }
 # around the routes (request id, panic catch, timeout, body limit, overload
 # bound, compression, the health routes), the listener, the bounded drain, the
 # healthcheck, the `serve`, `config check` and `healthcheck` subcommands, and
-# the RFC 9457 problem details of every non-FHIR error body.
-ferrohealth-server = { version = "=0.16.3", default-features = false }
+# the RFC 9457 problem details of every non-FHIR error body; 0.16.5 installs
+# its TLS provider as the rustls process default in `run::Run`.
+ferrohealth-server = { version = "=0.16.5", default-features = false }
 # The family's telemetry (FerroSYS): the `[telemetry]` section, the console,
 # the request log and the panic line; 0.5 installs its own bridge from the
 # `log` crate beside the subscriber.
-ferrohealth-telemetry = { version = "=0.6.3", default-features = false }
+ferrohealth-telemetry = { version = "=0.6.4", default-features = false }
 # The family's installation report to FerroPULSE (FerroSYS): envelope v2, the
 # latency window the request log fills and the start and daily reporter.
-ferrohealth-usage-report = { version = "=0.8.0", default-features = false }
+ferrohealth-usage-report = { version = "=0.9.1", default-features = false }
 # The family's audit crates (FerroAUDIT): `ehds-logging` builds the EHDS access
 # record of Regulation (EU) 2025/327 Annex II 3.2 and its BALP `AuditEvent`
 # (`balp`), and `ihe-atna` spools it and sends it over the ITI-20 ATX: FHIR
