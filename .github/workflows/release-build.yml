@@ -83,9 +83,7 @@ jobs:
       # no emulation.
       - name: Install the musl toolchain
         if: ${{ contains(inputs.target, 'musl') }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends musl-tools
+        run: bash scripts/ci/apt-install.sh musl-tools
 
       # cargo-auditable embeds the compressed dependency list in the binary's
       # own `.dep-v0` section, so the SHIPPED artifact self-describes to syft,
