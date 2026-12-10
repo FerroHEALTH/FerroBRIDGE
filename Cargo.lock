@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.52.2"
+version = "0.53.0"
 dependencies = [
  "bytes",
  "chumsky",
@@ -2196,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.24.1"
+version = "0.25.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "openehr-mapping-core"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "ferrobridge-testkit",
  "insta",
