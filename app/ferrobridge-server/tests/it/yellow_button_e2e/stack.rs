@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The platform the journey runs on: the reference CDR (its `main` image),
+//! The platform the journey runs on: the reference CDR,
 //! FerroSMART on the host network with a stub upstream OpenID Provider, a
 //! stub terminology server, identity source and Audit Record Repository, two PostgreSQL
 //! databases, and the bridge's own configuration, which the journey serves
@@ -98,7 +98,7 @@ impl Stack {
 
     /// Starts the platform with the onward lane `onward`.
     pub(super) async fn start(onward: Onward) -> Result<Self, Box<dyn Error>> {
-        let cdr = containers::cdr_main().await?;
+        let cdr = containers::cdr().await?;
         let patients = super::record::seed(cdr.base_url(), cdr.extensions_url()).await?;
         let smart_database = containers::postgres().await?;
         let state = containers::postgres().await?;

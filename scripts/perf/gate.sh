@@ -598,8 +598,20 @@ cdr() {
     --volume "$root/$WORK/$DB_TLS/ca.pem:/etc/ferroehr/database-ca.pem:ro" \
     --env "FERROEHR__DATABASE__URL=postgres://ferroehr:${cdr_db_password}@${db}:5432/ferroehr?sslmode=verify-full&sslrootcert=/etc/ferroehr/database-ca.pem" \
     --env FERROEHR__AUTH__ENABLED=false --env FERROEHR__RECORD__SUBJECT_INDEX=local \
-    --env FERROEHR__USAGE_REPORT__ENABLED=false --env "FERROEHR__RECORD__CHANGE_FEED__READERS=${READER}" \
+    --env FERROEHR__USAGE_REPORT__ENABLED=false --env FERROEHR__AUTHZ__GRANTS__ALLOWED=commit_composition,read_change_feed \
     "$cdr_image" > /dev/null
+}
+
+# reader ARM: grants READER the change feed of ARM's CDR on the operator's
+# authority (`ferroehr party-binding grant`) and reads the feed until the CDR
+# serves it, so every commit writes its outbox row for the bridge.
+reader() {
+  local arm="$1"
+  "$engine" exec "ferrobridge-perf-$arm-cdr" /usr/local/bin/ferroehr party-binding grant \
+    --issuer urn:ferrobridge:perf --client-id "$READER" --operation read_change_feed \
+    --element "reader=$READER" > /dev/null
+  wait_for "the $arm CDR's change feed" 60 curl --fail --silent \
+    "$(cdr_origin "$arm")/ferroehr/rest/extensions/v1/admin/outbox/$READER?limit=1&domain=clinical"
 }
 
 # state ARM IMAGE: starts ARM's state store, a PostgreSQL of IMAGE serving
@@ -946,6 +958,7 @@ start() {
   done
   for arm in "${INSTANCES[@]}"; do
     wait_for "the $arm CDR" 120 curl --fail --silent "$(cdr_origin "$arm")/health/readiness"
+    reader "$arm"
   done
   wait_for "RabbitMQ" 120 broker_up
   wait_for "FerroTERM" 300 curl --fail --silent "$TERMINOLOGY/health"

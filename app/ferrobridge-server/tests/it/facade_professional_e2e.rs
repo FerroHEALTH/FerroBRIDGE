@@ -3,7 +3,7 @@
 
 //! A `Practitioner` over the reference CDR's own professional `PERSON`,
 //! behind the `FERROBRIDGE_E2E` gate: the id-coded ADL 2 archetype the reference CDR
-//! loads for its professionals is uploaded on the `adl2` template route
+//! stores at boot for its professionals is served on the `adl2` template route
 //! (ITS-REST 1.1.0 Definition API), which is the only route it is served on,
 //! and a `Practitioner` creates, reads, updates and reads back its first
 //! version through a party context whose paths name the archetype's id-codes
@@ -25,7 +25,6 @@ use ferrobridge_testkit::containers;
 use ferrobridge_testkit::fixtures;
 use http::Request;
 use http::StatusCode;
-use http::header;
 
 use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
@@ -37,18 +36,20 @@ const FIXTURES: &str = concat!(
     "/tests/it/fixtures_professional"
 );
 
-/// Uploads the professional `PERSON` on the CDR's `adl2` template route.
-async fn upload_professional(base_url: &str) -> Result<(), Box<dyn Error>> {
+/// Asserts the CDR serves its own professional `PERSON` on the `adl2`
+/// template route, stored at its boot with no upload.
+async fn served_professional(base_url: &str) -> Result<(), Box<dyn Error>> {
     let response = reqwest::Client::new()
-        .post(format!("{base_url}/definition/template/adl2"))
-        .header(header::CONTENT_TYPE, "text/plain")
-        .body(fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2)
+        .get(format!(
+            "{base_url}/definition/template/adl2/{}",
+            fixtures::FERROEHR_PROFESSIONAL_PERSON_ID
+        ))
         .send()
         .await?;
     assert_eq!(
-        StatusCode::CREATED,
+        StatusCode::OK,
         response.status(),
-        "the CDR refused its professional PERSON: {}",
+        "the CDR does not serve its professional PERSON: {}",
         response.text().await?
     );
     Ok(())
@@ -70,7 +71,7 @@ async fn a_practitioner_round_trips_over_the_reference_cdrs_professional_person(
         return Ok(());
     }
     let cdr = containers::cdr().await?;
-    upload_professional(cdr.base_url()).await?;
+    served_professional(cdr.base_url()).await?;
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?).with_demographic(true))?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
     let templates = programs::fetch_templates(&set, &client).await?;

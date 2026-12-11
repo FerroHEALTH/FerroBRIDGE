@@ -6,8 +6,7 @@
 //! A container-backed test asks [`e2e_enabled`] first and returns without
 //! touching Docker when the gate is unset, so the ordinary suite stays offline.
 //! Every image is pinned by tag and digest in [`POSTGRES`], [`CDR`],
-//! [`CDR_POSTGRES`], [`CDR_MAIN`], [`CDR_MAIN_POSTGRES`], [`TERMINOLOGY`],
-//! [`FERROSMART`] and [`FERROPIX`], which `docs/VERSIONS.md` repeats and
+//! [`CDR_POSTGRES`], [`TERMINOLOGY`], [`FERROSMART`] and [`FERROPIX`], which `docs/VERSIONS.md` repeats and
 //! `scripts/checks/versions.sh` compares.
 //!
 //! No specification governs the harness; it is FerroBRIDGE's own design.
@@ -174,13 +173,12 @@ pub const RABBITMQ: PinnedImage = PinnedImage {
 /// The reference openEHR CDR, which speaks ITS-REST 1.1.0.
 pub const CDR: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "5.7.0",
-    digest: "sha256:44c9268cb8a154df118a10ffe84329633f22923ea2cc54261ff0cea57a2ee7e7",
+    tag: "6.0.0-rc9",
+    digest: "sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d",
 };
 
-/// The readers the reference CDR serves its outbox feed to, each named in its
-/// `[record.change_feed] readers` (`FERROEHR__RECORD__CHANGE_FEED__READERS`, a
-/// comma-separated list).
+/// The readers the reference CDR serves its outbox feed to, each named by
+/// the `reader` element of a `read_change_feed` grant [`cdr`] commits.
 pub const CDR_READERS: [&str; 2] = ["ferrobridge-feed", "ferrobridge-events"];
 
 /// The PostgreSQL the reference CDR image documents as its database.
@@ -190,24 +188,8 @@ pub const CDR_READERS: [&str; 2] = ["ferrobridge-feed", "ferrobridge-events"];
 /// rather than against a bare PostgreSQL.
 pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "5.7.0",
-    digest: "sha256:3b7dbfce603b4ff3c8a29366655f195baf2bfeaf903a1bf1be851ba69293743a",
-};
-
-/// The reference CDR as its scan-gated `main` image of commit `cdeeba6`
-/// (Containers run 45689087147), which the Yellow Button journey runs
-/// against until `FerroEHR` 6.0.0 is released (#2018).
-pub const CDR_MAIN: PinnedImage = PinnedImage {
-    repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "main",
-    digest: "sha256:0fa1f296b88ea14b906c7d8af53592f7ca8cc67b7722792106950708108d2202",
-};
-
-/// The PostgreSQL image published with [`CDR_MAIN`].
-pub const CDR_MAIN_POSTGRES: PinnedImage = PinnedImage {
-    repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "main",
-    digest: "sha256:7d71098414533dadb712d01a4ca5846a1b1a88b11dfcbffec6e6a8a2bcd59fd2",
+    tag: "6.0.0-rc9",
+    digest: "sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b",
 };
 
 /// The `FerroHEALTH` SMART App Launch 2.x authorization server.
@@ -303,6 +285,22 @@ pub enum HarnessError {
         status: std::process::ExitStatus,
         /// What it printed on stderr.
         stderr: String,
+    },
+    /// The reference CDR refused a grant the harness commits.
+    #[error("the reference CDR refused the grant of {what}: {stderr}")]
+    GrantRefused {
+        /// What the grant was for.
+        what: String,
+        /// What `ferroehr party-binding grant` printed on stderr.
+        stderr: String,
+    },
+    /// The reference CDR did not serve a granted reader's outbox feed.
+    #[error("the reference CDR answered {status} to the outbox feed {url}")]
+    FeedRefused {
+        /// The feed URL.
+        url: String,
+        /// The status it answered.
+        status: reqwest::StatusCode,
     },
 }
 
@@ -669,24 +667,17 @@ pub async fn postgres_tls(material: &TlsMaterial) -> Result<Postgres, HarnessErr
 /// # Errors
 ///
 /// Returns [`HarnessError::Container`] when Docker refuses a container,
-/// [`HarnessError::Probe`] when the readiness probe cannot be sent, and
-/// [`HarnessError::NotReady`] when the CDR does not answer it in time.
+/// [`HarnessError::Probe`] when the readiness probe cannot be sent,
+/// [`HarnessError::NotReady`] when the CDR does not answer it in time,
+/// [`HarnessError::GrantRefused`] when it refuses a reader's grant, and
+/// [`HarnessError::FeedRefused`] when it does not serve a reader's feed.
 pub async fn cdr() -> Result<Cdr, HarnessError> {
     let (database, placement) = crate::facility_cdr::database(CDR_POSTGRES).await?;
     let request = cdr_request(placement);
-    crate::facility_cdr::serve(database, request).await
-}
-
-/// Starts the reference CDR of [`CDR_MAIN`] with its own PostgreSQL of
-/// [`CDR_MAIN_POSTGRES`], as [`cdr`] starts the released one.
-///
-/// # Errors
-///
-/// As [`cdr`].
-pub async fn cdr_main() -> Result<Cdr, HarnessError> {
-    let (database, placement) = crate::facility_cdr::database(CDR_MAIN_POSTGRES).await?;
-    let request = cdr_of(CDR_MAIN, placement);
-    crate::facility_cdr::serve(database, request).await
+    let cdr = crate::facility_cdr::serve(database, request).await?;
+    crate::facility_cdr::grant_readers(&cdr).await?;
+    crate::facility_cdr::open_feeds(&cdr).await?;
+    Ok(cdr)
 }
 
 /// Returns the request that starts the reference terminology server over
@@ -717,11 +708,12 @@ fn terminology_request(directories: &[(&str, &str)]) -> ContainerRequest<Generic
 }
 
 /// Returns the request that starts the released reference CDR against the
-/// database of `placement`, serving its outbox feed to [`CDR_READERS`].
+/// database of `placement`, with the party store admitted to grant the
+/// [`CDR_READERS`] their outbox feed.
 pub(crate) fn cdr_request(placement: Placement) -> ContainerRequest<GenericImage> {
     cdr_of(CDR, placement).with_env_var(
-        "FERROEHR__RECORD__CHANGE_FEED__READERS",
-        CDR_READERS.join(","),
+        "FERROEHR__AUTHZ__GRANTS__ALLOWED",
+        "commit_composition,read_change_feed",
     )
 }
 
@@ -861,9 +853,8 @@ pub async fn rabbitmq() -> Result<RabbitMq, HarnessError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CDR, CDR_MAIN, CDR_MAIN_POSTGRES, CDR_POSTGRES, FERROPIX, FERROSMART, POSTGRES,
-        PinnedImage, Placement, TERMINOLOGY, TERMINOLOGY_FIXTURES, cdr_request,
-        terminology_request,
+        CDR, CDR_POSTGRES, FERROPIX, FERROSMART, POSTGRES, PinnedImage, Placement, TERMINOLOGY,
+        TERMINOLOGY_FIXTURES, cdr_request, terminology_request,
     };
 
     #[test]
@@ -872,8 +863,6 @@ mod tests {
             POSTGRES,
             CDR,
             CDR_POSTGRES,
-            CDR_MAIN,
-            CDR_MAIN_POSTGRES,
             TERMINOLOGY,
             FERROSMART,
             FERROPIX,

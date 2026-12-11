@@ -206,7 +206,7 @@ pub const KDS_PERSON_TEMPLATE_ID: &str = "KDS_Person";
 /// The reference CDR's professional `PERSON`, an id-coded ADL 2 archetype,
 /// vendored verbatim.
 ///
-/// The definition the reference CDR (v5.7.0) loads for its healthcare professionals and
+/// The definition `FerroEHR` v6.0.0-rc9 stores for its healthcare professionals and
 /// serves only on the `adl2` template route: the person's identifiers in
 /// `details`, the name in `identities` and a work email in `contacts`, every
 /// node named by an id-code (ADL 2.4 §4.2.5). `scripts/vendor/ferroehr-professional.sh`
