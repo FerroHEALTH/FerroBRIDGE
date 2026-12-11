@@ -6,8 +6,7 @@
 //! A container-backed test asks [`e2e_enabled`] first and returns without
 //! touching Docker when the gate is unset, so the ordinary suite stays offline.
 //! Every image is pinned by tag and digest in [`POSTGRES`], [`CDR`],
-//! [`CDR_POSTGRES`], [`CDR_MAIN`], [`CDR_MAIN_POSTGRES`], [`TERMINOLOGY`],
-//! [`FERROSMART`] and [`FERROPIX`], which `docs/VERSIONS.md` repeats and
+//! [`CDR_POSTGRES`], [`TERMINOLOGY`], [`FERROSMART`] and [`FERROPIX`], which `docs/VERSIONS.md` repeats and
 //! `scripts/checks/versions.sh` compares.
 //!
 //! No specification governs the harness; it is FerroBRIDGE's own design.
@@ -191,22 +190,6 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr-postgres",
     tag: "6.0.0-rc9",
     digest: "sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b",
-};
-
-/// The reference CDR as its scan-gated `main` image of commit `cdeeba6`
-/// (Containers run 45689087147), which the Yellow Button journey runs
-/// against until `FerroEHR` 6.0.0 is released (#2018).
-pub const CDR_MAIN: PinnedImage = PinnedImage {
-    repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "main",
-    digest: "sha256:0fa1f296b88ea14b906c7d8af53592f7ca8cc67b7722792106950708108d2202",
-};
-
-/// The PostgreSQL image published with [`CDR_MAIN`].
-pub const CDR_MAIN_POSTGRES: PinnedImage = PinnedImage {
-    repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "main",
-    digest: "sha256:7d71098414533dadb712d01a4ca5846a1b1a88b11dfcbffec6e6a8a2bcd59fd2",
 };
 
 /// The `FerroHEALTH` SMART App Launch 2.x authorization server.
@@ -697,18 +680,6 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
     Ok(cdr)
 }
 
-/// Starts the reference CDR of [`CDR_MAIN`] with its own PostgreSQL of
-/// [`CDR_MAIN_POSTGRES`], as [`cdr`] starts the released one.
-///
-/// # Errors
-///
-/// As [`cdr`].
-pub async fn cdr_main() -> Result<Cdr, HarnessError> {
-    let (database, placement) = crate::facility_cdr::database(CDR_MAIN_POSTGRES).await?;
-    let request = cdr_of(CDR_MAIN, placement);
-    crate::facility_cdr::serve(database, request).await
-}
-
 /// Returns the request that starts the reference terminology server over
 /// the host directories `directories`, each mounted read-only at its
 /// container path and named in `terminology.code_systems`.
@@ -882,9 +853,8 @@ pub async fn rabbitmq() -> Result<RabbitMq, HarnessError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CDR, CDR_MAIN, CDR_MAIN_POSTGRES, CDR_POSTGRES, FERROPIX, FERROSMART, POSTGRES,
-        PinnedImage, Placement, TERMINOLOGY, TERMINOLOGY_FIXTURES, cdr_request,
-        terminology_request,
+        CDR, CDR_POSTGRES, FERROPIX, FERROSMART, POSTGRES, PinnedImage, Placement, TERMINOLOGY,
+        TERMINOLOGY_FIXTURES, cdr_request, terminology_request,
     };
 
     #[test]
@@ -893,8 +863,6 @@ mod tests {
             POSTGRES,
             CDR,
             CDR_POSTGRES,
-            CDR_MAIN,
-            CDR_MAIN_POSTGRES,
             TERMINOLOGY,
             FERROSMART,
             FERROPIX,
