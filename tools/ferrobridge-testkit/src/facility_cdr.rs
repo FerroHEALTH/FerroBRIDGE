@@ -2,27 +2,29 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The reference CDR's database and server boot, and the reference CDR as a
-//! node that checks the facility of every composition a declared relay
-//! client commits.
+//! node that checks the facility of every composition a relay client
+//! commits.
 //!
 //! [`relay`] boots the CDR twice on one database. The first boot runs with
-//! authentication off and uploads the templates, because the CDR refuses to
-//! start with an `[[authz.system_client]]` table whose `writes` names a
-//! template its store does not hold. The second boot trusts one `machines`
-//! issuer, whose key set is copied into the container, and declares the
-//! relay client with its provider, facilities and templates, so every commit
-//! of that client is checked. No specification governs the harness: our own
-//! design.
+//! authentication off, uploads the templates and writes the relay client's
+//! policy through the Demographic API, as the reference CDR's worked policy
+//! examples do: the provider `ORGANISATION`, the client's `AGENT` carrying
+//! its `client_id`, the `ROLE` it performs whose capabilities grant
+//! `commit_composition` for its origins, templates and facilities and
+//! `query_system_wide`, and the acts-for relationship to the provider. The
+//! second boot trusts one `machines` issuer, whose key set is copied into the
+//! container, so every commit of that client is checked against its grant.
+//! No specification governs the harness: our own design.
 
 use crate::containers::{
-    CDR, CDR_DATABASE_CA, CDR_DATABASE_ROLE, CDR_PORT, CDR_POSTGRES, Cdr, HarnessError,
-    NETWORK_SEQUENCE, POSTGRES_PORT, PinnedImage, TLS_ENTRYPOINT, await_readiness, cdr_request,
-    log_of, postgres_health_check,
+    CDR, CDR_DATABASE_CA, CDR_DATABASE_ROLE, CDR_PORT, CDR_POSTGRES, CDR_READERS, Cdr,
+    HarnessError, NETWORK_SEQUENCE, POSTGRES_PORT, PinnedImage, TLS_ENTRYPOINT, await_readiness,
+    cdr_request, log_of, postgres_health_check,
 };
 use crate::tls::TlsMaterial;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
-use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::core::{CmdWaitFor, ExecCommand, IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt};
 
@@ -125,6 +127,113 @@ pub(crate) async fn serve(
     })
 }
 
+/// The issuer the change-feed readers' grants name; the harness runs the CDR
+/// with authentication off, so no token of it is ever checked.
+const READER_ISSUER: &str = "urn:ferrobridge:e2e";
+
+/// Grants each of [`CDR_READERS`] the change feed in the party store of
+/// `cdr`, so every commit writes its outbox row for them.
+///
+/// # Errors
+///
+/// As [`grant`].
+pub(crate) async fn grant_readers(cdr: &Cdr) -> Result<(), HarnessError> {
+    for reader in CDR_READERS {
+        let element = format!("reader={reader}");
+        grant(
+            cdr,
+            reader,
+            &[
+                "--issuer",
+                READER_ISSUER,
+                "--client-id",
+                reader,
+                "--operation",
+                "read_change_feed",
+                "--element",
+                &element,
+            ],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// How many times a reader's feed is read while the CDR has not yet read its
+/// grant.
+const FEED_ATTEMPTS: u32 = 20;
+
+/// Reads the outbox feed of each of [`CDR_READERS`] until the CDR serves it,
+/// which makes the CDR register the readers its grants name before the first
+/// commit. The CDR's copy of the grants takes up a grant committed on the
+/// operator's authority on a later request, and until then it answers `404`.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::Probe`] when a read cannot be sent, and
+/// [`HarnessError::FeedRefused`] when the CDR does not serve a reader's feed
+/// within [`FEED_ATTEMPTS`] reads.
+pub(crate) async fn open_feeds(cdr: &Cdr) -> Result<(), HarnessError> {
+    let http = reqwest::Client::new();
+    for reader in CDR_READERS {
+        let url = format!(
+            "{}/admin/outbox/{reader}?limit=1&domain=clinical",
+            cdr.extensions_url
+        );
+        let mut attempt = 1;
+        loop {
+            let response = http
+                .get(&url)
+                .send()
+                .await
+                .map_err(|source| HarnessError::Probe {
+                    url: url.clone(),
+                    source,
+                })?;
+            let status = response.status();
+            if status == reqwest::StatusCode::OK {
+                break;
+            }
+            if status != reqwest::StatusCode::NOT_FOUND || attempt >= FEED_ATTEMPTS {
+                return Err(HarnessError::FeedRefused { url, status });
+            }
+            attempt += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+    Ok(())
+}
+
+/// Commits a grant in the party store of `cdr` on the operator's authority,
+/// running `ferroehr party-binding grant` with `arguments` in its container.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::Container`] when the command cannot be run in the
+/// container, and [`HarnessError::GrantRefused`] naming `what` when it exits
+/// with a failure.
+pub(crate) async fn grant(cdr: &Cdr, what: &str, arguments: &[&str]) -> Result<(), HarnessError> {
+    let failed = |source| HarnessError::Container {
+        image: CDR.repository,
+        source,
+    };
+    let mut command = vec!["/usr/local/bin/ferroehr", "party-binding", "grant"];
+    command.extend_from_slice(arguments);
+    let mut exec = cdr
+        .server
+        .exec(ExecCommand::new(command).with_cmd_ready_condition(CmdWaitFor::exit()))
+        .await
+        .map_err(failed)?;
+    if exec.exit_code().await.map_err(failed)? != Some(0) {
+        let stderr = exec.stderr_to_vec().await.map_err(failed)?;
+        return Err(HarnessError::GrantRefused {
+            what: what.to_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Returns the origin `server` answers at once its readiness endpoint
 /// answers `200`.
 async fn reach(server: &ContainerAsync<GenericImage>) -> Result<String, HarnessError> {
@@ -211,7 +320,36 @@ pub enum RelayError {
     /// The first boot's server could not be removed.
     #[error("the first boot's CDR could not be removed")]
     Remove(#[source] testcontainers::TestcontainersError),
+    /// A policy party could not be written or its answer read.
+    #[error("the policy party at {url} could not be written")]
+    Write {
+        /// The Demographic API URL.
+        url: String,
+        /// What the HTTP stack reported.
+        #[source]
+        source: reqwest::Error,
+    },
+    /// The CDR refused a policy party.
+    #[error("the CDR answered {status} to the policy party at {url}: {body}")]
+    PartyRefused {
+        /// The Demographic API URL.
+        url: String,
+        /// The status it answered.
+        status: reqwest::StatusCode,
+        /// The body it answered.
+        body: String,
+    },
+    /// The CDR answered a written party with no version id.
+    #[error("the CDR answered the policy party at {url} with no version id")]
+    Answer {
+        /// The Demographic API URL.
+        url: String,
+    },
 }
+
+/// The operations the party store may grant: the change-feed readers' and
+/// the relay client's.
+const GRANTS_ALLOWED: &str = "commit_composition,query_system_wide,read_change_feed";
 
 /// The configuration file of the declaring boot.
 #[derive(Debug, Serialize)]
@@ -220,37 +358,33 @@ struct Configuration<'a> {
     authz: Authz<'a>,
 }
 
-/// `[auth]`: one `machines` issuer whose key set is the copied file, and
-/// the relay client admitted to `system/` AQL.
+/// `[auth]`: one `machines` issuer whose key set is the copied file.
 #[derive(Debug, Serialize)]
 struct Auth<'a> {
     enabled: bool,
-    issuer: Vec<TrustedIssuer<'a>>,
-    smart: Smart<'a>,
+    issuer: std::collections::BTreeMap<&'a str, TrustedIssuer<'a>>,
 }
 
-/// One `[[auth.issuer]]` table.
+/// One `[auth.issuer.<name>]` table.
 #[derive(Debug, Serialize)]
 struct TrustedIssuer<'a> {
     issuer: &'a str,
-    kind: &'a str,
     audience: Vec<&'a str>,
     jwks_file: &'a str,
+    profile: IssuerProfile<'a>,
+}
+
+/// `[auth.issuer.<name>.profile]`.
+#[derive(Debug, Serialize)]
+struct IssuerProfile<'a> {
     token_types: Vec<&'a str>,
 }
 
-/// `[auth.smart]`.
-#[derive(Debug, Serialize)]
-struct Smart<'a> {
-    backend_clients: Vec<&'a str>,
-}
-
 /// `[authz]`: the provider the deployment acts for, which the CDR requires
-/// once authentication is on, and the relay client.
+/// once authentication is on.
 #[derive(Debug, Serialize)]
 struct Authz<'a> {
     party_binding: PartyBinding<'a>,
-    system_client: Vec<SystemClient<'a>>,
 }
 
 /// `[authz.party_binding]`.
@@ -259,81 +393,375 @@ struct PartyBinding<'a> {
     provider: &'a Facility,
 }
 
-/// One `[[authz.system_client]]` table.
-#[derive(Debug, Serialize)]
-struct SystemClient<'a> {
-    issuer: &'a str,
-    client_id: &'a str,
-    provider: &'a Facility,
-    facilities: &'a [Facility],
-    writes: Vec<&'a str>,
-    origins: &'a [String],
-    device_identifier_issuers: &'a [String],
+/// The `TERMINOLOGY_ID` of the draft openEHR access terminology the
+/// reference CDR reads its grants in.
+const ACCESS: &str = "openehr_access";
+
+/// Returns an `archetype_details` naming `archetype` and its template
+/// `archetype.0.0`.
+fn archetyped(archetype: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "ARCHETYPED",
+        "archetype_id": { "_type": "ARCHETYPE_ID", "value": archetype },
+        "template_id": { "_type": "TEMPLATE_ID", "value": format!("{archetype}.0.0") },
+        "rm_version": "1.1.0"
+    })
+}
+
+/// Returns a `DV_CODED_TEXT` of the access terminology.
+fn access_code(code: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "DV_CODED_TEXT",
+        "value": code,
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": ACCESS },
+            "code_string": code
+        }
+    })
+}
+
+/// Returns the grant element `node` that names `operation`.
+fn operation(node: &str, operation: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "ELEMENT",
+        "archetype_node_id": node,
+        "name": { "_type": "DV_TEXT", "value": "Operation" },
+        "value": access_code(operation)
+    })
+}
+
+/// Returns the scope element `node` named by the access code `code`, holding
+/// `value`.
+fn scoped(node: &str, code: &str, value: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "ELEMENT",
+        "archetype_node_id": node,
+        "name": access_code(code),
+        "value": value
+    })
+}
+
+/// Returns a `DV_TEXT` of `value`.
+fn text(value: &str) -> serde_json::Value {
+    serde_json::json!({ "_type": "DV_TEXT", "value": value })
+}
+
+/// Returns a `PARTY_REF` to the demographic party `id` of `kind`.
+fn party_ref(kind: &str, id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "PARTY_REF",
+        "namespace": "demographic",
+        "type": kind,
+        "id": { "_type": "HIER_OBJECT_ID", "value": id }
+    })
+}
+
+/// Returns the single-item `ITEM_TREE` `node` of `items`.
+fn tree(node: &str, name: &str, items: &[serde_json::Value]) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "ITEM_TREE",
+        "archetype_node_id": node,
+        "name": text(name),
+        "items": items
+    })
+}
+
+/// Returns the `PARTY_IDENTITY` `identity` whose tree `details` holds one
+/// `DV_TEXT` element `element` of `name`.
+fn named(identity: &str, details: &str, element: &str, name: &str) -> serde_json::Value {
+    serde_json::json!([{
+        "_type": "PARTY_IDENTITY",
+        "archetype_node_id": identity,
+        "name": text("Name"),
+        "details": tree(details, "Items", &[serde_json::json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": element,
+            "name": text("Name"),
+            "value": text(name)
+        })])
+    }])
 }
 
 impl RelayClient {
-    /// Returns the configuration file declaring this client.
+    /// Returns the configuration file of the declaring boot.
     fn configuration(&self) -> Result<String, RelayError> {
         let configuration = Configuration {
             auth: Auth {
                 enabled: true,
-                issuer: vec![TrustedIssuer {
-                    issuer: &self.issuer,
-                    kind: "machines",
-                    audience: vec![&self.audience],
-                    jwks_file: JWKS_PATH,
-                    token_types: vec!["at+jwt"],
-                }],
-                smart: Smart {
-                    backend_clients: vec![&self.client_id],
-                },
+                issuer: std::collections::BTreeMap::from([(
+                    "machines",
+                    TrustedIssuer {
+                        issuer: &self.issuer,
+                        audience: vec![&self.audience],
+                        jwks_file: JWKS_PATH,
+                        profile: IssuerProfile {
+                            token_types: vec!["at+jwt"],
+                        },
+                    },
+                )]),
             },
             authz: Authz {
                 party_binding: PartyBinding {
                     provider: &self.provider,
                 },
-                system_client: vec![SystemClient {
-                    issuer: &self.issuer,
-                    client_id: &self.client_id,
-                    provider: &self.provider,
-                    facilities: &self.facilities,
-                    writes: self.templates.iter().map(|(id, _)| id.as_str()).collect(),
-                    origins: &self.origins,
-                    device_identifier_issuers: &self.device_identifier_issuers,
-                }],
             },
         };
         toml::to_string(&configuration).map_err(RelayError::Configuration)
     }
+
+    /// Returns the provider `ORGANISATION`, identified by its provider
+    /// identifier.
+    fn organisation(&self) -> serde_json::Value {
+        let identifier = scoped(
+            "id3",
+            "provider",
+            &serde_json::json!({
+                "_type": "DV_IDENTIFIER",
+                "issuer": self.provider.issuer,
+                "id": self.provider.id,
+                "type": "provider"
+            }),
+        );
+        serde_json::json!({
+            "_type": "ORGANISATION",
+            "archetype_node_id": "openEHR-DEMOGRAPHIC-ORGANISATION.healthcare_provider.v1",
+            "archetype_details": archetyped("openEHR-DEMOGRAPHIC-ORGANISATION.healthcare_provider.v1"),
+            "name": text("Provider"),
+            "details": tree("id2", "Identifiers", &[identifier]),
+            "identities": named("id4", "id5", "id6", "Synthetic provider")
+        })
+    }
+
+    /// Returns the client's `AGENT`, carrying its `client_id`, with the
+    /// `ROLE` it performs and its acts-for relationship to `provider` once
+    /// both are known.
+    fn agent(&self, acting: Option<(&str, &str, &str)>) -> serde_json::Value {
+        let client_id = scoped(
+            "id3",
+            "client_id",
+            &serde_json::json!({
+                "_type": "DV_IDENTIFIER",
+                "issuer": self.issuer,
+                "id": self.client_id,
+                "type": "client_id"
+            }),
+        );
+        let mut agent = serde_json::json!({
+            "_type": "AGENT",
+            "archetype_node_id": "openEHR-DEMOGRAPHIC-AGENT.system.v1",
+            "archetype_details": archetyped("openEHR-DEMOGRAPHIC-AGENT.system.v1"),
+            "name": text("System agent"),
+            "details": tree("id2", "Identifiers", &[client_id]),
+            "identities": named("id4", "id5", "id6", "FerroBRIDGE")
+        });
+        if let (Some((agent_id, role, provider)), Some(fields)) = (acting, agent.as_object_mut()) {
+            fields.insert(
+                String::from("roles"),
+                serde_json::json!([party_ref("ROLE", role)]),
+            );
+            fields.insert(
+                String::from("relationships"),
+                serde_json::json!([{
+                    "_type": "PARTY_RELATIONSHIP",
+                    "archetype_node_id": "openEHR-DEMOGRAPHIC-PARTY_RELATIONSHIP.acts_for.v1",
+                    "name": {
+                        "_type": "DV_CODED_TEXT",
+                        "value": "Acts for",
+                        "defining_code": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                            "code_string": "at10"
+                        }
+                    },
+                    "details": tree("id3", "Details", &[serde_json::json!({
+                        "_type": "ELEMENT",
+                        "archetype_node_id": "id6",
+                        "name": text("Acts-for code"),
+                        "value": access_code("acts_for")
+                    })]),
+                    "source": party_ref("AGENT", agent_id),
+                    "target": party_ref("ORGANISATION", provider)
+                }]),
+            );
+        }
+        agent
+    }
+
+    /// Returns the `ROLE` the `AGENT` `agent` performs: one capability per
+    /// origin granting `commit_composition` for the client's templates and
+    /// facilities, a `device` one with its identifier issuers, and one
+    /// granting `query_system_wide`.
+    fn role(&self, agent: &str) -> serde_json::Value {
+        let mut capabilities: Vec<serde_json::Value> =
+            self.origins
+                .iter()
+                .map(|origin| {
+                    let mut items = vec![
+                        operation("id90", "commit_composition"),
+                        scoped("id18", "origin", &access_code(origin)),
+                    ];
+                    items.extend(
+                        self.templates
+                            .iter()
+                            .map(|(template, _)| scoped("id9", "template", &text(template))),
+                    );
+                    items.extend(self.facilities.iter().map(|facility| {
+                        serde_json::json!({
+                            "_type": "CLUSTER",
+                            "archetype_node_id": "id10",
+                            "name": access_code("facility"),
+                            "items": [
+                                scoped("id11", "issuer", &text(&facility.issuer)),
+                                scoped("id12", "identifier", &text(&facility.id)),
+                            ]
+                        })
+                    }));
+                    if origin == "device" {
+                        items.extend(self.device_identifier_issuers.iter().map(|issuer| {
+                            scoped("id14", "device_identifier_issuer", &text(issuer))
+                        }));
+                    }
+                    serde_json::json!({
+                        "_type": "CAPABILITY",
+                        "archetype_node_id": "id6",
+                        "name": text(origin),
+                        "credentials": tree("id8", "Grant", &items)
+                    })
+                })
+                .collect();
+        capabilities.push(serde_json::json!({
+            "_type": "CAPABILITY",
+            "archetype_node_id": "id6",
+            "name": text("Query"),
+            "credentials": tree("id8", "Grant", &[operation("id90", "query_system_wide")])
+        }));
+        serde_json::json!({
+            "_type": "ROLE",
+            "archetype_node_id": "openEHR-DEMOGRAPHIC-ROLE.system_client.v1",
+            "archetype_details": archetyped("openEHR-DEMOGRAPHIC-ROLE.system_client.v1"),
+            "name": text("System client"),
+            "identities": named("id2", "id3", "id4", "FerroBRIDGE writes"),
+            "performer": party_ref("AGENT", agent),
+            "capabilities": capabilities
+        })
+    }
 }
 
-/// Starts the reference CDR declaring `client` as its relay client, with
-/// its templates stored, and waits for its readiness endpoint.
+/// Starts the reference CDR granting `client` its relay writes, with its
+/// templates stored, and waits for its readiness endpoint.
 ///
-/// Every commit the CDR answers carries the facility check of a declared
-/// relay client: a composition naming no facility of `client.facilities` is
-/// refused with `422`.
+/// Every commit the CDR answers carries the facility check of the client's
+/// grant: a composition naming no facility of `client.facilities` is refused
+/// with `422`.
 ///
 /// # Errors
 ///
-/// Returns [`RelayError`] when a container cannot be started, a template is
-/// refused, or the configuration cannot be written.
+/// Returns [`RelayError`] when a container cannot be started, a template or
+/// a policy party is refused, or the configuration cannot be written.
 pub async fn relay(client: &RelayClient) -> Result<Cdr, RelayError> {
     let configuration = client.configuration()?;
     let keys = serde_json::to_vec(&client.keys).map_err(RelayError::Keys)?;
     let (database, placement) = database(CDR_POSTGRES).await?;
-    let first = serve(database, cdr_request(placement.clone())).await?;
+    let first = serve(
+        database,
+        cdr_request(placement.clone())
+            .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", GRANTS_ALLOWED),
+    )
+    .await?;
     upload(first.base_url(), &client.templates).await?;
+    let demographic = format!("{}/demographic", first.base_url());
+    let provider = create(
+        &format!("{demographic}/organisation"),
+        &client.organisation(),
+    )
+    .await?;
+    let (agent, agent_version) =
+        written(&format!("{demographic}/agent"), &client.agent(None)).await?;
+    let role = create(&format!("{demographic}/role"), &client.role(&agent)).await?;
+    update(
+        &format!("{demographic}/agent/{agent}"),
+        &agent_version,
+        &client.agent(Some((&agent, &role, &provider))),
+    )
+    .await?;
     let Cdr {
         server, database, ..
     } = first;
     server.rm().await.map_err(RelayError::Remove)?;
     let request = cdr_request(placement)
         .with_env_var("FERROEHR__AUTH__ENABLED", "true")
+        .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", GRANTS_ALLOWED)
         .with_env_var("FERROEHR_CONFIG", CONFIG_PATH)
         .with_copy_to(CONFIG_PATH, configuration.into_bytes())
         .with_copy_to(JWKS_PATH, keys);
-    Ok(serve(database, request).await?)
+    let cdr = serve(database, request).await?;
+    grant_readers(&cdr).await?;
+    Ok(cdr)
+}
+
+/// Writes the party `body` with `POST url` and returns its object id.
+async fn create(url: &str, body: &serde_json::Value) -> Result<String, RelayError> {
+    Ok(written(url, body).await?.0)
+}
+
+/// Writes the party `body` with `POST url` and returns its object id and
+/// its version id.
+async fn written(url: &str, body: &serde_json::Value) -> Result<(String, String), RelayError> {
+    let answer = send(reqwest::Client::new().post(url), url, body).await?;
+    let version = answer
+        .pointer("/uid/value")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| RelayError::Answer {
+            url: url.to_owned(),
+        })?
+        .to_owned();
+    let object = version
+        .split("::")
+        .next()
+        .ok_or_else(|| RelayError::Answer {
+            url: url.to_owned(),
+        })?
+        .to_owned();
+    Ok((object, version))
+}
+
+/// Writes the new version `body` of the party at `url` over `version`.
+async fn update(url: &str, version: &str, body: &serde_json::Value) -> Result<(), RelayError> {
+    let request = reqwest::Client::new()
+        .put(url)
+        .header(reqwest::header::IF_MATCH, format!("\"{version}\""));
+    send(request, url, body).await?;
+    Ok(())
+}
+
+/// Sends the party `body` to `url` and returns the representation the CDR
+/// answers with.
+async fn send(
+    request: reqwest::RequestBuilder,
+    url: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, RelayError> {
+    let failed = |source| RelayError::Write {
+        url: url.to_owned(),
+        source,
+    };
+    let response = request
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header("Prefer", "return=representation")
+        .json(body)
+        .send()
+        .await
+        .map_err(failed)?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(RelayError::PartyRefused {
+            url: url.to_owned(),
+            status,
+            body: response.text().await.map_err(failed)?,
+        });
+    }
+    response.json().await.map_err(failed)
 }
 
 /// Uploads each template of `templates` through the Definition API.
@@ -364,34 +792,8 @@ async fn upload(base_url: &str, templates: &[(String, Vec<u8>)]) -> Result<(), R
 mod tests {
     use super::{Facility, RelayClient};
 
-    #[test]
-    fn a_device_client_declares_its_identifier_issuers() {
-        let client = RelayClient {
-            issuer: String::from("https://machines.example"),
-            audience: String::from("ferroehr-machines"),
-            keys: jsonwebtoken::jwk::JwkSet { keys: Vec::new() },
-            client_id: String::from("ferrobridge"),
-            provider: Facility {
-                issuer: String::from("urn:oid:2.999.7"),
-                id: String::from("clinic"),
-            },
-            facilities: Vec::new(),
-            templates: Vec::new(),
-            origins: vec![String::from("device")],
-            device_identifier_issuers: vec![String::from("urn:oid:2.999.9")],
-        };
-        let written: toml::Table = toml::from_str(&client.configuration().unwrap()).unwrap();
-        let declared = &written["authz"]["system_client"][0];
-        assert_eq!("device", declared["origins"][0].as_str().unwrap());
-        assert_eq!(
-            "urn:oid:2.999.9",
-            declared["device_identifier_issuers"][0].as_str().unwrap()
-        );
-    }
-
-    #[test]
-    fn the_configuration_declares_the_client_as_a_relay_of_its_templates() {
-        let client = RelayClient {
+    fn client(origins: &[&str]) -> RelayClient {
+        RelayClient {
             issuer: String::from("https://machines.example"),
             audience: String::from("ferroehr-machines"),
             keys: jsonwebtoken::jwk::JwkSet { keys: Vec::new() },
@@ -405,21 +807,98 @@ mod tests {
                 id: String::from("NORTHWARD"),
             }],
             templates: vec![(String::from("synthetic.v1"), Vec::new())],
-            origins: vec![String::from("relay")],
-            device_identifier_issuers: Vec::new(),
-        };
-        let written: toml::Table = toml::from_str(&client.configuration().unwrap()).unwrap();
-        let declared = &written["authz"]["system_client"][0];
-        assert_eq!("ferrobridge", declared["client_id"].as_str().unwrap());
-        assert_eq!("relay", declared["origins"][0].as_str().unwrap());
-        assert_eq!("synthetic.v1", declared["writes"][0].as_str().unwrap());
+            origins: origins.iter().map(|origin| (*origin).to_owned()).collect(),
+            device_identifier_issuers: vec![String::from("urn:oid:2.999.9")],
+        }
+    }
+
+    /// Returns the text of every element of `capability` named by the access
+    /// code `code`.
+    fn granted(capability: &serde_json::Value, code: &str) -> Vec<String> {
+        capability["credentials"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["name"]["defining_code"]["code_string"] == code)
+            .map(|item| {
+                item["value"]["value"]
+                    .as_str()
+                    .or_else(|| item["value"]["defining_code"]["code_string"].as_str())
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_device_client_is_granted_its_identifier_issuers() {
+        let role = client(&["device"]).role("agent");
+        let device = &role["capabilities"][0];
+        assert_eq!(vec!["device"], granted(device, "origin"));
         assert_eq!(
-            "NORTHWARD",
-            declared["facilities"][0]["id"].as_str().unwrap()
+            vec!["urn:oid:2.999.9"],
+            granted(device, "device_identifier_issuer")
+        );
+    }
+
+    #[test]
+    fn the_role_grants_the_client_its_templates_and_facilities() {
+        let role = client(&["relay"]).role("agent");
+        assert_eq!("agent", role["performer"]["id"]["value"].as_str().unwrap());
+        let relay = &role["capabilities"][0];
+        assert_eq!(
+            "commit_composition",
+            relay["credentials"]["items"][0]["value"]["defining_code"]["code_string"]
+        );
+        assert_eq!(vec!["relay"], granted(relay, "origin"));
+        assert_eq!(vec!["synthetic.v1"], granted(relay, "template"));
+        assert_eq!(
+            Vec::<String>::new(),
+            granted(relay, "device_identifier_issuer")
+        );
+        let facility = &relay["credentials"]["items"][3];
+        assert_eq!("facility", facility["name"]["defining_code"]["code_string"]);
+        assert_eq!("NORTHWARD", facility["items"][1]["value"]["value"]);
+        assert_eq!(
+            "query_system_wide",
+            role["capabilities"][1]["credentials"]["items"][0]["value"]["defining_code"]["code_string"]
+        );
+    }
+
+    #[test]
+    fn the_agent_carries_its_client_id_and_acts_for_the_provider() {
+        let agent = client(&["relay"]).agent(Some(("agent", "role", "provider")));
+        let client_id = &agent["details"]["items"][0];
+        assert_eq!(
+            "client_id",
+            client_id["name"]["defining_code"]["code_string"]
+        );
+        assert_eq!("ferrobridge", client_id["value"]["id"]);
+        assert_eq!("role", agent["roles"][0]["id"]["value"]);
+        assert_eq!(
+            "provider",
+            agent["relationships"][0]["target"]["id"]["value"]
+        );
+    }
+
+    #[test]
+    fn the_configuration_trusts_the_machines_issuer() {
+        let written: toml::Table =
+            toml::from_str(&client(&["relay"]).configuration().unwrap()).unwrap();
+        let machines = &written["auth"]["issuer"]["machines"];
+        assert_eq!(
+            "https://machines.example",
+            machines["issuer"].as_str().unwrap()
         );
         assert_eq!(
-            "machines",
-            written["auth"]["issuer"][0]["kind"].as_str().unwrap()
+            "at+jwt",
+            machines["profile"]["token_types"][0].as_str().unwrap()
+        );
+        assert_eq!(
+            "clinic",
+            written["authz"]["party_binding"]["provider"]["id"]
+                .as_str()
+                .unwrap()
         );
     }
 }

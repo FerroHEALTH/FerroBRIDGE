@@ -94,7 +94,7 @@ pins in docs/VERSIONS.md and re-run the script.
 
 - Source: <https://github.com/$repo>, the definitions the reference CDR loads
   before it serves
-- Pin: commit \`$commit\` (FerroEHR v5.7.0)$files
+- Pin: commit \`$commit\` (FerroEHR v6.0.0-rc9)$files
 - Fetched: $fetched
 - Licence: each archetype states its own in \`other_details["licence"]\`, the
   Creative Commons Attribution-ShareAlike 3.0 License, as an adaptation of the

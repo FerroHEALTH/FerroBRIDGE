@@ -4,18 +4,20 @@
 //! The reference CDR with authentication on, reached by a Basic user bound
 //! to a professional `PERSON`, the posture a deployment of it runs in.
 //!
-//! [`bound`] boots the CDR twice on one database. The first boot runs with
-//! authentication off and uploads the professional `PERSON` and `ROLE`
-//! definitions and the given templates. The second boot trusts one
-//! `machines` issuer for its SCIM client and one `persons` issuer the Basic
-//! user binds under, both with the key set of the given provider, and maps
-//! the Basic user to the binding key. The harness then provisions that
-//! `PERSON` through `/scim/v2/Users` (RFC 7644 §3.3), so the CDR writes the
-//! committer of every commit from the bound party. No specification governs
-//! the harness: our own design, after the reference CDR's quickstart.
+//! [`bound`] boots the CDR once, with authentication on, storing its shipped
+//! professional `PERSON` and `ROLE` definitions. It trusts one `machines`
+//! issuer for its SCIM client and one `persons` issuer the Basic user binds
+//! under, both with the key set of the given provider, maps the Basic user to
+//! the binding key and makes it the first administrator. The harness grants
+//! the SCIM client `scim_provision` on the operator's authority, provisions
+//! the `PERSON` through `/scim/v2/Users` (RFC 7644 §3.3), grants that
+//! `PERSON` its SMART scopes (`hold_scopes`) and uploads the given templates
+//! as the Basic user, so the CDR writes the committer of every commit from
+//! the bound party. No specification governs the harness: our own design,
+//! after the reference CDR's quickstart.
 
 use crate::containers::{CDR_POSTGRES, Cdr, HarnessError, cdr_request};
-use crate::facility_cdr::{database, serve};
+use crate::facility_cdr::{database, grant, grant_readers, serve};
 use crate::oidc::{Provider, ProviderError};
 use testcontainers::ImageExt;
 
@@ -59,8 +61,9 @@ impl std::fmt::Debug for Bound {
 }
 
 /// The issuer the reference CDR names a Basic user under in the committer
-/// placeholder it accepts, which `[cdr] committer_issuer` states.
-pub const COMMITTER_ISSUER: &str = "ferroehr";
+/// placeholder it accepts, its `[api] basic_issuer`, which `[cdr]
+/// committer_issuer` states.
+pub const COMMITTER_ISSUER: &str = "ferrobridge-e2e.test";
 
 /// The name the SCIM client provisions the professional `PERSON` with.
 pub const PERSON_NAME: &str = "Synthetic Professional";
@@ -80,11 +83,18 @@ const SCIM_CLIENT: (&str, &str) = ("ferrobridge-scim", "ferroehr/scim");
 /// The audience the CDR accepts the SCIM client's tokens for.
 const SCIM_AUDIENCE: &str = "ferroehr-scim";
 
-/// The professional `PERSON` template the party mapping writes.
-const PERSON_TEMPLATE: &str = crate::fixtures::FERROEHR_PROFESSIONAL_PERSON_ID;
+/// The SMART scopes the Basic user's `PERSON` holds through its
+/// `hold_scopes` grant.
+const BASIC_USER_SCOPES: [&str; 4] = [
+    "user/composition-*.cruds",
+    "user/template-*.cruds",
+    "user/aql-*.cruds",
+    "user/ehr-*.cruds",
+];
 
-/// The professional `ROLE` template the party mapping writes.
-const ROLE_TEMPLATE: &str = crate::fixtures::FERROEHR_PROFESSIONAL_ROLE_ID;
+/// The operations the party store may grant: the change-feed readers', the
+/// SCIM client's and the Basic user's.
+const GRANTS_ALLOWED: &str = "commit_composition,read_change_feed,scim_provision,hold_scopes";
 
 /// A bound CDR could not be booted.
 #[derive(Debug, thiserror::Error)]
@@ -124,52 +134,42 @@ pub enum BoundError {
     /// The Basic user's password could not be hashed.
     #[error("the Basic user's password could not be hashed")]
     Hash(#[source] argon2::password_hash::Error),
-    /// The first boot's server could not be removed.
-    #[error("the first boot's CDR could not be removed")]
-    Remove(#[source] testcontainers::TestcontainersError),
 }
 
 /// Returns the configuration of the second boot.
 fn configuration(public_base_url: &str, password_hash: &str) -> String {
-    let (client, scope) = SCIM_CLIENT;
-    let person =
-        format!("{{ \"{PERSON_TEMPLATE}\" = \"/identities[id4]/details[id5]/items[id6]\" }}");
     format!(
         r#"[auth]
 enabled = true
 
-[[auth.issuer]]
+[auth.issuer.basic_users]
 issuer = "{BASIC_USERS}"
-kind = "persons"
 audience = ["ferroehr-basic-users"]
 jwks_file = "{JWKS_PATH}"
 
-[[auth.issuer]]
-issuer = "{MACHINES}"
-kind = "machines"
-audience = ["{SCIM_AUDIENCE}"]
-jwks_file = "{JWKS_PATH}"
-token_types = ["at+jwt"]
-
-[[auth.party]]
-issuer = "{BASIC_USERS}"
+[auth.issuer.basic_users.party]
 identifier_issuer = "{BINDING_ISSUER}"
 identifier_type = "login"
+
+[auth.issuer.machines]
+issuer = "{MACHINES}"
+audience = ["{SCIM_AUDIENCE}"]
+jwks_file = "{JWKS_PATH}"
+
+[auth.issuer.machines.profile]
+token_types = ["at+jwt"]
 
 [[auth.basic.users]]
 user = "{BASIC_USER}"
 password_hash = "{password_hash}"
-scopes = ["user/composition-*.cruds", "user/template-*.cruds", "user/aql-*.cruds", "user/ehr-*.cruds", "__ferroehr.platform"]
-roles = ["ADMIN", "USER"]
 
-[auth.scim]
+[server]
 public_base_url = "{public_base_url}"
 
-[[auth.scim.client]]
-issuer = "{MACHINES}"
-client_id = "{client}"
-scope = "{scope}"
-binding_issuer = "{BINDING_ISSUER}"
+[api]
+basic_issuer = "{COMMITTER_ISSUER}"
+
+[auth.scim]
 
 [authz.party_binding]
 provider = {{ issuer = "urn:oid:2.999.7.9", id = "ferrobridge-e2e" }}
@@ -179,23 +179,9 @@ user = "{BASIC_USER}"
 key_issuer = "{BINDING_ISSUER}"
 key = "{BASIC_USER}"
 
-[[authz.party_binding.person.template]]
-template_id = "{PERSON_TEMPLATE}"
-default = true
-key = {{ path = "/details[id2]/items[id3]", type = "login" }}
-user_name = {{ path = "/details[id2]/items[id3]", type = "scim_user_name" }}
-external_id = {{ path = "/details[id2]/items[id3]", type = "scim_external_id" }}
-
-[[authz.party_binding.person.attribute]]
-scim = "name.formatted"
-name = true
-path = {person}
-
-[authz.party_binding.professional_role]
-template_id = "{ROLE_TEMPLATE}"
-
 [authz.rbac]
 enabled = false
+first_admin = "{BASIC_USER}"
 "#
     )
 }
@@ -214,35 +200,7 @@ pub async fn bound(provider: &Provider, templates: &[(&str, &str)]) -> Result<Bo
     let (password, password_hash) = password()?;
     let keys = serde_json::to_vec(&provider.jwks()).map_err(BoundError::Keys)?;
     let (database, placement) = database(CDR_POSTGRES).await?;
-    let first = serve(database, cdr_request(placement.clone())).await?;
     let http = reqwest::Client::new();
-    for (id, adl) in [
-        (
-            PERSON_TEMPLATE,
-            crate::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2,
-        ),
-        (
-            ROLE_TEMPLATE,
-            crate::fixtures::FERROEHR_PROFESSIONAL_ROLE_ADL2,
-        ),
-    ] {
-        let request = http
-            .post(format!("{}/definition/template/adl2", first.base_url()))
-            .header(reqwest::header::CONTENT_TYPE, "text/plain")
-            .body(adl);
-        expect(request, id, reqwest::StatusCode::CREATED).await?;
-    }
-    for (id, opt) in templates {
-        let request = http
-            .post(format!("{}/definition/template/adl1.4", first.base_url()))
-            .header(reqwest::header::CONTENT_TYPE, "application/xml")
-            .body(String::from(*opt));
-        expect(request, id, reqwest::StatusCode::CREATED).await?;
-    }
-    let Cdr {
-        server, database, ..
-    } = first;
-    server.rm().await.map_err(BoundError::Remove)?;
     let request = cdr_request(placement)
         .with_env_var("FERROEHR__AUTH__ENABLED", "true")
         .with_env_var("FERROEHR_CONFIG", CONFIG_PATH)
@@ -250,9 +208,49 @@ pub async fn bound(provider: &Provider, templates: &[(&str, &str)]) -> Result<Bo
             CONFIG_PATH,
             configuration("http://localhost:8080", &password_hash).into_bytes(),
         )
-        .with_copy_to(JWKS_PATH, keys);
+        .with_copy_to(JWKS_PATH, keys)
+        .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", GRANTS_ALLOWED);
     let cdr = serve(database, request).await?;
-    provision(&http, provider, cdr.base_url()).await?;
+    grant_readers(&cdr).await?;
+    let (client, scope) = SCIM_CLIENT;
+    grant(
+        &cdr,
+        "the SCIM client's scim_provision",
+        &[
+            "--issuer",
+            MACHINES,
+            "--client-id",
+            client,
+            "--operation",
+            "scim_provision",
+            "--element",
+            &format!("binding_issuer={BINDING_ISSUER}"),
+            "--element",
+            &format!("token_scope={scope}"),
+        ],
+    )
+    .await?;
+    once_granted(async || provision(&http, provider, cdr.base_url()).await).await?;
+    let mut held = vec!["--basic-user", BASIC_USER, "--operation", "hold_scopes"];
+    let scopes: Vec<String> = BASIC_USER_SCOPES
+        .iter()
+        .map(|scope| format!("scope={scope}"))
+        .collect();
+    for scope in &scopes {
+        held.extend(["--element", scope.as_str()]);
+    }
+    grant(&cdr, "the Basic user's hold_scopes", &held).await?;
+    for (id, opt) in templates {
+        once_granted(async || {
+            let request = http
+                .post(format!("{}/definition/template/adl1.4", cdr.base_url()))
+                .basic_auth(BASIC_USER, Some(&password))
+                .header(reqwest::header::CONTENT_TYPE, "application/xml")
+                .body(String::from(*opt));
+            expect(request, id, reqwest::StatusCode::CREATED).await
+        })
+        .await?;
+    }
     Ok(Bound { cdr, password })
 }
 
@@ -277,6 +275,28 @@ fn password() -> Result<(String, String), BoundError> {
     .map_err(BoundError::Hash)?
     .to_string();
     Ok((password, hash))
+}
+
+/// How many times a request is sent while the CDR has not yet read the grant
+/// it needs.
+const GRANTED_ATTEMPTS: u32 = 20;
+
+/// Runs `send` again while the CDR answers it `403`, up to
+/// [`GRANTED_ATTEMPTS`] times: the CDR's copy of the grants takes up a grant
+/// committed on the operator's authority on a later request.
+async fn once_granted(send: impl AsyncFn() -> Result<(), BoundError>) -> Result<(), BoundError> {
+    let mut attempt = 1;
+    loop {
+        match send().await {
+            Err(BoundError::Refused { status, .. })
+                if status == reqwest::StatusCode::FORBIDDEN && attempt < GRANTED_ATTEMPTS =>
+            {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+            answer => return answer,
+        }
+    }
 }
 
 /// Provisions the professional `PERSON` [`BASIC_USER`] binds to through the
@@ -363,7 +383,7 @@ mod tests {
     use super::{BASIC_USER, configuration};
 
     #[test]
-    fn the_configuration_binds_the_basic_user_to_a_scim_provisioned_person() {
+    fn the_configuration_binds_the_basic_user_as_the_first_administrator() {
         let written: toml::Table = toml::from_str(&configuration(
             "http://localhost:8080",
             "$argon2id$synthetic",
@@ -376,14 +396,26 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(
-            "machines",
-            written["auth"]["issuer"][1]["kind"].as_str().unwrap()
+            BASIC_USER,
+            written["authz"]["rbac"]["first_admin"].as_str().unwrap()
         );
         assert_eq!(
-            "ferrobridge-scim",
-            written["auth"]["scim"]["client"][0]["client_id"]
+            "urn:ferrobridge:basic-user",
+            written["auth"]["issuer"]["basic_users"]["party"]["identifier_issuer"]
                 .as_str()
                 .unwrap()
         );
+        assert_eq!(
+            "at+jwt",
+            written["auth"]["issuer"]["machines"]["profile"]["token_types"][0]
+                .as_str()
+                .unwrap()
+        );
+        let user = written["auth"]["basic"]["users"][0].as_table().unwrap();
+        assert_eq!(
+            vec!["password_hash", "user"],
+            user.keys().map(String::as_str).collect::<Vec<_>>()
+        );
+        assert!(written["auth"].get("scim").is_some());
     }
 }

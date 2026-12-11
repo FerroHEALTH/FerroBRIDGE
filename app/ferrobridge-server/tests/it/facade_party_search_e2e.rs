@@ -8,9 +8,10 @@
 //! The parties are created through the facade over the ITS-REST 1.1.0
 //! Demographic API, DEVELOPMENT, and then found again by `identifier`,
 //! `name`, `_id` and `_count` with queries rooted at `PERSON`,
-//! `ORGANISATION` and `ROLE`, the roots the reference CDR serves. A query
-//! rooted at a class it refuses answers as the facade documents a CDR that
-//! does not serve the query: `501 not-supported`. The R4 search rules each
+//! `ORGANISATION` and `ROLE`. The reference CDR serves every demographic
+//! root, so a search configured over `GROUP`, `AGENT` or `PARTY_RELATIONSHIP`
+//! answers a searchset; the `501 not-supported` of a CDR that refuses a root
+//! is held against a stub CDR in `facade::search::party`. The R4 search rules each
 //! case encodes are cited on the case
 //! (<https://hl7.org/fhir/R4/search.html>). No specification governs a party
 //! search beyond them: our own design.
@@ -26,7 +27,6 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::Settings;
 use ferrobridge_server::facade::programs;
-use ferrobridge_server::facade::search::identifier::EXTENSION;
 use ferrobridge_server::facade::search::identifier::IdentifierSearch;
 use ferrobridge_server::facade::search::party::NameSearch;
 use ferrobridge_server::facade::search::party::PartyQueries;
@@ -435,28 +435,24 @@ async fn the_party_searches_find_the_parties_the_reference_cdr_holds() -> Result
     Ok(())
 }
 
-/// RFC 9110 §15.6.2: the reference CDR refuses a query rooted at `GROUP`,
-/// `AGENT` or `PARTY_RELATIONSHIP`, so the facade cannot serve a search
-/// configured over one and answers `501 not-supported` naming the extension,
-/// never an empty searchset.
+/// R4 search.html §3.1.1.1: the reference CDR serves a query rooted at
+/// `GROUP`, `AGENT` or `PARTY_RELATIONSHIP`, so a search configured over one
+/// answers a searchset, empty here since no party of that class carries the
+/// identifier.
 #[tokio::test]
-async fn a_root_the_reference_cdr_refuses_answers_501() -> Result<(), Box<dyn Error>> {
+async fn a_search_over_every_other_root_answers_a_searchset() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
     let cdr = started().await?;
     for class in ["GROUP", "AGENT", "PARTY_RELATIONSHIP"] {
         let (_pix, facade) = facade_over(&cdr, searching(&[("Organization", class)])?).await?;
-        let (status, body) = get(
+        let body = searchset(
             &facade,
             &format!("Organization?identifier={ORGANIZATION_IDENTIFIER}"),
         )
         .await?;
-        assert_eq!(StatusCode::NOT_IMPLEMENTED, status, "{class}: {body}");
-        assert_eq!(body["resourceType"], "OperationOutcome", "{class}: {body}");
-        assert_eq!(body["issue"][0]["code"], "not-supported", "{class}: {body}");
-        let diagnostics = body["issue"][0]["diagnostics"].as_str().unwrap_or_default();
-        assert!(diagnostics.contains(EXTENSION), "{class}: {diagnostics}");
+        assert!(found(&body).is_empty(), "{class}: {body}");
     }
     Ok(())
 }
