@@ -712,8 +712,9 @@ The change-feed source, off until its section turns it on.
 | `lease` | string | `"30s"` | `FERROBRIDGE__CHANGE_FEED__LEASE` | How long a replica's lease on a reader holds; the leader renews it every third of the period. |
 | `max_attempts` | integer | `5` | `FERROBRIDGE__CHANGE_FEED__MAX_ATTEMPTS` | The poisoned passes an event fails before it is parked, 1 to 1000. |
 | `max_backoff` | string | `"1min"` | `FERROBRIDGE__CHANGE_FEED__MAX_BACKOFF` | The longest wait after a failed pass. |
+| `max_poll_interval` | string | `"30s"` | `FERROBRIDGE__CHANGE_FEED__MAX_POLL_INTERVAL` | The longest wait after a read that found nothing: each empty read in a row doubles the wait from `poll_interval` up to it, at least `poll_interval`. |
 | `page_size` | integer | `100` | `FERROBRIDGE__CHANGE_FEED__PAGE_SIZE` | How many events one read asks for, 1 to 1000. |
-| `poll_interval` | string | `"1s"` | `FERROBRIDGE__CHANGE_FEED__POLL_INTERVAL` | How long to wait after a read that found no full page. |
+| `poll_interval` | string | `"1s"` | `FERROBRIDGE__CHANGE_FEED__POLL_INTERVAL` | How long to wait after a read that found no full page, and after the first read that found an event. |
 | `source` | string | `"aql"` | `FERROBRIDGE__CHANGE_FEED__SOURCE` | The source: `aql`, the vendor-neutral poll of `/query/aql` that works against any CDR, or `ferroehr`, the reference CDR's outbox feed. |
 | `start` | string | `"now"` | `FERROBRIDGE__CHANGE_FEED__START` | Where an `aql` reader with no watermark starts: `now`, `beginning`, or an RFC 3339 instant. |
 | `url` | string | `""` | `FERROBRIDGE__CHANGE_FEED__URL` | The root of the reference CDR's extensions, the path its `/admin/outbox` routes live under; `ferroehr` only. |

@@ -132,6 +132,13 @@ fn settings(
             });
         }
     }
+    if section.max_poll_interval < section.poll_interval {
+        return Err(Error::Span {
+            key: String::from("change_feed.max_poll_interval"),
+            value: section.max_poll_interval,
+            reason: "the longest wait is at least change_feed.poll_interval",
+        });
+    }
     if section.max_backoff < section.backoff {
         return Err(Error::Span {
             key: String::from("change_feed.max_backoff"),
@@ -160,6 +167,7 @@ fn settings(
         polling: Polling {
             page_size,
             idle: section.poll_interval.get(),
+            max_idle: section.max_poll_interval.get(),
             backoff: crate::retry::Backoff {
                 initial: section.backoff.get(),
                 max: section.max_backoff.get(),

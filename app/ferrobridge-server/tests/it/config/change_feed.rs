@@ -23,6 +23,8 @@ fn the_change_feed_is_off_by_default() -> Result<(), Box<dyn std::error::Error>>
     assert_eq!(100, config.change_feed.page_size);
     assert_eq!(5, config.change_feed.max_attempts);
     assert_eq!(30_000, config.change_feed.lease.as_millis());
+    assert_eq!(1_000, config.change_feed.poll_interval.as_millis());
+    assert_eq!(30_000, config.change_feed.max_poll_interval.as_millis());
     let settings = config.resolve(Process::Server)?;
     assert!(settings.change_feed.is_none());
     Ok(())
@@ -67,6 +69,10 @@ fn every_key_reads_from_the_environment() -> Result<(), Box<dyn std::error::Erro
             String::from("FERROBRIDGE__CHANGE_FEED__MAX_BACKOFF"),
             String::from("30s"),
         ),
+        (
+            String::from("FERROBRIDGE__CHANGE_FEED__MAX_POLL_INTERVAL"),
+            String::from("2min"),
+        ),
     ]);
     let config = Config::from_sources(None, &environment)?;
     let section = &config.change_feed;
@@ -79,10 +85,11 @@ fn every_key_reads_from_the_environment() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(8, section.max_attempts);
     assert_eq!("beginning", section.start);
     assert_eq!(
-        (250, 5000, 200, 30_000),
+        (250, 5000, 120_000, 200, 30_000),
         (
             section.page_size,
             section.poll_interval.as_millis(),
+            section.max_poll_interval.as_millis(),
             section.backoff.as_millis(),
             section.max_backoff.as_millis()
         )
@@ -195,8 +202,8 @@ fn a_page_size_outside_one_to_a_thousand_is_refused() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn a_zero_wait_or_a_ceiling_below_the_backoff_is_refused() -> Result<(), Box<dyn std::error::Error>>
-{
+fn a_zero_wait_or_a_ceiling_below_its_first_wait_is_refused()
+-> Result<(), Box<dyn std::error::Error>> {
     for (keys, refused) in [
         ("poll_interval = \"0s\"\n", "change_feed.poll_interval"),
         ("backoff = \"0s\"\n", "change_feed.backoff"),
@@ -204,6 +211,14 @@ fn a_zero_wait_or_a_ceiling_below_the_backoff_is_refused() -> Result<(), Box<dyn
         (
             "backoff = \"5s\"\nmax_backoff = \"1s\"\n",
             "change_feed.max_backoff",
+        ),
+        (
+            "poll_interval = \"5s\"\nmax_poll_interval = \"1s\"\n",
+            "change_feed.max_poll_interval",
+        ),
+        (
+            "max_poll_interval = \"0s\"\n",
+            "change_feed.max_poll_interval",
         ),
     ] {
         let error = refused_with(keys)?;
