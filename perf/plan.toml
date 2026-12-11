@@ -17,9 +17,12 @@
 [idle]
 duration_secs = 60
 max_cpu_percent = 2.0
-# The events lane reads the CDR's outbox once a second with nothing to
-# deliver, about four transactions a second with the CDR's own; the planted
-# poller makes thousands.
+# The limit holds what the bridge adds to its CDR's database at rest
+# (#2755): the gate measures the head's CDR alone over this window before any
+# bridge starts (perf/cdr-alone.toml), and judges the head's count with the
+# bridge less that count. FerroEHR 6.0.0-rc9 alone makes about three
+# transactions a second, and about three more for each read of its change
+# feed; the planted poller makes thousands.
 max_transactions_per_second = 5.0
 settle_secs = 11
 

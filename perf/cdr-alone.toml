@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The head's CDR measured alone (#2755): scripts/perf/gate.sh runs this plan
+# against the head arm's FerroEHR CDR and its database after the CDR is up
+# and before any bridge starts, so the idle phase counts the CDR's own
+# transactions at rest over the same window as the gate's. The gate then
+# judges the head's idle.transactions_per_second as its count with the
+# bridge less this one. Its [idle] table is the gate's own, word for word
+# (gate.sh --self-test holds the two equal); the load is a token one against
+# the CDR's readiness, since only the idle phase is read. No specification
+# governs this: our own design.
+
+[idle]
+duration_secs = 60
+max_cpu_percent = 2.0
+# The limit holds what the bridge adds to its CDR's database at rest
+# (#2755): the gate measures the head's CDR alone over this window before any
+# bridge starts (perf/cdr-alone.toml), and judges the head's count with the
+# bridge less that count. FerroEHR 6.0.0-rc9 alone makes about three
+# transactions a second, and about three more for each read of its change
+# feed; the planted poller makes thousands.
+max_transactions_per_second = 5.0
+settle_secs = 11
+
+[load]
+rate = 5.0
+warmup_secs = 1
+duration_secs = 4
+
+[[requests]]
+group = "readiness"
+method = "GET"
+path = "/health/readiness"
+status = 200
