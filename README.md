@@ -204,8 +204,8 @@ Every release publishes, from one tag:
   `compose.yaml` on the [GitHub release](https://github.com/FerroHEALTH/FerroBRIDGE/releases);
 - the library crates whose version moved, on crates.io.
 
-The latest release is [v0.0.35](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.35), cut on 2026-12-06.
-Its image is `ghcr.io/ferrohealth/ferrobridge:0.0.35`.
+The latest release is [v0.0.36](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.36), cut on 2026-12-11.
+Its image is `ghcr.io/ferrohealth/ferrobridge:0.0.36`.
 The bridge runs beside an openEHR CDR over ITS-REST, a FHIR terminology
 server and, for the OMOP side, a CDM v5.4 database with the OHDSI vocabulary
 loaded ([What FerroBRIDGE runs beside](https://ferrobridge.eu/docs/operate/deployment-shape.html)).
