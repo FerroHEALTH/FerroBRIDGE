@@ -29,6 +29,21 @@ event it finished:
   the next pass, so delivery is at least once and a consumer deduplicates;
 - a restart resumes at the first event the consumer had not finished.
 
+How often a consumer reads depends on what the last read found:
+
+- a full page that moved the watermark is followed by the next read at once,
+  so a backlog drains;
+- a read that found an event waits `poll_interval` (one second by default);
+- a read that found nothing waits twice as long as the empty read before it,
+  starting at `poll_interval` and up to `max_poll_interval` (thirty seconds
+  by default), so a quiet feed costs the CDR one pass every
+  `max_poll_interval`. The first read that finds an
+  event sets the wait back to `poll_interval`.
+
+A change that lands after a quiet spell is therefore seen up to
+`max_poll_interval` after its commit. Set `max_poll_interval` to
+`poll_interval` to read at a fixed interval.
+
 ## One leader per reader
 
 Every replica of the bridge runs the same consumer sections, and each reader
@@ -137,7 +152,8 @@ version, and an RFC 3339 instant offers what was committed from then on.
 The AQL source has limits a consumer has to accept:
 
 - **Polling latency.** A change is seen on the next poll, up to
-  `poll_interval` after its commit.
+  `poll_interval` after its commit while changes keep coming, and up to
+  `max_poll_interval` after a quiet spell.
 - **No commit order across EHRs.** Events come in order of
   `time_committed`. Commits whose instants tie, or a CDR whose nodes' clocks
   differ, give an order that is not the commit order, and a version that

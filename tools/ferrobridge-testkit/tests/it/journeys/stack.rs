@@ -689,7 +689,7 @@ async fn events_lane(cdr: &MockServer, state: &str) -> Result<String, Box<dyn Er
         .port();
     Ok(format!(
         "\n[change_feed]\nenabled = true\nsource = \"ferroehr\"\nurl = \"{uri}/ext\"\n\
-         poll_interval = \"200ms\"\nbackoff = \"200ms\"\nmax_backoff = \"1s\"\n\n\
+         poll_interval = \"200ms\"\nmax_poll_interval = \"1s\"\nbackoff = \"200ms\"\nmax_backoff = \"1s\"\n\n\
          [events]\nenabled = true\nreader = \"{EVENTS_READER}\"\n\
          url = \"amqp://127.0.0.1:{closed}/%2f\"\nexchange = \"ferroehr.events\"\n\
          confirm_timeout = \"500ms\"\n\

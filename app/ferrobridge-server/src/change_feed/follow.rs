@@ -117,8 +117,12 @@ pub trait Consumer: std::fmt::Debug + Send + Sync {
 pub struct Polling {
     /// How many events one read asks for.
     pub page_size: PageSize,
-    /// How long to wait after a page that was not full.
+    /// How long to wait after a page that was not full, the first wait
+    /// after a pass that read an event.
     pub idle: Duration,
+    /// The longest wait after a page that was not full: each empty pass in a
+    /// row doubles the wait from `idle` up to it.
+    pub max_idle: Duration,
     /// How long to wait after a failed pass.
     pub backoff: Backoff,
 }
@@ -128,6 +132,7 @@ impl Default for Polling {
         Self {
             page_size: PageSize::default(),
             idle: Duration::from_secs(1),
+            max_idle: Duration::from_secs(30),
             backoff: Backoff {
                 initial: Duration::from_secs(1),
                 max: Duration::from_secs(60),
@@ -452,14 +457,22 @@ async fn parked(
     Ok(true)
 }
 
-/// Returns how long to wait after the pass `done`: nothing after a full page
-/// that moved a cursor, so a backlog drains, and `idle` after any other, so
-/// a feed that gives no progress is never read again at once.
-fn wait_after(done: &Pass, idle: Duration) -> Duration {
+/// Returns how long to wait after the pass `done` and the idle wait of the
+/// pass after it, where `idle` is the idle wait this pass was due.
+///
+/// A full page that moved a cursor is read again at once, so a backlog
+/// drains. A pass that read an event waits `polling.idle` and resets the idle
+/// wait to it, so a burst is followed at the short interval. An empty pass
+/// waits `idle` and doubles it up to `polling.max_idle`, so a feed with
+/// nothing to deliver is read less and less often (no specification governs
+/// this: our own design).
+fn wait_after(done: &Pass, idle: Duration, polling: &Polling) -> (Duration, Duration) {
     if done.full && !done.acknowledged.is_empty() {
-        Duration::ZERO
+        (Duration::ZERO, polling.idle)
+    } else if done.read > 0 {
+        (polling.idle, polling.idle)
     } else {
-        idle
+        (idle, idle.saturating_mul(2).min(polling.max_idle))
     }
 }
 
@@ -480,9 +493,12 @@ pub struct Lane {
 /// A replica that does not lead waits a renewal period and claims again. A
 /// leader holds its term through [`Leader`], which renews it on its own task,
 /// and stops reading once the lease is lost or a fenced write is refused. A
-/// full page that moved a cursor is followed by the next read at once, any
-/// other pass after `lane.polling.idle`; a failed pass is logged, recorded on
-/// `lane.following` and retried after `lane.polling.backoff`. On `stop` the leader releases the lane.
+/// full page that moved a cursor is followed by the next read at once, a
+/// pass that read an event after `lane.polling.idle`, and an empty pass
+/// after a wait that doubles per empty pass in a row up to
+/// `lane.polling.max_idle`; a failed pass is logged, recorded on
+/// `lane.following` and retried after `lane.polling.backoff`. On `stop` the
+/// leader releases the lane.
 pub async fn follow(
     feed: &dyn ChangeFeed,
     reader: &ReaderName,
@@ -572,6 +588,7 @@ async fn lead(
 ) {
     cursor.acknowledged.clear();
     let mut waits = Waits::new(lane.polling.backoff);
+    let mut idle = lane.polling.idle;
     let begun = feed.begin(reader, term).await;
     if let Err(error) = begun {
         lane.following.stalled(crate::indicators::reason(&error));
@@ -597,7 +614,9 @@ async fn lead(
                         "a change-feed pass finished"
                     );
                 }
-                wait_after(&done, lane.polling.idle)
+                let (wait, next) = wait_after(&done, idle, &lane.polling);
+                idle = next;
+                wait
             }
             Err(error) if is_lost(&error) => {
                 tracing::warn!(consumer = consumer.name(), reader = %reader, "another replica took the change-feed reader; this one stops reading");
@@ -637,12 +656,29 @@ mod tests {
     use std::time::Duration;
 
     use super::Pass;
+    use super::Polling;
     use super::wait_after;
     use crate::change_feed::Domain;
     use crate::change_feed::Position;
     use crate::change_feed::Seq;
 
     const IDLE: Duration = Duration::from_secs(1);
+
+    fn polling() -> Polling {
+        Polling {
+            idle: IDLE,
+            max_idle: Duration::from_secs(8),
+            ..Polling::default()
+        }
+    }
+
+    fn empty() -> Pass {
+        Pass {
+            read: 0,
+            acknowledged: Vec::new(),
+            full: false,
+        }
+    }
 
     #[test]
     fn a_full_page_that_moved_a_cursor_is_read_again_at_once() {
@@ -654,7 +690,10 @@ mod tests {
             }],
             full: true,
         };
-        assert_eq!(Duration::ZERO, wait_after(&done, IDLE));
+        assert_eq!(
+            (Duration::ZERO, IDLE),
+            wait_after(&done, Duration::from_secs(4), &polling())
+        );
     }
 
     #[test]
@@ -664,16 +703,44 @@ mod tests {
             acknowledged: Vec::new(),
             full: true,
         };
-        assert_eq!(IDLE, wait_after(&done, IDLE));
+        assert_eq!((IDLE, IDLE), wait_after(&done, IDLE, &polling()));
     }
 
     #[test]
-    fn a_short_or_empty_page_waits_the_idle_interval() {
+    fn a_short_page_that_read_an_event_waits_the_idle_interval_and_resets_it() {
         let done = Pass {
-            read: 0,
-            acknowledged: Vec::new(),
+            read: 3,
+            acknowledged: vec![Position::Outbox {
+                domain: Domain::Party,
+                seq: Seq::new(3),
+            }],
             full: false,
         };
-        assert_eq!(IDLE, wait_after(&done, IDLE));
+        assert_eq!(
+            (IDLE, IDLE),
+            wait_after(&done, Duration::from_secs(8), &polling())
+        );
+    }
+
+    #[test]
+    fn an_empty_page_waits_its_due_and_doubles_it_up_to_the_ceiling() {
+        let polling = polling();
+        let mut idle = polling.idle;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            let (wait, next) = wait_after(&empty(), idle, &polling);
+            waits.push(wait.as_secs());
+            idle = next;
+        }
+        assert_eq!(vec![1, 2, 4, 8, 8, 8], waits);
+    }
+
+    #[test]
+    fn a_ceiling_at_the_idle_interval_keeps_the_interval_fixed() {
+        let polling = Polling {
+            max_idle: IDLE,
+            ..polling()
+        };
+        assert_eq!((IDLE, IDLE), wait_after(&empty(), IDLE, &polling));
     }
 }
