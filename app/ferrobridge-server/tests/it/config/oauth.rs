@@ -100,7 +100,10 @@ fn a_grant_reads_every_key_and_its_secret_file() -> Result<(), Box<dyn std::erro
         "the trailing newline is not part of the secret"
     );
     assert_eq!(ClientAuth::ClientSecretPost, oauth.client_auth);
-    assert_eq!(Some("openehr system/*.crs"), oauth.scope.as_deref());
+    assert_eq!(
+        Some("openehr system/*.crs"),
+        oauth.scope.as_ref().map(ToString::to_string).as_deref()
+    );
     assert_eq!(Some("ferroehr"), oauth.audience.as_deref());
     assert_eq!(
         Some("https://cdr.example.org/v1"),

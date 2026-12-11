@@ -1,0 +1,1 @@
+- The bridge and the operator console move to `ferrohealth-smart` 0.42.0, `ferrohealth-session` 0.40.0, `ihe-atna` and `ehds-logging` 0.46.0 and FerroPIX's `ihe-iti` 0.41.0, with one copy of each. A `[<lane>.credentials.oauth]` `scope` is read as an RFC 6749 §3.3 scope and requested with its tokens in byte order, which RFC 6749 §3.3 leaves free.
