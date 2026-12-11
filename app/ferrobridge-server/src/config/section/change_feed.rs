@@ -30,8 +30,13 @@ pub struct ChangeFeed {
     pub start: String,
     /// How many events one read asks for, 1 to 1000.
     pub page_size: u64,
-    /// How long to wait after a read that found no full page.
+    /// How long to wait after a read that found no full page, and after the
+    /// first read that found an event.
     pub poll_interval: Duration,
+    /// The longest wait after a read that found nothing: each empty read in a
+    /// row doubles the wait from `poll_interval` up to it, at least
+    /// `poll_interval`.
+    pub max_poll_interval: Duration,
     /// How long to wait after the first failed pass, doubled per failure.
     pub backoff: Duration,
     /// The longest wait after a failed pass.
@@ -51,6 +56,7 @@ impl Default for ChangeFeed {
             start: String::from("now"),
             page_size: 100,
             poll_interval: Duration::from_secs(1),
+            max_poll_interval: Duration::from_secs(30),
             backoff: Duration::from_secs(1),
             max_backoff: Duration::from_secs(60),
             lease: Duration::from_secs(30),

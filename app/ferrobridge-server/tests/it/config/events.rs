@@ -45,6 +45,16 @@ fn an_enabled_lane_resolves_every_key_and_feeds_the_change_feed()
         settings.change_feed.is_some(),
         "the lane is the feed's consumer"
     );
+    let polling = settings
+        .change_feed
+        .as_ref()
+        .ok_or("the feed is on")?
+        .polling;
+    assert_eq!(
+        (Duration::from_secs(1), Duration::from_secs(30)),
+        (polling.idle, polling.max_idle),
+        "an idle feed is read from once a second to once in thirty"
+    );
     assert_eq!("ferrobridge", events.reader.as_str());
     assert_eq!("ferroehr.events", events.exchange);
     assert_eq!(Duration::from_millis(5000), events.confirm_timeout);

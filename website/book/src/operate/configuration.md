@@ -1281,6 +1281,7 @@ specification governs the change feed: it is FerroBRIDGE's own design.
 
 An unknown `source`, a `start` that names no
 instant, a `page_size` or `max_attempts` outside 1 to 1000, a wait or a `lease` of `"0s"`,
+a `max_poll_interval` below `poll_interval`, a `max_backoff` below `backoff`,
 and a `url` that is no http or https base without a query or a fragment are
 each a boot error naming the key. Both sources call
 the CDR with the `[cdr]` credentials.

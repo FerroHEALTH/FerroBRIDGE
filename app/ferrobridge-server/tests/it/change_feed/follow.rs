@@ -3,8 +3,9 @@
 
 //! The follower loop: a feed that fails turns the consumer's indicator
 //! degraded and keeps the process ready, a feed that answers turns it up,
-//! the stop signal ends the loop, and only a full page that made progress is
-//! read again without the idle wait.
+//! the stop signal ends the loop, only a full page that made progress is read
+//! again without the idle wait, and an empty feed is read less often up to
+//! the ceiling until an event comes.
 
 use std::error::Error;
 use std::sync::Mutex;
@@ -47,6 +48,7 @@ fn quick() -> Polling {
     Polling {
         page_size: PageSize::new(10).expect("a page size in range"),
         idle: Duration::from_millis(1),
+        max_idle: Duration::from_millis(1),
         backoff: Backoff {
             initial: Duration::from_millis(1),
             max: Duration::from_millis(2),
@@ -147,7 +149,7 @@ async fn an_answering_feed_is_up() -> Result<(), Box<dyn Error>> {
 #[derive(Debug, Default)]
 struct Clocked {
     /// The sequence numbers the outbox holds.
-    seqs: Vec<u64>,
+    seqs: Mutex<Vec<u64>>,
     /// The last acknowledged sequence number.
     cursor: Mutex<u64>,
     /// The instant of every read, in order.
@@ -158,9 +160,17 @@ impl Clocked {
     /// Returns the outbox holding `seqs`.
     fn holding(seqs: impl IntoIterator<Item = u64>) -> Self {
         Self {
-            seqs: seqs.into_iter().collect(),
+            seqs: Mutex::new(seqs.into_iter().collect()),
             ..Self::default()
         }
+    }
+
+    /// Commits the event `seq`.
+    fn commit(&self, seq: u64) {
+        self.seqs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(seq);
     }
 
     /// Returns the time from the first read to each later one.
@@ -182,6 +192,8 @@ impl ChangeFeed for Clocked {
         Ok(Page {
             events: self
                 .seqs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
                 .iter()
                 .filter(|seq| **seq > after)
                 .take(usize::from(limit.get()))
@@ -212,11 +224,13 @@ impl ChangeFeed for Clocked {
     }
 }
 
-/// Follows `feed` with pages of ten and a one-second idle wait for
-/// `duration` of the paused clock, then stops the follower.
-async fn follow_for(feed: &Clocked, duration: Duration) {
+/// Follows `feed` with pages of ten, a one-second idle wait and the idle
+/// ceiling `max_idle` for `duration` of the paused clock, then stops the
+/// follower.
+async fn follow_for(feed: &Clocked, max_idle: Duration, duration: Duration) {
     let polling = Polling {
         idle: Duration::from_secs(1),
+        max_idle,
         ..quick()
     };
     let following = Following::new("change-feed-test");
@@ -243,18 +257,117 @@ async fn follow_for(feed: &Clocked, duration: Duration) {
     tokio::join!(follower, deadline);
 }
 
+/// Returns each whole second in `seconds` as a duration.
+fn at(seconds: &[u64]) -> Vec<Duration> {
+    seconds.iter().copied().map(Duration::from_secs).collect()
+}
+
 #[tokio::test(start_paused = true)]
-async fn an_empty_feed_is_polled_at_the_idle_interval() {
+async fn an_empty_feed_under_a_ceiling_at_the_interval_is_polled_at_the_interval() {
     let feed = Clocked::default();
-    follow_for(&feed, Duration::from_millis(4_500)).await;
-    let expected: Vec<Duration> = (0..5).map(Duration::from_secs).collect();
-    assert_eq!(expected, feed.reads());
+    follow_for(&feed, Duration::from_secs(1), Duration::from_millis(4_500)).await;
+    assert_eq!(at(&[0, 1, 2, 3, 4]), feed.reads());
 }
 
 #[tokio::test(start_paused = true)]
 async fn only_a_full_page_that_made_progress_is_read_again_at_once() {
     let feed = Clocked::holding(1..=25);
-    follow_for(&feed, Duration::from_millis(2_500)).await;
-    let at = |seconds| Duration::from_secs(seconds);
-    assert_eq!(vec![at(0), at(0), at(0), at(1), at(2)], feed.reads());
+    follow_for(&feed, Duration::from_secs(30), Duration::from_millis(2_500)).await;
+    assert_eq!(at(&[0, 0, 0, 1, 2]), feed.reads());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_feed_is_polled_less_often_up_to_the_ceiling() {
+    let feed = Clocked::default();
+    follow_for(&feed, Duration::from_secs(8), Duration::from_millis(40_500)).await;
+    assert_eq!(at(&[0, 1, 3, 7, 15, 23, 31, 39]), feed.reads());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_event_after_a_quiet_spell_resets_the_wait_to_the_interval() {
+    let feed = Clocked::default();
+    let commit = async {
+        tokio::time::sleep(Duration::from_millis(20_500)).await;
+        feed.commit(1);
+    };
+    tokio::join!(
+        follow_for(&feed, Duration::from_secs(8), Duration::from_millis(30_500)),
+        commit
+    );
+    assert_eq!(at(&[0, 1, 3, 7, 15, 23, 24, 25, 27]), feed.reads());
+}
+
+#[tokio::test]
+async fn an_empty_outbox_feed_is_read_in_both_domains_less_often_over_time()
+-> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(FEED))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "reader": "ferrobridge-test", "events": [] })),
+        )
+        .mount(&server)
+        .await;
+    let feed = FerroEhrFeed::new(client(&server)?, format!("{}/ext", server.uri()).parse()?);
+    let consumer = Recording::default();
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let name = reader();
+    let lane = Lane {
+        polling: Polling {
+            idle: Duration::from_millis(20),
+            max_idle: Duration::from_millis(160),
+            ..quick()
+        },
+        parking: None,
+        following: Following::new("change-feed-test"),
+    };
+    let follower = follow(
+        &feed,
+        &name,
+        &consumer,
+        std::sync::Arc::new(Unopposed),
+        lane,
+        stopped,
+    );
+    let deadline = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stop.send_replace(true);
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(follower, deadline)
+    })
+    .await?;
+    let requests = server
+        .received_requests()
+        .await
+        .ok_or("wiremock records the requests")?;
+    let domain = |name: &str| {
+        requests
+            .iter()
+            .filter(|request| {
+                request
+                    .url
+                    .query_pairs()
+                    .any(|(key, value)| key == "domain" && value == name)
+            })
+            .count()
+    };
+    let (clinical, party) = (domain("clinical"), domain("party"));
+    assert_eq!(
+        requests.len(),
+        clinical + party,
+        "every read names its outbox"
+    );
+    assert!(
+        clinical == party || clinical == party + 1,
+        "each pass reads both outboxes: {clinical} clinical, {party} party"
+    );
+    // The waits 20, 40, 80 and then 160 ms give about 9 passes in a second,
+    // where a fixed 20 ms wait gives about 50.
+    assert!(
+        (2..=12).contains(&clinical),
+        "an empty feed is read less often over time: {clinical} passes in one second"
+    );
+    Ok(())
 }
