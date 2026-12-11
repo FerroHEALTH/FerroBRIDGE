@@ -26,6 +26,114 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.36] - 2026-12-11
+
+Bounded FHIRPath and the `openehr-*` 0.11 line. FHIRPath evaluation runs
+within limits the new `[fhirpath]` section sets (GHSA-w8vm-4wgx-6977), and
+the bridge takes `serde_json` 1.0.157 for RUSTSEC-2026-0649 and
+RUSTSEC-2026-0650, with the bearer token and onward token reads that no
+longer parse an unverified payload into a JSON value. The workspace moves to
+the `openehr-*` crates 0.11.0, which read template details only in the
+ITS-JSON form, so FerroEHR 5.x is no longer supported as the CDR and the
+end-to-end lane runs FerroEHR 6.0.0-rc9. The change-feed follower backs off
+an idle feed up to `max_poll_interval`. The crates move to
+`openehr-mapping-core` 0.13.0, `fhirconnect` 0.25.0, `ferrobridge-term`
+0.35.0, `ferrobridge-fhirpath` 0.12.0, `ferrobridge-validator` 0.36.0,
+`ferrobridge-hl7v2` 0.53.0 and `eehrxf` 0.66.0.
+
+### Changed
+
+- The bridge takes `ferrohealth-smart` 0.41.3, the `openehr-*` crates at 0.8.1, `ferrohealth-config` 0.5.2, `ferrohealth-telemetry` 0.6.3 and `ihe-iti` 0.38.1. The token check of the facade and the operator API reads no segment of a bearer token into a JSON value before its signature is checked, and refuses a segment longer than 16 KiB before decoding it. A `[cdm]` or `[state]` URL refused for an `sslmode` short of `verify-full` now opens its message with the section's escape hatch, `cdm.unverified_transport is off`, before the key, the mode and the `verify-full` rule. The console joins the lines it queued at each wake into one write and drains them when it stops. `openehr-mapping-core` 0.12.1, `fhirconnect` 0.24.1, `eehrxf` 0.65.2, `ferrobridge-term` 0.34.2 and `ferrobridge-validator` 0.35.2 follow, with no change to their API (#2710).
+- The bridge takes `ihe-atna` and `ehds-logging` 0.44.1 with `ihe-iti` 0.39.1, which builds on `ihe-atna` 0.44. The audit spool wakes its writer thread only when the writer waits for a message. No configuration key or call changes (#2715).
+- The bridge takes `ihe-atna` and `ehds-logging` 0.45.0 with `ihe-iti` 0.40.0, which builds on `ihe-atna` 0.45. No configuration key or call changes. The end-to-end tests and the performance gate run FerroPIX 0.0.62 as the identity source (#2732).
+- The lock moves `serde` to 1.0.230, off the yanked 1.0.229 (#2732).
+- `ferrobridge-term` and `ferrobridge-hl7v2` no longer enable the rustls
+  `prefer-post-quantum` feature, which has no effect from rustls 0.23.48 on,
+  and require rustls 0.23.48 or newer. The key exchange order is unchanged:
+  every rustls configuration the bridge builds names X25519MLKEM768 first,
+  then X25519, P-256 and P-384 (#2743).
+- FerroBRIDGE takes `ferrohealth-server` 0.16.5, whose `run::Run` installs
+  the family TLS provider as the rustls process default, with
+  `ferrohealth-telemetry` 0.6.4 and `ferrohealth-usage-report` 0.9.1. The
+  operator console's own install of that provider is gone, and its client of
+  the bridge still falls back to X25519 with a peer that lacks
+  X25519MLKEM768 (#2745).
+- The workspace moves to the `openehr-*` crates 0.10.0 and takes
+  `ferrohealth-smart` 0.41.4. The `openehr-*` types are part of the public
+  API of `openehr-mapping-core` and `fhirconnect`, so they move to 0.13.0
+  and 0.25.0, and `ferrobridge-hl7v2`, which requires `fhirconnect`, moves to
+  0.53.0. A dependant moves the `openehr-*` crates to 0.10 with them (#2747).
+- The mapping crates move to `jsonschema` 0.64, which their public APIs
+  name. `openehr-mapping-core` 0.13.0 and `fhirconnect` 0.25.0, with
+  `ferrobridge-hl7v2` 0.53.0 and `eehrxf` 0.66.0 on them, carry the move with
+  the `openehr-*` 0.10 step. A dependant that names a `jsonschema` type moves
+  to 0.64 with them (#2748).
+- The workspace moves on to the `openehr-*` crates 0.11.0. Their types are
+  part of the public API of `openehr-mapping-core`, `fhirconnect` and
+  `eehrxf`, so the unreleased minor steps `openehr-mapping-core` 0.13.0,
+  `fhirconnect` 0.25.0, `ferrobridge-hl7v2` 0.53.0 and `eehrxf` 0.66.0
+  carry the 0.11 line. A dependant moves the `openehr-*` crates to 0.11 with
+  them (#2751).
+- Breaking: a bridge on `openehr-its` 0.11 reads `RESOURCE_DESCRIPTION.details`
+  only in the ITS-JSON form, an array of keyed entries, so FerroEHR 5.x, which
+  serves it as a JSON object on the ADL 2 template route, is no longer
+  supported as the bridge's CDR. The e2e lane runs against FerroEHR
+  6.0.0-rc9 (#2751).
+- The change-feed follower reads a quiet feed less often: each read that finds
+  nothing doubles the wait from `[change_feed] poll_interval` up to the new
+  `max_poll_interval` (30 s by default), and the first read that finds an
+  event sets it back to `poll_interval`. An idle bridge no longer reads both
+  outboxes of the reference CDR every second (#2757).
+- `ferrobridge-term` 0.35.0 takes `ferrohealth-smart` on the 0.41 or the 0.42 line (`>=0.41.3, <0.43`), so a product can move to `ferrohealth-smart` 0.42 with one copy of it. The `smart` feature's `Client::from_endpoint` takes the endpoint table of whichever line the product builds. `ferrobridge-hl7v2` 0.53.0, `ferrobridge-validator` 0.36.0 and `eehrxf` 0.66.0 take `ferrobridge-term` 0.35 (#2759).
+
+### Fixed
+
+- `ferrobridge-fhirpath`: a `System.Quantity` answers its `value` (a
+  Decimal) and its `unit` (a String: the UCUM code, or the calendar keyword
+  as the quantity's string form writes it), and any other member of one is an
+  `EvalError::UnknownElement` (FHIRPath N1 §4.1.8). A quantity literal takes
+  a value past the 32-bit Integer range, since its value is a Decimal (N1
+  §4.1.8). Inside the equality of two complex values, a primitive child
+  compares as an element, with its type, `id` and `extension`, so an
+  extension on `family` or a `valueString` against a `valueCode` makes two
+  values unequal (N1 §6.1.1, FHIR R4 fhirpath.html §2.9.1.2 and §2.9.1.5) (#2722).
+
+### Security
+
+Shipped with functional changes because: `main` keeps no maintenance branch, so the `serde_json` fix ships in the next release beside the family dependency moves already merged with it. Those moves change no configuration key, route or wire format; the one message they change, the refusal of a database URL short of `verify-full`, now names the section's escape hatch.
+
+- FerroBRIDGE takes `serde_json` 1.0.157, which fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650 (`security/vex/serde-json.openvex.json`). Through
+  1.0.156, with the `raw_value` feature `fhir-types` turns on, a `RawValue`
+  read from a `Map` was not validated as one JSON value, and an input that
+  nests the `$serde_json::private::RawValue` key bypassed the nesting limit
+  of 128, so reading it into a `Value` could overflow the stack and abort
+  the process. Request bodies and unverified bearer tokens reach that read,
+  so 0.0.35 and the earlier releases are judged affected (#2705).
+- FHIRPath evaluation is bounded (GHSA-w8vm-4wgx-6977, CWE-400, CWE-674).
+  Through `ferrobridge-fhirpath` 0.11.0 an expression ran without limit: an
+  endless `repeat()`, a `select()` chain building hundreds of millions of
+  items, or brackets nested thousands deep could stall a worker or overflow
+  the stack and abort the bridge. Structure-map rules over inbound data,
+  facade search includes and package invariants all reach the evaluator.
+  `ferrobridge-fhirpath` 0.12.0 evaluates within `eval::limits::Limits`
+  (10 million operations, a million items, 10 MB strings, 1000 `repeat()`
+  rounds, 1024 nested evaluations) and ends past one with
+  `EvalError::Limit`. The parser refuses brackets nested deeper than 100 and
+  more than 1000 operators (`ParseError::Nesting`, `ParseError::Operators`).
+  The new `[fhirpath]` section sets the bounds for the bridge, and
+  `Environment::with_limits` and `Validator::with_limits` set them for a
+  library caller. A consumer that matches `EvalError` or `ParseError`
+  exhaustively adds the new variants; `ferrobridge-validator` moves to 0.36
+  and `eehrxf` to 0.66 with it (#2708).
+- The CDR onward lane reads the `iss` and `sub` of the token the onward
+  issuer returns through two typed claims, never the whole payload into a
+  `serde_json::Value`, refuses a payload that is no JSON object, and refuses
+  a payload segment longer than 16 KiB before it decodes it
+  (`security/vex/serde-json.openvex.json`). Under serde_json 1.0.156 a
+  hostile issuer could otherwise overflow the bridge's stack with a deeply
+  nested payload (RUSTSEC-2026-0650) (#2709).
+
 ## [0.0.35] - 2026-12-06
 
 Verified database TLS. Every PostgreSQL connection the bridge ships is TLS 1.3
@@ -8102,7 +8210,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.35...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.36...HEAD
+[0.0.36]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.35...v0.0.36
 [0.0.35]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.34...v0.0.35
 [0.0.34]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.33...v0.0.34
 [0.0.33]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.32...v0.0.33
