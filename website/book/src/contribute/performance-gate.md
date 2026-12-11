@@ -80,6 +80,10 @@ so a retry measures the same binaries and builds nothing:
    by the subject's identifier, so a head-over-base rise in the facade
    groups then includes the ITI-83 round trip, and the gate's summary says
    so;
+   then measures the head's CDR alone: the idle phase of
+   `perf/cdr-alone.toml`, whose `[idle]` table is the gate's own, counts
+   the transactions of the head's CDR database over the same 60 seconds
+   before any bridge reaches it;
 2. starts each instance's `ferrobridge` in its arm's tree under that tree's
    configuration contract: its `perf/ferrobridge.toml` and the
    `FERROBRIDGE__` overrides of its `perf/arm.env`, or, in a tree from
@@ -95,14 +99,28 @@ so a retry measures the same binaries and builds nothing:
    instance's Condition has its own id, which the gate hands to that
    instance as `READ_ID`;
 4. runs `ferrohealth-perf ab` with `perf/plan.toml` over both instances of
-   each arm, counting the transactions of each instance's CDR database;
+   each arm, counting the transactions of each instance's CDR database, and
+   judges its report again with `ferrohealth-perf compare`, the head's idle
+   transactions replaced by the bridge's part;
 5. plants a poller of the head's CDR database that never waits, and runs
-   the idle phase of `perf/busy-loop.toml` beside it, which must fail on
-   idle transactions.
+   the idle phase of `perf/busy-loop.toml` beside it, judged the same way,
+   which must fail on idle transactions.
 
-The idle phase holds the head bridge to 2 % of one core, and its CDR's
-database to five transactions a second, for 60 seconds, while the HL7 v2
-face and the events lane run with nothing to do; these are absolute limits.
+The idle phase holds the head bridge to 2 % of one core, and what the bridge
+adds to its CDR's database to five transactions a second, for 60 seconds,
+while the HL7 v2 face and the events lane run with nothing to do; these are
+absolute limits. The limit gates the bridge's own work, not the CDR's: a
+FerroEHR 6.0.0-rc9 with no client makes about three transactions a second at
+rest (replica lease renewal, access-log checkpoints, grant revision reads)
+and about three for each read of its change feed, where 5.7.0 made about
+one (#2755). So the gate counts the head's CDR alone in step 1 and the same
+CDR with the bridge in step 4, each over the 60-second idle window, and
+holds the difference, the second less the first, as
+`idle.transactions_per_second`. The summary shows both counts and the
+difference above the verdict. The report the tool wrote stays in
+`target/perf/latest.json`, the one judged is `target/perf/bridge-part.json`,
+and the CDR's own is `target/perf/cdr-alone/latest.json`. The planted
+poller's run is judged the same way, so it still fails on what it adds.
 Then four pairs of load phases run, each arm sending 40 arrivals a second for
 126 seconds over the facade's hot paths, the `CapabilityStatement`, a create,
 a read and a search, and an ORU^R01 laboratory result over MLLP with TLS as
@@ -246,8 +264,9 @@ checkout by rewriting only the files the head changes, so cargo rebuilds for
 the head only the crates the change reaches.
 
 `bash scripts/perf/gate.sh --self-test` checks the pin reader, the plan's
-placeholders, the seeded Condition, the base resolution and the two plans'
-idle limits on any machine.
+placeholders, the seeded Condition, the base resolution, the three plans'
+idle limits and the bridge's part of the idle transactions, with the
+re-judgement's exit codes over a stub tool, on any machine.
 
 ## Per-request budgets
 

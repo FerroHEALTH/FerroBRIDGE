@@ -46,7 +46,9 @@
 #       Starts two instances of each arm (head and head-2, base and base-2),
 #       each a CDR with its database and a state store of its own, with
 #       RabbitMQ and FerroTERM over the v2-to-FHIR guide's table ConceptMaps
-#       on loopback, loads the two synthetic templates into each CDR, starts
+#       on loopback, loads the two synthetic templates into each CDR,
+#       measures the head's CDR alone over the idle phase of
+#       perf/cdr-alone.toml before any bridge reaches it, starts
 #       each instance's ferrobridge in its arm's tree under that tree's configuration contract (its
 #       perf/ferrobridge.toml and perf/arm.env, or for a tree from before
 #       that file the overrides its own gate set), over its tree's facade and
@@ -56,14 +58,19 @@
 #       instances of one build reaches the noise floor
 #       (FerroHEALTH/FerroSYS#489): the head's idle phase held to absolute
 #       limits, then pairs of load phases, the facade's requests and an
-#       ORU^R01 over MLLP with TLS. Then it plants a poller of the head's
-#       CDR database that never waits and runs the idle phase of
-#       perf/busy-loop.toml beside it, which must fail on idle transactions.
+#       ORU^R01 over MLLP with TLS. The head's idle transactions are judged
+#       as what the bridge adds: its CDR's count with the bridge less the
+#       count of that CDR alone, the A/B report re-judged with that figure
+#       by `ferrohealth-perf compare` and both raw counts in the summary
+#       (#2755). Then it plants a poller of the head's CDR database that
+#       never waits and runs the idle phase of perf/busy-loop.toml beside
+#       it, judged the same way, which must fail on idle transactions.
 #       Exit 0 when both hold, 1 when the gate fails or the planted poller
 #       passes, 2 when the run cannot be judged or set up.
 #   scripts/perf/gate.sh --self-test
 #       Proves the pin reader, the plan's placeholders, the seeded Condition,
-#       the agreement of the two plans' idle limits, each arm's overrides
+#       the agreement of the three plans' idle limits, the bridge's part of
+#       the idle transactions, each arm's overrides
 #       from perf/arm.env and from an older tree's gate, and the base
 #       resolution offline.
 #
@@ -76,6 +83,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 readonly PLAN=perf/plan.toml
 readonly BUSY_PLAN=perf/busy-loop.toml
+readonly CDR_PLAN=perf/cdr-alone.toml
+# Where the head's CDR measured alone writes its report, beside the A/B
+# report and the planted poller's.
+readonly CDR_ALONE=target/perf/cdr-alone
 readonly CONFIG=perf/ferrobridge.toml
 readonly ARM_ENV=perf/arm.env
 readonly GATE=scripts/perf/gate.sh
@@ -956,6 +967,7 @@ start() {
   templates head-2 "$root"
   templates base-2 "$root/$BASE_TREE/src"
   identity "$issuer_image" "$pix_image" "$state_image"
+  cdr_alone
 
   head_pid="$(serve head "$root/target/release/ferrobridge" "$root")"
   base_pid="$(serve base "$root/$BASE_TREE/ferrobridge" "$root/$BASE_TREE/src")"
@@ -1009,8 +1021,84 @@ seed() {
   jq --exit-status --raw-output '.id' "$WORK/$arm/seed.json"
 }
 
+# cdr_alone: the head's CDR measured alone, before any bridge reaches it,
+# over the idle phase of perf/cdr-alone.toml, the same window and counting
+# as the gate's own; its transactions a second go into cdr_alone_rate. Only
+# the database is read, so the run sees no process (--no-process).
+cdr_alone_rate=""
+cdr_alone() {
+  local code=0
+  rm -rf "$CDR_ALONE"
+  GITHUB_STEP_SUMMARY='' ferrohealth-perf run --plan "$CDR_PLAN" --no-process \
+    --base-url "$(cdr_origin head)" --database-url "$(admin_url head)" \
+    --baseline "$WORK/no-baseline.toml" --out-dir "$CDR_ALONE" > /dev/null || code=$?
+  cdr_alone_rate="$(idle_rate "$CDR_ALONE/latest.json")" ||
+    die "the head's CDR alone was not measured (exit $code)"
+  echo "perf-gate: the head's CDR alone makes $cdr_alone_rate transactions a second at rest"
+}
+
+# idle_rate REPORT: the idle transactions a second of REPORT, a run or an A/B
+# report; fails when it holds none.
+idle_rate() {
+  local report="$1"
+  jq --exit-status '.idle.transactions_per_second | numbers' "$report" 2> /dev/null || return 1
+}
+
+# bridge_part REPORT ALONE OUT: OUT is REPORT with its idle transactions a
+# second less ALONE, the CDR's own at rest, and without the verdict it was
+# written with, which `ferrohealth-perf compare` derives again; fails when
+# REPORT holds no idle transactions.
+bridge_part() {
+  local report="$1" alone="$2" out="$3"
+  idle_rate "$report" > /dev/null || return 1
+  jq --argjson alone "$alone" '.idle.transactions_per_second -= $alone | del(.verdict)' "$report" > "$out"
+}
+
+# judge_bridge_part CODE: the gate's verdict over the A/B report the head's
+# idle phase wrote, CODE being the exit of `ferrohealth-perf ab`: the report
+# judged again by `ferrohealth-perf compare` with the head's idle
+# transactions as what the bridge adds to its CDR, and the raw counts and
+# the method in the summary. With no report written CODE stands.
+judge_bridge_part() {
+  local code="$1" with part
+  if [[ ! -f target/perf/latest.json ]]; then
+    if [[ -f "$WORK/ab-raw.md" ]]; then
+      cat "$WORK/ab-raw.md"
+      [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || cat "$WORK/ab-raw.md" >> "$GITHUB_STEP_SUMMARY"
+    fi
+    return "$code"
+  fi
+  if ! with="$(idle_rate target/perf/latest.json)"; then
+    echo "perf-gate: the A/B report holds no idle transactions of the head's CDR" >&2
+    return 2
+  fi
+  bridge_part target/perf/latest.json "$cdr_alone_rate" target/perf/bridge-part.json || return 2
+  part="$(idle_rate target/perf/bridge-part.json)" || return 2
+  report_bridge_part "$cdr_alone_rate" "$with" "$part"
+  code=0
+  ferrohealth-perf compare --report target/perf/bridge-part.json --summary "$WORK/ab.md" || code=$?
+  return "$code"
+}
+
+# report_bridge_part ALONE WITH PART: the idle transactions a second of the
+# head's CDR alone and with the bridge, and the bridge's part the gate judges.
+report_bridge_part() {
+  local alone="$1" with="$2" part="$3" text
+  text="## The bridge's idle transactions
+
+| The head's CDR | Idle transactions a second |
+|---|---|
+| alone, measured before any bridge reached it | $alone |
+| with the head bridge running against it | $with |
+| the bridge's part, the second less the first | $part |
+
+The idle limit gates what the bridge adds to its CDR, not the CDR's own work at rest (#2755), so \`idle.transactions_per_second\` below is the bridge's part, both counted over the same idle window. The A/B report as the tool wrote it is \`target/perf/latest.json\`, the one judged is \`target/perf/bridge-part.json\`, and the CDR's own is \`$CDR_ALONE/latest.json\`."
+  printf '%s\n\n' "$text"
+  [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || printf '%s\n\n' "$text" >> "$GITHUB_STEP_SUMMARY"
+}
+
 # busy_loop: the planted poller must fail the head's idle phase on its
-# transactions.
+# transactions, judged as the bridge's part as the gate's are.
 busy_loop() {
   local code=0 summary="$WORK/busy-loop.md" db=ferrobridge-perf-head-db
   "$engine" exec "$db" psql --quiet --username postgres --dbname ferroehr \
@@ -1018,6 +1106,7 @@ busy_loop() {
   yes "$POLL" | "$engine" exec --interactive --env PGAPPNAME=perf-busy-loop "$db" \
     psql --quiet --no-psqlrc --username postgres --dbname ferroehr > /dev/null 2>&1 &
   poller_pid=$!
+  rm -f target/perf/busy-loop/latest.json
   GITHUB_STEP_SUMMARY='' ferrohealth-perf run --plan "$BUSY_PLAN" --pid "$head_pid" \
     --base-url "$(facade head)" --database-url "$(admin_url head)" \
     --baseline "$WORK/no-baseline.toml" \
@@ -1026,6 +1115,13 @@ busy_loop() {
   poller_pid=""
   "$engine" exec "$db" psql --quiet --username postgres --dbname ferroehr --command \
     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'perf-busy-loop'" > /dev/null
+  if [[ -f target/perf/busy-loop/latest.json ]]; then
+    bridge_part target/perf/busy-loop/latest.json "$cdr_alone_rate" target/perf/busy-loop/bridge-part.json ||
+      die "the planted poller's report holds no idle transactions"
+    code=0
+    GITHUB_STEP_SUMMARY='' ferrohealth-perf compare --report target/perf/busy-loop/bridge-part.json \
+      --baseline "$WORK/no-baseline.toml" --summary "$summary" > /dev/null || code=$?
+  fi
   local breaches
   breaches="$(awk '/^### Breaches/ { on = 1; next } /^### / { on = 0 } on' "$summary")"
   if [[ "$code" -eq 1 ]] && grep -qF 'idle.transactions_per_second' <<< "$breaches"; then
@@ -1080,7 +1176,8 @@ run() {
   fi
   local asked
   asked="$("$engine" logs "$PIX_NAME" 2>&1 | iti83_asked)"
-  ferrohealth-perf ab --plan "$PLAN" \
+  rm -f target/perf/latest.json
+  GITHUB_STEP_SUMMARY='' ferrohealth-perf ab --plan "$PLAN" \
     --base-url "$(facade base)" --base-pid "$base_pid" \
     --base-mllp-address "127.0.0.1:$(port base mllp)" --base-database-url "$(admin_url base)" \
     --base-url "$(facade base-2)" --base-pid "$base_pid_2" \
@@ -1093,7 +1190,10 @@ run() {
     --head-mllp-address "127.0.0.1:$(port head-2 mllp)" --head-database-url "$(admin_url head-2)" \
     --head-var "1:READ_ID=$head_id" --head-var "2:READ_ID=$head_id_2" \
     --head-var "CREATE_BODY=$body" --head-var "SEARCH=$head_search" --head-var "TOKEN=$load_token" \
-    --out-dir target/perf || code=$?
+    --out-dir target/perf --summary "$WORK/ab-raw.md" > /dev/null || code=$?
+  local measured="$code"
+  code=0
+  judge_bridge_part "$measured" || code=$?
   asked=$(($("$engine" logs "$PIX_NAME" 2>&1 | iti83_asked) - asked))
   echo "perf-gate: the arms sent FerroPIX $asked ITI-83 queries while measured"
   [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] ||
@@ -1183,6 +1283,46 @@ self_test() {
   check "the idle table is read alone" "$(printf '# a note\nmax = 1.0')" "$(idle_table "$work/plan.toml")"
   check "the gate and the busy-loop plan hold the same idle limits" \
     "$(idle_table "$root/$PLAN")" "$(idle_table "$root/$BUSY_PLAN")"
+  check "the gate and the CDR-alone plan hold the same idle limits" \
+    "$(idle_table "$root/$PLAN")" "$(idle_table "$root/$CDR_PLAN")"
+  check "the CDR-alone plan reads the CDR's readiness alone" "/health/readiness" \
+    "$(grep -E '^path = ' "$root/$CDR_PLAN" | sed -E 's/^path = "(.*)"$/\1/')"
+  printf '{"schema":1,"idle":{"duration_secs":60.0,"transactions_per_second":19.5,"max_transactions_per_second":5},"pairs":[],"verdict":{"outcome":"fail"}}' > "$work/ab.json"
+  check "a report's idle transactions are read" 19.5 "$(idle_rate "$work/ab.json")"
+  bridge_part "$work/ab.json" 3.25 "$work/part.json"
+  check "the bridge's part is the count with the bridge less the CDR's alone" 16.25 "$(idle_rate "$work/part.json")"
+  check "the part leaves the verdict for compare to derive again" null "$(jq '.verdict' "$work/part.json")"
+  check "the part keeps the rest of the report" "1 5 0" \
+    "$(jq --raw-output '"\(.schema) \(.idle.max_transactions_per_second) \(.pairs | length)"' "$work/part.json")"
+  bridge_part "$work/ab.json" 20 "$work/part.json"
+  check "a CDR busier alone than with the bridge leaves a negative part, never a raised limit" "-0.5 5" \
+    "$(jq --raw-output '"\(.idle.transactions_per_second) \(.idle.max_transactions_per_second)"' "$work/part.json")"
+  printf '{"idle":{"duration_secs":60.0,"max_transactions_per_second":5.0}}' > "$work/uncounted.json"
+  check "a report with no idle transactions has no rate" 1 "$( (idle_rate "$work/uncounted.json") > /dev/null; echo $?)"
+  check "nor a part" 1 "$( (bridge_part "$work/uncounted.json" 3 "$work/never.json") > /dev/null 2>&1; echo $?)"
+  local judged="$work/judged"
+  mkdir -p "$judged/target/perf" "$judged/$WORK" "$work/stub"
+  # A ferrohealth-perf that records its arguments and exits $STUB_EXIT.
+  # shellcheck disable=SC2016 # expanded by the stub when it runs
+  printf '#!/bin/sh\necho "$*" > "%s/stub/args"\nexit "${STUB_EXIT:-0}"\n' "$work" > "$work/stub/ferrohealth-perf"
+  chmod 0755 "$work/stub/ferrohealth-perf"
+  judge_part() {
+    local ab_exit="$1" stub_exit="$2"
+    (cd "$judged" && GITHUB_STEP_SUMMARY='' STUB_EXIT="$stub_exit" PATH="$work/stub:$PATH" \
+      cdr_alone_rate=3.25 judge_bridge_part "$ab_exit") > /dev/null 2>&1
+    echo $?
+  }
+  cp "$work/ab.json" "$judged/target/perf/latest.json"
+  check "the re-judged report passes where the raw one failed" 0 "$(judge_part 1 0)"
+  check "compare judges the bridge's part" "compare --report target/perf/bridge-part.json --summary $WORK/ab.md" \
+    "$(cat "$work/stub/args")"
+  check "the judged report holds the bridge's part" 16.25 "$(idle_rate "$judged/target/perf/bridge-part.json")"
+  check "a breach of the bridge's part fails the gate" 1 "$(judge_part 0 1)"
+  check "a run the re-judgement cannot judge stays unjudged" 2 "$(judge_part 0 2)"
+  rm "$judged/target/perf/latest.json"
+  check "with no A/B report the tool's own exit stands" 2 "$(judge_part 2 0)"
+  cp "$work/uncounted.json" "$judged/target/perf/latest.json"
+  check "an A/B report with no idle transactions cannot be judged" 2 "$(judge_part 0 0)"
   [[ -n "$(idle_table "$root/$PLAN")" ]] || {
     echo "  FAIL: $PLAN holds no [idle] table" >&2
     failed=1
