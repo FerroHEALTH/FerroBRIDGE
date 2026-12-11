@@ -15,6 +15,7 @@ use ferrobridge_server::cdr::ids::EhrId;
 use ferrohealth_smart::client::cache::{Clock, TokenSource};
 use ferrohealth_smart::client::{ClientAuth, ClientCredentials, Endpoint, TokenError};
 use ferrohealth_smart::metadata::DiscoveryError;
+use ferrohealth_smart::scope::ScopeSet;
 use http::StatusCode;
 use openehr_its::rest::client::{ClientError, RetryPolicy};
 use openehr_its::rest::generated::ehr::client::EhrGetByIdOutcome;
@@ -223,7 +224,7 @@ async fn client_secret_basic_form_encodes_the_id_and_the_secret() -> Result<(), 
         String::from("bridge client"),
         SecretString::from("s3cr3t/secret"),
     );
-    config.scope = Some(String::from("openehr system/*.crs"));
+    config.scope = Some(ScopeSet::parse("openehr system/*.crs")?);
     config.audience = Some(String::from("ferroehr"));
     config.resource = Some("https://cdr.example.org/v1".parse()?);
     let source = TokenSource::new(config)?;
