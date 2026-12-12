@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context over the library's adverse reaction risk model and
 # its reaction event cluster as published (#1963), against the library IPS
 # entries template built from the CKM archetypes.

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM INSTRUCTION.medication_order.v3
 # (revision 3.2.1) to a FHIR R4 MedicationStatement, the entry of a patient
 # summary's medication summary. The mapping library publishes none for this

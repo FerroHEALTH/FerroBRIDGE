@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The R4 core invariants over the HL7 R4 examples package 4.0.1: no
 //! invariant fails on an example but the recorded ones, each with the

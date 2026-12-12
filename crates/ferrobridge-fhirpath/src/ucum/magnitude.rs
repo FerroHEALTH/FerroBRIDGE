@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The magnitude of a unit (UCUM §20.2): a decimal mantissa and a power of
 //! ten, so the constants the essence defines from `1e-34` to `1e24` keep

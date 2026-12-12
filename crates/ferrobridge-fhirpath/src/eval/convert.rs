@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The conversions every operator and function shares: a FHIR primitive to
 //! its system value (FHIR R4 §2.9.1.2), a FHIR `Quantity` to

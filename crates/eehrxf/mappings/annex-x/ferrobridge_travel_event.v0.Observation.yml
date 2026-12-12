@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM ADMIN_ENTRY.travel_event.v0
 # (revision 0.0.1-alpha) to a FHIR R4 Observation, the draft EEHRxF Annex X
 # data group EHDSTravelHistory: LOINC 94651-7 (Country of travel) with the

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The context that compiles the daily timing model mapping beside this file
 # against FerroBRIDGE's medication template over the CKM archetypes, whose
 # daily timing cluster leaves the time of day repeating. The profile URL is

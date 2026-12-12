@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Value set membership read from the package set: listed concepts, whole
 //! code systems with their hierarchy, filters, excludes, imports, version

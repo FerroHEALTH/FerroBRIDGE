@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM OBSERVATION.body_weight.v2 to the
 # FHIR R4 bodyweight profile, the draft EEHRxF Annex X data group
 # EHDSObservation as a vital sign: the weight of each event, the time it was

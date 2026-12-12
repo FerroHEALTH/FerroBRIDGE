@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The empty reason of a patient summary section, as draft `EEHRxF` Annex IV
 //! (initiative 17512, 2026-11-23) binds it: HL7 Data Absent Reason, present

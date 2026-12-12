@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The discharge report in the MyHealth@EU Hospital Discharge Report 9.2.0
 //! form: its language-region tag from the record (openEHR RM 1.1.0

@@ -76,7 +76,8 @@ on the [crate versions](../contribute/crate-versions.md) page.
 
 ## Licences
 
-Every published member is BUSL-1.1 except the two generated crates, which are
-Apache-2.0: `fhir-types`, generated from the HL7 FHIR packages, and
-`hl7v2-types`, generated from the HL7 v2 definitions, so both are usable by
-any Rust project. The [licensing](../evaluate/licensing.md) page carries the terms.
+The library crates `eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`,
+`ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`,
+`ferrobridge-term`, `fhir-types` and `hl7v2-types` are MIT OR Apache-2.0 from their versions after
+2026-12-12, so any Rust project can use them. The other published members
+(`omocl`, `omop-cdm`, `ferrobridge-operator-api`) are BUSL-1.1. The [licensing](../evaluate/licensing.md) page carries the terms.

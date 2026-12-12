@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The search of the EHDSMedicationAdministration resources: the R4
 # MedicationAdministration `patient` parameter and the time of the
 # administration as the R4 `effective-time`.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `distinct()` and `isDistinct()` keep N1 §5.1.4 equality (`=`, §6.1.1) on
 //! every kind of item and stay near-linear on a large collection.

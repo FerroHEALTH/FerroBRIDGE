@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's Condition model over the CKM problem diagnosis, slotting the
 # library's anatomical location, problem qualifier and ICD-10-GM multiple
 # coding clusters at the elements the library's own slotting methods name

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reading a received document: the R4 decode, the document rules of the R4
 //! `Bundle` (`bdl-9`, `bdl-10`, `bdl-11`), the subject, and a refusal for

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that makes each event its own
 # Observation (HierarchyMappings.adoc, split) and maps an event's amount only
 # while the protocol's batch names a lot: an openehrCondition whose target

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The FHIR R4 search value grammar (<https://hl7.org/fhir/R4/search.html>,
 //! §3.1.1.4).

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `sort()`, which FHIRPath 3.0.0 adds as Standard for Trial Use
 //! (<http://hl7.org/fhirpath/STU3/#sortkeyselector-this--any-asc--desc--keyselector-this--any-asc--desc---collection>).

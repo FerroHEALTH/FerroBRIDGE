@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The laboratory report mapped between openEHR and the HL7 Europe
 //! Laboratory Report 2.1.0 document through the shipped laboratory project,

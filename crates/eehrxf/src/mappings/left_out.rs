@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The elements each shipped project leaves out ([`super::Project::left_out`]):
 //! every element of an entry it maps, in FerroBRIDGE's template, that no

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of OBSERVATION.imaging_exam_result.v1 for the HL7
 # Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging profile: its
 # canonical.

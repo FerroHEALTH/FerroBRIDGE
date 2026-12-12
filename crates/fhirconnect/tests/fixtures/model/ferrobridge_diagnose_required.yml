@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose one child maps the problem name,
 # which the synthetic ferrobridge.diagnose.v1 template constrains to 1..1. It
 # exists so the engine can be driven over an input that does not carry it, and

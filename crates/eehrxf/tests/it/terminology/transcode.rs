@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An openEHR text item as FHIR codings and narrative: a preferred code as
 //! recorded, an `'='` mapping as a second coding, a broader, narrower or

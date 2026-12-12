@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The one-subject rule of `$toopenehr`, with each reference resolved to the
 //! Bundle entry it addresses by the R4 rules

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping over the minimal problem-diagnosis
 # chain: the problem or diagnosis name, its date of onset, and one mapping the
 # engine runs in one direction only. It exists so the interpreter can be driven

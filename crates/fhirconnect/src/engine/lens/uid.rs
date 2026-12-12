@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `UID_BASED_ID` against FHIR `Identifier`, and `LOCATABLE_REF` against FHIR
 //! `Reference`, going out of openEHR.

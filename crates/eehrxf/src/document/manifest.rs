@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The imaging study manifest of draft `EEHRxF` Annex VII in the HL7 Europe
 //! Imaging Manifest 1.0.0-ballot form (feature `imaging`).

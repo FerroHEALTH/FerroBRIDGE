@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The patient summary document held, in the component, to every vendored
 //! profile it claims: the `Bundle` to `bundle-eu-eps`, its `Composition` to

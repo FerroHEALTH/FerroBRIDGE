@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A demographic `Reference.reference` through the demographics endpoint on a
 //! route whose FLAT family carries `PARTY_IDENTIFIED.identifiers`: the

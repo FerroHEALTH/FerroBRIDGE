@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Which program a run takes and what it refuses: the template pins, the
 //! claimed profiles, the composition forms and identity, and the losses.

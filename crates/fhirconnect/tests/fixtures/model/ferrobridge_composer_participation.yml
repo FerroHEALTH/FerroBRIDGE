@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that writes Condition.recorder into
 # COMPOSITION.composer and Condition.asserter into a PARTICIPATION of the
 # composition's EVENT_CONTEXT, so one composition carries two party

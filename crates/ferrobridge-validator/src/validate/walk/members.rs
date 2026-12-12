@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The members of one object: the forms a field takes, its occurrences in
 //! the JSON shapes json.html allows, and their count against the base and

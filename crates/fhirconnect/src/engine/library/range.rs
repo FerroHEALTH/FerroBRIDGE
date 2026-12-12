@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The two functions of the `CLUSTER.dosage.v2` mappings that carry an R4
 //! `Range`: the dose as an interval of quantities, and the rate as text.

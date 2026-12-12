@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `DV_ORDINAL` against FHIR `CodeableConcept`
 //! (`types-of-mappings/data-type/DV_ORDINAL.adoc` §`CodeableConcept`): the

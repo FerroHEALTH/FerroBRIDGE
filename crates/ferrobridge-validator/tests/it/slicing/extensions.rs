@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Extension slices: "extensions are always sliced by the url element"
 //! (<https://hl7.org/fhir/R4/profiling.html#discriminator>, §5.1.0.11), a

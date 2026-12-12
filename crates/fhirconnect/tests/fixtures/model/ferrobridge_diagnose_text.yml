@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that carries the problem name as the
 # FHIR string Condition.code.text, the DV_TEXT against String pair of
 # types-of-mappings/data-type/DV_TEXT.adoc, against the synthetic

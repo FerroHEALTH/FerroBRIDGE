@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The MLLP sender against the crate's own listener and against peers that
 //! misbehave (MLLP Release 1 block format; HL7 v2.5.1 chapter 2 §2.9.2.2 for

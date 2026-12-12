@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The token of `ferrohealth-smart`'s OAuth 2.0 client credentials grant
 //! (RFC 6749 §4.4) as the client's [`TokenProvider`] (feature `smart`).

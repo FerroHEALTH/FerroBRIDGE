@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The v2-to-FHIR `ConceptMap` interpreter over the vendored
 //! `hl7.fhir.uv.v2mappings` 1.0.0 package, with the table maps answered by a

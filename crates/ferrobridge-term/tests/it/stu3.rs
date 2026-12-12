@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The three operations and the batch in FHIR STU3, over the STU3
 //! `OperationDefinition-CodeSystem-lookup`, `-ConceptMap-translate` and

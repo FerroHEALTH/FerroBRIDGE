@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The membership of one code in a value set, read from its
 //! `compose` by the composition rules of valueset.html §4.9.5 and, where

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM INSTRUCTION.care_plan_request.v0
 # (revision 0.0.1-alpha) to a FHIR R4 CarePlan, the draft EEHRxF Annex X data
 # group EHDSCarePlan: the plan's name, description and date of onset. A

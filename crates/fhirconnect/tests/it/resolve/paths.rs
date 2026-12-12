@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The paths on both sides: the anchors, the grammar, the read-only forms,
 //! the template nodes and the reference-model tails.

@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
-<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 
 # fhir-search
 
@@ -81,6 +81,7 @@ assert_eq!(range.high().map(ToString::to_string).as_deref(), Some("2027-01"));
 
 ## Licence
 
-Business Source License 1.1 (`LICENSE`): free for every non-production use and
-for non-commercial production use; a commercial licence for other production
-use; Apache License 2.0 four years after each version.
+Licensed under either of the Apache License, Version 2.0 (`LICENSE-APACHE`)
+or the MIT License (`LICENSE-MIT`), at your option, from version 0.2.2 on;
+earlier versions keep the Business Source License 1.1 they were published
+under. A contribution to this crate is licensed under the same terms.

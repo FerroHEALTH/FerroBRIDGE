@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping: an Encounter diagnosis whose
 # Condition is referenced, and inside the reference a slot that climbs back
 # to the diagnosis use codings with two carets (basics/path_operators.adoc,

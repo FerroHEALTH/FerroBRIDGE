@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! UCUM unit expressions and conversion through the public API, and the
 //! FHIRPath operations that use them, each case citing its clause.

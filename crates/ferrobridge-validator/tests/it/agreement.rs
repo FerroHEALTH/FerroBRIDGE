@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Agreement with the HL7 FHIR Validator 7.0.8 on a shared corpus (#442):
 //! the synthetic cases under `tests/agreement/cases/`, validated here and by

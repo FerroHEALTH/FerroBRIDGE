@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The discharge report crosswalk holds against the vendored Xt-EHR and
 //! HL7 Europe Hospital Discharge Report packages.

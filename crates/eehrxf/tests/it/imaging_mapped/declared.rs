@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The elements of an imaging examination result the imaging project
 //! carries into no element of its HL7 Europe Imaging Report profiles, each of

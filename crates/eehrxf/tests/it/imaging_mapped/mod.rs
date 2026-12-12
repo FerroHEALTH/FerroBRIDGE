@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The imaging report mapped between openEHR and the HL7 Europe Imaging
 //! Report 1.0.0-ballot document through the shipped imaging project, over

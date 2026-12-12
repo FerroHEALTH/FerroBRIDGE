@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose one mapping is a manual table over
 # the verification status, so a run into openEHR can be checked for the reads
 # its entries record: one admitted, one its condition refuses and one that

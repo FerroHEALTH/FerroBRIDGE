@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose certainty mappings name
 # reference-model attributes below the DV_CODED_TEXT node of items[at0073],
 # one scalar attribute each, so the engine can be driven over a tail in both

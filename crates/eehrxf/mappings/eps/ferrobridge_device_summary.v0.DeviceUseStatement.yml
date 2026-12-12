@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM EVALUATION.device_summary.v0 to the
 # HL7 Europe Patient Summary 1.0.0-ballot deviceUseStatement-eu-eps profile,
 # the entry the patient summary's medical devices section takes: the status,

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! How long the server says an answer stays fresh, read from its HTTP
 //! caching headers as a shared cache reads them (RFC 9111).

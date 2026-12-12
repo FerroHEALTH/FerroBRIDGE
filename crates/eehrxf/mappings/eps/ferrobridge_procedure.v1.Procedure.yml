@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM ACTION.procedure.v1 to the HL7
 # Europe Patient Summary 1.0.0-ballot procedure-eu-eps profile, the entry
 # the patient summary's history of procedures section takes: the procedure's

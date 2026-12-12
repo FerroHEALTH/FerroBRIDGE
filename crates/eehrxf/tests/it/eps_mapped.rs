@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The medication summary and the immunisations of the patient summary,
 //! mapped from openEHR through the component's EPS project over FerroBRIDGE's

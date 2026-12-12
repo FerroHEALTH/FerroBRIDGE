@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The technical representations of draft `EEHRxF` Art 3(1) and Annex II
 //! (initiative 17512, 2026-11-23): the PDF/A-1 document embedded in a

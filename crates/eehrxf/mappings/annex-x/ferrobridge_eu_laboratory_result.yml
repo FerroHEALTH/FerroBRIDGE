@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of OBSERVATION.laboratory_test_result.v1 for the
 # Laboratory Report 2.1.0 DiagnosticReport-eu-lab profile: the canonical,
 # the laboratory category, and the report status, which KDS_Laborbericht keeps

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The identifier `NamingSystem` search by unique id
 //! (<https://hl7.org/fhir/R4/namingsystem.html#search>).

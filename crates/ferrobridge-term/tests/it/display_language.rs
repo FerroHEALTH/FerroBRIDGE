@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `displayLanguage` input of `CodeSystem/$lookup`, the language the
 //! displays are wanted in, `0..1` in every release

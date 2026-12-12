@@ -70,8 +70,10 @@
 #                          PROVENANCE.md.
 #  11. licence            LICENSE is the Business Source License 1.1 and no
 #                          first-party file claims MIT or Apache-2.0 as its
-#                          own, crates/fhir-types and crates/hl7v2-types
-#                          excepted (Apache-2.0).
+#                          own, except the open crates (OPEN_CRATES), which
+#                          declare MIT OR Apache-2.0 in their manifest, ship
+#                          LICENSE-MIT and LICENSE-APACHE, and carry no
+#                          BUSL-1.1 header.
 #  12. manifest notes     no Cargo.toml repeats a dependency's version in a
 #                          "verified against crates.io" note, which a
 #                          Dependabot bump leaves behind: the requirement is
@@ -83,7 +85,9 @@
 # Usage:
 #   scripts/checks/versions.sh
 #   scripts/checks/versions.sh --self-test   the fuzz workspace check against
-#                                            an agreeing and a drifted fixture
+#                                            an agreeing and a drifted fixture,
+#                                            and the licence check against an
+#                                            open and a BUSL-1.1 crate
 #
 # Exit 0 = every present check agrees (skips are fine). Exit 1 = a real drift.
 
@@ -191,6 +195,91 @@ pinned_requirements() {
   done < <(manifest_deps "$manifest")
 }
 
+# The crates published under MIT OR Apache-2.0 (owner decision 2026-12-12);
+# every other first-party file stays BUSL-1.1.
+readonly OPEN_CRATES=(eehrxf fhirconnect openehr-mapping-core fhir-search ferrobridge-fhirpath
+  ferrobridge-validator ferrobridge-hl7v2 ferrobridge-term fhir-types hl7v2-types)
+readonly DUAL='MIT OR Apache-2.0'
+
+# Checks the licence claims of the git tree in the current directory, with the
+# named crates as the open set, reporting each through `bad`. Returns 1 when
+# any claim is wrong. It runs in this shell, so `fail` reaches the end.
+licence_check() {
+  local -a open=("$@")
+  local stale=0 hit file crate dir manifest claim
+  if ! grep -q 'Business Source License 1.1' LICENSE; then
+    bad "LICENSE is not the Business Source License 1.1"
+    stale=1
+  fi
+  # An MIT or Apache-2.0 claim outside the open crates is stale. Inside one,
+  # only the dual form is the crate's own. The SPDX tag is anchored to the
+  # start of its line, after an optional comment marker, so a header claim is
+  # caught while the same text quoted inside a string literal (the emitter that
+  # writes the generated headers) is not.
+  # The KDS project fixtures (FHIRconnect and OMOCL) are modified copies of Apache-2.0 mapping-library files, so they keep that licence.
+  # So do the EU profile fixtures that copy library methods; a file there of FerroBRIDGE's own design names the crate's licence.
+  # A shipped eehrxf project may hold such copies too, each named Apache-2.0 in the PROVENANCE.md beside it.
+  # The omop-cdm era scripts are the PostgreSQL form of OHDSI's Apache-2.0 SQL, so they keep it too.
+  while IFS= read -r hit; do
+    [[ -n "$hit" ]] || continue
+    file="${hit%%:*}"
+    claim="${hit#*:*:}"
+    if [[ "$file" == crates/eehrxf/mappings/* ]] && [[ "$claim" != *"$DUAL"* ]] &&
+      grep -F "| \`$(basename "$file")\` |" "$(dirname "$file")/PROVENANCE.md" 2>/dev/null | grep -q '| Apache-2.0 |$'; then
+      continue
+    fi
+    if [[ "$file" == crates/*/* ]]; then
+      crate="${file#crates/}"
+      crate="${crate%%/*}"
+      if [[ " ${open[*]} " == *" $crate "* ]] &&
+        [[ "$claim" =~ ^[[:space:]]*([/#*]+|\<!--)?[[:space:]]*SPDX-License-Identifier:\ MIT\ OR\ Apache-2\.0([[:space:]]*(--\>|\*/))?[[:space:]]*$ ||
+        "$claim" == "license = \"$DUAL\"" ]]; then
+        continue
+      fi
+    fi
+    bad "stale licence claim at $hit"
+    stale=1
+  done < <(git grep -n -E '^[[:space:]]*([/#*]+|<!--)?[[:space:]]*SPDX-License-Identifier: (MIT|Apache-2\.0)|License-MIT|License-Apache|^license = "(MIT|Apache-2\.0)|^license:(MIT|Apache-2\.0)|image\.licenses="?(MIT|Apache)' \
+    -- ':!LICENSE' ':!CHANGELOG.md' ':!changelog.d' ':!scripts/checks/versions.sh' ':(glob,exclude)**/vendor/**' \
+    ':(glob,exclude)docs/specs/**' \
+    ':(glob,exclude)crates/fhirconnect/tests/fixtures/projects/ferrobridge/kds_*/**' \
+    ':(glob,exclude)crates/fhirconnect/tests/fixtures/projects/ferrobridge/eu_*/**' \
+    ':(glob,exclude)crates/omocl/tests/fixtures/projects/ferrobridge/kds_*/**' \
+    ':(glob,exclude)crates/omop-cdm/sql/*.sql' || true)
+  # Each open crate declares the dual licence, ships both texts and no BUSL
+  # LICENSE, and no file of its own keeps a BUSL-1.1 header.
+  for crate in "${open[@]}"; do
+    dir="crates/$crate"
+    manifest="$dir/Cargo.toml"
+    if [[ ! -f "$manifest" ]]; then
+      bad "$manifest is missing, so its licence cannot be read"
+      stale=1
+      continue
+    fi
+    if [[ "$(toml_val '[package]' license "$manifest")" != "$DUAL" ]]; then
+      bad "$manifest does not declare license = \"$DUAL\""
+      stale=1
+    fi
+    for file in LICENSE-MIT LICENSE-APACHE; do
+      if [[ ! -f "$dir/$file" ]] || ! grep -q "\"/\{0,1\}$file\"" "$manifest"; then
+        bad "$dir does not ship $file in its package"
+        stale=1
+      fi
+    done
+    if [[ -e "$dir/LICENSE" ]]; then
+      bad "$dir keeps a LICENSE beside its MIT and Apache-2.0 texts"
+      stale=1
+    fi
+    while IFS= read -r hit; do
+      [[ -n "$hit" ]] || continue
+      bad "BUSL-1.1 claim in the open crate $crate at $hit"
+      stale=1
+    done < <(git grep -n -E '^[[:space:]]*([/#*]+|<!--)?[[:space:]]*SPDX-License-Identifier: BUSL-1\.1' \
+      -- "$dir" ':(glob,exclude)**/vendor/**' || true)
+  done
+  [[ "$stale" -eq 0 ]]
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   scratch="$(mktemp -d)"
   trap 'rm -r "$scratch"' EXIT
@@ -207,6 +296,47 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "versions self-test: a drifted fuzz manifest passed" >&2
     exit 1
   fi
+  # The licence check: a tree that agrees passes, and each wrong claim fails.
+  licence_tree() {
+    rm -rf "$scratch/tree"
+    mkdir -p "$scratch/tree/crates/fhirconnect/src" "$scratch/tree/crates/omocl/src"
+    printf 'Business Source License 1.1\n' >"$scratch/tree/LICENSE"
+    printf '[package]\nname = "fhirconnect"\nlicense = "%s"\ninclude = ["src/**", "LICENSE-MIT", "LICENSE-APACHE"]\n' "$DUAL" \
+      >"$scratch/tree/crates/fhirconnect/Cargo.toml"
+    printf 'MIT\n' >"$scratch/tree/crates/fhirconnect/LICENSE-MIT"
+    printf 'Apache\n' >"$scratch/tree/crates/fhirconnect/LICENSE-APACHE"
+    printf '// SPDX-License-Identifier: %s\n' "$DUAL" >"$scratch/tree/crates/fhirconnect/src/lib.rs"
+    printf '[package]\nname = "omocl"\nlicense.workspace = true\n' >"$scratch/tree/crates/omocl/Cargo.toml"
+    printf '// SPDX-License-Identifier: BUSL-1.1\n' >"$scratch/tree/crates/omocl/src/lib.rs"
+  }
+  licence_run() {
+    (cd "$scratch/tree" && git init -q && git add -A && licence_check fhirconnect) >/dev/null 2>&1
+  }
+  licence_tree
+  if ! licence_run; then
+    echo "versions self-test: an open crate under $DUAL was refused" >&2
+    exit 1
+  fi
+  for case in busl-crate-claims-dual open-crate-claims-busl open-manifest-apache busl-manifest-dual open-crate-keeps-license; do
+    licence_tree
+    case "$case" in
+      busl-crate-claims-dual)
+        printf '// SPDX-License-Identifier: %s\n' "$DUAL" >"$scratch/tree/crates/omocl/src/lib.rs" ;;
+      open-crate-claims-busl)
+        printf '// SPDX-License-Identifier: BUSL-1.1\n' >"$scratch/tree/crates/fhirconnect/src/x.rs" ;;
+      open-manifest-apache)
+        sed -i.bak 's/^license = .*/license = "Apache-2.0"/' "$scratch/tree/crates/fhirconnect/Cargo.toml" ;;
+      busl-manifest-dual)
+        sed -i.bak "s/^license.workspace = true/license = \"$DUAL\"/" "$scratch/tree/crates/omocl/Cargo.toml" ;;
+      open-crate-keeps-license)
+        printf 'Business Source License 1.1\n' >"$scratch/tree/crates/fhirconnect/LICENSE" ;;
+      *) ;;
+    esac
+    if licence_run; then
+      echo "versions self-test: the licence check passed $case" >&2
+      exit 1
+    fi
+  done
   echo "versions self-test: OK"
   exit 0
 fi
@@ -1015,41 +1145,9 @@ fi
 
 echo "== licence (LICENSE <-> SPDX headers, manifests, badges, labels)"
 if [[ -f LICENSE ]]; then
-  stale=0
-  if ! grep -q 'Business Source License 1.1' LICENSE; then
-    bad "LICENSE is not the Business Source License 1.1"
-    stale=1
+  if licence_check "${OPEN_CRATES[@]}"; then
+    note "OK: every first-party file names BUSL-1.1, and ${#OPEN_CRATES[@]} open crates name $DUAL in their manifest, licence files and every header (the KDS and EU project fixtures, the eehrxf project files their PROVENANCE.md lists as library copies and the omop-cdm era scripts excepted, Apache-2.0)"
   fi
-  # crates/fhir-types is excepted: it is the one first-party crate under
-  # Apache-2.0 (docs/architecture.md section 4.1), generated from the CC0 HL7
-  # FHIR packages and published so any Rust project can depend on it.
-  # crates/hl7v2-types is excepted beside it: the Rust fhir-codegen generates
-  # from the HL7 v2 definitions is the project's own code under Apache-2.0
-  # (owner ruling on #251), and the definitions are never committed. The SPDX
-  # tag is anchored to the start of its line, after an optional comment marker,
-  # so a header claim is caught while the same text quoted inside a string
-  # literal (the emitter that writes that crate's header) is not.
-  # The KDS project fixtures (FHIRconnect and OMOCL) are modified copies of Apache-2.0 mapping-library files, so they keep that licence.
-  # So do the EU profile fixtures that copy library methods; a file there of FerroBRIDGE's own design names BUSL-1.1.
-  # A shipped eehrxf project may hold such copies too, each named Apache-2.0 in the PROVENANCE.md beside it.
-  # The omop-cdm era scripts are the PostgreSQL form of OHDSI's Apache-2.0 SQL, so they keep it too.
-  while IFS= read -r hit; do
-    [[ -n "$hit" ]] || continue
-    file="${hit%%:*}"
-    if [[ "$file" == crates/eehrxf/mappings/* ]] &&
-      grep -F "| \`$(basename "$file")\` |" "$(dirname "$file")/PROVENANCE.md" 2>/dev/null | grep -q '| Apache-2.0 |$'; then
-      continue
-    fi
-    bad "stale licence claim at $hit"
-    stale=1
-  done < <(git grep -n -E '^[[:space:]]*([/#*]+|<!--)?[[:space:]]*SPDX-License-Identifier: (MIT|Apache-2\.0)|License-MIT|License-Apache|^license = "(MIT|Apache-2\.0)"|^license: (MIT|Apache-2\.0)|image\.licenses="?(MIT|Apache)' \
-    -- ':!LICENSE' ':!CHANGELOG.md' ':!changelog.d' ':!scripts/checks/versions.sh' ':(glob,exclude)**/vendor/**' \
-    ':(glob,exclude)docs/specs/**' ':(glob,exclude)crates/fhir-types/**' ':(glob,exclude)crates/hl7v2-types/**' \
-    ':(glob,exclude)crates/fhirconnect/tests/fixtures/projects/ferrobridge/kds_*/**' \
-    ':(glob,exclude)crates/fhirconnect/tests/fixtures/projects/ferrobridge/eu_*/**' \
-    ':(glob,exclude)crates/omocl/tests/fixtures/projects/ferrobridge/kds_*/**' \
-    ':(glob,exclude)crates/omop-cdm/sql/*.sql' || true)
-  [[ "$stale" -eq 0 ]] && note "OK: every first-party file names BUSL-1.1 (crates/fhir-types, crates/hl7v2-types, the KDS and EU project fixtures and the eehrxf project files their PROVENANCE.md lists as library copies and the omop-cdm era scripts excepted, Apache-2.0)"
 else
   note "no LICENSE yet, skipped"
 fi

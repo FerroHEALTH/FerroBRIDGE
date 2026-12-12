@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `ehrStatusAddExternalREF`: the identifiers of a FHIR resource, offered as
 //! the subject reference of the EHR the composition goes into.

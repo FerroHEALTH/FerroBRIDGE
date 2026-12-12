@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A terminology stub answering `$translate`, alone or in a `batch`, from the
 //! table maps of the guide and of FerroBRIDGE's value package, as a server

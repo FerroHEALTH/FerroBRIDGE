@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The FHIR `Observation` of a KDS vital status: the published KDS vital
 //! status extension of the FHIRconnect mapping library, under a FerroBRIDGE

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM CLUSTER.anatomical_location.v1
 # (revision 1.5.1) to a FHIR R4 BodyStructure, the draft EEHRxF Annex X data
 # group EHDSBodyStructure. bodyStructure-eu-core 2.0.1 forbids `location` and

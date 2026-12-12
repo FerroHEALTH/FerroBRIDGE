@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The corpus messages the face refuses correctly, read from
 //! `expected-refusals.txt`, each with the acknowledgment it is owed.

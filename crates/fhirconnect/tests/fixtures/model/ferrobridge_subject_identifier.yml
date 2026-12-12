@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping over the synthetic problem-diagnosis
 # template that offers every Condition.identifier as the subject of the EHR,
 # the form the published KDS_admin_entry_person.yml writes: $resource.identifier

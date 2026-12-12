@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context over the library's laboratory result model with its
 # specimen cluster and, through FerroBRIDGE's analyte extension, its analyte
 # cluster as published (#1963), against the library laboratory template

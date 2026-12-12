@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `ehrStatusAddExternalREF`: an `Identifier` offered as the subject of the
 //! EHR (openEHR RM EHR IM Release 1.1.0, `EHR_STATUS.subject`), and nothing

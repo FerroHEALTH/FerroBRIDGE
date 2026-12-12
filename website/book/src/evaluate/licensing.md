@@ -44,20 +44,26 @@ that version is published (`LICENSE`, Change Date and Change License).
 
 ## The published crates
 
-Two published crates are under the Apache License 2.0 instead of the Business
-Source License, because they are generated models meant for any Rust project:
-`fhir-types` and `hl7v2-types`, each with its own `LICENSE`. Every other
-published crate is BUSL-1.1 on the terms above, which its `Cargo.toml`
-`license` field and its README state.
+Ten published library crates are under MIT OR Apache-2.0, at your option,
+instead of the Business Source License: `eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`,
+`ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`,
+`ferrobridge-term`, `fhir-types` and `hl7v2-types`. The owner decided this on
+2026-12-12 for the versions published after that date; an earlier version
+keeps the licence it was published under (BUSL-1.1, or the Apache License 2.0
+alone for `fhir-types` and `hl7v2-types`). Each of these crates ships
+`LICENSE-MIT` and `LICENSE-APACHE`. Every other published crate (`omocl`,
+`omop-cdm`, `ferrobridge-operator-api`) is BUSL-1.1 on the terms above, which
+its `Cargo.toml` `license` field and its README state.
 
 ## There is no open-core tier
 
-The bridge, the server, and the tools are in this repository under the one
-licence. Nothing is held back to be sold back to you.
+The bridge server, the operator console and the tools are in this repository
+under the one licence. Nothing is held back to be sold back to you.
 
 ## Contributions and third-party material
 
-A contribution is licensed under the same licence.
+A contribution is licensed under the licence of the files it changes: MIT OR
+Apache-2.0 in the ten crates above, BUSL-1.1 everywhere else.
 You keep your copyright, and you grant the Licensor the relicensing right in
 CONTRIBUTING.md § Licensing of contributions, accepted by opening the pull
 request.

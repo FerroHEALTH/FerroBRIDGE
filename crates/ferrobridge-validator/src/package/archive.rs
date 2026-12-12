@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `.tgz` form of a package: a gzipped tarball with a `package` folder
 //! (<https://hl7.org/fhir/packages.html>, §2.1.10.1).

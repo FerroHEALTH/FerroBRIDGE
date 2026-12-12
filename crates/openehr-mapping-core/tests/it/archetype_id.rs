@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `spec.openEhrConfig.archetype` value: one case per form the header
 //! accepts or refuses, against the `archetype_id` production of openEHR BASE

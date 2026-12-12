@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose only purpose is to carry one
 # condition per operator of the Conditions chapter, so the engine can evaluate
 # each of the five against the synthetic FHIR Condition of the testkit. Every

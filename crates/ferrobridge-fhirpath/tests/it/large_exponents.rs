@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A FHIR R4 `decimal` the exact decimal cannot hold with its stated
 //! precision (datatypes.html §2.24.0.1 admits `1e999999999`): read without

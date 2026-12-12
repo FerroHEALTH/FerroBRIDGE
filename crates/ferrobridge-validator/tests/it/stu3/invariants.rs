@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The invariants of STU3 definitions, evaluated as FHIRPath over the STU3
 //! types (<https://hl7.org/fhir/STU3/conformance-rules.html#constraints>).

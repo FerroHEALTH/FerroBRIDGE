@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- Synthetic: an International Patient Summary shape, a specialisation of the
 -- CKM COMPOSITION.health_summary.v1 whose content holds two overlays of the
 -- CKM SECTION.adhoc.v1 told apart by a fixed name, "Notes" holding the

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The eHN Patient Summary §4 preferred systems held to the vendored
 //! MyHealth@EU Master Value Sets Catalogue 9.1.0, and NPU, which the

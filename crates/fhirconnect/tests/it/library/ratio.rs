@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `ratio_to_dosage` and `ratio_to_dosage_action`, a rate `Ratio` against the
 //! rate and the administration duration.

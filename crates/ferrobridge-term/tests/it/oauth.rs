@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The OAuth credentials: a provider's token travels as an RFC 6750 bearer
 //! token, a refused token is handed back and the request re-sent once, and a

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The values a message is composed from: segments, fields, repetitions,
 //! components and subcomponents, each subcomponent our own text or text

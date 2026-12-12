@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A PROGRAMMED mapping, a manual mapping and a `hierarchy.split` inside a
 //! `reference`, each climbing back out of the referenced resource with `^`

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored context over FerroBRIDGE's medication template whose
 # start model reads the medication item of a medication order and not the
 # activity's timing: the fixture for an entry attribute a run leaves unread.

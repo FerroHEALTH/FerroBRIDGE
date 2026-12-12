@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Extensions resolved by `url` and walked against their definition
 //! (<https://hl7.org/fhir/R4/extensibility.html> §2.5.0.1 to §2.5.0.3).

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping over an OBSERVATION whose HISTORY
 # carries any number of EVENTs, each holding one quantity in an ITEM_LIST.
 # Going out of openEHR each event becomes its own Observation

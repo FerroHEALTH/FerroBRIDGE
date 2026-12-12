@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context over its model ferrobridge_kds_substance against the
 # published KDS_Medikamentenverabreichungen template, applying the published
 # KDS_medication.v2.substance extension of the medikationsverabreichung

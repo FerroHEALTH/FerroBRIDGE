@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping over the dosage cluster whose
 # mappings name programmed functions: the administration duration and the
 # interval of a non-daily timing, both read from Timing.repeat, the dose

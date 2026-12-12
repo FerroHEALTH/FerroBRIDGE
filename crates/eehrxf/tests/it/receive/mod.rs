@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A document received in the exchange format: read, checked against the
 //! vendored HL7 Europe Patient Summary profiles, and mapped into openEHR.

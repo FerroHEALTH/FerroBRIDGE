@@ -7,9 +7,13 @@ Non-Commercial Purposes under the Additional Use Grant in the License; any other
 production use requires a commercial license from the Licensor. Each version
 becomes available under the Apache License, Version 2.0 on its Change Date.
 
-One directory is excepted: crates/fhir-types, the generated FHIR model, is
-licensed under the Apache License, Version 2.0, under the LICENSE file in that
-directory.
+Ten library crates are excepted from their versions published after
+2026-12-12: eehrxf, fhirconnect, openehr-mapping-core, fhir-search,
+ferrobridge-fhirpath, ferrobridge-validator, ferrobridge-hl7v2,
+ferrobridge-term, fhir-types and hl7v2-types are licensed under either the MIT
+License or the Apache License, Version 2.0, at your option, under the
+LICENSE-MIT and LICENSE-APACHE files in each crate's directory. Their earlier
+versions keep the licence they were published under.
 
 The FHIR, FHIRconnect, OMOP Common Data Model, OMOCL, and openEHR specifications
 this software implements are published by their own bodies under their own

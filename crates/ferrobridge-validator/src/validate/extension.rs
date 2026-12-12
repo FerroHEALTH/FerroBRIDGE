@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Extensions: the `url` resolved to its `StructureDefinition`, which the
 //! extension is then walked against (<https://hl7.org/fhir/R4/extensibility.html>).

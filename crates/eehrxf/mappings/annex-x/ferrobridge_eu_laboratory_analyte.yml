@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of CLUSTER.laboratory_test_analyte.v1 for the
 # Laboratory Report 2.1.0 Observation-resultslab-eu-lab profile: the
 # canonical, the `laboratory` category slice the profile fixes by pattern

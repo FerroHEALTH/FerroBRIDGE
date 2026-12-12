@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's patient summary template over published CKM archetypes
 -- (crates/eehrxf/templates/ckm/medication, discharge and library): a health summary
 -- COMPOSITION with six sections, each an ad hoc SECTION named for its HL7

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The context that compiles the dosage model mappings beside this file
 # against the vendored KDS_Medikationseintrag template, so the programmed
 # functions of the dosage and timing clusters run in both directions. The

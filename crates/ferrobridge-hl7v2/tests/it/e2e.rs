@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The map against the reference terminology server in a container, loaded
 //! with HL7 Terminology, the v2-to-FHIR guide and FerroBRIDGE's value

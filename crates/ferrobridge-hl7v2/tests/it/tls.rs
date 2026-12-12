@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! MLLP over TLS: a peer with a certificate from the configured authorities
 //! is served and its certificate reaches the handler, a peer without one never

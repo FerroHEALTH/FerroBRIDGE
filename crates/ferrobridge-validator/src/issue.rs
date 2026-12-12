@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The issue model: one finding about an instance, in the shape of an R4
 //! `OperationOutcome.issue` (<https://hl7.org/fhir/R4/operationoutcome.html>).

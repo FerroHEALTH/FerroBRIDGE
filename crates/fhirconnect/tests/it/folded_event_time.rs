@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A FHIR time mapped onto a single `EVENT` the Web Template collapses into
 //! its `OBSERVATION`.

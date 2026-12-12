@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The document rules of documents.html §3.3.1, and a synthetic EPS-shaped
 //! document over HL7 Europe `bundle-eu-eps` 1.0.0-ballot, read when

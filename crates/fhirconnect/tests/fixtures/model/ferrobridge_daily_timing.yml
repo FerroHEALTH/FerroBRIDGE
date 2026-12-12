@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that carries the timing of a dosage
 # instruction into the CKM daily timing cluster through timingToDaily, whose
 # time of day repeats as the archetype and R4 Timing.repeat.timeOfDay allow

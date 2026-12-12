@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The discharge report mapped between openEHR and the HL7 Europe Hospital
 //! Discharge Report 1.0.0 document through the shipped HDR project, over

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM INSTRUCTION.medication_order.v3 to
 # the HL7 Europe Base and Core 2.0.1 medicationRequest-eu-core profile, the
 # entry the Hospital Discharge Report's discharge medications section takes:

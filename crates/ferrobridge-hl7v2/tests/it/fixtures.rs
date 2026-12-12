@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Synthetic HL7 v2 messages, invented for these tests. No value is taken
 //! from a real patient, a real system or a production extract.

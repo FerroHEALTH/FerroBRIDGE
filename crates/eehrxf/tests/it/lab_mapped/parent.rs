@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A laboratory report a CDR holds under the published `KDS_Laborbericht`,
 //! which the project's template specialises: a mapping given that template

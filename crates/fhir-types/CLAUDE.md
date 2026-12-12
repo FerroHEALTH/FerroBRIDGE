@@ -97,9 +97,9 @@ to hand edits; the only hand-maintained files are `Cargo.toml` and this
 - `doctest = false` is deliberate: generated doc text is not a curated
   example set. The crate-level `#![allow]` list in the generated `lib.rs`
   names the pedantic lints the specification's own text and shapes trip.
-- The crate is Apache-2.0, the one first-party crate under a licence other
-  than BUSL-1.1 (`docs/architecture.md` §4.1); `scripts/checks/versions.sh`
-  carries the exception.
+- The crate is MIT OR Apache-2.0, one of the open library crates (owner
+  decision 2026-12-12); the emitter writes that SPDX tag into every generated
+  file, and `scripts/checks/versions.sh` holds it.
 - The move the crate arrived by is finished: the generator, the feature table,
   the element table and the `serde_json::Value` conversion all landed. What the
   crate does next is whatever the tracker files for it.

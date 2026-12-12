@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose preprocessor openehrCondition
 # admits only a composition carrying the problem-diagnosis comment, so the
 # context gate of basics/Conditions.adoc can be driven out of openEHR.

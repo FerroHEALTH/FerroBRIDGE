@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The content of one occurrence, walked by the kind its form carries: a
 //! primitive's lexical form, a datatype or backbone element against its

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The non-laboratory medical test reports of draft `EEHRxF` Annex VIII
 //! mapped from openEHR through the shipped medical test report project, over

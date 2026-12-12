@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The MyHealth@EU vaccination history (`myhealth.eu.fhir.euvac`
 //! 10.0.0-preview), mapped from the immunisations of FerroBRIDGE's patient

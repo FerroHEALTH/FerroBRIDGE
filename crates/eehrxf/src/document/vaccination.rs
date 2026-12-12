@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The vaccination history in the MyHealth@EU Vaccination 10.0.0-preview
 //! form (feature `vaccination`).

@@ -229,7 +229,7 @@ default branch.
 | `openehr-term` | 0.11.0 (Apache-2.0 AND CC-BY-SA-3.0) | the openEHR terminology; the server names its `audit_change_type` and `version_lifecycle_state` concepts (`codes`) for the `change_type` and `lifecycle_state` a commit carries |
 | `openehr-am` | 0.11.0 (Apache-2.0) | the generated AM 2.4 model: the AOM2 `OPERATIONAL_TEMPLATE` and `ARCHETYPE_HRID` types an ADL 2 template decodes into (section 3); taken directly because the bridge names those types |
 | `openehr-adl` | not taken in the first cut (0.1.1, BUSL-1.1) | the ADL 2 text parser, flattener and OPT2 generator; the bridge fetches an ADL 2 template as AOM2 canonical JSON, so it never parses ADL source (section 3); taken later only if a CDR serves ADL 2 templates as text alone |
-| `fhir-types` | 0.9.0 (the line starts one patch above the sibling terminology server's 0.1.97 of 2026-09-12 and moves with every change to the packaged content) | the FHIR model, generated here by `tools/fhir-codegen` from the vendored HL7 packages (section 4.1); the crate and its generator now live here and the sibling consumes the crate from crates.io |
+| `fhir-types` | 0.9.1 (the line starts one patch above the sibling terminology server's 0.1.97 of 2026-09-12 and moves with every change to the packaged content) | the FHIR model, generated here by `tools/fhir-codegen` from the vendored HL7 packages (section 4.1); the crate and its generator now live here and the sibling consumes the crate from crates.io |
 | openFHIR, the FHIRconnect reference engine | 3.0.1 (2026-09-09), read for behaviour only | never an oracle; section 4.4 records the 3.0.0 behaviour changes and what the bridge takes |
 | Eos, the OMOCL reference engine | 0.0.62 (2024-03-20), last commit 2026-03-09 | never an oracle; dormant, so its behaviour is prior art with no expected movement |
 | FHIR terminology operations | R4, R4B tolerant | `CodeSystem/$lookup`, `ConceptMap/$translate`, `ValueSet/$validate-code`, `ValueSet/$expand`, `CodeSystem/$subsumes`; a server may answer R4 or R4B; the reference server selects the version by path (section 6) |
@@ -514,9 +514,9 @@ crate's facts changed under the decision. The restated scope:
   and this repository's rule is that code is never copied between the
   siblings because each is its own Licensed Work. Moving the crate is the
   owner's decision and the moved crate keeps Apache-2.0; `docs/VERSIONS.md`
-  and `NOTICE` record it as the one first-party crate under a different
-  licence, and `scripts/checks/versions.sh` is taught the exception in the
-  same change.
+  and `NOTICE` record it, and `scripts/checks/versions.sh` is taught the
+  exception in the same change. From 2026-12-12 the crate is MIT OR
+  Apache-2.0 with the other open library crates (section 7).
 - **The vendored packages cost 379 MB.** Five HL7 packages with provenance.
   They are fetched by a committed script with checksum verification; whether
   they are committed or fetched on demand in CI is decided in the move issue
@@ -2342,11 +2342,14 @@ side uses the local vocabulary tables (section 5.3).
 
 ## 7. Workspace layout
 
-The Business Source License 1.1 throughout for the project's own crates
-(`LICENSE`); vendored upstream artefacts keep their own terms, and the moved
-`fhir-types` keeps Apache-2.0 (section 4.1), as does the generated
-`hl7v2-types` (owner ruling on #251: generated Rust is the project's own code,
-and the HL7 v2 definitions it comes from are never packaged). The library crates are published
+The Business Source License 1.1 for the project's own crates (`LICENSE`),
+except the open library crates, which are MIT OR Apache-2.0 from the owner
+decision of 2026-12-12: `eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`,
+`ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`,
+`ferrobridge-term`, `fhir-types` and `hl7v2-types`. `fhir-types` was Apache-2.0 since its move
+(section 4.1) and `hl7v2-types` since the owner ruling on #251 (generated Rust
+is the project's own code, and the HL7 v2 definitions it comes from are never
+packaged). Vendored upstream artefacts keep their own terms. The library crates are published
 to crates.io (owner decision 2026-09-05), with a lockstep crate version line
 beside the product version; the server and the tools are not. Every name below
 holds its crates.io reservation (2026-09-05, and 2026-10-15 for `ferrobridge-fhirpath`, `ferrobridge-validator` and `ferrobridge-operator-api`). "openEHR" is a registered

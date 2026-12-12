@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A synthetic model mapping for the eehrxf tests: the substance of the
 # synthetic allergy evaluation becomes AllergyIntolerance.code, its coded
 # clinical status AllergyIntolerance.clinicalStatus (R4 ait-1), and the

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The MLLP Release 1 framing, the listener that answers each frame, and the
 //! sender that writes one frame and reads its reply.

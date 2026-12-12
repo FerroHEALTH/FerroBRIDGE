@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's MedicationAdministration model over the CKM medication
 # ACTION, slotting the library's medication status cluster from the
 # action's protocol, which no library file slots (#1546).

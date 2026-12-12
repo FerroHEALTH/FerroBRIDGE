@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The context that runs a document claiming HL7 Europe's EPS Patient profile
 # through the synthetic ferrobridge.diagnose.v1 template of the testkit, so the
 # published EPS example documents reach $toopenehr. The mapping beside it is

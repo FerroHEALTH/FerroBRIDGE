@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What one semantic transformation did, counted by path and never by value
 //! (eHealth Network General Guidelines Release 3.1 Art 6(3); eHealth

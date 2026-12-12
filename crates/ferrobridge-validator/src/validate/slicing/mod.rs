@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Slicing (<https://hl7.org/fhir/R4/profiling.html#slicing>, §5.1.0.10 to
 //! §5.1.0.14): each item of a sliced element matched to its slice by the

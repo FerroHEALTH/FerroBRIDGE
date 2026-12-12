@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A `followedBy` anchored at a repeating node whose mappings leave the
 //! anchor for a node outside it, in both directions.

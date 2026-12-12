@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's composition model mapping of the CKM
 # COMPOSITION.transfer_summary.v1 to the HL7 Europe Hospital Discharge
 # Report 1.0.0 composition-eu-hdr, the start of the discharge report context

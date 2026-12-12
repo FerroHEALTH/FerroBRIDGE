@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of the library's laboratory result model that
 # slots the library's analyte cluster under each event (#1963), the
 # resultAppendToParent method of the KDS laborbericht extension, whose

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The crosswalk of a category's dataset to the eHealth Network guideline and
 //! to the HL7 Europe profile of its document.

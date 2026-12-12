@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Type tests over the base types the R4 element table names: `is`, `as`
 //! and `ofType` test a type and the types it specializes (N1 §6.3), and a

@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's PERSON of a person related to a patient, the draft EEHRxF
 -- Annex X data group EHDSRelatedPerson: identifiers, a name, a birth date
 -- and the PARTY_RELATIONSHIP to the patient, its target the patient's PERSON

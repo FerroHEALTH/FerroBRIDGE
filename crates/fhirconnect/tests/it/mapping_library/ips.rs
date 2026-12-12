@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The library's IPS medication sub-context, entered through `slotContext`
 //! from a FerroBRIDGE root context against the library health summary

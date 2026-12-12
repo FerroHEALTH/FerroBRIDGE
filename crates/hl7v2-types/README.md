@@ -125,4 +125,6 @@ regenerate; the crate is never hand-edited.
 
 ## Licence
 
-Apache License 2.0 (`LICENSE`).
+Licensed under either of the Apache License, Version 2.0 (`LICENSE-APACHE`)
+or the MIT License (`LICENSE-MIT`), at your option, from version 0.1.130 on;
+earlier versions keep the Apache License 2.0 alone.

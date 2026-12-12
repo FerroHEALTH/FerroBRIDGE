@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A snapshot that omits children: each omitted child is held to the core
 //! definition of the type that declares it. A snapshot is "a standalone

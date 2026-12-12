@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Unit conversion by The Unified Code for Units of Measure
 //! (<https://ucum.org/ucum>), version 2.2, over its vendored essence.

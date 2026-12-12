@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! MLLP framing and the acknowledgment on the wire, against a plain
 //! `TcpStream` sender (MLLP Release 1 block format; HL7 v2.5.1 chapter 2

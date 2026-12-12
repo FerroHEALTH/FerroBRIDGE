@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `DocumentReference` element that carries each draft `EEHRxF` Annex III
 //! Table 1 element of a document exchanged as an embedded PDF.

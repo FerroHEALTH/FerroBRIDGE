@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What the walk reads from the document: the occurrences of an element, a
 //! value at a path, whether a value carries a pattern, and the one invariant

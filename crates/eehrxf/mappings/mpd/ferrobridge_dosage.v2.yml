@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM CLUSTER.dosage.v2 (revision 2.0.3)
 # to a FHIR R4 Dosage. The library's dosage.v2.yml reads through mapping
 # codes this bridge does not carry, so this one is FerroBRIDGE's: the

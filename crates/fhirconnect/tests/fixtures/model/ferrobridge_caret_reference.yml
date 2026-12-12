@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping in the shape of the worked `^^`
 # example of basics/path_operators.adoc, section Recurrence and parent
 # elements: an Encounter diagnosis whose Condition is referenced, with the

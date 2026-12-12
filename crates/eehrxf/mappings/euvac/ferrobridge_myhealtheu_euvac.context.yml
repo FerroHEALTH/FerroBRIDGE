@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's root context for the MyHealth@EU vaccination history
 # (myhealth.eu.fhir.euvac 10.0.0-preview) over FerroBRIDGE's patient summary
 # template: the composition becomes one composition-euvac-myhealtheu, and its

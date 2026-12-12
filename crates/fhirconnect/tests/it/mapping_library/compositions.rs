@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The library's composition models (`composition-element.adoc`), each the
 //! `start` of a FerroBRIDGE context against a library template rooted at its

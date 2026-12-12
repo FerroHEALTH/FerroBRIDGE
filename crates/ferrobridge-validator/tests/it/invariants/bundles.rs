@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Bundle invariants of R4 bundle.html (`bdl-7`, and `bdl-9` to `bdl-11`
 //! on a document), each broken by a synthetic Bundle.

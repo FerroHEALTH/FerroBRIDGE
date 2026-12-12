@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that names the List attribute
 # DV_TEXT.mappings below the problem name of the synthetic ferrobridge.diagnose.v1
 # template: the mapping anchors the list, and its children name the attributes

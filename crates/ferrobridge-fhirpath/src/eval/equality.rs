@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Equality (`=`, N1 §6.1.1) and equivalence (`~`, N1 §6.1.2 with the FHIR
 //! R4 changes of §2.9.1.6) of items and collections.

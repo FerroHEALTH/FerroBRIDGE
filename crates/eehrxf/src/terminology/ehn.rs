@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The preferred code systems of the eHealth Network Guidelines on Patient
 //! Summary, by the system URI a FHIR coding carries.

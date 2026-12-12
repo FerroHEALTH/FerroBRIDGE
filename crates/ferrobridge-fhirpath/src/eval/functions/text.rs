@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The string functions FHIRPath 3.0.0 adds as Standard for Trial Use:
 //! `matchesFull()` (<http://hl7.org/fhirpath/STU3/#matchesfullregex--string-flags--string--boolean>)

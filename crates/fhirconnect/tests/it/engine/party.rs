@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A party program through the engine: a `Patient` into a `PERSON` of the
 //! testkit's synthetic party template and back. No specification governs a

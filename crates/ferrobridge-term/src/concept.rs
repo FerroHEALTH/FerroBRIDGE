@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The values the operations answer with, in one shape for every wire
 //! version; [`Designation`] is shared with the `ValueSet/$expand` entries.

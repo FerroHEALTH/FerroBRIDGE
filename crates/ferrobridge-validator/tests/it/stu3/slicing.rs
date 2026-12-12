@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Slicing in an STU3 profile: STU3 states a discriminator as a type and a
 //! path (<https://hl7.org/fhir/STU3/profiling.html#slicing>), which the walk

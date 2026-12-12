@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 #
 # The HL7 v2 corpus messages the face refuses correctly, one per line:
 # <case id> <MSA-1 code> <ERR-3 code of HL7 table 0357> <reason>.

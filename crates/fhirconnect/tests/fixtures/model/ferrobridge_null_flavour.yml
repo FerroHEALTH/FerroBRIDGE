@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that writes the data-absent-reason
 # extension of Condition.code into the null flavour of the problem name
 # element, and the code's text into the element's value.

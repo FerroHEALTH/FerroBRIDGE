@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of OBSERVATION.laboratory_test_result.v1.Observation
 # for the HL7 Europe Base and Core 2.0.0 medicalTestResult-eu-core profile:
 # the canonical, and the required category, written out of openEHR, where a

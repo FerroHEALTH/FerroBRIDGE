@@ -60,10 +60,14 @@ allow = [
   "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
-# The project's own crates are BUSL-1.1 (LICENSE). The openEHR model crates
-# join this list as they are added (openehr-sdt and openehr-adl are BUSL-1.1;
-# openehr-its is Apache-2.0 again from 0.0.68, when the engines moved to
-# openehr-sdt, and openehr-query from 0.0.116).
+# The project's own crates are BUSL-1.1 (LICENSE), except the open library
+# crates (eehrxf, fhirconnect, openehr-mapping-core, fhir-search,
+# ferrobridge-fhirpath, ferrobridge-validator, ferrobridge-hl7v2,
+# ferrobridge-term, fhir-types and hl7v2-types), which are MIT OR Apache-2.0
+# from the owner decision of 2026-12-12 and need no exception. The openEHR
+# model crates join this list as they are added (openehr-sdt and openehr-adl
+# are BUSL-1.1; openehr-its is Apache-2.0 again from 0.0.68, when the engines
+# moved to openehr-sdt, and openehr-query from 0.0.116).
 #
 # openehr-term arrives transitively under openehr-rm. Its Rust code is
 # Apache-2.0; the CC-BY-SA-3.0 half covers only the official openEHR
@@ -106,16 +110,8 @@ exceptions = [
   # The FerroPIX IHE ITI crate is the identity source's PIXm Consumer and
   # Patient Identity Source, the same Licensor's crate under the same licence.
   { allow = ["BUSL-1.1"], crate = "ihe-iti" },
-  { allow = ["BUSL-1.1"], crate = "openehr-mapping-core" },
-  { allow = ["BUSL-1.1"], crate = "fhirconnect" },
   { allow = ["BUSL-1.1"], crate = "omocl" },
   { allow = ["BUSL-1.1"], crate = "omop-cdm" },
-  { allow = ["BUSL-1.1"], crate = "ferrobridge-term" },
-  { allow = ["BUSL-1.1"], crate = "ferrobridge-hl7v2" },
-  { allow = ["BUSL-1.1"], crate = "ferrobridge-fhirpath" },
-  { allow = ["BUSL-1.1"], crate = "fhir-search" },
-  { allow = ["BUSL-1.1"], crate = "ferrobridge-validator" },
-  { allow = ["BUSL-1.1"], crate = "eehrxf" },
   { allow = ["BUSL-1.1"], crate = "ferrobridge-operator-api" },
   { allow = ["BUSL-1.1"], crate = "ferrobridge-server" },
   { allow = ["BUSL-1.1"], crate = "ferrobridge-console" },

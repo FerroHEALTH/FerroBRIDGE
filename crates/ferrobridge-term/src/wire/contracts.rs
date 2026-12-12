@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The writers and readers that differ between releases: `stu3_contracts`,
 //! `r4_contracts` for R4 and R4B, which declare the same parameters,

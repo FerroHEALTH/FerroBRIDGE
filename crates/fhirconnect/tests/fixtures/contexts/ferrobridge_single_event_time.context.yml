@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The context that compiles the event time model mapping against the synthetic
 # ferrobridge.observation_single_event.v1 template under tests/fixtures/opt,
 # whose single EVENT the Web Template collapses into its OBSERVATION. The

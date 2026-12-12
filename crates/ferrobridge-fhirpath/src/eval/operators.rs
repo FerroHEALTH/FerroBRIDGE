@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The operators of N1 §6: comparison, arithmetic, Boolean logic, the
 //! collection operators and date and time arithmetic.

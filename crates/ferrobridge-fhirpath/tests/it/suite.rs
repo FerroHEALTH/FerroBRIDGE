@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A reader of the HL7 FHIRPath test suite's XML form
 //! (`tests-fhir-r4.xml`, its schema `testSchema.xsd` in the FHIRPath

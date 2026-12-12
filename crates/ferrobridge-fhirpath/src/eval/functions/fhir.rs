@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The functions FHIR R4 adds (<https://hl7.org/fhir/R4/fhirpath.html#2.9.1.5>).
 //!

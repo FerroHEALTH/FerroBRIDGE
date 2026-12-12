@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM OBSERVATION.spirometry_result.v2
 # (revision as vendored in crates/eehrxf/templates/ckm/test-report) to an R4
 # DiagnosticReport: LOINC 18759-1 as the report's code, the event's time as

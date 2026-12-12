@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The prefixes and unit atoms of the vendored UCUM essence
 //! (`ucum-essence.xml` of UCUM 2.2), read once and resolved to canonical

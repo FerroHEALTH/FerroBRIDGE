@@ -13,14 +13,11 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 
+use crate::render::SPDX;
 use crate::v2maps::read::{Kind, Map, Row};
 
 /// The shapes the maps are statics of.
 const MODEL: &str = include_str!("../templates/v2maps_model.rs");
-
-/// The licence lines of a file generated into a `BUSL-1.1` crate.
-const SPDX: &str =
-    "// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: BUSL-1.1\n";
 
 /// What the tree is rendered from.
 #[derive(Debug)]

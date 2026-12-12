@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose preprocessor splits each
 # anatomical-location cluster into its own Condition going out of openEHR,
 # and each Condition.bodySite into its own cluster going in, the split shape

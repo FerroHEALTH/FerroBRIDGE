@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's party context for the draft EEHRxF Annex X data group
 # EHDSOrganisation (Table 25): the HL7 Europe Base and Core 2.0.1
 # organization-eu-core profile over the testkit's ORGANISATION template,

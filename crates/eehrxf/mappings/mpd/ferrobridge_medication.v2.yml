@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM CLUSTER.medication.v2 (revision
 # 2.0.6) to a FHIR R4 Medication. The library's medication.v2.yml targets a
 # BackboneElement, which defines none of the elements it maps, and maps the

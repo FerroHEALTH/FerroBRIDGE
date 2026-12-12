@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! References inside a Bundle (<https://hl7.org/fhir/R4/bundle.html#references>,
 //! §2.36.4.1), the target profiles and aggregation a reference is held to

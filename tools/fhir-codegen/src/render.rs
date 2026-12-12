@@ -19,12 +19,13 @@ use crate::roots::RootScope;
 
 /// The SPDX tags every generated file carries under its banner.
 ///
-/// The generated crate is published under Apache-2.0
-/// (`crates/fhir-types/Cargo.toml`), and the `@generated` marker holds the
-/// first line, so the tags follow the banner block
+/// Every crate the generator writes into is published under MIT OR Apache-2.0
+/// (`crates/fhir-types/Cargo.toml`, `crates/hl7v2-types/Cargo.toml`,
+/// `crates/ferrobridge-hl7v2/Cargo.toml`), and the `@generated` marker holds
+/// the first line, so the tags follow the banner block
 /// (<https://spdx.dev/learn/handling-license-info/>).
 pub const SPDX: &str =
-    "// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: Apache-2.0\n";
+    "// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: MIT OR Apache-2.0\n";
 
 /// The banner every generated file starts with.
 #[must_use]

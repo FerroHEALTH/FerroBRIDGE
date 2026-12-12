@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # crates/ferrobridge-hl7v2/scripts/guide-forms.sh
 #
 # Lists the distinct condition and assignment forms the vendored v2-to-FHIR

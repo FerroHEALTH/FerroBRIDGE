@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The terminology server seam: the binding checks the package set cannot
 //! decide, sent to a server through `ferrobridge-term` after the walk.

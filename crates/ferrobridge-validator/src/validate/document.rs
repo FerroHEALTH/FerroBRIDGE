@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The content rules of a document Bundle that no invariant encodes
 //! (<https://hl7.org/fhir/R4/documents.html#content>, §3.3.1): "Resources

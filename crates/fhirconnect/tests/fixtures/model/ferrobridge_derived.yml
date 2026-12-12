@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose mappings carry no `type` key, so
 # the compiler derives each data-type pair from the two sides: a primitive
 # dateTime, a structural anchor with a child, a choice element no filter

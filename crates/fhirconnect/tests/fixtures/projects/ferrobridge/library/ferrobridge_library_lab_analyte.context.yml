@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context over the library's EEHRxF lab analyte extension
 # (#1546): the shipped HL7 Europe laboratory context over the published
 # KDS_Laborbericht template, with eehrxf_lab_analyte applied after its

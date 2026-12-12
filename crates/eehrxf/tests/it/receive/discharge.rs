@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A received discharge report: the document examples the vendored HL7
 //! Europe Hospital Discharge Report 1.0.0 package publishes, read, of their

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The template the laboratory project maps over: the published
 //! `KDS_Laborbericht` with the composition's Comment added, and nothing else

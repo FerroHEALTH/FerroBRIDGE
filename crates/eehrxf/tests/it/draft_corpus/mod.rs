@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `EEHRxF` draft corpus: the documents the eehrxf suites emit, each held
 //! to the data set of its category's annex of the draft `EEHRxF`

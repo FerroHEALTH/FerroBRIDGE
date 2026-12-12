@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The diagnosis chain both ways: the date cell, the required child, the
 //! slots, the recurrence rule and the `manual` block.

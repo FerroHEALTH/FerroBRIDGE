@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of CLUSTER.medication.v2 for the HL7 Europe MPD
 # 1.0.0 Medication-eu-mpd profile: its canonical.
 grammar: FHIRConnect/v1.0.0

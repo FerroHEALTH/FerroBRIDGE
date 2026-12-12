@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The functions the timing mappings of the published library name, over R4
 //! `Timing.repeat` and the `openEHR-EHR-CLUSTER.timing_daily.v1` and
