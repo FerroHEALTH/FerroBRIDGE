@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The codes of a mapped resource that are in no preferred system,
 //! translated through the configured terminology server.

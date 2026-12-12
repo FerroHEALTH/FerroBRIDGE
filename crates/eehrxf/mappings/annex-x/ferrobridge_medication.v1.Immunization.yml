@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM ACTION.medication.v1 (revision
 # 1.6.0) to a FHIR R4 Immunization, the draft EEHRxF Annex X data group
 # EHDSImmunisation. A dose administered (careflow step at0006) is

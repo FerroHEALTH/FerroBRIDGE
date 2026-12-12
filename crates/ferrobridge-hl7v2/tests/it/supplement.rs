@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The supplements the crate ships, each on the row it changes: the message
 //! run through the guide alone and through the guide with the supplements,

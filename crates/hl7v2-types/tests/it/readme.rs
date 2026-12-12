@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The examples of the crate's `README.md`, run as written. The crate builds
 //! with `doctest = false`, so the README's code blocks run here instead.

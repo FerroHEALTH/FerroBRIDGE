@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The narrative rules `htmlChecks()` tests (FHIR R4
 //! <https://hl7.org/fhir/R4/narrative.html#Narrative>).

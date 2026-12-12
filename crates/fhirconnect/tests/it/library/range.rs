@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `dosageQuantityToRange` and `rangeToText`, the two functions that carry
 //! an R4 `Range`.

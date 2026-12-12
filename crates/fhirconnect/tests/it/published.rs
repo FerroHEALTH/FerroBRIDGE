@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The 14 published root contexts of the FHIRconnect mapping library, each
 //! compiled verbatim against the operational template it names, with the

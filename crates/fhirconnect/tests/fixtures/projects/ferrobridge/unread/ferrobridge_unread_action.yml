@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping of the CKM ACTION.medication.v1 that
 # reads the medication item, the order ID and, through the condition of a
 # manual entry, the comment, and no other element.

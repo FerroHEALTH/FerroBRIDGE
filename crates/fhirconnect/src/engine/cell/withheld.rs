@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What a cell does not carry to FHIR: the term mappings it withholds and
 //! the code phrase the FHIR element has no place for.

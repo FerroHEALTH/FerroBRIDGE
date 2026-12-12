@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's Encounter model over the HiGHmed encounter composition,
 # slotting the library's contact type cluster from the composition context
 # onto Encounter.type, which no library file slots (#1546). No CKM mirror

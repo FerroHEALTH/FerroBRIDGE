@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Every `PARTY_IDENTIFIED` a run writes or reads goes through the
 //! demographics endpoint ([`crate::engine::demographics`]).

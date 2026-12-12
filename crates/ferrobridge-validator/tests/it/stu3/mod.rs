@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! STU3 profiles validating STU3 resources: the package set read as
 //! `Stu3`, the instance walked over the STU3 element table, and the STU3

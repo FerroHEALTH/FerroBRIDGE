@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The HL7 v2 message corpora, each message run from an MLLP frame to an R4
 //! Bundle, with the verdicts reported through the testkit's conformance

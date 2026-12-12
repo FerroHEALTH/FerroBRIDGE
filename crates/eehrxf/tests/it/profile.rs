@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A resource profile read from the vendored HL7 Europe Patient Summary
 //! package, and the refusals of a package that lacks or doubles it.

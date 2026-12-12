@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The FerroBRIDGE HL7 v2 face: MLLP framing, MSH-18 decoding, positional
 //! parsing, the acknowledgment, and the v2-to-FHIR `ConceptMap` interpreter.

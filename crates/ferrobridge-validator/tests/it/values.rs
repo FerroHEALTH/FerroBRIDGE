@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Primitive values (<https://hl7.org/fhir/R4/datatypes.html> §2.24.0.1),
 //! `maxLength`, `fixed[x]` and `pattern[x]`

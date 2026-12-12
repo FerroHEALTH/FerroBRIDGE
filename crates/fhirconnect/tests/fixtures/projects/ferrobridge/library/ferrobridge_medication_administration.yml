@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's smallest MedicationAdministration model over the CKM
 # medication ACTION: the one reference the library's
 # model/action/org.openehr/medication.v1.yml writes for the medication, which

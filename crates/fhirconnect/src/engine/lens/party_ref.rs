@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `PARTY_REF` against FHIR `Reference`, the cell `ROLE.performer` maps
 //! through in a party context.

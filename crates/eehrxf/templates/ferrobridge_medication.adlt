@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's medication template over nine published CKM archetypes
 -- (crates/eehrxf/templates/ckm/medication): an encounter COMPOSITION holding one
 -- INSTRUCTION.medication_order.v3 and one ACTION.medication.v1, with the

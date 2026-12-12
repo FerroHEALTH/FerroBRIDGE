@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Discriminator paths in the simple FHIRPath subset
 //! (<https://hl7.org/fhir/R4/fhirpath.html#simple>, §2.9.2): `$this`,

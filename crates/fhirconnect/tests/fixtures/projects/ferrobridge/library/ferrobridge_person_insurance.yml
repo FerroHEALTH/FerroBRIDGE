@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of the library's person data model that slots the
 # library's insurance entry in the composition (#1963), the
 # versicherungsInformationen method of the KDS person composition

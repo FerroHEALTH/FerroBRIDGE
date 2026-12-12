@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of the library health summary model: one section,
 # the ad hoc SECTION the library health summary template holds, slotted through
 # the library's ad hoc section model. The library's IPS composition slots its

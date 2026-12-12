@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `Condition.recorder` written into `COMPOSITION.composer`, and the default
 //! composer of `engine/defaults-for-fields.adoc` when the recorder carries

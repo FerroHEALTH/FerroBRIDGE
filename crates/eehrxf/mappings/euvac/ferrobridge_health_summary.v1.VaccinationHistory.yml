@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM COMPOSITION.health_summary.v1 to the
 # FHIR R4 Composition of a MyHealth@EU vaccination history. The template's
 # immunisations section, the CKM vaccination list, is entered through its

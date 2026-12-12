@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The bindings a terminology server answers when the client speaks STU3.
 //! STU3 `ValueSet/$validate-code` declares `url`, `coding` and

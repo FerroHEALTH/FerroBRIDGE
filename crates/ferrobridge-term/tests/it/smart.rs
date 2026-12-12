@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The client credentials token of `ferrohealth-smart` as the provider: the
 //! cached token travels as the bearer token, and a token the server refuses

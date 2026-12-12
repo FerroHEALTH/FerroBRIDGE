@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A received document checked against the vendored EPS `Bundle` and
 //! `Composition` profiles, and against synthetic profiles for the forms the

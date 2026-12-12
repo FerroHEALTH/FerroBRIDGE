@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "ferrobridge-hl7v2"
 description = "The FerroBRIDGE HL7 v2 face: MLLP framing, MSH-18 decoding, positional parsing over the generated v2 tables, the acknowledgment, and the v2-to-FHIR ConceptMap interpreter"
 # The crate line is the fhir-types line (docs/VERSIONS.md).
-version = "0.53.0"
+version = "0.53.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
@@ -19,7 +19,7 @@ categories = ["parser-implementations", "network-programming", "science"]
 # The v2-to-FHIR structure maps are generated into src/map/generated/; the
 # guide package and the value package stay in the repository.
 publish = true
-include = ["/src/**", "/README.md", "/LICENSE"]
+include = ["/src/**", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 # scripts/checks/public-surface.sh: a line move of one takes the next minor.
 [package.metadata.ferrohealth]

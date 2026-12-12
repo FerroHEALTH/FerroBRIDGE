@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A party's relationship: FerroBRIDGE's related person `PERSON`, its
 //! `PARTY_RELATIONSHIP` target written from a value at the relationship node

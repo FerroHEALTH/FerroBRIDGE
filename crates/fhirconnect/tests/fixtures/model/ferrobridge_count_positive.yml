@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that writes the positiveInt
 # alternative of Immunization.protocolApplied.doseNumber[x] into the problem
 # name value, which the test turns into a DV_COUNT.

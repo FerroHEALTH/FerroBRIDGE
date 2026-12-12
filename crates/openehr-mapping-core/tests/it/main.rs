@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Integration tests: both vendored mapping corpora load through the public
 //! seam, and the pin matrix names the openEHR crate line this crate consumes.

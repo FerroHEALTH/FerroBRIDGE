@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose manual block writes text into
 # DV_CODED_TEXT.defining_code/terminology_id below the node of items[at0073].
 # The attribute holds a TERMINOLOGY_ID, no string, so the engine refuses the

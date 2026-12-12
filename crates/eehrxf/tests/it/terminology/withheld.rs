@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A term mapping a FHIRconnect run wrote as no coding, read back from the
 //! run's loss: each of `'>'`, `'<'` and `'?'` is withheld with its relation

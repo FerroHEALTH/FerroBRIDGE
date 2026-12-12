@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context for the HL7 Europe Laboratory Report 2.1.0
 # Composition-eu-lab profile over ferrobridge_laborbericht.v1.0.0, the
 # published KDS_Laborbericht template with the composition's Comment added:

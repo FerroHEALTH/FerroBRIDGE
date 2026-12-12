@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored extension of the published
 # EVALUATION.problem_diagnosis.v1, shaped like the diagnosis extension of the
 # mapping library and exercising all three extension methods. Every code system

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The terminology server seam: every operation fails closed with no server,
 //! a refusal carries the server's status, and `$translate` is taken only for

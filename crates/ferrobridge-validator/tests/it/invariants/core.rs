@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The invariants of the R4 core definitions, each broken by a synthetic
 //! resource and reported with its key, at the root of a resource and below

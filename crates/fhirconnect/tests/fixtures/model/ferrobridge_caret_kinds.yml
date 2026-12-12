@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping beside the caret reference fixture: an
 # Encounter diagnosis whose Condition is referenced, and inside the reference
 # a PROGRAMMED mapping and a manual mapping that climb back to the diagnosis

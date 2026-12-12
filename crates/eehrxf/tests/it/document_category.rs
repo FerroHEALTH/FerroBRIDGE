@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Annex III Table 1 `documentCategory` of each priority category, held
 //! to the category annexes of the draft `EEHRxF` implementing act

@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's EHDS medication administration template over published CKM
 -- archetypes (crates/eehrxf/templates/ckm/medication): an encounter COMPOSITION holding the
 -- ACTION.medication.v1 of a medication administration, its amount slot

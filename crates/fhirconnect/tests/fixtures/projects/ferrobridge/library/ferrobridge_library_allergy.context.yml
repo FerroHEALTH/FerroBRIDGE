@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context over the library's adverse reaction risk model with
 # the IPS adverse reaction extension (#1546). The published
 # IPS_allergy.context.yml is a sub-context entered only from IPS.context.yml

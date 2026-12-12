@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The discharge report document: the section slots held to the vendored
 //! HL7 Europe Hospital Discharge Report 1.0.0 composition profile, and a

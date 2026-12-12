@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension that makes the ad hoc section named "Allergies and intolerances"
 # the allergies and intolerances section of the HL7 Europe Patient Summary 1.0.0-ballot
 # (Composition slice sectionAllergies, LOINC 48765-2), loaded by

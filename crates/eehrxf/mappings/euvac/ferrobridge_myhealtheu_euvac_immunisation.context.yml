@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's sub-context for the immunisations of the MyHealth@EU
 # vaccination history, entered from ferrobridge_myhealtheu_euvac.context at
 # the template's immunisations section, the CKM vaccination list: each

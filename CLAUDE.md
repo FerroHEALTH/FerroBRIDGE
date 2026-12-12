@@ -173,10 +173,10 @@ the testkit tool crate. Beside it:
   component rules come from the FerroUI repository at the tag of the pin,
   and a missing part is a FerroUI issue, never a local copy.
 
-- `crates/fhir-types`: the generated FHIR model, Apache-2.0, emitted whole by
+- `crates/fhir-types`: the generated FHIR model, MIT OR Apache-2.0, emitted whole by
   the generator below and never hand-edited: one module per version, STU3,
   R4, R4B, R5 and R6, each behind its feature.
-- `crates/hl7v2-types`: the generated HL7 v2 tables (#253), Apache-2.0,
+- `crates/hl7v2-types`: the generated HL7 v2 tables (#253), MIT OR Apache-2.0,
   emitted whole by the `v2` root set of the generator below from the fetched
   v2 definitions: every message structure's segment-group tree, the field
   table of every segment definition (batch envelopes included), the component
@@ -571,21 +571,28 @@ business side, the commercial licence included (info@cadasto.com,
 <https://www.cadasto.com/contact/>); the maintainer handles the technical
 side. Every first-party file carries
 `SPDX-FileCopyrightText: Cadasto B.V.` and `SPDX-License-Identifier: BUSL-1.1`
-in its header. A generated file keeps its `// @generated … DO NOT EDIT.` banner
-on the first line and carries the two SPDX lines under it, written by its
-emitter, which names Apache-2.0 for `crates/fhir-types` and `crates/hl7v2-types`. A contribution
-is licensed under the same licence and grants the Licensor the relicensing
-right in CONTRIBUTING.md § Licensing of contributions; opening the pull
-request is the contributor's acceptance of those terms.
+in its header, except in the open library crates below. A generated file
+keeps its `// @generated … DO NOT EDIT.` banner on the first line and carries
+the two SPDX lines under it, written by its emitter. A contribution is
+licensed under the licence of the files it changes and grants the Licensor
+the relicensing right in CONTRIBUTING.md § Licensing of contributions;
+opening the pull request is the contributor's acceptance of those terms.
 Vendored specifications and third-party material keep their upstream terms,
 recorded in a `PROVENANCE.md` beside each vendored tree
 (`.claude/rules/vendored-inputs.md`).
 
+The open library crates are under **MIT OR Apache-2.0** from the owner
+decision of 2026-12-12, for their versions after that date: `eehrxf`,
+`fhirconnect`, `openehr-mapping-core`, `fhir-search`, `ferrobridge-fhirpath`,
+`ferrobridge-validator`, `ferrobridge-hl7v2`, `ferrobridge-term`, `fhir-types`
+and `hl7v2-types`. Each declares `license = "MIT OR Apache-2.0"`, ships
+`LICENSE-MIT` and `LICENSE-APACHE`, and every first-party file in it carries
+`SPDX-License-Identifier: MIT OR Apache-2.0` (the generated ones through
+`tools/fhir-codegen`). Everything else stays BUSL-1.1;
+`scripts/checks/versions.sh` holds both sides.
+
 The decision and its history are recorded in
-`.claude/memory/license-busl.md`. Three places name Apache 2.0 as a licence of
-its own: `LICENSE`, where it is the Change License, and `crates/fhir-types`
-and `crates/hl7v2-types`, the two crates published under it (the second by
-the owner ruling on #251: generated Rust is the project's own code).
+`.claude/memory/license-busl.md`.
 
 ## Working discipline (`.claude/`)
 

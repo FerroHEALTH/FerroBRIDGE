@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The MLLP listener: each connection read frame by frame, each frame
 //! answered by a [`Handler`], within the [`Timeouts`].

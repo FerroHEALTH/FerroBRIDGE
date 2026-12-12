@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! How a [`Document`] writes its form's type, categories, authors and report
 //! (no specification governs the split: our own design, each rule citing the

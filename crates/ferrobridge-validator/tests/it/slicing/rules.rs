@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The slicing rules, the order, the `@default` slice, re-slicing and the
 //! cardinality of slices and of the slicing entry

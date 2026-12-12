@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The discharge report in the HL7 Europe Hospital Discharge Report 1.0.0
 //! form and in the MyHealth@EU Hospital Discharge Report 9.2.0 form (feature

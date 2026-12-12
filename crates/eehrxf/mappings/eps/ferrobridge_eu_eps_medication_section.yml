@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension that makes the ad hoc section the medication
 # summary of the HL7 Europe Patient Summary 1.0.0-ballot (Composition slice
 # sectionMedications, LOINC 10160-0), loaded by

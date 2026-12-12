@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of COMPOSITION.encounter.v1.Encounter for the
 # encounter-eu-hdr profile: the status R4 requires, `finished` for a
 # committed encounter composition, and the class from the composition's

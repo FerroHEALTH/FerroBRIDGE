@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The identity seams: what assigns the id of a resource the engine writes
 //! and of the reference it points at, and the length-framed digest every

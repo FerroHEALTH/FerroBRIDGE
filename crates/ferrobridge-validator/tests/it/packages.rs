@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reading packages from directories and `.tgz` files, and the dependency
 //! closure (<https://hl7.org/fhir/packages.html>, §2.1.10).

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A modified copy of model/cluster/org.openehr/adverse_reaction_event.v1.yml, used under the
 # Apache License 2.0 of its source.
 # Source: SevKohler/FHIRconnect-mapping-lib at commit 2ba7cf5d (vendored

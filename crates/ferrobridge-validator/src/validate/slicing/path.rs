@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A discriminator path: FHIRPath parsed by `ferrobridge-fhirpath` and held
 //! to the simple subset R4 allows (<https://hl7.org/fhir/R4/fhirpath.html#simple>).

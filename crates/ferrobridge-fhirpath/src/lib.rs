@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A FHIRPath evaluator: FHIRPath Normative Release 2.0.0
 //! (<https://hl7.org/fhirpath/N1/>) with the additions FHIR R4 makes to it

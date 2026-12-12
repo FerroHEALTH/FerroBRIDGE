@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The patient summary document: the section slots held to the vendored HL7
 //! Europe Patient Summary composition profile, and a document assembled from

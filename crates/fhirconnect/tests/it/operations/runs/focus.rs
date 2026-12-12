@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A request that names the entry it maps: the program is selected by that
 //! entry alone, and the other entries are the Bundle its references resolve

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Each binding strength on each bindable type, against value sets the
 //! package set enumerates (terminologies.html §4.1.5 and §4.1.6).

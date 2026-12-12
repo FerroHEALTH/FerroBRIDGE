@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose evidence mapping initializes the
 # referenced Observation and maps its code onto the problem-diagnosis
 # comment, the reference shape of types-of-mappings/concept-type/Reference.adoc.

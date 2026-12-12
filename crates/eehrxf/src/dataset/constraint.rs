@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The constraints an element of a profile puts on an instance beyond its
 //! cardinality: a required value, a slicing, an invariant and a terminology

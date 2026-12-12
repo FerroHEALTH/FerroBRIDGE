@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context for the HL7 Europe MPD 1.0.0 MedicationRequest-eu-mpd
 # profile over FerroBRIDGE's medication template, whose archetypes are
 # CKM's. The ordered product becomes a Medication-eu-mpd the request

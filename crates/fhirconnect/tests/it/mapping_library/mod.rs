@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The mapping library's model mappings that no published context starts at,
 //! each compiled verbatim through a FerroBRIDGE context against a library

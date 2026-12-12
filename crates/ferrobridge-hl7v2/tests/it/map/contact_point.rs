@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The XTN of a PID as R4 `ContactPoint`s through FerroBRIDGE's corrections: a
 //! cell phone as a `phone` in `mobile` use (#1762) and a number with no

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The electronic prescription and the electronic dispensation in the HL7
 //! Europe Medication Prescription and Dispense form (feature `fhir-r4` with

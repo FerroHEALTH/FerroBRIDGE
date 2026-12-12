@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Integration tests: every rule of the FHIR R4 search value grammar through
 //! the public API, against the examples of search.html and hostile input.

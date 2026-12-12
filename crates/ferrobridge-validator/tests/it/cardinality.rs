@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Cardinality per parent occurrence, from the element table and from the
 //! profile snapshot (ElementDefinition.min and ElementDefinition.max,

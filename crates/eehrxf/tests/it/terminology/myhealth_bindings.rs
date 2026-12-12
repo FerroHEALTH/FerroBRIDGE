@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The MyHealth@EU binding sets held against their guides and the value
 //! sets they bind, read from the packages `scripts/vendor/profile-packages.sh`

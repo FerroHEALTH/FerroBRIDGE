@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context for the draft EEHRxF Annex X data group
 # EHDSTravelHistory (Table 33), served by the facade as an individual
 # Observation (draft act Art 7(2), #2087): each ADMIN_ENTRY.travel_event.v0

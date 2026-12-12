@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The FHIR `Coding.system` of an openEHR terminology id: a URI for every
 //! coding written, the openEHR names mapped to their URIs, and a terminology

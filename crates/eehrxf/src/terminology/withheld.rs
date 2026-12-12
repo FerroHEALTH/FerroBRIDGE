@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The term mappings a FHIRconnect run wrote as no coding, read back so the
 //! narrative carries them (feature `openehr`).

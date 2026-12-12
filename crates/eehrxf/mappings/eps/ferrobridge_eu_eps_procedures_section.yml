@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension that makes the ad hoc section named "History of procedures"
 # the history of procedures section of the HL7 Europe Patient Summary 1.0.0-ballot
 # (Composition slice sectionProceduresHx, LOINC 47519-4), loaded by

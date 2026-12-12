@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The party build through the `openehr-rm` types: a canonical `PARTY` from
 //! node values of the testkit's synthetic `PERSON` template, decoded strictly

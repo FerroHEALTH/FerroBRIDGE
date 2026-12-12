@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Every category this build carries resolves to a dataset of the vendored
 //! Xt-EHR package, with the elements its producer must be able to populate.

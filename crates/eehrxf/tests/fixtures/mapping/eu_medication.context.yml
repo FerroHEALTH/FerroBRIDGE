@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The context that compiles the synthetic medication use model mapping against the
 # synthetic ferrofed.eehrxf.medication.v1 template, to the profile the
 # patient summary crosswalk admits for its section. Every value is synthetic.

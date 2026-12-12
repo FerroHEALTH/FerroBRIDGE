@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A synthetic model mapping for the medication controls of the patient
 # summary: the coded medicine of the synthetic medication order's activity
 # becomes MedicationStatement.medicationCodeableConcept and its coded route

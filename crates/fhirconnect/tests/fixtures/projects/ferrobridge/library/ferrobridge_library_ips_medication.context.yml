@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's root context over the library's health summary model, which
 # enters the library's IPS medication sub-context (#1546). The published
 # IPS.context.yml does not compile against the template it names (#101), so

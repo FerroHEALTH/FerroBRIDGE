@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
-<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 <!-- A synthetic operational template authored for the FerroBRIDGE tests: one
      ORGANISATION rooted at a synthetic demographic archetype, with one identity
      element and one details element. No clinical content. -->

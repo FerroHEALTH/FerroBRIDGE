@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE extension that writes free text at the clinical evidence
 # result, which the library IPS entries template constrains to a
 # DV_CODED_TEXT alone, for the refusal of a DV_TEXT the node's value set does

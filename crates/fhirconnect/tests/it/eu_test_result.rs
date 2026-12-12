@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The HL7 Europe Base and Core 2.0.0 `medicalTestResult-eu-core` round trip:
 //! a FerroBRIDGE context over the published `KDS_Laborbericht` template. The

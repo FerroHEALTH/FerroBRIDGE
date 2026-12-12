@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context over its model ferrobridge_problem_evidence with the
 # ferrobridge_closed_value_set extension (#1861).
 grammar: FHIRConnect/v1.0.0

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM EVALUATION.advance_care_directive.v2
 # (revision 2.0.4) to a FHIR R4 Consent, the draft EEHRxF Annex X data group
 # EHDSAdvanceDirective. A directive recorded as present is an `active`

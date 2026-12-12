@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that puts each Observation.component
 # in an event of its own and slots the detail CLUSTER of that event, whose
 # model mapping splits a node outside the event (basics/path_operators.adoc).

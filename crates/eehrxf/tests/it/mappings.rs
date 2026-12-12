@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The shipped FHIRconnect projects: each embeds exactly the files of its
 //! directory under `mappings/`, as they stand, and writes them out again.

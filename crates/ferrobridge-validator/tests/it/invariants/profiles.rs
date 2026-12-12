@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The invariants a profile's snapshot declares: on elements below the root,
 //! with their own severity, evaluated once per occurrence when the snapshot

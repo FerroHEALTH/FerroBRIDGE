@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `PractitionerRole.practitioner` into `ROLE.performer` and back, through
 //! the testkit's synthetic `ROLE` template. `ROLE.performer` is a mandatory

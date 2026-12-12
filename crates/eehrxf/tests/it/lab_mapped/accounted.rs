@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The received reference range and order of a laboratory report: each maps
 //! into the element `KDS_Laborbericht` provides for it, and an instance the

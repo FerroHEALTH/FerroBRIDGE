@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An `ACTION`'s time, a mandatory `DV_DATE_TIME` the Web Template carries no
 //! node for, written from a FHIR `Procedure.performedDateTime` and read back.

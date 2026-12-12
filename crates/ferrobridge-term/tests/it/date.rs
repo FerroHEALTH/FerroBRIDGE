@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `date` input of `CodeSystem/$lookup` and `ValueSet/$validate-code`,
 //! which R4 declares `0..1` on both

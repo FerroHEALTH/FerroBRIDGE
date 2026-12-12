@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The elements of a discharge entry the HDR project carries into the
 //! HL7 Europe Base and Core 2.0.1 profile of its resource, and the ones a run

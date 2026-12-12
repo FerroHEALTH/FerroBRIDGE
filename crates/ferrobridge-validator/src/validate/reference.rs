@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What an element definition says about the resource a reference points
 //! at: the aggregation its types allow (elementdefinition.html §2.30.0.4.4,

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The library's IPS adverse reaction extension and its clinical evidence
 //! cluster, each compiled through a FerroBRIDGE context against the library

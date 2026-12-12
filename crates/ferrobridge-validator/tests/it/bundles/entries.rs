@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Every entry's profiles: the profile its slice names (`type.profile`, "the
 //! content must conform to at least one of them") and every profile it

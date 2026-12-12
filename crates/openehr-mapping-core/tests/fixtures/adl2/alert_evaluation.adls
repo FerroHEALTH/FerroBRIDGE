@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- Synthetic: a second at-coded EVALUATION, so the two named sections of
 -- named_sections.adlt each hold an entry of their own.
 archetype (adl_version=2.4.0; rm_release=1.1.0)

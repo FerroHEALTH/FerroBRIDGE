@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Real bindings: the HL7 Europe patient summary pregnancy observations
 //! (`hl7.fhir.eu.eps` 1.0.0-ballot), read with their closure when

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that writes the value and the unit of
 # the quantity alternative of Observation.value[x] into the magnitude and the
 # units of the problem name value, which the test turns into a DV_QUANTITY: a

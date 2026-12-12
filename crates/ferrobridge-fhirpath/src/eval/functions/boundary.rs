@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The precision functions FHIRPath 3.0.0 adds as Standard for Trial Use:
 //! `lowBoundary()`, `highBoundary()` and `precision()`

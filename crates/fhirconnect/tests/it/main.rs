@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Integration tests: the crate's pinned specification version agrees with
 //! the pin matrix, the vendored mapping library runs through all three

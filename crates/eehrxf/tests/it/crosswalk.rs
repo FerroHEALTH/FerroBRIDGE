@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The patient summary crosswalk holds against the vendored Xt-EHR and
 //! HL7 Europe Patient Summary packages, and each way a crosswalk can fail to

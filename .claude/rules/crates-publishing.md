@@ -13,11 +13,11 @@ The `crates/*` members are published on crates.io under plain names
 `ferrobridge-validator`, `fhir-search`, `eehrxf`) so other projects can
 depend on them. The server (`app/*`) and the tools (`tools/*`) are never
 published.
-Every member is BUSL-1.1 except the two generated crates, which are
-Apache-2.0: `fhir-types` (`docs/architecture.md` §4.1), so the generated FHIR
-model stays usable by any Rust project, and `hl7v2-types` (owner ruling on
-#251: generated Rust is the project's own code; the HL7 v2 definitions it is
-generated from are never packaged). Published versions are immutable, so version hygiene is a hard
+Every member is BUSL-1.1 except the open library crates, which are MIT OR
+Apache-2.0 from the owner decision of 2026-12-12: `eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`,
+`ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`,
+`ferrobridge-term`, `fhir-types` and `hl7v2-types`. Each ships
+`LICENSE-MIT` and `LICENSE-APACHE` in its `include`. Published versions are immutable, so version hygiene is a hard
 rule, machine-enforced by the `crate-version-guard` CI job.
 
 ## Two version lines

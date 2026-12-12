@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Each rule of bundle.html §2.36.4.1, observed through the core target
 //! profiles of `Observation.subject` (Patient, Group, Device, Location): a

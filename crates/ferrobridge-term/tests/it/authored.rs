@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A whole authored `ValueSet` sent as the `valueSet` input of
 //! `ValueSet/$expand`, "the value set is provided directly as part of the

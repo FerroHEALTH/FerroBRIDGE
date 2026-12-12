@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The reason an item is not in a slice that holds too few: when a
 //! validation decides membership (a `profile` discriminator, or slicing

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `type.targetProfile`, any of which the target SHALL conform to, and
 //! `type.aggregation` (elementdefinition.html §2.30.0.4.4: "the target of

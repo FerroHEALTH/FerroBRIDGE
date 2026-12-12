@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reference resolution for a `resolve()` in a slice discriminator, a
 //! target profile, an aggregation and the document rules: the seam a

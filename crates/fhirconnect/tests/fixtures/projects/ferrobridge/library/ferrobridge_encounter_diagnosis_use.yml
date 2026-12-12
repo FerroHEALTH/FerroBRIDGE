@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's Encounter model over the CKM problem diagnosis, slotting the
 # library's diagnosis type cluster onto Encounter.diagnosis.use, which the
 # library slots only from a KDS extension whose context does not compile

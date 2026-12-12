@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose encounter reference enters the
 # Encounter, maps its type onto the problem-diagnosis comment and links the
 # entry to the Encounter's own composition through `$fhirRoot`, the shape the

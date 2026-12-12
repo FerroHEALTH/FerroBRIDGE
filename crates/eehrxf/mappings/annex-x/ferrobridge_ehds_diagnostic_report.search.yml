@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The search of the laboratory DiagnosticReports: the patient with the
 # category, the code and the date, as IHE QEDm 3.0.0 PCC-44 2:3.44.4.1.2.1.4
 # asks of the Diagnostic Reports option, and the analyte Observations a report

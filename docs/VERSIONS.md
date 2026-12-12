@@ -469,7 +469,7 @@ at the line's current value.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| `fhir-types` | 0.9.0 | `docs/architecture.md`, `crates/fhir-types/Cargo.toml`, the root `Cargo.toml` `[workspace.dependencies]`, later the `version` of every published `crates/*` manifest |
+| `fhir-types` | 0.9.1 | `docs/architecture.md`, `crates/fhir-types/Cargo.toml`, the root `Cargo.toml` `[workspace.dependencies]`, later the `version` of every published `crates/*` manifest |
 
 ## Language and runtime
 
@@ -527,11 +527,14 @@ The mermaid browser assets the book loads are vendored from the same
 | Project licence | BUSL-1.1 | `LICENSE`, `NOTICE`, the SPDX header of every first-party file, later the `license` field of every own `Cargo.toml`, the container `image.licenses` label, the README badge |
 
 `LICENSE` names Apache License 2.0 as a licence of its own, as the Change
-License four years after each version. `crates/fhir-types` is the one
-first-party crate published under Apache-2.0 (`docs/architecture.md` §4.1): it
-is generated from the CC0 HL7 FHIR packages and three servers depend on it, so
-`scripts/checks/versions.sh` excludes that path and fails on an Apache-2.0 or
-MIT claim anywhere else.
+License four years after each version. The open library crates, `eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`,
+`ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`,
+`ferrobridge-term`, `fhir-types` and `hl7v2-types`, are
+MIT OR Apache-2.0 from the owner decision of 2026-12-12: each declares it in
+its `Cargo.toml`, ships `LICENSE-MIT` and `LICENSE-APACHE`, and carries it in
+every SPDX header. `scripts/checks/versions.sh` holds that list
+(`OPEN_CRATES`) and fails on an MIT or Apache-2.0 claim anywhere else and on a
+BUSL-1.1 claim inside one of them.
 
 Third-party and vendored material keeps its upstream terms, recorded beside the
 vendored tree (`.claude/rules/vendored-inputs.md`).

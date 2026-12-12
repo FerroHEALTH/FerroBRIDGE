@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The electronic dispensation read from and written as
 //! `MedicationDispense-eu-mpd`, held to the vendored MPD profiles.

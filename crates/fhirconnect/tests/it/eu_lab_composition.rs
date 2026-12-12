@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The HL7 Europe Laboratory Report 2.1.0 `Composition-eu-lab` round trip: a
 //! FerroBRIDGE document context over `ferrobridge_laborbericht.v1.0.0`, the

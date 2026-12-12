@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM EVALUATION.obstetric_summary.v1
 # (revision 1.0.1) to a FHIR R4 Observation, the draft EEHRxF Annex X data
 # group EHDSPregnancyHistory: the count of live births as LOINC 11636-8

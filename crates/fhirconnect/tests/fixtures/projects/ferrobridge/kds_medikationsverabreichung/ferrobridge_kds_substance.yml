@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's Substance model over the KDS medication administration: the
 # administered medication cluster read as the Substance the library's
 # model/cluster/org.openehr/medication.v2.substance.yml maps it to, slotted

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's MedicationStatement model over the CKM medication statement,
 # slotting the library's non-daily timing cluster at the structured dose
 # and timing slot the CKM archetype gives it (#1963). The library slots it

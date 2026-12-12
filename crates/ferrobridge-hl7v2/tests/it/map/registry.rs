@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The guide's `IF CX.4 IN` identifier registry condition on CX.4 to
 //! `system`: a universal id names its system, any other assigning authority

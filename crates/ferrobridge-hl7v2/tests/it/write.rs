@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Composing messages by the encoding rules of HL7 v2.9 chapter 2, checked
 //! against the generated structures and parsed back.

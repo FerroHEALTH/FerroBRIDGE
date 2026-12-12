@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Canonical resolution (<https://hl7.org/fhir/R4/references.html#canonical>,
 //! §2.3.0.5 and §2.3.0.6) and the snapshot a profile SHALL carry.

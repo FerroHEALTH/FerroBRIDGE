@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's medical test report template over three published CKM
 -- archetypes: a COMPOSITION.report-result.v1 (crates/eehrxf/templates/ckm/library) holding
 -- an OBSERVATION.spirometry_result.v2 or an OBSERVATION.ecg_result.v1

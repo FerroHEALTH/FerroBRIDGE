@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
--- SPDX-License-Identifier: BUSL-1.1
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- Synthetic: the ADL 2 twin of the ADL 1.4 EVALUATION in
 -- tests/fixtures/adl14/note_evaluation.opt. At-coded node identifiers.
 archetype (adl_version=2.4.0; rm_release=1.1.0)

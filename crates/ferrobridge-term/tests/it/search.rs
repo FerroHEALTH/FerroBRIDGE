@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `CodeSystem` search by canonical URL with `_summary=count`
 //! (<https://hl7.org/fhir/R4/search.html#summary>), which tells whether the

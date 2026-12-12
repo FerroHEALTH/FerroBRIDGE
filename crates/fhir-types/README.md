@@ -215,8 +215,9 @@ moves with the FerroBRIDGE release train. Documentation:
 
 ## Licence
 
-Apache License, Version 2.0 (`LICENSE`). This is the one first-party crate the
-workspace publishes under Apache 2.0 rather than its Business Source License
-1.1, so any Rust project can depend on it without a licence conversation. Clinical terminology content (SNOMED
-CT, LOINC, RxNorm, ICD, the Dutch national code systems) is licensed by its
-publisher and is never part of this crate.
+Licensed under either of the Apache License, Version 2.0 (`LICENSE-APACHE`)
+or the MIT License (`LICENSE-MIT`), at your option, from version 0.9.1 on;
+earlier versions keep the Apache License 2.0 alone. Any Rust project can
+depend on it without a licence conversation. Clinical terminology content
+(SNOMED CT, LOINC, RxNorm, ICD, the Dutch national code systems) is licensed
+by its publisher and is never part of this crate.

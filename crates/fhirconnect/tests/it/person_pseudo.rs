@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The FHIR `Patient` of a pseudonymised KDS person: the published KDS
 //! pseudonymised person cluster extension of the FHIRconnect mapping library,

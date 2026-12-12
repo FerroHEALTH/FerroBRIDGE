@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `System.Quantity`: an exact decimal and a unit, either a UCUM code or a
 //! calendar duration keyword (N1 §4.1.8).

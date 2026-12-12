@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An element a mapping writes absent: a `manual` entry that writes, out of
 //! openEHR, the FHIR R4 data-absent-reason extension on an element the

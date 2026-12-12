@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The choice among the nodes that accept a segment, by the cardinalities
 //! of the group members the `HL7/v2ig` message structures give.

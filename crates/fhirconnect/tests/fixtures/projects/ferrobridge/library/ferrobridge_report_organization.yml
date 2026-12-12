@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's Observation model over the CKM report composition, slotting
 # the library's organization cluster from the composition context as the
 # Organization the performer references, which no library file slots

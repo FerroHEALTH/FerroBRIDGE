@@ -123,15 +123,19 @@ FerroBRIDGE's own code is licensed under the Business Source License 1.1
 ([`LICENSE`](LICENSE)). These are the terms the family book states for every
 FerroHEALTH product
 ([Contributions](https://ferrohealth.eu/docs/licensing.html#contributions)),
-with the part FerroBRIDGE publishes under another licence named in point 2.
+with the crates FerroBRIDGE publishes under another licence named in point 2.
 By opening a pull request you:
 
 1. certify that you wrote it, or otherwise have the right to submit it under
    these terms;
 2. license it under the Business Source License 1.1 as applied to the version it
    lands in, including that version's Change License, so it becomes Apache 2.0
-   with the rest of that version. A contribution to `crates/fhir-types`, the generated
-   FHIR model, is licensed under that crate's Apache License 2.0 instead; and
+   with the rest of that version. A contribution to one of the open library
+   crates (`eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`,
+   `ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`,
+   `ferrobridge-term`, `fhir-types` and `hl7v2-types`, under `crates/`) is
+   licensed under MIT OR Apache-2.0 instead, that crate's licence since the
+   owner decision of 2026-12-12; and
 3. grant the Licensor named in `LICENSE`, Cadasto B.V., a perpetual,
    irrevocable, worldwide, royalty-free, transferable right to use, reproduce,
    modify, distribute, sublicense and relicense the contribution as part of the

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of the library's health summary model, entering
 # the library's IPS medication sub-context at the ad hoc section
 # (types-of-mapping-files/sub-contexts.adoc, `slotContext`), as the

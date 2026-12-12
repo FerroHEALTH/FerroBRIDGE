@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A client built from an `[<lane>.endpoint]` table through
 //! `ferrohealth-smart`'s outbound client (`Client::from_endpoint`): its

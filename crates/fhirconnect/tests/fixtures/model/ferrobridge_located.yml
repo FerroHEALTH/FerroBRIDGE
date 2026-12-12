@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that takes one declared loss of each
 # kind a direction can raise, so the location of every loss can be asserted:
 # a 0..n into a 0..1 each way (recurrence/TransformingList.adoc), and one

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The model mapping of EHDSRelatedPerson over FerroBRIDGE's related person
 # PERSON definition: the identifiers, the name with its parts, the date of
 # birth, the patient as the target of the PERSON's relationship and the kind

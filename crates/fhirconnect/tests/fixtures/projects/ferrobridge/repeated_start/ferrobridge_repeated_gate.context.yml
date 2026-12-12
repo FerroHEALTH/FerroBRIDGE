@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored context over the published KDS_Diagnose template,
 # whose start model admits only a diagnosis that carries a comment: the
 # fixture for a context condition evaluated per occurrence of a start

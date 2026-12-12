@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The subject-resolving diagnosis chain plus one manual value taken from the
 # REST call, the shape basics/Variables.adoc writes for `$context`. It exists
 # so a run can be driven with and without the member the caller supplies.

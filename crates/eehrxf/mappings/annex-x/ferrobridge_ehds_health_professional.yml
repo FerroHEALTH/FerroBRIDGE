@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The model mapping of EHDSHealthProfessional over the reference CDR's
 # healthcare professional PERSON definition: the identifiers and the name
 # with its parts.

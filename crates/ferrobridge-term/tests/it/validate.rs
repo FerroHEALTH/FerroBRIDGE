@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `ValueSet/$validate-code`
 //! (<https://hl7.org/fhir/R4/valueset-operation-validate-code.html>).

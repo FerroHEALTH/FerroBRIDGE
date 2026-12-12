@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! How a client is pointed at one terminology server: its versioned base URL,
 //! its wire version, its budget, and its credentials.

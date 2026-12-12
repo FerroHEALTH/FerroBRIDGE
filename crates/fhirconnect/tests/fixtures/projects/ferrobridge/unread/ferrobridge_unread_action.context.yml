@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored context over FerroBRIDGE's medication template whose
 # start model reads the medication item, the order ID (an element of two data
 # value types) and, through a manual entry's condition, the comment: the

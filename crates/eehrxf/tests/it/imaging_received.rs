@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An imaging report received in the exchange format: the document examples
 //! of the vendored HL7 Europe Imaging Report 1.0.0-ballot guide read, named

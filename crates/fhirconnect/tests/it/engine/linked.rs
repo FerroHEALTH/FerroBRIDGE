@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The linked composition of a `link` whose FHIR side names a resource
 //! (`types-of-mappings/concept-type/concept-mappings.adoc`, §Linked mappings).

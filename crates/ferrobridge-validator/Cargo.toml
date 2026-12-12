@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "ferrobridge-validator"
 description = "A FHIR R4 and STU3 profile validator over packages read offline, the generated fhir-types model and its element table"
 # The crate line is the fhir-types line (docs/VERSIONS.md).
-version = "0.36.0"
+version = "0.36.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
@@ -17,7 +17,7 @@ keywords = ["fhir", "validation", "profile", "healthcare", "hl7"]
 categories = ["science"]
 # The crate line is published on crates.io; include is the packaged content.
 publish = true
-include = ["src/**", "README.md", "LICENSE"]
+include = ["src/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
 
 # scripts/checks/public-surface.sh: a line move of one takes the next minor.
 [package.metadata.ferrohealth]

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `System.Date`, `System.DateTime` and `System.Time`, each with the
 //! precision its value was written to (N1 §4.1.5 to §4.1.7).

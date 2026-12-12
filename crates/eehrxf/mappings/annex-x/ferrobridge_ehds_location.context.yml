@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context for the draft EEHRxF Annex X data group EHDSLocation
 # (Table 20), served by the facade as an individual Location (draft act
 # Art 7(2), #2087) with the HL7 Europe Base and Core 2.0.1 location-eu-core

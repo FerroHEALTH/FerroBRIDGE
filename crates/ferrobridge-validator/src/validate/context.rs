@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Where an extension may be used: the contexts and the context invariants
 //! of its definition (<https://hl7.org/fhir/R4/defining-extensions.html#context>,

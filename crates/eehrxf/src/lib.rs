@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The European interoperability software component of an EHR system
 //! (Regulation (EU) 2025/327 Art 2(2)(n), Art 15, Art 25(1)).

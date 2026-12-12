@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping from a Patient onto the synthetic
 # ferrobridge.diagnose.v1 template of the testkit. It exists so a document
 # whose one mapped resource is its Patient runs through $toopenehr; it says

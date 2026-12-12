@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Existence (N1 §5.1), filtering and projection (§5.2), subsetting (§5.3),
 //! combining (§5.4), the type functions (§6.3) and `aggregate()` (§7).

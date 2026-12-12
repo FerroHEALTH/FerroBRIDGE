@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `StructureDefinition` of the remaining-dispensations extension, held
 //! to the FHIR R4 4.0.1 rules for an extension definition: 2.5.1 Defining

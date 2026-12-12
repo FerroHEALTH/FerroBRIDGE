@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The functions the `CLUSTER.dosage.v2` mappings of the published library
 //! name, over R4 `Dosage` and the `openEHR-EHR-CLUSTER.dosage.v2` archetype.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The elements of a composition a run out to FHIR leaves unread, each
 //! declared as `Loss::Unread` with its openEHR path, over FerroBRIDGE's

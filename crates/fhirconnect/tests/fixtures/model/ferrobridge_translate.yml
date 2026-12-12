@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose two coded mappings each name a
 # concept map (manual.adoc, section ConceptMaps): the certainty, which the
 # synthetic ferrobridge.diagnose.v1 template makes optional, and the problem

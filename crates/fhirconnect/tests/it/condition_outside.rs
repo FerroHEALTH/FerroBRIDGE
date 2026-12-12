@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An `openehrCondition` on a mapping below a repeating event whose target
 //! lies outside that event, coming out of openEHR.

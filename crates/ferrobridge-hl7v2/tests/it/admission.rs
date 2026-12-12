@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The handler's two connection decisions on a plain listener: a peer it
 //! does not admit is closed before any byte is read, and a connection it

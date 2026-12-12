@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping whose split creates one element per
 # distinct body-site name rather than per occurrence, the unique shape of
 # types-of-mappings/concept-type/HierarchyMappings.adoc.

@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's Condition model over the CKM problem diagnosis evaluation,
 # slotting the library's clinical evidence cluster from Condition.evidence,
 # the BackboneElement its file comment names, at the evaluation's specific

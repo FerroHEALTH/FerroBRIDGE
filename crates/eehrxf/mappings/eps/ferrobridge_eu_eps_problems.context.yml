@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's sub-context for the problems of the HL7 Europe Patient
 # Summary 1.0.0-ballot, entered from ferrobridge_eu_eps.context at the
 # template's ad hoc section named "Problem list": each problem or diagnosis the section holds

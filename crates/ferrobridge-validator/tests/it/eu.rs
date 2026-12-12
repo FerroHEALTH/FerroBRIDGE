@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A real profile: HL7 Europe Base `patient-eu-core` 2.0.1, read with its
 //! dependency closure from the packages `scripts/vendor/profile-packages.sh`

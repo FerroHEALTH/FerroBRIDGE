@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's context for the HL7 Europe Base and Core 2.0.0
 # patient-eu-core profile over the published KDS_Person template, whose
 # person, structured name and address clusters are CKM archetypes. It loads

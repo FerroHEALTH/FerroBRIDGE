@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Party contexts: a context whose operational template is rooted at a
 //! `PERSON`, an `ORGANISATION` or a `ROLE` compiles as a party context,

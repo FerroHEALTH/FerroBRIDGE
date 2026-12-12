@@ -32,9 +32,9 @@ off-limits to hand edits; the only hand-maintained files are `Cargo.toml`,
 - The emitter tolerates each defect of the definitions only in the files
   where it was found (`fhir_codegen::v2::lower::Defect`); the same defect
   anywhere else fails the emit.
-- The crate is Apache-2.0, the second first-party crate under a licence other
-  than BUSL-1.1 beside `fhir-types` (owner ruling on #251: generated Rust is
-  the project's own code); `scripts/checks/versions.sh` carries the
-  exception. The fetched definitions are never packaged or committed.
+- The crate is MIT OR Apache-2.0, one of the open library crates (owner
+  decision 2026-12-12; generated Rust is the project's own code, owner ruling
+  on #251); `scripts/checks/versions.sh` holds it. The fetched definitions
+  are never packaged or committed.
 - `doctest = false` is deliberate: generated doc text is not a curated
   example set.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A dependency of another FHIR release: held, never read, and refused when
 //! a profile or an instance reaches into it. The set is read in the release

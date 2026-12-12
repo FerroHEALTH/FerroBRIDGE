@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The items a collection holds: the FHIRPath system values (N1 §4.1), the
 //! FHIR elements of the document under evaluation, and the type descriptions

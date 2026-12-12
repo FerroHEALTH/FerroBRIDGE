@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The precision and the boundaries of a date or time value, for the
 //! FHIRPath 3.0.0 functions `precision()`, `lowBoundary()` and

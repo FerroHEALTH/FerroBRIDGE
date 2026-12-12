@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The parser through the public API: the precedence of N1 §6.8, the
 //! literal forms of N1 §4.1, and refusals with their positions.

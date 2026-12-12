@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
-<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 <!-- A synthetic operational template authored for the FerroBRIDGE tests: one
      COMPOSITION holding one OBSERVATION whose HISTORY carries at most one
      EVENT, with an ITEM_LIST holding one quantity, so the Web Template

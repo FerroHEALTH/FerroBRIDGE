@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The validator: an instance walked over its release's element table, held to the
 //! snapshot of the profile it is validated against and of every datatype and

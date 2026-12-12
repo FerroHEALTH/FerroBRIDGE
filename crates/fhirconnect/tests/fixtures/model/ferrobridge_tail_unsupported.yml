@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that names DV_TEXT.mappings below the
 # DV_CODED_TEXT node of items[at0073]. `mappings` is a list, which holds no
 # single value, and no child fills one of its elements, so the compiler

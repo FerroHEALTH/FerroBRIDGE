@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The terminology rules: the transcoding of an openEHR text item, the
 //! `required` bindings held against vendored expansions, the displays of a

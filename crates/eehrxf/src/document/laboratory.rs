@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The laboratory report in the HL7 Europe Laboratory Report 2.1.0 form
 //! (feature `laboratory`): a `Bundle-eu-lab` whose `Composition-eu-lab`

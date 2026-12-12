@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of OBSERVATION.laboratory_test_result.v1 for the
 # DiagnosticReport-eu-lab a Composition-eu-lab document references: the
 # canonical, and the report's identifier and status read out of openEHR
