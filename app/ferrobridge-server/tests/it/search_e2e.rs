@@ -385,16 +385,13 @@ fn post_condition(sender: &str, code: &str) -> Result<Request<Body>, Box<dyn Err
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn matched(body: &serde_json::Value) -> Vec<Option<&str>> {
-    body["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["search"]["mode"].as_str() == Some("match"))
-                .map(|entry| entry["resource"]["id"].as_str())
-                .collect()
-        })
-        .unwrap_or_default()
+    body["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["search"]["mode"].as_str() == Some("match"))
+            .map(|entry| entry["resource"]["id"].as_str())
+            .collect()
+    })
 }
 
 /// Returns the `url` of the link whose relation is `relation`.

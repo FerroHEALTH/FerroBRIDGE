@@ -108,8 +108,7 @@ async fn sign_in_redirects_with_the_code_grant_and_an_s256_challenge() -> Result
             begun
                 .location
                 .port()
-                .map(|port| format!(":{port}"))
-                .unwrap_or_default()
+                .map_or_default(|port| format!(":{port}"))
         ) + begun.location.path()
     );
     assert_eq!("code", begun.pair("response_type"));

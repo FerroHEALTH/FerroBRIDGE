@@ -104,10 +104,7 @@ pub(super) fn lines<'c>(
 /// The element a line writes back from: its first step's name, empty for
 /// `$value`.
 pub(super) fn element(line: &Line<'_>) -> String {
-    line.steps
-        .first()
-        .map(|step| step.name.clone())
-        .unwrap_or_default()
+    line.steps.first().map_or_default(|step| step.name.clone())
 }
 
 /// Whether an optionality marks a source deprecated: `B` or `W`.
@@ -208,11 +205,8 @@ pub(super) fn segment_probe(
         return None;
     }
     let (position, inner) = path.split_first()?;
-    let repetitions = fields.get(position).map(Vec::as_slice).unwrap_or_default();
-    let mut probe = repetitions
-        .first()
-        .map(|grid| grid.probe(inner))
-        .unwrap_or_default();
+    let repetitions = fields.get(position).map_or_default(Vec::as_slice);
+    let mut probe = repetitions.first().map_or_default(|grid| grid.probe(inner));
     probe.count = u64::try_from(repetitions.iter().filter(|grid| !grid.is_empty()).count())
         .unwrap_or(u64::MAX);
     Some(probe)

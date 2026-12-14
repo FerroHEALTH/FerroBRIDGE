@@ -78,8 +78,7 @@ pub async fn page(visit: &Visit) -> Drawn {
     let base = visit
         .settings
         .as_ref()
-        .map(|settings| format!("{}fhir", settings.bridge))
-        .unwrap_or_default();
+        .map_or_default(|settings| format!("{}fhir", settings.bridge));
     let answers = Answers {
         info: &info,
         readiness: &readiness,

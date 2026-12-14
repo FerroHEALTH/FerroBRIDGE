@@ -289,14 +289,13 @@ fn diagnostics(body: &str) -> Vec<String> {
     };
     if value.get("resourceType").is_none() {
         return serde_json::from_value::<Problem>(value)
-            .map(|problem| problem.title.into_iter().chain(problem.detail).collect())
-            .unwrap_or_default();
+            .map_or_default(|problem| problem.title.into_iter().chain(problem.detail).collect());
     }
     let Value::Object(object) = Value::from_serde_json(value) else {
         return Vec::new();
     };
-    OperationOutcome::from_json(&object, &mut Path::root("OperationOutcome"))
-        .map(|outcome| {
+    OperationOutcome::from_json(&object, &mut Path::root("OperationOutcome")).map_or_default(
+        |outcome| {
             outcome
                 .issue
                 .into_iter()
@@ -309,8 +308,8 @@ fn diagnostics(body: &str) -> Vec<String> {
                     details.into_iter().chain(diagnostics)
                 })
                 .collect()
-        })
-        .unwrap_or_default()
+        },
+    )
 }
 
 #[cfg(test)]

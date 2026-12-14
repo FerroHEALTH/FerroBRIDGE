@@ -505,9 +505,7 @@ fn contexts_table(l: &Locale, state: &EngineState, listing: &[Listed]) -> Html {
                 ),
                 cell(
                     owner,
-                    file_owner
-                        .map(|owner| owner_tag(l, owner))
-                        .unwrap_or_default()
+                    file_owner.map_or_default(|owner| owner_tag(l, owner))
                 ),
                 cell(
                     word,
@@ -548,9 +546,7 @@ fn omocl_table(l: &Locale, state: &EngineState, listing: &[Listed]) -> Html {
                 title_cell(None, Some(&file_href(path)), t(short(path)), None),
                 cell(
                     owner,
-                    listed(listing, path)
-                        .map(|file| owner_tag(l, file.owner))
-                        .unwrap_or_default()
+                    listed(listing, path).map_or_default(|file| owner_tag(l, file.owner))
                 ),
                 cell(
                     word,

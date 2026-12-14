@@ -137,7 +137,7 @@ async fn a_conditional_update_that_matches_nothing_and_names_an_id_writes_nothin
 fn system_operations(body: &serde_json::Value) -> Vec<(String, String)> {
     body["rest"][0]["operation"]
         .as_array()
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .map(|entry| {
@@ -148,7 +148,6 @@ fn system_operations(body: &serde_json::Value) -> Vec<(String, String)> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[tokio::test]

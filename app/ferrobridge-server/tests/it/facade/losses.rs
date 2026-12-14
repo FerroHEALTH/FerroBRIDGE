@@ -37,25 +37,22 @@ const OPENEHR_PATH: &str = fhirconnect::operations::issues::OPENEHR_PATH_SYSTEM;
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn defaulted(outcome: &serde_json::Value) -> Vec<&serde_json::Value> {
-    outcome["issue"]
-        .as_array()
-        .map(|issues| {
-            issues
-                .iter()
-                .filter(|issue| {
-                    issue["severity"] == "information"
-                        && issue["code"] == "informational"
-                        && issue["details"]["coding"]
-                            .as_array()
-                            .is_some_and(|codings| {
-                                codings
-                                    .iter()
-                                    .any(|coding| coding["system"] == OPENEHR_PATH)
-                            })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    outcome["issue"].as_array().map_or_default(|issues| {
+        issues
+            .iter()
+            .filter(|issue| {
+                issue["severity"] == "information"
+                    && issue["code"] == "informational"
+                    && issue["details"]["coding"]
+                        .as_array()
+                        .is_some_and(|codings| {
+                            codings
+                                .iter()
+                                .any(|coding| coding["system"] == OPENEHR_PATH)
+                        })
+            })
+            .collect()
+    })
 }
 
 #[tokio::test]

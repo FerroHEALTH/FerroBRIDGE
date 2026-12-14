@@ -225,18 +225,14 @@ impl Windows {
     /// deciding between several.
     #[must_use]
     pub fn tie(&self, ehr: &HierObjectId, moment: Wall, facility: Option<&str>) -> Tie {
-        let containing: Vec<&Window> = self
-            .by_ehr
-            .get(ehr.value())
-            .map(|windows| {
-                windows
-                    .iter()
-                    .filter(|window| {
-                        moment.on_or_after(window.start) && moment.on_or_before(window.end)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let containing: Vec<&Window> = self.by_ehr.get(ehr.value()).map_or_default(|windows| {
+            windows
+                .iter()
+                .filter(|window| {
+                    moment.on_or_after(window.start) && moment.on_or_before(window.end)
+                })
+                .collect()
+        });
         match containing.as_slice() {
             [] => Tie::Outside,
             [only] => Tie::Visit(only.key.clone()),

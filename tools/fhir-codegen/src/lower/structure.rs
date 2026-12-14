@@ -130,7 +130,7 @@ pub(super) fn lower_struct(
         entry,
     } = placement;
     let table_only = entry.table_only();
-    let root_docs = structure.element(path).map(docs_of).unwrap_or_default();
+    let root_docs = structure.element(path).map_or_default(docs_of);
     let value_regex = if is_primitive {
         value_lexical_form(structure, path)?
     } else {

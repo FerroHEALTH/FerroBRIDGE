@@ -121,8 +121,7 @@ impl CodeIndex {
         let mut seen = BTreeSet::new();
         let mut pending: Vec<&str> = self
             .concept(code)
-            .map(|concept| concept.parents.iter().map(String::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|concept| concept.parents.iter().map(String::as_str).collect());
         while let Some(next) = pending.pop() {
             if !seen.insert(next) {
                 continue;

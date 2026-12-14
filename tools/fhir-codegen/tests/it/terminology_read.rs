@@ -51,8 +51,7 @@ fn every_version_implements_the_terminology_read() {
 fn includes(value_set: &impl ValueSetRead) -> Vec<IncludeRead<'_>> {
     value_set
         .compose()
-        .map(|compose| compose.includes)
-        .unwrap_or_default()
+        .map_or_default(|compose| compose.includes)
 }
 
 #[test]
@@ -95,7 +94,7 @@ fn expansion(value_set: &impl ValueSetRead) -> (Option<i32>, Option<i32>, usize,
         .contains
         .iter()
         .find(|entry| !entry.contains().is_empty())
-        .map(|entry| {
+        .map_or_default(|entry| {
             assert_eq!(
                 entry.is_abstract(),
                 Some(true),
@@ -106,8 +105,7 @@ fn expansion(value_set: &impl ValueSetRead) -> (Option<i32>, Option<i32>, usize,
                 .iter()
                 .filter_map(|inner| inner.code().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     (
         expansion.total,
         expansion.offset,
@@ -164,8 +162,7 @@ fn concept<S: CodeSystemRead>(system: &S, code: &str) -> Facts {
             let value = property
                 .value
                 .and_then(|value| value.value)
-                .map(|value| format!("{value:?}"))
-                .unwrap_or_default();
+                .map_or_default(|value| format!("{value:?}"));
             format!("{}={value}", property.code.unwrap_or_default())
         })
         .collect();

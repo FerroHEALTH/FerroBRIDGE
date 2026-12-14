@@ -595,13 +595,12 @@ async fn the_capability_statement_declares_the_chain_exactly_when_it_is_on()
         }
         let other = condition["searchParam"]
             .as_array()
-            .map(|parameters| {
+            .map_or_default(|parameters| {
                 parameters
                     .iter()
                     .filter(|parameter| !parameter["documentation"].is_null())
                     .count()
-            })
-            .unwrap_or_default();
+            });
         assert_eq!(if declared { 2 } else { 0 }, other, "{condition}");
     }
     Ok(())

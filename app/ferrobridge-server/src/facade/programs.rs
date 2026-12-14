@@ -631,8 +631,7 @@ pub async fn fetch_templates(
                     crate::mappings::compile::template_of(context).as_deref()
                         == Some(template.as_str())
                 })
-                .map(|context| context.header().name().value().as_str().to_owned())
-                .unwrap_or_default();
+                .map_or_default(|context| context.header().name().value().as_str().to_owned());
             return Err(LoadError::Fetch {
                 template,
                 context,

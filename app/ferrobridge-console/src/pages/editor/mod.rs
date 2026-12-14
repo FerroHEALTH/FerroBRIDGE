@@ -267,11 +267,7 @@ fn edit_href_of(path: &str) -> String {
 /// What the page shows of a save the bridge answered.
 fn saved(l: &Locale, answered: &Answered, path: &str) -> Shown {
     if answered.status == StatusCode::OK {
-        let digest = answered
-            .etag
-            .as_deref()
-            .map(short_digest)
-            .unwrap_or_default();
+        let digest = answered.etag.as_deref().map_or_default(short_digest);
         let report = load_report::load_report(load_report::LoadReport {
             outcome: load_report::Outcome::Ok,
             arrival: Arrival::AfterAction,
@@ -341,7 +337,7 @@ fn refusal_shown(l: &Locale, refusal: &Refusal) -> Shown {
 /// The editor page over the file `opened`, after the post `edited` when one
 /// was sent.
 fn editor(l: &Locale, opened: &Opening, edited: Option<&Edited>) -> Html {
-    let post = edited.map(|edited| edited.post.clone()).unwrap_or_default();
+    let post = edited.map_or_default(|edited| edited.post.clone());
     let draft = if edited.is_some() {
         post.draft.clone()
     } else {
@@ -352,9 +348,7 @@ fn editor(l: &Locale, opened: &Opening, edited: Option<&Edited>) -> Html {
     } else {
         opened.path.clone()
     };
-    let shown = edited
-        .map(|edited| shown(l, edited, &save_path))
-        .unwrap_or_default();
+    let shown = edited.map_or_default(|edited| shown(l, edited, &save_path));
     let header = heading(l, opened, shown.saved.as_deref());
     let lock = if opened.read_only() {
         notice(

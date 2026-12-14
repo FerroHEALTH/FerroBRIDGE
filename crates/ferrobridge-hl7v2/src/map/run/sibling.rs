@@ -51,8 +51,7 @@ impl Run<'_> {
         let type_name = self
             .resources
             .get(anchor)
-            .map(|resource| resource.type_name.clone())
-            .unwrap_or_default();
+            .map_or_default(|resource| resource.type_name.clone());
         self.create(&type_name, identity)
     }
 

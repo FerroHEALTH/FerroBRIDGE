@@ -48,8 +48,7 @@ impl TarjanSearch<'_> {
         let successors: Vec<String> = self
             .edges
             .get(node)
-            .map(|set| set.iter().cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|set| set.iter().cloned().collect());
         for next in successors {
             if !self.index.contains_key(&next) {
                 self.visit(&next);

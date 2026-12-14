@@ -34,13 +34,12 @@ fn audit_ids<'value>(audit: &'value serde_json::Value, list: &str) -> Vec<&'valu
     audit
         .get(list)
         .and_then(serde_json::Value::as_array)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .filter_map(|entry| entry.get("id").and_then(serde_json::Value::as_str))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[test]
@@ -150,13 +149,12 @@ fn the_defaulted_warnings_and_the_feeder_audit_agree() -> Result<(), Box<dyn Err
     let types: Vec<Option<&str>> = audit
         .get("feeder_system_item_ids")
         .and_then(serde_json::Value::as_array)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .map(|entry| entry.get("type").and_then(serde_json::Value::as_str))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     assert!(
         types.iter().all(|kind| *kind == Some("defaulted")),
         "every feeder item is typed as a default: {types:?}"

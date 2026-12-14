@@ -161,14 +161,13 @@ impl Inbound {
         let profiles = meta
             .and_then(|meta| meta.get("profile"))
             .and_then(Value::as_array)
-            .map(|entries| {
+            .map_or_default(|entries| {
                 entries
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Ok(Self {
             document,
             resource_type,

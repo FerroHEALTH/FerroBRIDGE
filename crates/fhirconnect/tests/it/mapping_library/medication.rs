@@ -209,8 +209,7 @@ fn rows(diagnostics: &[Diagnostic]) -> Vec<String> {
                 diagnostic
                     .file()
                     .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                    .map_or_default(|name| name.to_string_lossy().into_owned()),
                 diagnostic
                     .position()
                     .map_or_else(String::new, |position| position.line().to_string()),

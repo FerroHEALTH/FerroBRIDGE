@@ -324,8 +324,7 @@ impl wiremock::Respond for ReadCommitted {
             .url
             .path_segments()
             .and_then(Iterator::last)
-            .map(str::to_owned)
-            .unwrap_or_default();
+            .map_or_default(str::to_owned);
         let found = committed.versions.iter().rev().find(|(version, _)| {
             *version == wanted || version.split("::").next() == Some(wanted.as_str())
         });

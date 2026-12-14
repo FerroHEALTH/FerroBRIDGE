@@ -141,8 +141,6 @@ skip = [
   { crate = "base64@0.22.1", reason = "bollard, wiremock, tonic, hyper-util, postgres-protocol and docker_credential still require 0.22; reqwest and ureq are already on 0.23" },
   { crate = "getrandom@0.2.17", reason = "ring 0.17 alone requires 0.2; everything else in the graph is on 0.3 or 0.4" },
   { crate = "getrandom@0.3.4", reason = "rand_core 0.9, under proptest and bollard, requires 0.3; the pinned set is on rand 0.10 and getrandom 0.4" },
-  { crate = "hashbrown@0.15.5", reason = "chumsky 0.13, under the openehr language crates, requires 0.15; indexmap is on 0.17" },
-  { crate = "foldhash@0.1.5", reason = "hashbrown 0.15, skipped above, requires 0.1; hashbrown 0.16 and 0.17 are on 0.2" },
   { crate = "hashbrown@0.16.1", reason = "sqlx-core 0.9 and its hashlink 0.11 require 0.16; indexmap is on 0.17" },
   { crate = "sha2@0.10.9", reason = "sqlx-core 0.9 requires 0.10; the workspace is on 0.11" },
   { crate = "digest@0.10.7", reason = "the digest half of the same sqlx sha2 0.10 duplicate" },

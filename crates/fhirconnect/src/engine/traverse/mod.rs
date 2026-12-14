@@ -533,8 +533,7 @@ pub(crate) fn start_archetype(program: &Program) -> String {
         .iter()
         .find(|model| model.name() == program.start())
         .and_then(|model| model.archetype())
-        .map(ToString::to_string)
-        .unwrap_or_default()
+        .map_or_default(ToString::to_string)
 }
 
 /// Runs `program` over a canonical document, a composition or a party,

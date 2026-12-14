@@ -175,8 +175,7 @@ fn assert_rendered(warnings: &[Warning]) {
         let codings: Vec<(Option<&str>, Option<&str>)> = issue
             .details
             .as_ref()
-            .map(|details| details.coding.as_slice())
-            .unwrap_or_default()
+            .map_or_default(|details| details.coding.as_slice())
             .iter()
             .map(|coding| {
                 (

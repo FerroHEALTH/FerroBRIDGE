@@ -272,10 +272,7 @@ fn rule_effect(rule: &Node) -> Result<Effect, Refused> {
 
 /// The directive a rule's `Description` carries, or else its plain text.
 fn residual(rule: &Node) -> Result<AccessDirective, String> {
-    let text = rule
-        .first("Description")
-        .map(|d| d.text.trim())
-        .unwrap_or_default();
+    let text = rule.first("Description").map_or_default(|d| d.text.trim());
     // NOTE: our own design, a Description that is no directive FerroBRIDGE wrote is a person's
     // note, which `details` keeps.
     openehr_its::json::from_canonical_json::<AccessDirective>(text)

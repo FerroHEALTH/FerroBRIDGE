@@ -145,7 +145,7 @@ fn answer_reason(code: &str, reply: &[u8]) -> String {
     let error = text
         .split('\r')
         .find(|segment| segment.starts_with("ERR|"))
-        .map(|segment| {
+        .map_or_default(|segment| {
             let fields: Vec<&str> = segment.split('|').collect();
             let condition = fields
                 .get(3)
@@ -153,8 +153,7 @@ fn answer_reason(code: &str, reply: &[u8]) -> String {
                 .unwrap_or_default();
             let detail = fields.get(8).copied().unwrap_or_default();
             format!("{condition}: {detail}")
-        })
-        .unwrap_or_default();
+        });
     format!("answered {code}: {error}")
 }
 

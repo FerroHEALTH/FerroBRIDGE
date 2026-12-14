@@ -62,8 +62,7 @@ impl<'a> Run<'a> {
         let resource_type = self
             .resources
             .get(leaf.resource)
-            .map(|resource| resource.type_name.clone())
-            .unwrap_or_default();
+            .map_or_default(|resource| resource.type_name.clone());
         let claimed = self.claimed(row, reference, &resource_type);
         let mark = self.mark();
         let mut named = also.clone();

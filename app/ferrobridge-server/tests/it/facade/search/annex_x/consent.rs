@@ -274,15 +274,15 @@ async fn an_advance_directive_is_searched_by_its_scope_beside_the_access_directi
 
     let (status, statement) = get(&harness, "metadata").await?;
     assert_eq!(StatusCode::OK, status, "{statement}");
-    let consents: Vec<&Value> = statement["rest"][0]["resource"]
-        .as_array()
-        .map(|resources| {
-            resources
-                .iter()
-                .filter(|resource| resource["type"] == "Consent")
-                .collect()
-        })
-        .unwrap_or_default();
+    let consents: Vec<&Value> =
+        statement["rest"][0]["resource"]
+            .as_array()
+            .map_or_default(|resources| {
+                resources
+                    .iter()
+                    .filter(|resource| resource["type"] == "Consent")
+                    .collect()
+            });
     assert_eq!(1, consents.len(), "{statement}");
     let declared = |name: &str| {
         consents[0]["searchParam"]

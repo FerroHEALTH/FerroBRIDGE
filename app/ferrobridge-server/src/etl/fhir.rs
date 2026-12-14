@@ -208,7 +208,7 @@ pub fn read_input(path: &Path) -> Result<Vec<InputResource>, InputError> {
             bundle
                 .get("entry")
                 .and_then(Value::as_array)
-                .map(|entries| {
+                .map_or_default(|entries| {
                     entries
                         .iter()
                         .filter_map(|entry| entry.get("resource").cloned())
@@ -222,7 +222,6 @@ pub fn read_input(path: &Path) -> Result<Vec<InputResource>, InputError> {
                         })
                         .collect()
                 })
-                .unwrap_or_default()
         }
         Ok(document) => vec![InputResource::from(document)],
         Err(_whole) => {

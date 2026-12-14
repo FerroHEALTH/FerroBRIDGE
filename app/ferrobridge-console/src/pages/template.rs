@@ -89,8 +89,7 @@ fn drawn(
                     .file
                     .as_deref()
                     .and_then(|path| listing.iter().find(|each| each.path == path))
-                    .map(|listed| owner_tag(l, listed.owner))
-                    .unwrap_or_default();
+                    .map_or_default(|listed| owner_tag(l, listed.owner));
                 let href = program_href(program).or_else(|| program.file.as_deref().map(file_href));
                 h(format!(
                     "<tr>{}{}{}</tr>",

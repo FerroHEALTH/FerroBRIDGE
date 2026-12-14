@@ -55,16 +55,12 @@ impl<'a> Node<'a> {
     /// an extension contributed names a place in the extension's own file
     /// rather than a position in the merged tree.
     fn of(mapping: &'a Mapping, origin: &'a ModelMappingFile, path: ModelPath) -> Self {
-        let followed_by = mapping
-            .followed_by
-            .as_ref()
-            .map(|followed| Self::all(&followed.mappings, origin, &path.field("followedBy")))
-            .unwrap_or_default();
-        let reference = mapping
-            .reference
-            .as_ref()
-            .map(|reference| Self::all(&reference.mappings, origin, &path.field("reference")))
-            .unwrap_or_default();
+        let followed_by = mapping.followed_by.as_ref().map_or_default(|followed| {
+            Self::all(&followed.mappings, origin, &path.field("followedBy"))
+        });
+        let reference = mapping.reference.as_ref().map_or_default(|reference| {
+            Self::all(&reference.mappings, origin, &path.field("reference"))
+        });
         Self {
             mapping,
             name: mapping.name.value(),
@@ -268,11 +264,9 @@ fn append<'a>(
         ));
         return;
     };
-    let appended = method
-        .followed_by
-        .as_ref()
-        .map(|followed| Node::all(&followed.mappings, extension, &path.field("followedBy")))
-        .unwrap_or_default();
+    let appended = method.followed_by.as_ref().map_or_default(|followed| {
+        Node::all(&followed.mappings, extension, &path.field("followedBy"))
+    });
     node.followed_by.extend(appended);
 }
 

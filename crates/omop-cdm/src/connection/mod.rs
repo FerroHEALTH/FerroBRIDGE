@@ -600,8 +600,7 @@ fn split_ssl(url: &str) -> Result<(String, SslMode, Option<String>), ConnectionE
             }
             let path: String = url::form_urlencoded::parse(pair.as_bytes())
                 .next()
-                .map(|(_, decoded)| decoded.into_owned())
-                .unwrap_or_default();
+                .map_or_default(|(_, decoded)| decoded.into_owned());
             if path == "system" {
                 return Err(ConnectionError::SystemRootCertificate);
             }

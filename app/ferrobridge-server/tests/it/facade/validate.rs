@@ -292,19 +292,16 @@ async fn validate_refuses_at_the_operation_level_as_create_does() -> Result<(), 
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn issues_naming<'a>(body: &'a serde_json::Value, text: &str) -> Vec<&'a serde_json::Value> {
-    body["issue"]
-        .as_array()
-        .map(|issues| {
-            issues
-                .iter()
-                .filter(|issue| {
-                    issue["details"]["text"]
-                        .as_str()
-                        .is_some_and(|found| found.contains(text))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    body["issue"].as_array().map_or_default(|issues| {
+        issues
+            .iter()
+            .filter(|issue| {
+                issue["details"]["text"]
+                    .as_str()
+                    .is_some_and(|found| found.contains(text))
+            })
+            .collect()
+    })
 }
 
 #[tokio::test]

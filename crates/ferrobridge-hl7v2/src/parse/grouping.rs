@@ -115,7 +115,7 @@ pub fn group(lexed: Lexed, structure: &'static Structure, profile: &'static Prof
     }
     for Missing { detail, at } in missing {
         parsed.refusals.push(Refusal {
-            location: at.map(|index| parsed.location(index)).unwrap_or_default(),
+            location: at.map_or_default(|index| parsed.location(index)),
             code: ErrorCode::SegmentSequence,
             detail: format!("the required {detail} is missing"),
         });

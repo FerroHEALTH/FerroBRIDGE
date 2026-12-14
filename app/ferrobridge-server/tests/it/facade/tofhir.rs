@@ -115,14 +115,11 @@ async fn tofhir_over(
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(crate) fn ids_of_type(bundle: &serde_json::Value, resource_type: &str) -> Vec<String> {
-    bundle["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["resource"]["resourceType"] == resource_type)
-                .filter_map(|entry| entry["resource"]["id"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    bundle["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["resource"]["resourceType"] == resource_type)
+            .filter_map(|entry| entry["resource"]["id"].as_str().map(str::to_owned))
+            .collect()
+    })
 }

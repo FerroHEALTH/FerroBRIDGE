@@ -47,15 +47,12 @@ async fn a_medication_statement_includes_the_medication_it_references() -> Resul
     )
     .await?;
     assert_eq!(StatusCode::OK, status, "{body}");
-    let included: Vec<&serde_json::Value> = body["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["search"]["mode"] == "include")
-                .collect()
-        })
-        .unwrap_or_default();
+    let included: Vec<&serde_json::Value> = body["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["search"]["mode"] == "include")
+            .collect()
+    });
     assert_eq!(1, included.len(), "{body}");
     let medication = &included[0]["resource"];
     assert_eq!(Some("Medication"), medication["resourceType"].as_str());
@@ -127,15 +124,12 @@ async fn the_statement_lists_each_group_s_searches() -> Result<(), Box<dyn Error
             .iter()
             .find(|resource| resource["type"] == resource_type)
             .ok_or(resource_type)?;
-        let names: Vec<&str> = resource["searchParam"]
-            .as_array()
-            .map(|params| {
-                params
-                    .iter()
-                    .filter_map(|param| param["name"].as_str())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let names: Vec<&str> = resource["searchParam"].as_array().map_or_default(|params| {
+            params
+                .iter()
+                .filter_map(|param| param["name"].as_str())
+                .collect()
+        });
         for parameter in parameters {
             assert!(names.contains(parameter), "{resource_type}: {names:?}");
         }
@@ -232,15 +226,12 @@ async fn a_laboratory_report_answers_its_qedm_searches_and_includes_its_results(
         found[0]["resource"]["category"][0]["coding"][0]["code"].as_str(),
         "{body}"
     );
-    let included: Vec<&serde_json::Value> = body["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["search"]["mode"] == "include")
-                .collect()
-        })
-        .unwrap_or_default();
+    let included: Vec<&serde_json::Value> = body["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["search"]["mode"] == "include")
+            .collect()
+    });
     assert_eq!(1, included.len(), "{body}");
     assert_eq!(
         Some("Observation"),
@@ -322,13 +313,12 @@ async fn a_location_is_read_only() -> Result<(), Box<dyn Error>> {
                 .find(|resource| resource["type"] == "Location")
         })
         .and_then(|resource| resource["interaction"].as_array())
-        .map(|interactions| {
+        .map_or_default(|interactions| {
             interactions
                 .iter()
                 .filter_map(|interaction| interaction["code"].as_str())
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     assert_eq!(
         vec!["read", "vread", "search-type"],
         interactions,

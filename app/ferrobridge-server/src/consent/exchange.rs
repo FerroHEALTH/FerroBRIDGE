@@ -215,7 +215,7 @@ pub async fn append(
             marking: None,
             exclusions: None,
         });
-    let mut directives = next.directives.take().map(Vec::from).unwrap_or_default();
+    let mut directives = next.directives.take().map_or_default(Vec::from);
     let mut keys: Vec<uuid::Uuid> = directives.iter().map(key).collect();
     let mut added = Vec::with_capacity(incoming.len());
     for mut directive in incoming {

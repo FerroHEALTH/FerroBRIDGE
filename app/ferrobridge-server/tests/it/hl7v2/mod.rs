@@ -179,8 +179,7 @@ impl Respond for Tables {
                             .find(|parameter| parameter["name"] == name)
                             .and_then(|parameter| parameter[kind].as_str())
                     })
-                    .map(String::from)
-                    .unwrap_or_default()
+                    .map_or_default(String::from)
             };
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");

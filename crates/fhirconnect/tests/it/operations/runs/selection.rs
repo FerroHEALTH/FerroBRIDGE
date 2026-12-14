@@ -231,8 +231,7 @@ fn assert_outcome_of(
     warnings: &[fhirconnect::engine::outcome::Warning],
 ) {
     let rendered: Vec<(Option<String>, Vec<String>)> = outcome
-        .map(|outcome| outcome.issue.as_slice())
-        .unwrap_or_default()
+        .map_or_default(|outcome| outcome.issue.as_slice())
         .iter()
         .map(|issue| {
             (

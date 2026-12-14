@@ -220,7 +220,7 @@ impl Exchange {
             .map(AccessDirectiveSettings::try_from)
             .transpose()?
             .ok_or("the EHR_ACCESS carries settings")?;
-        Ok(settings.directives.map(Vec::from).unwrap_or_default())
+        Ok(settings.directives.map_or_default(Vec::from))
     }
 
     /// Sends `request` and reads the answer.

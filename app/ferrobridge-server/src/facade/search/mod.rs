@@ -294,10 +294,7 @@ pub fn bind(
         Some(section) => Some(check_patient(file, section)?),
         None => None,
     };
-    let patient_names = patient
-        .as_ref()
-        .map(|scope| scope.names.clone())
-        .unwrap_or_default();
+    let patient_names = patient.as_ref().map_or_default(|scope| scope.names.clone());
     let parameters =
         declaration::check_parameters(file, &written.parameters, &patient_names, loaded.index())?;
     let resource_type = loaded.program().resource().as_str();

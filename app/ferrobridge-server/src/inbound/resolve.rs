@@ -253,9 +253,7 @@ fn call_url(base: &url::Url, path: &str, entity: &str) -> Option<url::Url> {
         "{}://{}{}{}",
         base.scheme(),
         base.host_str()?,
-        base.port()
-            .map(|port| format!(":{port}"))
-            .unwrap_or_default(),
+        base.port().map_or_default(|port| format!(":{port}")),
         prefix,
     ) + &path.replace(ENTITY, &encoded(entity));
     let url = url::Url::parse(&text).ok()?;

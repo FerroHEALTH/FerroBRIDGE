@@ -221,10 +221,7 @@ fn a_read_only_refusal_renders_the_expression_and_the_offending_step() -> Result
         &Occurrence::default(),
         Value::String(String::from("synthetic")),
     );
-    let message = refused
-        .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
+    let message = refused.err().map_or_default(|error| error.to_string());
     insta::assert_snapshot!(
         message,
         @"`$resource.category.first().text` is read-only: `first()` picks one of the values a document already holds"
@@ -236,10 +233,7 @@ fn a_read_only_refusal_renders_the_expression_and_the_offending_step() -> Result
 fn a_wrong_choice_type_renders_the_element_and_its_alternatives() -> Result<(), Box<dyn Error>> {
     let path: FhirPath = "$resource.onset.ofType(Quantity)".parse()?;
     let refused = resolve(&SCHEMAS, "Condition", &path);
-    let message = refused
-        .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
+    let message = refused.err().map_or_default(|error| error.to_string());
     insta::assert_snapshot!(
         message,
         @"`Condition.onset[x]` admits DateTime, Age, Period, Range, String, not `Quantity`"
