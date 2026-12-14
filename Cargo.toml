@@ -72,9 +72,10 @@ sha1 = "0.11.0"
 # The testkit's closed port: a socket bound without a listen, which std cannot
 # make (already in the lock through tokio).
 socket2 = "0.6.5"
-# Published from this workspace, so the requirement carries both a path and a
-# version: cargo resolves the path locally and the version on crates.io.
-fhir-types = { path = "crates/fhir-types", version = "=0.9.2", default-features = false }
+# The published 0.9.1 while crates/fhir-types moves to 0.10.0: ihe-atna and
+# ihe-iti require ^0.9 and take fhir-types values from the server.
+# TODO(#2788): require the path at =0.10.0 once ihe-atna and ihe-iti take 0.10.
+fhir-types = { version = "=0.9.1", default-features = false }
 hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.130" }
 openehr-mapping-core = { path = "crates/openehr-mapping-core", version = "=0.13.2" }
 # The health and operator documents the server writes and the console reads.
@@ -451,12 +452,13 @@ negative_feature_names = "deny"
 # A clean 500 relies on catch_unwind, which only catches unwinding panics, and
 # tests ignore the panic setting, so abort would be untestable
 # (https://doc.rust-lang.org/cargo/reference/profiles.html#panic).
-# `ihe-atna` and `ihe-iti` build on the published `fhir-types` and
-# `fhir-search`, which this workspace builds from source: one copy of each, so
-# the spool's record check and the facade's resources are one model.
+# `ihe-atna` and `ihe-iti` build on the published `fhir-search`, which this
+# workspace builds from source: one copy, so the spool's record check and the
+# facade's resources are one model. They and the workspace share the published
+# fhir-types 0.9.1 while crates/fhir-types is 0.10.0.
+# TODO(#2788): patch fhir-types to the path again once ihe-atna and ihe-iti take 0.10.
 [patch.crates-io]
 fhir-search = { path = "crates/fhir-search" }
-fhir-types = { path = "crates/fhir-types" }
 
 [profile.release]
 panic = "unwind"
