@@ -41,6 +41,10 @@ use crate::facade::transaction_of;
 const PRACTITIONER: &str = "Practitioner/pr-1";
 
 /// Returns the composition body the last commit posted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn posted(cdr: &wiremock::MockServer) -> Result<serde_json::Value, Box<dyn Error>> {
     let path = format!("/ehr/{EHR_ID}/composition");
     let requests = cdr.received_requests().await.unwrap_or_default();
@@ -58,6 +62,10 @@ async fn calls(cdr: &wiremock::MockServer) -> usize {
 }
 
 /// Returns the composer that names `fhir_user` under `issuer`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn identified(issuer: &str, fhir_user: &str) -> serde_json::Value {
     let (kind, _) = fhir_user.split_once('/').unwrap_or_default();
     serde_json::json!({
@@ -100,6 +108,10 @@ async fn a_professional_s_write_names_them_as_the_composer() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_professional_s_iua_identifier_names_them_as_the_composer() -> Result<(), Box<dyn Error>>
 {
     let key = ec_key("k1", Algorithm::ES256);
@@ -156,6 +168,10 @@ async fn a_professional_s_iua_identifier_names_them_as_the_composer() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_machine_s_write_names_the_machine_as_the_composer() -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);
     let issuer = Issuer::start(&[&key]).await;
@@ -193,6 +209,10 @@ async fn a_machine_s_write_names_the_machine_as_the_composer() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_write_whose_caller_names_no_professional_is_refused_before_the_cdr()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);

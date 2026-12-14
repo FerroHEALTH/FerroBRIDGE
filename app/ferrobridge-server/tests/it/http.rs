@@ -44,6 +44,10 @@ fn app() -> Router {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_info_route_serves_the_build_facts_and_the_pins()
 -> Result<(), Box<dyn std::error::Error>> {
     let (status, body) = call(app(), Request::get("/health/info").body(Body::empty())?).await?;
@@ -105,6 +109,10 @@ async fn the_info_route_serves_the_build_facts_and_the_pins()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_root_document_names_the_product_and_the_version()
 -> Result<(), Box<dyn std::error::Error>> {
     let (status, body) = call(app(), Request::get("/").body(Body::empty())?).await?;
@@ -128,6 +136,10 @@ async fn liveness_is_two_hundred_once_the_router_is_built() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn readiness_with_no_indicator_is_two_hundred() -> Result<(), Box<dyn std::error::Error>> {
     let state = support::state();
     state.lifecycle().booted();
@@ -190,6 +202,10 @@ async fn a_legal_request_id_is_echoed_and_an_illegal_one_is_replaced()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_panicking_handler_yields_a_five_hundred_with_the_request_id_in_its_body()
 -> Result<(), Box<dyn std::error::Error>> {
     let router = with_middleware(
@@ -343,6 +359,10 @@ async fn a_body_over_the_ceiling_yields_four_hundred_and_thirteen()
 
 /// Returns the media type and the first issue of an `OperationOutcome`
 /// answer, asserting it is one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn edge_outcome(
     response: Response<Body>,
 ) -> Result<(String, serde_json::Value), Box<dyn std::error::Error>> {
@@ -405,6 +425,10 @@ async fn a_fhir_request_past_the_timeout_answers_a_504_operation_outcome()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_request_past_the_timeout_off_the_fhir_surface_answers_a_503_problem()
 -> Result<(), Box<dyn std::error::Error>> {
     // NOTE: RFC 9110 §15.6.4 and RFC 9457 §3: the handler timeout off `/fhir` is an
@@ -580,6 +604,10 @@ fn logged(router: Router, request: Request<Body>) -> (StatusCode, String) {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_caught_panic_leaves_its_request_line() {
     let router = with_middleware(
         Router::new().route(

@@ -9,6 +9,11 @@
 //! and every refusal keeps the upstream status and body instead of an empty
 //! value.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the CDR answers openEHR canonical JSON"
+)]
+
 use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;

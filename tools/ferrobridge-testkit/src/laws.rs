@@ -12,6 +12,11 @@
 //! that set, and the round trip holds when the output equals the input modulo
 //! exactly it. No specification governs this: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: a round trip compares JSON documents member by member"
+)]
+
 use std::collections::BTreeMap;
 
 /// Returns every scalar of `document` keyed by its path.

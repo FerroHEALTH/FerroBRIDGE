@@ -26,6 +26,11 @@
 //! each resource keeps its rows across runs. No specification governs the
 //! chaining or the identifiers: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -763,6 +768,10 @@ mod tests {
     use super::{Carrier, InBundle, InputResource, Written, source_of};
 
     /// Returns entry `entry` of `bundle` as the input reader hands it on.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn entry_of(bundle: &Arc<Value>, entry: usize) -> InputResource {
         InputResource {
             resource: bundle["entry"][entry]["resource"].clone(),
@@ -774,6 +783,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_document_carries_only_the_entries_its_composition_read() {
         let bundle = Arc::new(
             json!({"resourceType": "Bundle", "type": "document", "entry": [
@@ -816,6 +829,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_resource_and_its_patient_share_the_derived_ehr() {
         let patient = source_of(&json!({"resourceType": "Patient", "id": "p-1"}), "Patient")
             .expect("a patient names itself");
@@ -840,6 +857,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_derived_identifiers_are_stable_and_a_text_version_is_one() {
         let resource = json!({"resourceType": "Procedure", "id": "x",
                               "subject": {"reference": "Patient/p-1"},
@@ -856,6 +877,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_resource_without_an_id_or_a_subject_is_refused() {
         assert!(source_of(&json!({"resourceType": "Patient"}), "Patient").is_err());
         assert!(

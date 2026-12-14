@@ -39,6 +39,10 @@ const TIME_OF_DAY: &str =
 
 /// Returns a synthetic `MedicationRequest` whose one dosage instruction is
 /// taken at `times`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn request(times: &[&str]) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationRequest",
@@ -79,6 +83,10 @@ fn the_time_of_day_port_compiles_as_repeating() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_times_of_day_go_in_as_two_instances_and_come_back() -> Result<(), Box<dyn Error>> {
     let index = medication_template()?;
     let program = compiled_with("ferrobridge_daily_timing", &index, &Library)?;
@@ -152,6 +160,10 @@ impl MappingFunctions for TwoFrequencies {
         Ok(None)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn to_openehr(&self, _code: &str, _element: &Value) -> Result<Ports, MappingCodeError> {
         let frequency = |magnitude: u32| {
             Datum::new(

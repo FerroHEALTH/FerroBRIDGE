@@ -18,6 +18,10 @@ use std::process::Command;
 /// The value a fact takes when this build cannot know it.
 const UNKNOWN: &str = "unknown";
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script reads what Cargo sets in its environment"
+)]
 fn main() -> Result<(), Box<dyn Error>> {
     let full = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| UNKNOWN.to_owned());
     let short = git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_else(|| UNKNOWN.to_owned());

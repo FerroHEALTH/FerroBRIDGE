@@ -38,11 +38,19 @@ use super::writes;
 const OTHER_CONTAINER: &str = "a1d0c6e8-0000-4000-8000-0000000000b2";
 
 /// Returns a `batch` Bundle carrying `entries`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn batch_of(entries: &[serde_json::Value]) -> serde_json::Value {
     serde_json::json!({ "resourceType": "Bundle", "type": "batch", "entry": entries })
 }
 
 /// Returns a batch entry of `method` on `url`, carrying `resource` when given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn entry(
     method: &str,
     url: &str,
@@ -56,6 +64,10 @@ pub(super) fn entry(
 }
 
 /// Returns the synthetic Condition under the sender id `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn condition_as(id: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["id"] = serde_json::json!(id);
@@ -63,6 +75,10 @@ pub(super) fn condition_as(id: &str) -> serde_json::Value {
 }
 
 /// Returns the `response.status` of every entry of a `batch-response`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn statuses(body: &serde_json::Value) -> Vec<&str> {
     body["entry"].as_array().map_or_default(|entries| {
         entries
@@ -73,6 +89,10 @@ pub(super) fn statuses(body: &serde_json::Value) -> Vec<&str> {
 }
 
 /// Mounts a composition create that answers `201` with `version` once.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn mount_create_once(cdr: &MockServer, version: &str, body: &serde_json::Value) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(format!("/ehr/{EHR_ID}/composition")))
@@ -113,6 +133,10 @@ async fn searching() -> Result<Harness, Box<dyn Error>> {
 }
 
 /// Answers every AQL query with one row of `composition` at `version`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_search(cdr: &MockServer, version: &str, composition: &serde_json::Value) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
@@ -245,6 +269,10 @@ async fn a_cdr_refusal_of_one_entry_is_that_entry_status_and_the_others_proceed(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_entry_referencing_another_entry_is_refused_and_the_other_proceeds()
 -> Result<(), Box<dyn Error>> {
     // R4 http.html §3.1.0.11.1: a reference to another entry being created in
@@ -281,6 +309,10 @@ async fn an_entry_referencing_another_entry_is_refused_and_the_other_proceeds()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_entry_without_a_request_refuses_the_whole_batch() -> Result<(), Box<dyn Error>> {
     // R4 http.html §3.1.0.11: each entry SHALL carry request details, and a
     // POST or PUT a resource.
@@ -422,6 +454,10 @@ async fn prefer_minimal_answers_each_written_entry_without_its_resource()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_empty_batch_answers_an_empty_batch_response() -> Result<(), Box<dyn Error>> {
     // FHIR JSON forbids an empty array (<https://hl7.org/fhir/R4/json.html>),
     // so a batch Bundle with no entry omits the element.
@@ -437,6 +473,10 @@ async fn an_empty_batch_answers_an_empty_batch_response() -> Result<(), Box<dyn 
     Ok(())
 }
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_batch_with_one_failing_entry_answers_200_and_counts_the_failure() -> Result<(), Box<dyn Error>>
 {
     // R4 http.html §3.1.0.11.1: a batch answers 200 whatever its entries'

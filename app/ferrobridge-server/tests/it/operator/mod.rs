@@ -299,6 +299,10 @@ impl Case {
 
     /// Sends `method` of `path` under a token granting `scope`, with
     /// `if_match` as its `If-Match` and `body` as its JSON body when given.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send(
         &self,
         method: http::Method,
@@ -420,6 +424,10 @@ async fn an_ml_dsa_token_reaches_the_operator_api() -> Result<(), Box<dyn Error>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_readiness_behind_the_operator_scope_names_the_phase() -> Result<(), Box<dyn Error>> {
     let case = Case::new().await?;
     let response = case.get("/operator/readiness", Some(OPERATOR)).await?;
@@ -435,6 +443,10 @@ async fn the_readiness_behind_the_operator_scope_names_the_phase() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_state_names_each_compiled_context_and_where_it_came_from() -> Result<(), Box<dyn Error>>
 {
     let case = Case::new().await?;
@@ -476,6 +488,10 @@ async fn the_state_names_each_compiled_context_and_where_it_came_from() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_listing_names_every_file_with_its_digest_and_owner() -> Result<(), Box<dyn Error>> {
     let case = Case::new().await?;
     let response = case.get("/operator/mappings", Some(OPERATOR)).await?;
@@ -587,6 +603,10 @@ async fn a_path_that_escapes_its_directory_answers_404() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_audit_line_names_the_caller_and_the_route_and_never_the_content()
 -> Result<(), Box<dyn Error>> {
     let logs = crate::support::Logs::default();

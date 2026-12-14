@@ -18,6 +18,11 @@
 //! prefix of a page the consumer has fully processed. [`health`] reports each
 //! consumer to readiness as degraded, never down, while it cannot follow.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a change feed event carries canonical JSON from the CDR"
+)]
+
 pub mod aql;
 pub mod dead_letter;
 pub mod ferroehr;

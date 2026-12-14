@@ -34,6 +34,10 @@ pub(crate) fn core() -> PathBuf {
 ///
 /// Under CI (`CI=true`) an absent tree is an error, so a lane cannot pass by
 /// skipping the package-gated tests.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn profile_packages() -> TestResult<Option<PathBuf>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/fhir-packages");
     if root
@@ -66,6 +70,10 @@ impl Synthetic {
 
 /// Writes a package named `name#version` depending on `dependencies`, with
 /// one file per resource, named `<resourceType>-<id>.json`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn package(
     name: &str,
     version: &str,
@@ -107,6 +115,10 @@ pub(crate) fn tarball(dir: &Path, out: &Path) -> TestResult {
 
 /// The synthetic profile package: the definitions `definitions` with the R4
 /// core package beside it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn set_with(definitions: &[serde_json::Value]) -> TestResult<(Synthetic, PackageSet)> {
     let synthetic = package(
         "example.profiles",
@@ -122,6 +134,10 @@ pub(crate) fn set_with(definitions: &[serde_json::Value]) -> TestResult<(Synthet
 ///
 /// The snapshot is partial: the validator holds an instance to the elements a
 /// snapshot carries, and the core definitions supply the rest.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn profile(id: &str, kind: &str, elements: &serde_json::Value) -> serde_json::Value {
     json!({
         "resourceType": "StructureDefinition",
@@ -140,6 +156,10 @@ pub(crate) fn profile(id: &str, kind: &str, elements: &serde_json::Value) -> ser
 }
 
 /// A simple extension whose value SHALL be of `value_type`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn extension(id: &str, value_type: &str, modifier: bool) -> serde_json::Value {
     let mut definition = profile(
         id,
@@ -166,6 +186,10 @@ pub(crate) fn patient_url() -> String {
 /// of at most five characters; the gender fixed to `female`; the marital
 /// status holding a pattern coding; `deceased[x]` restricted to `boolean`;
 /// the identifiers sliced.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn patient_profile() -> serde_json::Value {
     profile(
         "patient-test",
@@ -195,6 +219,10 @@ pub(crate) fn patient_profile() -> serde_json::Value {
 }
 
 /// A synthetic Patient that conforms to [`patient_profile`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn patient() -> serde_json::Value {
     json!({
         "resourceType": "Patient",
@@ -219,17 +247,29 @@ pub(crate) fn patient_set() -> TestResult<(Synthetic, PackageSet)> {
 }
 
 /// Validates `resource` against [`patient_profile`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn against_patient(resource: &serde_json::Value) -> TestResult<Report> {
     let (_synthetic, set) = patient_set()?;
     validate(&set, resource, Some(&patient_url()))
 }
 
 /// Parses `value` into the fhir-types document model.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn instance(value: &serde_json::Value) -> TestResult<Value> {
     Ok(serde_json::from_str(&serde_json::to_string(value)?)?)
 }
 
 /// Validates `resource` against `profile`, or its core definition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn validate(
     set: &PackageSet,
     resource: &serde_json::Value,

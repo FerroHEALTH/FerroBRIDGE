@@ -53,6 +53,10 @@ pub(crate) enum ReverseShape {
 
 impl PackageTables {
     /// Reads every `ConceptMap-table-*.json` of `packages`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) fn load(packages: &[&Path]) -> Result<Self, Box<dyn Error>> {
         let mut answers: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut reversed: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -146,6 +150,10 @@ impl Respond for PackageTables {
 
 impl PackageTables {
     /// Returns the `Parameters` answering the `$translate` `Parameters` `body`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn reply(&self, body: &serde_json::Value) -> serde_json::Value {
         let parameter = |name: &str| {
             body["parameter"]

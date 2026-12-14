@@ -17,6 +17,11 @@
 //! JSON), and reads the same attributes back out of the canonical JSON of the
 //! node as typed `openehr-rm` values.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_base::v1_3::base_types::identification::generic_id::GenericId;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;

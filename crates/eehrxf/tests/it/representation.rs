@@ -125,6 +125,10 @@ fn bytes_that_are_no_pdf_are_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_pdf_travels_byte_for_byte_with_its_size_and_hash() -> Result<(), Box<dyn Error>> {
     let bytes = pdf("1", "B");
     let reference = described(&PdfA::new(bytes.clone())?)?;
@@ -192,6 +196,10 @@ fn a_narrative_only_document_with_an_entry_is_refused() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn declarations_are_read_as_configuration_and_held_to_annex_ii() -> Result<(), Box<dyn Error>> {
     let mut map = serde_json::Map::new();
     for category in Category::ENABLED {
@@ -211,6 +219,10 @@ fn declarations_are_read_as_configuration_and_held_to_annex_ii() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_declaration_annex_ii_does_not_admit_is_refused() -> Result<(), Box<dyn Error>> {
     let Some(category) = Category::ENABLED
         .iter()

@@ -30,6 +30,10 @@ use crate::facade::raw;
 /// Runs `path` under a token granting `scope`, launched for `patient`, over
 /// a facade whose subject `Patient/p-1` is bound to [`EHR_ID`], and returns
 /// the status, the body and the AQL requests the CDR received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn search_as(
     scope: &str,
     patient: Option<&str>,

@@ -211,6 +211,10 @@ struct Harness {
 }
 
 /// Returns the composition row for the composition at `index`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_row(index: usize) -> serde_json::Value {
     let uid = COMPOSITIONS_UIDS[index];
     let composition: serde_json::Value =
@@ -245,6 +249,10 @@ async fn harness() -> Result<Harness, Box<dyn Error>> {
 
 /// Starts PostgreSQL with the CDM and bridge schemas, and a CDR stub
 /// serving `compositions` and `visits` as the rows of the two queries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn harness_with(
     compositions: Vec<serde_json::Value>,
     visits: Vec<serde_json::Value>,

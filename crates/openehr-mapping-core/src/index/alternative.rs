@@ -12,6 +12,11 @@
 //! whose classes are related: our own design, the most specific class that
 //! the value conforms to wins, and the first in template order on a tie.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a stored value is matched to its DATA_VALUE node by the _type member of its canonical JSON"
+)]
+
 use openehr_rm::v1_2::model;
 use openehr_rm::v1_2::typing::RmType;
 use openehr_rm::v1_2::typing::base_name;

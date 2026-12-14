@@ -161,6 +161,10 @@ async fn facade_over(
 
 /// Returns a `Patient` or `Practitioner` carrying `identifier` in `system`
 /// and `name`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person(resource_type: &str, system: &str, identifier: &str, name: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": resource_type,
@@ -170,6 +174,10 @@ fn person(resource_type: &str, system: &str, identifier: &str, name: &str) -> se
 }
 
 /// Creates `body` through the facade and returns the id it was given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create(facade: &Arc<Facade>, body: &serde_json::Value) -> Result<String, Box<dyn Error>> {
     let resource_type = body["resourceType"].as_str().ok_or("a resource type")?;
     let created = call(
@@ -195,6 +203,10 @@ async fn create(facade: &Arc<Facade>, body: &serde_json::Value) -> Result<String
 }
 
 /// Sends `GET /fhir/{path}`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     facade: &Arc<Facade>,
     path: &str,
@@ -207,6 +219,10 @@ async fn get(
 }
 
 /// Runs a search that has to succeed and returns its searchset.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn searchset(facade: &Arc<Facade>, path: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let (status, body) = get(facade, path).await?;
     assert_eq!(StatusCode::OK, status, "{path}: {body}");
@@ -215,6 +231,10 @@ async fn searchset(facade: &Arc<Facade>, path: &str) -> Result<serde_json::Value
 }
 
 /// Returns the `(type, id)` of every entry of `searchset`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn found(searchset: &serde_json::Value) -> BTreeSet<(String, String)> {
     searchset["entry"].as_array().map_or_default(|entries| {
         entries
@@ -243,6 +263,10 @@ fn of(resource_type: &str, ids: &[&str]) -> BTreeSet<(String, String)> {
 }
 
 /// Returns the path of the `next` link of `searchset`, if it has one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn next_of(searchset: &serde_json::Value) -> Option<String> {
     searchset["link"]
         .as_array()?
@@ -269,6 +293,10 @@ struct Seeded {
 }
 
 /// Creates the synthetic parties through the facade.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn seed(facade: &Arc<Facade>) -> Result<Seeded, Box<dyn Error>> {
     let alpha = create(
         facade,

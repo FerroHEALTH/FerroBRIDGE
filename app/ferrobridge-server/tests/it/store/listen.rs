@@ -64,7 +64,10 @@ async fn a_committed_write_is_heard_on_another_session_and_a_lost_one_reloads()
     let listening = super::open(postgres.url()).await?;
     let writing = super::open(postgres.url()).await?;
     let recorded = Arc::new(Recorded::default());
-    let listened = Arc::new(Listened::with_subscriber(CHANNEL, recorded.clone()));
+    let listened = Arc::new(Listened::with_subscriber(
+        CHANNEL,
+        Arc::<Recorded>::clone(&recorded),
+    ));
     assert!(
         listened.must_read(),
         "a copy is read until the session listens"

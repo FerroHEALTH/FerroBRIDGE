@@ -181,6 +181,10 @@ fn a_context_member_the_caller_did_not_supply_is_a_refusal() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_bundle_referencing_two_subjects_is_refused_naming_them() -> Result<(), Box<dyn Error>> {
     let set = program_set(&["ferrobridge_diagnose_minimal"])?;
     let mut first = condition(MINIMAL_PROFILE)?;

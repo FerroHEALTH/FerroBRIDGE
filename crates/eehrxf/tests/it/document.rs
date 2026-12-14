@@ -7,6 +7,10 @@
 //! constrain.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -43,6 +47,10 @@ const BASE: &str = "https://gateway.example.org/fhir";
 const COMPOSITION_FILE: &str = "package/StructureDefinition-composition-eu-eps.json";
 
 /// Reads the JSON member `path` of the vendored EPS package.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
     let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(eps_package())?));
     for entry in archive.entries()? {
@@ -57,6 +65,10 @@ fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 /// The snapshot elements of the composition profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_elements() -> Result<Vec<Value>, Box<dyn Error>> {
     let profile = package_member(COMPOSITION_FILE)?;
     Ok(profile["snapshot"]["element"]
@@ -140,6 +152,10 @@ fn patient() -> Patient {
 /// A document over the synthetic patient whose allergies section holds one
 /// mapping run, run `runs` times, and whose other required sections are
 /// empty.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document(runs: usize) -> Result<Value, Box<dyn Error>> {
     Ok(serde_json::to_value(&document_mapped(&mapping()?, runs)?)?)
 }
@@ -217,6 +233,10 @@ fn reference(url: &str) -> Reference {
 }
 
 /// The entries of `bundle` by `fullUrl`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn entries(bundle: &Value) -> Result<Vec<(String, Value)>, Box<dyn Error>> {
     bundle["entry"]
         .as_array()

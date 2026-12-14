@@ -55,6 +55,10 @@ fn configured() -> Settings {
 }
 
 /// Returns an `EHR_STATUS` whose subject holds `external_ref`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn status_body(external_ref: Option<serde_json::Value>) -> serde_json::Value {
     let mut subject = serde_json::json!({ "_type": "PARTY_SELF" });
     if let (Some(object), Some(reference)) = (subject.as_object_mut(), external_ref) {
@@ -77,6 +81,10 @@ fn status_body(external_ref: Option<serde_json::Value>) -> serde_json::Value {
 }
 
 /// Returns the `PARTY_REF` the synthetic identifier makes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reference(value: &str) -> serde_json::Value {
     serde_json::json!({
         "_type": "PARTY_REF",
@@ -87,6 +95,10 @@ fn reference(value: &str) -> serde_json::Value {
 }
 
 /// Mounts the `EHR_STATUS` read answering `200` with `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_status(cdr: &MockServer, body: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(status_path()))

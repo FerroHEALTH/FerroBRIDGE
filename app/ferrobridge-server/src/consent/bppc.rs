@@ -263,6 +263,10 @@ fn id(root: Option<&str>) -> Node {
 /// The header of an acknowledgement document (TF-3 5.1.2.2, the sample of
 /// Figure 5.1.2.2-1), with the patient, author and custodian CDA R2 asks of
 /// every document.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 fn header(context: &ExportContext<'_>, now: &str) -> Node {
     Node::new("ClinicalDocument")
         .attr("xmlns", "urn:hl7-org:v3")
@@ -303,6 +307,10 @@ fn header(context: &ExportContext<'_>, now: &str) -> Node {
 }
 
 /// One acknowledgement document of `group`, all holding over `range`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 fn document(
     (low, high): (&str, Option<&str>),
     group: &[&AccessDirective],

@@ -11,6 +11,10 @@ use http::StatusCode;
 use super::{Case, OPERATOR, bytes};
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_loaded_template_answers_its_example_composition() -> Result<(), Box<dyn Error>> {
     let case = Case::new().await?;
     let response = case

@@ -616,6 +616,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn an_unreachable_store_refuses_every_call_and_answers_nothing_empty() {
         let map = unreachable();
         let person = PersonId::new("http://example.org/ns", "p-1").expect("a person");

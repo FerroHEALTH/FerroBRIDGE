@@ -26,6 +26,10 @@ use crate::support::validate;
 const OBSERVATION: &str = "http://example.org/fhir/Observation/o1";
 
 /// Validates `resource` against the core definitions.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn core_report(resource: &serde_json::Value) -> TestResult<Report> {
     let set = PackageSet::<R4>::load([core()])?;
     validate(&set, resource, None)
@@ -135,6 +139,10 @@ fn a_urn_uuid_reference_matches_its_entry_and_a_missing_one_is_unresolved() -> T
 
 /// A history Bundle holding two versions of the Patient `p1`: version 1
 /// carries a gender outside its required value set, and version 2 conforms.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_versions(reference: &str) -> serde_json::Value {
     let url = "http://example.org/fhir/Patient/p1";
     let mut first = patient();

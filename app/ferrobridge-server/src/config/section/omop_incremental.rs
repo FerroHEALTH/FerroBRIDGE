@@ -7,6 +7,14 @@
 //! No specification governs the incremental load: our own design. It is off
 //! until `enabled` is set, and it follows the `[change_feed]` source.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use serde::{Deserialize, Serialize};
 
 /// The incremental OMOP load.

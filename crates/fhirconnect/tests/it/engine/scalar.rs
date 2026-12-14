@@ -47,6 +47,10 @@ pub(super) fn retyped_template(class: &str) -> Result<WebTemplateIndex, Box<dyn 
 }
 
 /// Returns a synthetic `Observation` whose value is `value` under `key`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(key: &str, value: serde_json::Value) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_OBSERVATION)?;
@@ -60,6 +64,10 @@ fn observation(key: &str, value: serde_json::Value) -> Result<Value, Box<dyn Err
 
 /// Runs `document` into openEHR and back out, returning the value written at
 /// the problem name and the Observation read back.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(
     fixture: &str,
     class: &str,
@@ -112,6 +120,10 @@ fn an_integer_travels_through_a_scalar_integer_leaf() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_decimal_travels_through_a_scalar_real_leaf() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 data_types §DV_QUANTITY: `magnitude` is a Real.
     let quantity = serde_json::json!({"value": 5.4, "unit": "mmol/L"});

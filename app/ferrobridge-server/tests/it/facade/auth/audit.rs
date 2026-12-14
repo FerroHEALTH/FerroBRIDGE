@@ -36,6 +36,10 @@ pub(super) fn logged<F: Future<Output = ()>>(case: F) -> String {
 }
 
 /// Returns the audit lines of `text`, parsed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn audit_lines(text: &str) -> Vec<serde_json::Value> {
     text.lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
@@ -121,6 +125,10 @@ fn an_open_facade_audits_its_requests_with_no_subject() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_create_body_never_reaches_the_audit_line() {
     let text = logged(async {
         let harness = harness().await;
@@ -137,6 +145,10 @@ fn a_create_body_never_reaches_the_audit_line() {
     assert!(!text.contains("SYNTHETIC-NOTE-CONTENT"), "{text}");
 }
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_batch_audits_each_entry_and_the_batch_without_any_content() {
     let text = logged(async {
         let harness = harness().await;
@@ -220,6 +232,10 @@ const REQUEST_FIELDS: [&str; 15] = [
 ];
 
 /// Returns the keys of `line` outside the log envelope, sorted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn fields_of(line: &serde_json::Value) -> Vec<String> {
     let mut keys: Vec<String> = line
         .as_object()

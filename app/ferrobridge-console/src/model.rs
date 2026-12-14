@@ -11,6 +11,11 @@
 //! answer of a server function, so a page drawn in the browser branches as
 //! the server's does. No specification governs the console: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use ferrobridge_operator_api::operator::LoadReport;
 use ferrobridge_operator_api::problem::Problem;
 use fhir_types::codec::{Json as _, Path, Value};

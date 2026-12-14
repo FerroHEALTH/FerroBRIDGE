@@ -198,7 +198,7 @@ impl Package {
             };
             Self::from_files(path, &mut files)
         } else if metadata.is_file() {
-            let mut files = archive::Archive::read(path)?;
+            let mut files = archive::Archive::open(path)?;
             Self::from_files(path, &mut files)
         } else {
             Err(PackageError::NotAPackage {

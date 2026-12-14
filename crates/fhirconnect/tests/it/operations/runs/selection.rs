@@ -87,6 +87,10 @@ fn an_agreeing_template_pin_is_accepted() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_flat_composition_maps_in_and_a_flat_composition_maps_out() -> Result<(), Box<dyn Error>> {
     // "An engine MUST support both, and the returned Composition is the same
     // content either way" (rest-api.adoc, section $toopenehr Output).
@@ -162,6 +166,10 @@ fn the_mapped_resource_takes_the_deterministic_id_of_its_entry() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_template_the_set_does_not_hold_is_refused() -> Result<(), Box<dyn Error>> {
     let set = program_set(&[SUBJECT_CONTEXT])?;
     let committed = committed_composition()?;
@@ -258,6 +266,10 @@ fn assert_outcome_of(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn both_operations_answer_their_typed_losses_beside_the_outcome() -> Result<(), Box<dyn Error>> {
     // rest-api.adoc §Reporting partial results: the gaps "MUST be made
     // explicit through the OperationOutcome"; the typed losses are the same

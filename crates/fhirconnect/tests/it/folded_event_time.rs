@@ -62,6 +62,10 @@ fn program(index: &WebTemplateIndex) -> Result<Arc<Program>, Box<dyn Error>> {
 }
 
 /// Returns a synthetic `Observation` whose `effective[x]` is `key: value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(key: &str, value: serde_json::Value) -> serde_json::Value {
     let mut resource = json!({
         "resourceType": "Observation",
@@ -81,6 +85,10 @@ fn observation(key: &str, value: serde_json::Value) -> serde_json::Value {
 }
 
 /// Runs `resource` into openEHR.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inbound(
     index: &WebTemplateIndex,
     resource: &serde_json::Value,
@@ -99,6 +107,10 @@ fn inbound(
 
 /// Returns the event the composition holds, the object that holds its
 /// `time` leaf.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -110,6 +122,10 @@ fn event_of(
 }
 
 /// Runs `composition` out to FHIR and returns the resource with the losses.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn outbound(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -181,6 +197,10 @@ fn a_date_time_goes_in_as_a_point_event_and_comes_back() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_period_goes_in_as_an_interval_event_and_comes_back() -> Result<(), Box<dyn Error>> {
     let index = single_event_template()?;
     let period = json!({"start": "2026-09-12T06:00:00+02:00", "end": "2026-09-12T08:30:00+02:00"});
@@ -215,6 +235,10 @@ fn a_period_goes_in_as_an_interval_event_and_comes_back() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_interval_event_of_another_function_declares_it_lost() -> Result<(), Box<dyn Error>> {
     let index = single_event_template()?;
     let point = inbound(
@@ -261,6 +285,10 @@ fn an_interval_event_of_another_function_declares_it_lost() -> Result<(), Box<dy
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn putget_holds_for_a_folded_point_and_interval_event() -> Result<(), Box<dyn Error>> {
     let index = single_event_template()?;
     let program = program(&index)?;
@@ -285,6 +313,10 @@ fn putget_holds_for_a_folded_point_and_interval_event() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn getput_holds_for_a_folded_point_and_interval_event() -> Result<(), Box<dyn Error>> {
     let index = single_event_template()?;
     let program = program(&index)?;

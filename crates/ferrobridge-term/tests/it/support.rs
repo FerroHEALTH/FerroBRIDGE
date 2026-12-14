@@ -71,6 +71,10 @@ pub(crate) async fn request_header(
 }
 
 /// Returns the body of the request `index` of `server`, as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn request_body(
     server: &MockServer,
     index: usize,
@@ -87,6 +91,10 @@ pub(crate) async fn request_body(
 ///
 /// A parameter carries its value in a `value[x]` member, so the member name is
 /// returned beside the value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn parameter(
     body: &serde_json::Value,
     name: &str,

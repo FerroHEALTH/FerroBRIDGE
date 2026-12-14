@@ -33,6 +33,10 @@ async fn mount(
 }
 
 /// The `date` parameter as the request carries it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn date() -> (String, serde_json::Value) {
     ("valueDateTime".to_owned(), serde_json::Value::from(DATE))
 }

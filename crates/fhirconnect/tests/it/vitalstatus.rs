@@ -118,6 +118,10 @@ pub(crate) fn kds_vitalstatus_chain() -> Result<crate::support::Chain, Box<dyn E
 
 /// Returns a synthetic MII vital status `Observation`: the patient alive at
 /// the last update.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_vital_status() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Observation",

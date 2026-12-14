@@ -35,6 +35,10 @@ use super::support::{
 
 /// Returns the event of the commit of `version` in `ehr`, at `seq`, with
 /// the audit change type `change_type`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event(
     seq: u64,
     ehr: &EhrId,

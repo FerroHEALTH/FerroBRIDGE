@@ -247,6 +247,10 @@ async fn an_apply_without_a_precondition_or_a_reason_is_refused() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_apply_that_does_not_compile_is_refused_and_changes_nothing()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -299,6 +303,10 @@ async fn a_reload_records_no_revision() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_apply_audit_line_names_the_caller_the_revisions_and_the_reason() -> Result<(), Box<dyn Error>>
 {
     if !ferrobridge_testkit::containers::e2e_enabled() {

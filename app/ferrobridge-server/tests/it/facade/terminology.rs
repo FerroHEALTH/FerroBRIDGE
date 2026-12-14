@@ -77,6 +77,10 @@ async fn translating(
 
 /// Returns whether the first issue of `outcome` is an error coded `code`
 /// whose diagnostics carry every one of `words`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn first_names(outcome: &serde_json::Value, code: &str, words: &[&str]) -> bool {
     let issue = &outcome["issue"][0];
     issue["severity"] == "error"
@@ -153,6 +157,10 @@ async fn validate_answers_502_when_the_terminology_server_fails() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_answers_502_when_the_terminology_server_fails() -> Result<(), Box<dyn Error>>
 {
     let (harness, _server, _fixtures) = failing_terminology().await?;

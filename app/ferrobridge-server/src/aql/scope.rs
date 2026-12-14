@@ -10,6 +10,11 @@
 //! §3.8.1.2) whose items may be parameters (§6, `valueListItem`; §3.5). No
 //! specification governs the narrowing: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use std::collections::BTreeMap;
 
 use openehr_query::ast::{

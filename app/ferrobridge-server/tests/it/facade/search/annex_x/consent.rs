@@ -6,6 +6,11 @@
 //! answers both, paged as one searchset, a `scope` picks the lane its code
 //! names, and a read reaches the lane its id belongs to.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use axum::body::Body;
@@ -69,6 +74,10 @@ async fn serve_access(harness: &Harness, access: &str, version: &str, priority: 
 
 /// Returns the Annex X harness serving the access directives, with one
 /// directive in force for the suite's patient and one advance directive.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn both_lanes() -> Result<Harness, Box<dyn Error>> {
     let harness = annex_x_over(Endpoints::default(), Some(AccessDefault::Restricted)).await?;
     let group = group_named("EHDSAdvanceDirective")?;
@@ -121,6 +130,10 @@ async fn both_lanes() -> Result<Harness, Box<dyn Error>> {
 }
 
 /// Returns the `Consent.scope` code of each match of `body`, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn scopes(body: &Value) -> Vec<&str> {
     matches(body)
         .iter()
@@ -129,6 +142,10 @@ fn scopes(body: &Value) -> Vec<&str> {
 }
 
 /// Returns the `next` link of `body` relative to the FHIR base.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn next_of(body: &Value) -> Option<String> {
     body["link"].as_array()?.iter().find_map(|link| {
         (link["relation"] == "next")
@@ -247,6 +264,10 @@ async fn a_read_reaches_the_lane_its_id_belongs_to() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_advance_directive_is_searched_by_its_scope_beside_the_access_directives()
 -> Result<(), Box<dyn Error>> {
     let harness = both_lanes().await?;

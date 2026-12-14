@@ -13,6 +13,11 @@
 //! the intake answers `503`, so the source sends again. No specification
 //! governs an inbound intake: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an inbound FHIR resource or notification is JSON at the wire"
+)]
+
 use std::sync::Arc;
 
 use axum::Router;

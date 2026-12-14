@@ -13,6 +13,10 @@
 //! profiles.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -112,6 +116,10 @@ fn settings() -> Settings {
 }
 
 /// Decodes the FHIR JSON `value` as the R4 resource of `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn resource(kind: &str, value: &Value) -> Result<Resource, Box<dyn Error>> {
     let fhir_types::codec::Value::Object(object) =
         serde_json::from_str::<fhir_types::codec::Value>(&value.to_string())?
@@ -122,6 +130,10 @@ fn resource(kind: &str, value: &Value) -> Result<Resource, Box<dyn Error>> {
 }
 
 /// A synthetic serum specimen in the shape `Specimen-eu-lab` constrains.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn specimen() -> Value {
     serde_json::json!({
         "resourceType": "Specimen",
@@ -144,6 +156,10 @@ fn specimen() -> Value {
 
 /// A synthetic quantitative result in the shape
 /// `Observation-resultslab-eu-lab` constrains.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn result() -> Value {
     serde_json::json!({
         "resourceType": "Observation",
@@ -186,6 +202,10 @@ fn result() -> Value {
 
 /// A synthetic report in the shape `DiagnosticReport-eu-lab` constrains,
 /// naming the result and the specimen.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report() -> Value {
     serde_json::json!({
         "resourceType": "DiagnosticReport",
@@ -269,6 +289,10 @@ fn received_text() -> Result<String, Box<dyn Error>> {
 
 /// The synthetic laboratory report document of `report`, which names the
 /// result `result` and the synthetic specimen.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn received_text_of(result: &Value, report: &Value) -> Result<String, Box<dyn Error>> {
     let (mut document, _, _) = lab_document("urn:uuid:5b0c3f7e-0000-4000-8000-00000000b001")?;
     let urls = document.add(&[
@@ -294,6 +318,10 @@ fn reference(url: &str) -> Reference {
 
 /// The composition `canonical` as a CDR answers it once committed, with a
 /// synthetic `OBJECT_VERSION_ID`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn committed(canonical: &str) -> Result<String, Box<dyn Error>> {
     let mut composition: Value = serde_json::from_str(canonical)?;
     let object = composition
@@ -333,6 +361,10 @@ fn round_trip() -> Result<(String, String), Box<dyn Error>> {
 }
 
 /// The resources of `bundle` of type `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
     bundle["entry"]
         .as_array()
@@ -344,6 +376,10 @@ fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
 }
 
 /// The one resource of type `kind` in `bundle`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn only<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> {
     match of_type(bundle, kind).as_slice() {
         [one] => Ok(one),
@@ -401,6 +437,10 @@ fn a_received_laboratory_report_is_of_its_category_and_conforms() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_laboratory_report_maps_into_one_composition_that_keeps_it()
 -> Result<(), Box<dyn Error>> {
     let text = received_text()?;
@@ -423,6 +463,10 @@ fn a_received_laboratory_report_maps_into_one_composition_that_keeps_it()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(), Box<dyn Error>> {
     let (received, written) = round_trip()?;
     let document = ReceivedDocument::read(&written)?;
@@ -526,6 +570,10 @@ fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn one_provenance_covers_the_mapped_composition() -> Result<(), Box<dyn Error>> {
     let (_, written) = round_trip()?;
     let output: Value = serde_json::from_str(&written)?;
@@ -636,6 +684,10 @@ fn the_embedded_project_compiles_and_maps_as_its_files_do() -> Result<(), Box<dy
 // NOTE: FHIR R4 extension-data-absent-reason.html: KDS_Laborbericht holds no performing
 // laboratory, so the result's required performer is written absent and the run declares it.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_performer_the_template_holds_none_of_is_written_absent_and_declared()
 -> Result<(), Box<dyn Error>> {
     let mapping = mapping()?;

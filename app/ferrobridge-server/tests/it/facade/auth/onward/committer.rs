@@ -35,6 +35,10 @@ use crate::facade::transaction_of;
 /// person of `World::person_claims`: the placeholder the CDR discards, a
 /// `PARTY_IDENTIFIED` whose only member is one `DV_IDENTIFIER` of the token's
 /// `iss` and `sub`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn placeholder(world: &World) -> serde_json::Value {
     serde_json::json!({
         "_type": "PARTY_IDENTIFIED",
@@ -102,6 +106,10 @@ async fn a_header_commit_under_an_onward_token_states_no_committer() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_contribution_under_an_onward_token_carries_the_placeholder_committer()
 -> Result<(), Box<dyn Error>> {
     let world = World::start(Grant::Standard, "").await?;
@@ -150,6 +158,10 @@ async fn a_contribution_under_an_onward_token_carries_the_placeholder_committer(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_professional_s_write_under_an_onward_token_names_them_as_the_composer()
 -> Result<(), Box<dyn Error>> {
     let world = World::start(Grant::Standard, "").await?;
@@ -187,6 +199,10 @@ async fn a_professional_s_write_under_an_onward_token_names_them_as_the_composer
 
 /// Creates a Condition as a machine under `grant` and returns the composition
 /// the CDR received and the client credentials request the bridge sent.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn machine_create(grant: Grant) -> Result<(serde_json::Value, String), Box<dyn Error>> {
     let world = World::start(grant, "").await?;
     world.mount_own_token().await;
@@ -228,6 +244,10 @@ async fn machine_create(grant: Grant) -> Result<(serde_json::Value, String), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_machine_s_composition_names_its_client_as_the_originating_system()
 -> Result<(), Box<dyn Error>> {
     for grant in [Grant::Standard, Grant::OnBehalfOf] {

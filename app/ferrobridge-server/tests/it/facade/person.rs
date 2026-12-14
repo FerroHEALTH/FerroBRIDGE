@@ -75,6 +75,10 @@ async fn person_harness_with(
 }
 
 /// Returns the synthetic MII Person `Patient` of the testkit.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(serde_json::from_str(
         ferrobridge_testkit::fixtures::KDS_PERSON_PATIENT,
@@ -83,6 +87,10 @@ fn patient() -> Result<serde_json::Value, Box<dyn Error>> {
 
 /// Returns the canonical composition `resource` maps to under the person
 /// context.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person_composition(
     harness: &Harness,
     resource: &serde_json::Value,
@@ -108,6 +116,10 @@ fn person_composition(
 }
 
 /// Returns a `POST [base]/Patient` carrying `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn post_patient(body: &serde_json::Value) -> Result<Request<Body>, Box<dyn Error>> {
     Ok(Request::post("/fhir/Patient")
         .header(header::CONTENT_TYPE, "application/fhir+json")
@@ -231,6 +243,10 @@ async fn a_stored_kds_person_composition_reads_back_as_the_patient() -> Result<(
 /// Posts `resource` and returns the status, the body, and the query of the
 /// EHR lookup by subject when there was one, with the identity source
 /// answering as `pix` says when it is set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn post_patient_with(
     resource: &serde_json::Value,
     pix: Option<ResponseTemplate>,
@@ -283,6 +299,10 @@ fn subject_of(query: &[(String, String)]) -> (Option<&str>, Option<&str>) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_keys_its_ehr_by_its_iti_83_pseudonym() -> Result<(), Box<dyn Error>> {
     let (harness, status, body, query) = post_patient_with(&patient()?, None).await?;
     assert_eq!(StatusCode::CREATED, status, "{body}");
@@ -312,6 +332,10 @@ async fn a_patient_keys_its_ehr_by_its_iti_83_pseudonym() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_with_no_identifier_in_an_accepted_domain_is_refused_naming_the_domains()
 -> Result<(), Box<dyn Error>> {
     let mut resource = patient()?;
@@ -329,6 +353,10 @@ async fn a_patient_with_no_identifier_in_an_accepted_domain_is_refused_naming_th
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_identifier_without_a_system_is_refused() -> Result<(), Box<dyn Error>> {
     let mut resource = patient()?;
     resource["identifier"] = serde_json::json!([{"value": "bare-1"}]);
@@ -359,6 +387,10 @@ async fn an_identity_source_failure_is_a_typed_refusal_and_never_another_subject
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_the_identity_source_does_not_know_is_refused() -> Result<(), Box<dyn Error>> {
     let not_found = ResponseTemplate::new(404).set_body_json(serde_json::json!({
         "resourceType": "OperationOutcome",

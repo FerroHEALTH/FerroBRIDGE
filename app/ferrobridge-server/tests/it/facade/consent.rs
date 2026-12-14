@@ -9,6 +9,11 @@
 //! the search or the export answers the directives back; a document the
 //! mapping refuses answers `422` at the element the library names.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 use std::sync::Arc;
 
@@ -75,6 +80,10 @@ struct Exchange {
 }
 
 /// Returns the synthetic `ACCESS_POLICY` holding `catalogue`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn policy(catalogue: &[AccessDirective]) -> Result<Value, Box<dyn Error>> {
     let policy = AccessPolicy {
         name: ferrobridge_server::consent::rm::dv_text("access policy"),
@@ -142,6 +151,10 @@ impl Exchange {
 
     /// Mounts the CDR serving `access` as `version`, with the EHR, the
     /// policy and the commit.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn serve(&self, access: &Value, version: &str) -> Result<(), Box<dyn Error>> {
         self.cdr.reset().await;
         mount_ehr(&self.cdr).await;
@@ -177,6 +190,10 @@ impl Exchange {
 
     /// Returns the `EHR_ACCESS` the last commit carried, its preceding
     /// version checked, and serves it as the next version.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn committed(&self) -> Result<Vec<AccessDirective>, Box<dyn Error>> {
         let requests = self.cdr.received_requests().await.ok_or("recorded")?;
         let sent = requests
@@ -207,6 +224,10 @@ impl Exchange {
     }
 
     /// Sends `request` and reads the answer.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send(&self, request: Request<Body>) -> Result<(StatusCode, Value), Box<dyn Error>> {
         call(self.app.clone(), request).await
     }
@@ -275,6 +296,10 @@ fn unstamped(directives: &[AccessDirective]) -> Vec<AccessDirective> {
 
 /// Posts every vendored example of `release`, and checks each against the
 /// library's verdict and, when created, its read back through the CDR.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn round_trip(release: Release) -> Result<(), Box<dyn Error>> {
     let mut created = 0_usize;
     for name in examples(release)? {
@@ -355,6 +380,10 @@ async fn every_vendored_r5_example_is_created_and_reads_back_or_is_refused_at_it
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_created_consent_is_read_by_the_id_its_location_names() -> Result<(), Box<dyn Error>> {
     let exchange = Exchange::new(Vec::new()).await?;
     let body = crate::consent::fhir::vendored(Release::R4, "consent-example-notTime.json");
@@ -390,6 +419,10 @@ async fn a_created_consent_is_read_by_the_id_its_location_names() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_consent_naming_no_patient_is_refused() -> Result<(), Box<dyn Error>> {
     let exchange = Exchange::new(Vec::new()).await?;
     let mut body: Value = serde_json::from_slice(&crate::consent::fhir::vendored(
@@ -450,6 +483,10 @@ async fn a_stale_ehr_access_is_a_conflict() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_search_takes_one_patient_and_nothing_else() -> Result<(), Box<dyn Error>> {
     let exchange = Exchange::new(Vec::new()).await?;
     for query in ["", "?patient=Patient/f001&status=active"] {
@@ -467,6 +504,10 @@ async fn a_search_takes_one_patient_and_nothing_else() -> Result<(), Box<dyn Err
 }
 
 /// Returns the documents of an export Bundle, decoded.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn documents(bundle: &Value) -> Result<Vec<String>, Box<dyn Error>> {
     let mut out = Vec::new();
     for entry in bundle["entry"].as_array().ok_or("entries")? {
@@ -584,6 +625,10 @@ async fn an_ihe_document_in_another_media_type_is_refused() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_capability_statement_lists_consent_only_when_it_is_served()
 -> Result<(), Box<dyn Error>> {
     let exchange = Exchange::new(Vec::new()).await?;
@@ -649,6 +694,10 @@ async fn refusing(status: u16) -> Result<Exchange, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cdr_404_for_the_caller_is_a_404_and_never_an_empty_searchset()
 -> Result<(), Box<dyn Error>> {
     let exchange = refusing(404).await?;

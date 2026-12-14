@@ -15,6 +15,11 @@
 //! body is the event's envelope with the `version_index` of the version it
 //! names: identifiers and provenance, never clinical content.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 pub mod amqp;
 
 use std::sync::Arc;

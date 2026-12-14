@@ -27,6 +27,10 @@ fn broken(report: &Report) -> Vec<(String, String)> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_contact_without_any_detail_breaks_the_stu3_core_invariant_pat_1() -> TestResult {
     let (_synthetic, set) = stu3_set(&[])?;
     let report = validate_stu3(
@@ -42,6 +46,10 @@ fn a_contact_without_any_detail_breaks_the_stu3_core_invariant_pat_1() -> TestRe
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_contact_with_a_name_meets_pat_1() -> TestResult {
     let (_synthetic, set) = stu3_set(&[])?;
     let report = validate_stu3(
@@ -54,6 +62,10 @@ fn a_contact_with_a_name_meets_pat_1() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_invariant_an_stu3_profile_declares_is_evaluated() -> TestResult {
     let definition = stu3_profile(
         "stu3-named",

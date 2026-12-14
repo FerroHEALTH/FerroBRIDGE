@@ -300,6 +300,10 @@ fn stamp(target: &mut AccessDirective, own: Result<AccessDirective, String>) {
 /// [`Refused`] naming the first attribute APPC cannot state: a scope
 /// attribute with no APPC attribute, an exception with no scope, or an
 /// excluded bound.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 pub fn export(
     directives: &[AccessDirective],
     context: &ExportContext<'_>,
@@ -321,6 +325,10 @@ pub fn export(
 }
 
 /// The `Policy` of `d`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 fn policy_of(d: &AccessDirective) -> Result<Node, Refused> {
     let effect = Effect::read_coded(&d.effect).map_err(|error| {
         Refused::new(Format::Directive, "effect", Loss::Code(error.to_string()))
@@ -355,6 +363,10 @@ fn policy_of(d: &AccessDirective) -> Result<Node, Refused> {
 
 /// One rule of `effect` stating `d`'s validity, with `scope` when it is an
 /// exception.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 fn rule(d: &AccessDirective, effect: Effect, scope: Option<Node>) -> Result<Node, Refused> {
     let mut own = d.clone();
     own.applies_to = None;

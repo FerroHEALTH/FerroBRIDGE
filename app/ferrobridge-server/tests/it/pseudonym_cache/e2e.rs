@@ -143,6 +143,10 @@ fn bridge_config(
 }
 
 /// A synthetic patient known in [`SUBJECTS`] by `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient(
     value: &str,
     given: &str,
@@ -276,7 +280,7 @@ impl Stack {
             .as_deref()
             .ok_or("the identity source is resolved")?
             .clone()
-            .audited(kept.clone());
+            .audited(Arc::<Kept>::clone(&kept));
         let cache_settings = identity
             .cache_settings()
             .ok_or("the cache is configured")?
@@ -296,7 +300,7 @@ impl Stack {
         let receiver = feed::routes(&running, &smart);
         let delivered = Delivered::default();
         let receiver = receiver.layer(axum::middleware::from_fn_with_state(
-            delivered.clone(),
+            Arc::clone(&delivered),
             witnessed,
         ));
         let served = tokio::spawn(async move { axum::serve(listener, receiver).await });
@@ -445,6 +449,10 @@ impl Stack {
 }
 
 /// Signs `client` in at `provider` and returns its access token.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn token(provider: &Provider, client: &str) -> Result<String, Box<dyn Error>> {
     let answer: serde_json::Value = reqwest::Client::new()
         .post(provider.token_endpoint())

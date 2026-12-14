@@ -6,6 +6,11 @@
 //! The input is checked, then `$tofhir`, `$toopenehr` or `$validate` is
 //! sent.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::parameters::{Parameters, ParametersParameter, ParametersParameterValue};
 use fhir_types::r4::primitives;

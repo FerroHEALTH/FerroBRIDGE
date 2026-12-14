@@ -18,6 +18,10 @@ use crate::support::locations;
 use crate::support::profile;
 
 /// An Organization profile requiring a name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn named_organization() -> serde_json::Value {
     profile(
         "named-organization",
@@ -31,6 +35,10 @@ fn named_organization() -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_profile_discriminator_matches_the_slice_whose_profile_the_target_conforms_to() -> TestResult {
     let definition = profile(
         "named-gp",
@@ -74,6 +82,10 @@ fn a_profile_discriminator_matches_the_slice_whose_profile_the_target_conforms_t
 }
 
 /// An Identifier profile fixing the system to `system`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn identifier_in(id: &str, system: &str) -> serde_json::Value {
     let mut definition = profile(
         id,
@@ -89,6 +101,10 @@ fn identifier_in(id: &str, system: &str) -> serde_json::Value {
 }
 
 /// A Patient profile whose identifiers conform to one of `profiles`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn typed_identifiers(profiles: &[String]) -> serde_json::Value {
     profile(
         "typed-identifiers",
@@ -103,6 +119,10 @@ fn typed_identifiers(profiles: &[String]) -> serde_json::Value {
 
 /// Validates a Patient whose one identifier has `system` against
 /// [`typed_identifiers`] over `profiles`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn identified(
     profiles: &[String],
     system: &str,

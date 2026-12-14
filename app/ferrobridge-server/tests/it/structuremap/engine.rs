@@ -16,6 +16,10 @@ use serde_json::json;
 
 /// A logical model named `name` with the elements `elements`, each a path
 /// below the type, its maximum and its type code.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn model(name: &str, elements: &[(&str, &str, &str)]) -> Value {
     let mut listed = vec![json!({"path": name})];
     listed.extend(elements.iter().map(|(path, max, code)| {
@@ -71,6 +75,10 @@ fn structures() -> Result<Known, Box<dyn Error>> {
 }
 
 /// Runs `groups` as the tutorial map over `source` into a `TRight`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn run(
     groups: &str,
     source: serde_json::Value,
@@ -93,6 +101,10 @@ fn run(
 }
 
 /// The error of running `groups` over `source`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn refused(groups: &str, source: serde_json::Value) -> Result<MapError, Box<dyn Error>> {
     let map = parse(&format!(
         "map \"http://hl7.org/fhir/StructureMap/tutorial\" = tutorial\n{groups}"
@@ -109,6 +121,10 @@ fn refused(groups: &str, source: serde_json::Value) -> Result<MapError, Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_copy_and_the_simple_form_with_a_default_group() -> Result<(), Box<dyn Error>> {
     let (target, _) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
@@ -125,6 +141,10 @@ fn a_copy_and_the_simple_form_with_a_default_group() -> Result<(), Box<dyn Error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn truncate_where_and_cast() -> Result<(), Box<dyn Error>> {
     let (target, _) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
@@ -141,6 +161,10 @@ fn truncate_where_and_cast() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_failed_check_and_two_only_one_occurrences_fail_the_map() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         MapError::Check(String::from("checked")),
@@ -164,6 +188,10 @@ fn a_failed_check_and_two_only_one_occurrences_fail_the_map() -> Result<(), Box<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_list_modes_pick_occurrences() -> Result<(), Box<dyn Error>> {
     let (target, _) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
@@ -178,6 +206,10 @@ fn the_list_modes_pick_occurrences() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn dependent_rules_and_groups_write_inside_what_a_rule_created() -> Result<(), Box<dyn Error>> {
     let (target, _) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
@@ -197,6 +229,10 @@ fn dependent_rules_and_groups_write_inside_what_a_rule_created() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_shared_target_collects_every_application() -> Result<(), Box<dyn Error>> {
     let (target, _) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
@@ -209,6 +245,10 @@ fn a_shared_target_collects_every_application() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_created_instance_is_produced_and_referenced() -> Result<(), Box<dyn Error>> {
     let (target, produced) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
@@ -223,6 +263,10 @@ fn a_created_instance_is_produced_and_referenced() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_datatype_transforms_build_r4_datatypes() -> Result<(), Box<dyn Error>> {
     let map = parse(
         "map \"urn:m\" = m\n\
@@ -257,6 +301,10 @@ fn the_datatype_transforms_build_r4_datatypes() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_element_a_missing_group_and_translate_are_refused() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         MapError::Element {

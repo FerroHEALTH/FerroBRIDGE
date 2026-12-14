@@ -246,6 +246,10 @@ async fn rendered(
 }
 
 /// Returns the searchset of what one search found.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 fn answer(
     facade: &Facade,
     resource_type: &str,

@@ -106,6 +106,10 @@ async fn mount_map(server: &MockServer) {
 
 /// Returns the value of the `Parameters` parameter `name` the request
 /// `index` of `server` carried.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sent(
     server: &MockServer,
     index: usize,
@@ -135,6 +139,10 @@ async fn sent(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_conceptmap_translates_both_ways_with_reverse_only_going_into_openehr()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;

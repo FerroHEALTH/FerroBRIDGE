@@ -6,6 +6,10 @@
 //! outcome at its FHIRPath.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -51,6 +55,10 @@ fn not_carried(issues: &[(String, String)]) -> Vec<&str> {
 }
 
 /// The index of the section of the sent document coded `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn section(document: &Value, code: &str) -> Result<usize, Box<dyn Error>> {
     document["entry"][0]["resource"]["section"]
         .as_array()
@@ -63,6 +71,10 @@ fn section(document: &Value, code: &str) -> Result<usize, Box<dyn Error>> {
 // NOTE: composition-eu-hdr cmp-hdr-2 has nearly every report carry the hospital course (LOINC
 // 8648-8), which the template holds no section for, nor a medication order's status or intent.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box<dyn Error>> {
     let text = sent(
         &mapping()?,
@@ -122,6 +134,10 @@ fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_section_whose_entries_are_carried_is_not_declared() -> Result<(), Box<dyn Error>> {
     let text = sent(
         &mapping()?,

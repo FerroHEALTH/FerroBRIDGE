@@ -14,6 +14,11 @@
 //! search never answers an empty Bundle for a failed call
 //! (no specification governs this: our own design).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 mod entry;
 pub(crate) mod form;
 pub(crate) mod identifier;
@@ -119,6 +124,10 @@ pub(crate) async fn search_post(
 /// The lead is paged before the declarations' matches, so a cursor's
 /// declaration `0` is an index into it and declaration `n + 1` is the
 /// declaration `n` (no specification governs the cursor: our own design).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 pub(crate) async fn search(
     facade: &Facade,
     access: &Access,

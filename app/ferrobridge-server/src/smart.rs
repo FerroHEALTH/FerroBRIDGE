@@ -25,6 +25,11 @@
 //! `[cdr.endpoint.credentials.onward]`, with a token the caller's was exchanged for
 //! (`crate::cdr::onward`).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the SMART configuration document is a JSON object whose members take any JSON type (SMART App Launch 2.2.0, Conformance)"
+)]
+
 use crate::assurance::Assurance;
 use crate::assurance::AssuranceError;
 use crate::assurance::Guarded;

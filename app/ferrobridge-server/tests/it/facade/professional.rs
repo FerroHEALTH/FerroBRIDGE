@@ -100,6 +100,10 @@ async fn harness() -> Result<(MockServer, Arc<Facade>), Box<dyn Error>> {
 
 /// Returns the synthetic professional as the CDR holds it, its nodes named by
 /// the template's id-codes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn professional() -> serde_json::Value {
     serde_json::json!({
         "_type": "PERSON",
@@ -143,6 +147,10 @@ fn professional() -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_practitioner_creates_a_person_named_by_the_id_codes() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     Mock::given(matchers::method("POST"))
@@ -191,6 +199,10 @@ async fn a_practitioner_creates_a_person_named_by_the_id_codes() -> Result<(), B
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_practitioner_reads_from_an_id_coded_person() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     Mock::given(matchers::method("GET"))

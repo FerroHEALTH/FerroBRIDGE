@@ -9,6 +9,11 @@
 //! writer's row was not yet visible to it. No specification governs the
 //! storage: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use sqlx::PgConnection;
 use sqlx::Row as _;
 

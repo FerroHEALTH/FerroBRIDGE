@@ -19,6 +19,10 @@ use crate::support::profile;
 
 /// A Patient profile slicing `extension` by url, with a slice `flag` of at
 /// least one taking its definition from the extension `flag`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flagged_patient() -> serde_json::Value {
     profile(
         "flagged-patient",
@@ -34,6 +38,10 @@ fn flagged_patient() -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_slice_matches_by_the_url_its_profile_fixes() -> TestResult {
     let url = format!("{BASE}flagged-patient");
     let set = [flagged_patient(), extension("flag", "boolean", false)];
@@ -56,6 +64,10 @@ fn an_extension_slice_matches_by_the_url_its_profile_fixes() -> TestResult {
 
 /// A complex extension `complex` whose children are sliced closed by url,
 /// with one child `part` whose value is a string.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn complex_extension() -> serde_json::Value {
     let mut definition = profile(
         "complex",
@@ -82,12 +94,20 @@ fn complex_extension() -> serde_json::Value {
 }
 
 /// A Patient carrying the complex extension with the children `children`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient_with_complex(children: &serde_json::Value) -> serde_json::Value {
     json!({"resourceType": "Patient",
            "extension": [{"url": format!("{BASE}complex"), "extension": children}]})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_child_of_a_complex_extension_is_matched_by_its_relative_url() -> TestResult {
     let url = "http://hl7.org/fhir/StructureDefinition/Patient";
     let report = against(
@@ -104,6 +124,10 @@ fn a_child_of_a_complex_extension_is_matched_by_its_relative_url() -> TestResult
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_child_of_a_complex_extension_is_held_to_its_slice() -> TestResult {
     let url = "http://hl7.org/fhir/StructureDefinition/Patient";
     let report = against(
@@ -119,6 +143,10 @@ fn a_child_of_a_complex_extension_is_held_to_its_slice() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_child_url_the_complex_extension_does_not_slice_is_refused_by_its_closed_rule() -> TestResult {
     let url = "http://hl7.org/fhir/StructureDefinition/Patient";
     let report = against(

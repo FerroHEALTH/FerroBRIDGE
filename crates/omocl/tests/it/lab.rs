@@ -7,6 +7,11 @@
 //!
 //! Every code, concept id and value here is invented for the tests.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
@@ -63,6 +68,10 @@ pub(crate) fn template() -> Result<WebTemplateIndex, Box<dyn Error>> {
 }
 
 /// Returns the FLAT fixture with `set` written over it and `drop` removed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn flat(
     set: &[(&str, Value)],
     drop: &[&str],
@@ -79,6 +88,10 @@ pub(crate) fn flat(
 }
 
 /// Builds the synthetic composition from a FLAT document.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn composition(
     index: &WebTemplateIndex,
     flat: &serde_json::Map<String, Value>,
@@ -91,6 +104,10 @@ pub(crate) fn composition(
 /// Some RM attributes (`normal_range`, `magnitude_status`, a date-only
 /// `DV_DATE_TIME`) have no FLAT key the fixture writes, so a test sets them
 /// on the canonical tree directly.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn edited(
     composition: &CanonicalComposition,
     edit: impl FnOnce(&mut Value),
@@ -104,6 +121,10 @@ pub(crate) fn edited(
 pub(crate) const FIRST_ANALYTE_NODE: &str = "/content/0/data/events/0/data/items/0";
 
 /// Returns the `DV_QUANTITY` of the first analyte of the first event.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn first_quantity(composition: &mut Value) -> Option<&mut Value> {
     composition.pointer_mut(&format!("{FIRST_ANALYTE_NODE}/items/1/value"))
 }

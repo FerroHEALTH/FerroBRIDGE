@@ -36,6 +36,10 @@ use super::stub::mount_version_two;
 
 /// Mounts the read of the composition version `version` that answers `200`
 /// with `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_version(cdr: &MockServer, version: &str, body: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
@@ -177,6 +181,10 @@ async fn a_vread_of_a_version_the_cdr_reports_deleted_is_four_hundred_and_ten()
 }
 
 /// Returns the status, the `Last-Modified` and the body `GET path` answers.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get_modified(
     harness: &super::Harness,
     path: &str,

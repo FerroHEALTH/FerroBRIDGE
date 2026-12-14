@@ -182,6 +182,10 @@ async fn call(
 
 /// Returns the synthetic `Condition` of the testkit inside a `collection`
 /// Bundle claiming the synthetic profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle() -> Result<String, Box<dyn Error>> {
     let mut condition: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -200,6 +204,10 @@ fn bundle() -> Result<String, Box<dyn Error>> {
 }
 
 /// Returns the composition string the first answered parameter carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_text(answer: &serde_json::Value) -> Result<&str, Box<dyn Error>> {
     answer
         .get("parameter")
@@ -210,6 +218,10 @@ fn composition_text(answer: &serde_json::Value) -> Result<&str, Box<dyn Error>> 
 }
 
 /// Maps the synthetic Bundle into a composition through `$toopenehr`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn composition(app: Router) -> Result<serde_json::Value, Box<dyn Error>> {
     let (status, _, body) = call(
         app,

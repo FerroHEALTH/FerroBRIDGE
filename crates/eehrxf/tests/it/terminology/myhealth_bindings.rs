@@ -12,6 +12,10 @@
 //! binding left out on a written element draws on SNOMED CT too.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -100,6 +104,10 @@ fn is_resource(name: &str, kind: &str) -> bool {
 }
 
 /// Every JSON resource of `kind` in the committed tarball [`IMAGING`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn imaging_resources(kind: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/specs")
@@ -123,6 +131,10 @@ fn imaging_resources(kind: &str) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 /// Every JSON resource of `kind` in `package`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn resources(package: &str, kind: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(packages().join(package).join("package"))? {
@@ -146,6 +158,10 @@ fn required_bindings(package: &str) -> Result<BTreeSet<(String, String)>, Box<dy
 
 /// The `required` bindings the differentials of `profiles` declare, by
 /// element path, each with its value set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn required(profiles: Vec<Value>) -> BTreeSet<(String, String)> {
     let mut found = BTreeSet::new();
     for profile in profiles {
@@ -168,6 +184,10 @@ fn required(profiles: Vec<Value>) -> BTreeSet<(String, String)> {
 }
 
 /// The value sets of [`VALUE_SETS`], by canonical URL.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn value_sets() -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
     let mut found = BTreeMap::new();
     for package in VALUE_SETS {
@@ -178,6 +198,10 @@ fn value_sets() -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
 
 /// Adds each of `value_sets` to `found` by its canonical URL, keeping the
 /// first of a URL.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn insert_value_sets(found: &mut BTreeMap<String, Value>, value_sets: Vec<Value>) {
     for value_set in value_sets {
         if let Some(url) = value_set["url"].as_str() {
@@ -188,6 +212,10 @@ fn insert_value_sets(found: &mut BTreeMap<String, Value>, value_sets: Vec<Value>
 
 /// The code systems the value set `url` draws on, through the value sets it
 /// includes, without the exceptional values.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn systems(sets: &BTreeMap<String, Value>, url: &str) -> Result<BTreeSet<String>, Box<dyn Error>> {
     let value_set = sets
         .get(url.split('|').next().unwrap_or(url))
@@ -275,6 +303,10 @@ fn each_discharge_binding_is_a_required_binding_of_core_on_its_systems()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_discharge_reports_procedure_entries_take_cores_procedure_profile()
 -> Result<(), Box<dyn Error>> {
     if profile_set()?.is_none() {

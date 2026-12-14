@@ -25,6 +25,10 @@ use crate::support::validate;
 
 /// An Observation profile whose subject SHALL conform to one of `targets`
 /// and be aggregated in one of `modes`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation_profile(targets: &[String], modes: &[&str]) -> serde_json::Value {
     let mut kind = json!({"code": "Reference"});
     if !targets.is_empty() {
@@ -46,6 +50,10 @@ fn observation_profile(targets: &[String], modes: &[&str]) -> serde_json::Value 
 
 /// Validates `resource` against the Observation profile of `targets` and
 /// `modes`, with the synthetic Patient profile beside it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn against(resource: &serde_json::Value, targets: &[String], modes: &[&str]) -> TestResult<Report> {
     let (_synthetic, set) = set_with(&[observation_profile(targets, modes), patient_profile()])?;
     validate(&set, resource, Some(&format!("{BASE}observation-test")))
@@ -53,6 +61,10 @@ fn against(resource: &serde_json::Value, targets: &[String], modes: &[&str]) -> 
 
 /// An Observation holding `patient` as the contained resource `p` and
 /// naming it as its subject.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn with_contained(patient: serde_json::Value) -> serde_json::Value {
     let mut contained = patient;
     contained["id"] = json!("p");
@@ -131,6 +143,10 @@ fn a_contained_target_meets_the_contained_aggregation() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_without_a_literal_breaks_any_aggregation() -> TestResult {
     let mut resource = observation("#p");
     resource["subject"] = json!({"identifier": {"system": "urn:example:patients", "value": "1"}});
@@ -143,6 +159,10 @@ fn a_reference_without_a_literal_breaks_any_aggregation() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_bundled_aggregation_needs_the_target_in_the_bundle() -> TestResult {
     let url = format!("{BASE}observation-test");
     let claimed = |reference: &str| {
@@ -182,6 +202,10 @@ fn the_bundled_aggregation_needs_the_target_in_the_bundle() -> TestResult {
     Ok(())
 }
 /// A profile on the abstract `DomainResource` requiring `language`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn languaged() -> serde_json::Value {
     let mut definition = profile(
         "languaged",
@@ -198,6 +222,10 @@ fn languaged() -> serde_json::Value {
 
 /// Validates `resource` against the Observation profile whose subject
 /// SHALL conform to [`languaged`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn against_languaged(resource: &serde_json::Value) -> TestResult<Report> {
     let targets = [format!("{BASE}languaged")];
     let (_synthetic, set) = set_with(&[observation_profile(&targets, &[]), languaged()])?;

@@ -105,6 +105,10 @@ async fn a_non_member_is_invalid_and_surfaces_its_issues_outcome()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_request_carries_the_declared_parameter_names() -> Result<(), Box<dyn std::error::Error>>
 {
     for &version in RELEASES {

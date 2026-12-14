@@ -10,6 +10,11 @@
 //! 9110 §13.1.1. No specification governs a bridge's source registry: our
 //! own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a source document is kept as the JSON it arrived as"
+)]
+
 use ferrobridge_operator_api::sources::{Kind, SourceVersion, Write};
 use sqlx::PgConnection;
 use sqlx::postgres::PgPool;

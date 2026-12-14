@@ -32,6 +32,10 @@ use crate::facade::auth::{Issuer, SigningKey, authority, bearing, ec_key, mint};
 const WAIT: Duration = Duration::from_secs(10);
 
 /// A category map that maps one template to a national category.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn categories() -> serde_json::Value {
     serde_json::json!({
         "national": [],
@@ -77,6 +81,10 @@ impl Surface {
     }
 
     /// Writes `document` to `audit-categories` naming `if_match`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn put(
         &self,
         if_match: Option<&str>,
@@ -111,6 +119,10 @@ async fn without_a_state_store_the_registers_answer_409() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_write_names_the_version_it_replaces_and_a_stale_one_answers_412()
 -> Result<(), Box<dyn Error>> {
     let Some((_postgres, store)) = crate::store::store().await? else {

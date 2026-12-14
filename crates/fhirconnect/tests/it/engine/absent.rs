@@ -24,6 +24,10 @@ use crate::support::compiled;
 use crate::support::template;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_mapping_with_no_value_out_of_openehr_takes_no_instance() -> Result<(), Box<dyn Error>> {
     let index = template()?;
     let program = compiled("ferrobridge_absent_first")?;

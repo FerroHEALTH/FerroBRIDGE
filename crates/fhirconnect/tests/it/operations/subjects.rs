@@ -35,6 +35,10 @@ const OTHER_UUID: &str = "urn:uuid:5e0c3a1d-0000-4000-8000-00000000a002";
 
 /// Returns a `document`-shaped Bundle whose entries carry the `fullUrl`
 /// beside each resource when one is given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn addressed(entries: Vec<(Option<&str>, serde_json::Value)>) -> Result<Bundle, Box<dyn Error>> {
     let entry: Vec<serde_json::Value> = entries
         .into_iter()
@@ -47,6 +51,10 @@ fn addressed(entries: Vec<(Option<&str>, serde_json::Value)>) -> Result<Bundle, 
 }
 
 /// Reads a JSON Bundle into the typed model.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn parsed(document: &serde_json::Value) -> Result<Bundle, Box<dyn Error>> {
     let fhir_types::codec::Value::Object(object) =
         fhir_types::codec::Value::from_serde_json(document.clone())
@@ -60,17 +68,29 @@ fn parsed(document: &serde_json::Value) -> Result<Bundle, Box<dyn Error>> {
 }
 
 /// Returns a synthetic `Patient` with `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient(id: &str) -> serde_json::Value {
     json!({ "resourceType": "Patient", "id": id })
 }
 
 /// Returns a synthetic `Patient` with `id` at version `version`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient_at(id: &str, version: &str) -> serde_json::Value {
     json!({ "resourceType": "Patient", "id": id, "meta": { "versionId": version } })
 }
 
 /// Returns the synthetic `Condition` of the minimal context with `subject`
 /// as its literal subject reference.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_of(subject: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let mut resource = condition(MINIMAL_PROFILE)?;
     if let Some(object) = resource.as_object_mut() {
@@ -257,6 +277,10 @@ fn references_resolving_to_two_patient_entries_are_refused() -> Result<(), Box<d
 ///
 /// Under CI (`CI=true`) an absent package is an error, so the lane cannot
 /// pass by skipping the published documents.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn eps_examples() -> Result<Option<PathBuf>, Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/specs/fhir-packages/hl7.fhir.eu.eps#1.0.0-ballot/package/example");

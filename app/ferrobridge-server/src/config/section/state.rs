@@ -7,6 +7,14 @@
 //! keys of `[state.seal]`. No specification governs where the bridge keeps
 //! its state: our own design.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use ferrohealth_config::tls::TlsVersion;
 use std::path::PathBuf;
 

@@ -14,6 +14,11 @@
 //! `inbound::clients`. No specification governs the recovery schedule: our
 //! own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an inbound FHIR resource or notification is JSON at the wire"
+)]
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

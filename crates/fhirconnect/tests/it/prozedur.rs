@@ -122,6 +122,10 @@ pub(crate) fn kds_prozedur_chain() -> Result<crate::support::Chain, Box<dyn Erro
 
 /// Returns a synthetic MII procedure: an OPS-coded appendectomy on the
 /// right side, with its intent extension.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_procedure() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Procedure",

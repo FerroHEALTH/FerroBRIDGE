@@ -35,6 +35,10 @@ const PATIENT_SCOPE: &str = "patient/Condition.cru";
 
 /// Returns the claims of the patient's own token for `patient` at the
 /// facade, granting `scope`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient_claims(world: &World, patient: &str, scope: &str) -> serde_json::Value {
     let mut claims = world.issuer.claims(scope);
     claims["patient"] = serde_json::json!(patient);
@@ -48,6 +52,10 @@ fn patient_claims(world: &World, patient: &str, scope: &str) -> serde_json::Valu
 /// `patient/composition-*.r` and `patient/aql-*.s`, the launch context with
 /// `ehrId`, the subject token's `acr` and `auth_time`, for five minutes;
 /// returns that token.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_ferrosmart_exchange(world: &World, patient: &str) -> String {
     let now = now();
     let issued = mint(

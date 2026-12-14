@@ -4,6 +4,11 @@
 //! The defects the lowering tolerates only where listed, and the ones it
 //! refuses, on a damaged copy of the definitions.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::fs;
 use std::path::Path;
 
@@ -77,6 +82,10 @@ fn copy_definitions() -> tempfile::TempDir {
     dir
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn damage(root: &Path, file: &str, change: impl FnOnce(&mut Value)) {
     let path = root.join(SOURCE_OF_TRUTH).join(file);
     let mut value: Value =
@@ -100,6 +109,10 @@ const OBX: &str = "segment/segments/OBX.json";
 const ORU_R01_A: &str = "message-structure/message_structures/ORU_R01-A.json";
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_number_max_outside_the_segment_directory_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), ORU_R01_A, |value| {
@@ -120,6 +133,10 @@ fn a_number_max_outside_the_segment_directory_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_text_integer_outside_its_files_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), OBX, |value| {
@@ -159,6 +176,10 @@ fn refused_invalid(copy: &Path, expected_file: &str, expected: &str) {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn message_elements(value: &mut Value) -> &mut Vec<Value> {
     value["differential"]["element"]
         .as_array_mut()
@@ -175,6 +196,10 @@ fn a_message_without_a_structure_outside_its_files_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_structure_name_that_matches_no_structure_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), ORU_R01, |value| {
@@ -190,6 +215,10 @@ fn a_structure_name_that_matches_no_structure_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_trigger_event_the_id_does_not_name_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), ORU_R01, |value| {
@@ -203,6 +232,10 @@ fn a_trigger_event_the_id_does_not_name_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_message_element_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), ORU_R01, |value| {
@@ -216,6 +249,10 @@ fn an_unknown_message_element_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_misspelled_definition_outside_the_complex_types_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), OBX, |value| {
@@ -238,6 +275,10 @@ fn a_placeholder_group_name_outside_its_files_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_component_naming_no_data_type_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), CX, |value| {
@@ -248,6 +289,10 @@ fn a_component_naming_no_data_type_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_component_out_of_order_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), CX, |value| {
@@ -268,6 +313,10 @@ fn refused_for(copy: &Path, expected: &str) {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_extension_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), OBX, |value| {
@@ -292,6 +341,10 @@ fn an_untyped_field_that_is_not_withdrawn_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_optionality_code_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), OBX, |value| {
@@ -301,6 +354,10 @@ fn an_unknown_optionality_code_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_snapshot_is_refused() {
     let copy = copy_definitions();
     damage(copy.path(), OBX, |value| {
@@ -310,6 +367,10 @@ fn a_snapshot_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_element_member_is_refused_at_load() {
     let copy = copy_definitions();
     damage(copy.path(), OBX, |value| {

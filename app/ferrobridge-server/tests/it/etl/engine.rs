@@ -45,6 +45,10 @@ struct LaboratoryHarness {
 }
 
 /// Returns the canonical laboratory composition, built from its FLAT fixture.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn laboratory_composition() -> Result<serde_json::Value, Box<dyn Error>> {
     use ferrobridge_testkit::fixtures::{LABORATORY_REPORT_FLAT, LABORATORY_REPORT_OPT};
     let source = openehr_mapping_core::template::TemplateSource::opt14(LABORATORY_REPORT_OPT)?;
@@ -69,6 +73,10 @@ fn laboratory_mappings() -> Result<tempfile::TempDir, Box<dyn Error>> {
 }
 
 /// Starts the laboratory harness.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn laboratory_harness() -> Result<LaboratoryHarness, Box<dyn Error>> {
     let postgres = containers::postgres().await?;
     let pool = CdmPool::connect(

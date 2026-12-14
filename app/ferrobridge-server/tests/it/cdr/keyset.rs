@@ -33,6 +33,10 @@ const BY_COMMIT: &str = "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version
 /// A CDR stub holding rows ordered by their version uid, which answers the
 /// first page from the start, deletes the first row it answered, and answers
 /// a later page either past its `keyset_0` boundary or from its `offset`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Deleting {
     /// The version uids the stub holds, in order.
     held: Mutex<Vec<&'static str>>,
@@ -41,6 +45,10 @@ struct Deleting {
 }
 
 impl Respond for Deleting {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
         let fetch = body
@@ -89,6 +97,10 @@ fn first(query: &CheckedQuery) -> AdhocQueryExecute {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_row_deleted_before_the_boundary_moves_no_row_out_of_the_read()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
@@ -150,6 +162,10 @@ impl Respond for SharedDeleting {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_query_parameters_of_the_run_are_bound_on_every_page() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     let stub = std::sync::Arc::new(Deleting {
@@ -185,6 +201,10 @@ async fn the_query_parameters_of_the_run_are_bound_on_every_page() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_row_with_no_value_in_an_order_key_ends_the_read_naming_the_key_and_the_version()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;

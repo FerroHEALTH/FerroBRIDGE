@@ -6,6 +6,10 @@
 //! out of openEHR declares because the profile has no place for them.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -108,6 +112,10 @@ fn recorded_report() -> String {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_element_condition_eu_core_has_a_place_for_is_served() -> Result<(), Box<dyn Error>> {
     let run = mapping()?.to_fhir_with(
         &recorded_report(),
@@ -251,6 +259,10 @@ const MEDICATION_ORDER: &str = "openEHR-EHR-INSTRUCTION.medication_order.v3";
 /// (`openehr-sdt`'s example at the `Medium` detail level, whose procedure is
 /// planned), with the stay's end and a medicine's timing, which the example
 /// leaves out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_element() -> Result<String, Box<dyn Error>> {
     let index = WebTemplateIndex::build(&super::template()?)?;
     let mut example = example_composition(index.web_template(), DetailLevel::Medium)?;
@@ -350,6 +362,10 @@ fn the_project_declares_every_element_of_an_entry_it_leaves_out() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_completed_procedure_leaves_out_exactly_what_the_project_declares() -> Result<(), Box<dyn Error>>
 {
     let mut example: Value = serde_json::from_str(&every_element()?)?;
@@ -394,6 +410,10 @@ fn a_planned_procedure_is_no_entry_and_leaves_the_rest_of_the_report_mapped()
 
 /// The narrative `div` of the section of the discharge report `text` whose
 /// LOINC code is `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn narrative(text: &str, code: &str) -> Result<String, Box<dyn Error>> {
     let root: Value = serde_json::from_str(text)?;
     let section = root["entry"][0]["resource"]["section"]

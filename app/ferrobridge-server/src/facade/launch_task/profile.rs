@@ -238,6 +238,10 @@ mod tests {
     use http::StatusCode;
     use serde_json::json;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn ehr() -> serde_json::Value {
         json!({
             "resourceType": "Task",
@@ -254,6 +258,10 @@ mod tests {
         })
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn status(value: &serde_json::Value) -> StatusCode {
         read(&serde_json::to_vec(value).expect("JSON"))
             .expect_err("refused")
@@ -281,6 +289,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_launch_url_is_one_value_url() {
         let mut none = ehr();
         none["input"] = json!([none["input"][1].clone()]);
@@ -308,6 +320,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn another_input_stands_beside_the_slices() {
         let mut other = ehr();
         other["input"]

@@ -130,6 +130,10 @@ fn program(index: &WebTemplateIndex) -> Result<Arc<Program>, Box<dyn Error>> {
 }
 
 /// A synthetic completed `Procedure`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn procedure() -> Value {
     let json = serde_json::json!({
         "resourceType": "Procedure",
@@ -144,6 +148,10 @@ fn procedure() -> Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_procedures_performed_time_is_the_actions_time_both_ways() -> Result<(), Box<dyn Error>> {
     let index = template()?;
     let program = program(&index)?;

@@ -264,6 +264,10 @@ impl wiremock::Respond for Serve {
 }
 
 /// Returns `resource` with `profile` as the one profile it claims.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn claiming(resource: &serde_json::Value, profile: &str) -> serde_json::Value {
     let mut claimed = resource.clone();
     claimed["meta"]["profile"] = serde_json::json!([profile]);
@@ -272,6 +276,10 @@ fn claiming(resource: &serde_json::Value, profile: &str) -> serde_json::Value {
 
 /// Creates `resource` through a fresh facade over a fresh stub CDR and reads
 /// it back, or answers why the trip stopped.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn trip(
     compiled: &Compiled,
     resource: &serde_json::Value,
@@ -340,6 +348,10 @@ async fn trip(
 }
 
 /// Returns `document` without what the facade writes of its own.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn compared(document: &serde_json::Value) -> serde_json::Value {
     // NOTE: no specification governs this: our own design, the identity, the
     // version and the subject are the facade's, so they leave the comparison.
@@ -353,6 +365,10 @@ fn compared(document: &serde_json::Value) -> serde_json::Value {
 }
 
 /// Returns why `read` is no instance the R4 model admits, if it is not.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn invalid(read: &serde_json::Value) -> Option<String> {
     let document = fhir_types::codec::Value::from_serde_json(read.clone());
     let mut path = fhir_types::codec::Path::root("Resource");
@@ -363,6 +379,10 @@ fn invalid(read: &serde_json::Value) -> Option<String> {
 }
 
 /// Returns the first entry of `list` in a declared set, if it has one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn first(set: &serde_json::Value, list: &str) -> Option<String> {
     set[list]
         .as_array()
@@ -372,6 +392,10 @@ fn first(set: &serde_json::Value, list: &str) -> Option<String> {
 }
 
 /// Runs an expected refusal and returns its verdict.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn refused(
     compiled: &Compiled,
     id: String,
@@ -408,6 +432,10 @@ async fn refused(
 }
 
 /// Runs one example through one context and returns its verdict.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn case(compiled: &Compiled, id: String, resource: &serde_json::Value) -> Case {
     if let Some(refusal) = REFUSALS.iter().find(|refusal| refusal.id == id) {
         return refused(compiled, id, resource, *refusal).await;
@@ -467,6 +495,10 @@ fn fetched() -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn conformance_the_fhir_r4_examples_hold_their_facade_pass_list() -> Result<(), Box<dyn Error>>
 {
     if !fetched() {

@@ -219,6 +219,10 @@ fn a_primitive_extension_round_trips_through_the_underscore_sibling() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_document_with_two_alternatives_of_one_choice_is_refused() -> Result<(), Box<dyn Error>> {
     // The writer keeps one alternative of a choice, so a received document
     // carrying two is built as JSON.
@@ -239,6 +243,10 @@ fn a_document_with_two_alternatives_of_one_choice_is_refused() -> Result<(), Box
 /// (<https://hl7.org/fhir/R4/formats.html#choice>), so a write of one
 /// alternative takes the place of the other the document holds.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_write_of_one_alternative_replaces_the_other() -> Result<(), Box<dyn Error>> {
     let mut document = document("Condition");
     set(
@@ -264,6 +272,10 @@ fn a_write_of_one_alternative_replaces_the_other() -> Result<(), Box<dyn Error>>
 /// alternative too, with the primitive's underscore sibling
 /// (<https://hl7.org/fhir/R4/json.html#primitive>).
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_write_of_a_suffixed_member_replaces_the_other_alternative_and_its_sibling()
 -> Result<(), Box<dyn Error>> {
     let mut document = Value::from_serde_json(serde_json::json!({

@@ -29,6 +29,10 @@ use crate::operations::program_set;
 use crate::operations::settings;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_split_answers_every_created_resource_as_an_entry() -> Result<(), Box<dyn Error>> {
     // HierarchyMappings.adoc §split: each anatomical-location cluster creates
     // its own Condition, and the one Provenance covers every one of them.
@@ -84,6 +88,10 @@ fn a_split_answers_every_created_resource_as_an_entry() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_diagnosis_chain_maps_both_ways_through_the_operations() -> Result<(), Box<dyn Error>> {
     // A canonical composition in, a Condition Bundle with a Provenance out;
     // that Bundle back in, the same composition out.

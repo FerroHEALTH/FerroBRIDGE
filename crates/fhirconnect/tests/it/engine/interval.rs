@@ -48,6 +48,10 @@ fn interval_template(bound: &str) -> Result<WebTemplateIndex, Box<dyn Error>> {
 }
 
 /// Returns a synthetic `Condition` whose onset is `onset` under `key`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(key: &str, onset: serde_json::Value) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -58,6 +62,10 @@ fn condition(key: &str, onset: serde_json::Value) -> Result<Value, Box<dyn Error
 }
 
 /// Returns the interval the composition holds at the problem name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn interval_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -72,6 +80,10 @@ fn interval_of(
 }
 
 /// Runs `document` through the `fixture` mappings into openEHR and back out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(
     fixture: &str,
     bound: &str,
@@ -124,6 +136,10 @@ fn a_tail_below_a_generic_interval_node_compiles() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_bound_below_a_generic_interval_node_travels_both_ways() -> Result<(), Box<dyn Error>> {
     let range = serde_json::json!({
         "low": {"value": 2, "unit": "a", "system": "http://unitsofmeasure.org", "code": "a"},
@@ -169,6 +185,10 @@ fn an_attribute_the_interval_parameter_lacks_is_refused_at_load() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_quantity_interval_picks_the_range_alternative() -> Result<(), Box<dyn Error>> {
     // DV_INTERVAL.adoc §Range: a DV_INTERVAL<DV_QUANTITY> pairs with Range,
     // so the untyped Condition.onset[x] is written as onsetRange.
@@ -194,6 +214,10 @@ fn a_quantity_interval_picks_the_range_alternative() -> Result<(), Box<dyn Error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_date_time_interval_picks_the_period_alternative() -> Result<(), Box<dyn Error>> {
     // data-mappings.adoc: "if a period is provided FHIRconnect maps this
     // period to an interval".

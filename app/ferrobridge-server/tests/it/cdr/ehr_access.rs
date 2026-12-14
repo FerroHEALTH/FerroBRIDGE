@@ -8,6 +8,11 @@
 //! `ACCESS_POLICY` read of the CDR's administrative extension. One case per
 //! status each call reads, plus the request-side assertions of the commit.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use ferrobridge_server::cdr::ehr_access::AccessError;
@@ -211,6 +216,10 @@ async fn commit(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_commit_is_one_ehr_access_version_over_the_one_read() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount_commit(

@@ -36,6 +36,10 @@ pub(crate) fn stu3_core() -> PathBuf {
 
 /// The synthetic STU3 profile package: `definitions` with the STU3 core
 /// package beside it, read as STU3.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn stu3_set(
     definitions: &[serde_json::Value],
 ) -> TestResult<(Synthetic, PackageSet<Stu3>)> {
@@ -51,6 +55,10 @@ pub(crate) fn stu3_set(
 
 /// An STU3 `StructureDefinition` constraining `kind` with the snapshot
 /// `elements`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn stu3_profile(
     id: &str,
     kind: &str,
@@ -73,6 +81,10 @@ pub(crate) fn stu3_profile(
 }
 
 /// Validates the STU3 `resource` against `profile`, or its core definition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn validate_stu3(
     set: &PackageSet<Stu3>,
     resource: &serde_json::Value,

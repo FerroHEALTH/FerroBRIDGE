@@ -78,6 +78,10 @@ impl Tied {
 
 /// Returns the composition row of `uid`, its context starting at `start` at
 /// the health care facility `facility` when one is given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn tie_row(uid: &str, start: &str, facility: Option<&str>) -> serde_json::Value {
     let mut composition: serde_json::Value =
         serde_json::from_str(MINIMAL_EVALUATION_COMPOSITION).expect("the fixture parses");

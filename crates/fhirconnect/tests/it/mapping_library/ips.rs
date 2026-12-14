@@ -63,6 +63,10 @@ fn medication() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
 
 /// Returns a synthetic composition of the library health summary template
 /// whose section holds one absence statement.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn medication_composition(
     index: &WebTemplateIndex,
 ) -> Result<CanonicalComposition, Box<dyn Error>> {

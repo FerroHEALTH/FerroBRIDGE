@@ -24,6 +24,10 @@ fn edited(control_id: &str, edit: impl Fn(String) -> String) -> Result<Vec<u8>, 
 }
 
 /// Returns every composition of the one contribution the CDR received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn compositions(running: &Running) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     let committed = running
         .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
@@ -39,6 +43,10 @@ async fn compositions(running: &Running) -> Result<Vec<serde_json::Value>, Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_ordering_provider_is_the_composer() -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
     running.send(&oru_r01(CONTROL_ID)).await?;
@@ -87,6 +95,10 @@ async fn the_responsible_observer_wins_over_the_ordering_provider() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_event_operator_is_the_composer_of_an_admission() -> Result<(), Box<dyn Error>> {
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let running = Running::start_with(face_settings(true), lookup).await?;
@@ -138,6 +150,10 @@ async fn a_result_naming_no_clinician_is_answered_ae() -> Result<(), Box<dyn Err
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_device_sender_s_result_commits_as_a_device_act() -> Result<(), Box<dyn Error>> {
     let mut lane = face_settings(true);
     lane.source()["origin"] = serde_json::json!("device");
@@ -185,6 +201,10 @@ async fn a_device_sender_s_result_commits_as_a_device_act() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_composer_carries_its_id_issued_by_the_assigning_authority()
 -> Result<(), Box<dyn Error>> {
     // RM Common IM, `DV_IDENTIFIER.issuer`: "Authority which issues the kind of
@@ -206,6 +226,10 @@ async fn the_composer_carries_its_id_issued_by_the_assigning_authority()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_composer_s_identifier_is_typed_by_the_identifier_type_code()
 -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
@@ -227,6 +251,10 @@ async fn the_composer_s_identifier_is_typed_by_the_identifier_type_code()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_composer_without_an_assigning_authority_carries_no_identifier()
 -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
@@ -253,6 +281,10 @@ async fn a_composer_without_an_assigning_authority_carries_no_identifier()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_device_composer_carries_its_id_issued_in_the_device_namespace()
 -> Result<(), Box<dyn Error>> {
     let mut lane = face_settings(true);

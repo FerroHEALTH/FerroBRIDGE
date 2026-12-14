@@ -15,6 +15,11 @@
 //! resolve observed on Cadasto's platform. No specification governs how a
 //! FHIR identifier maps to a demographic party: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use std::collections::BTreeMap;
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;

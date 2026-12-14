@@ -3,6 +3,11 @@
 
 //! The composition defaults and the build of the values a run produced.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use std::collections::BTreeSet;
 
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;

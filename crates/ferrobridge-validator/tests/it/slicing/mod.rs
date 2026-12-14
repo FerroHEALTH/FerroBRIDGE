@@ -27,6 +27,10 @@ use crate::support::validate;
 
 /// A Patient profile slicing `Patient.identifier` with `slicing` into the
 /// snapshot elements `slices`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn identifier_profile(
     slicing: &serde_json::Value,
     slices: &[serde_json::Value],
@@ -41,6 +45,10 @@ pub(crate) fn identifier_profile(
 }
 
 /// The slice `name` of `Patient.identifier`, with cardinality `min..max`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn identifier_slice(name: &str, min: u32, max: &str) -> serde_json::Value {
     json!({"id": format!("Patient.identifier:{name}"), "path": "Patient.identifier",
            "sliceName": name, "min": min, "max": max, "type": [{"code": "Identifier"}]})
@@ -48,6 +56,10 @@ pub(crate) fn identifier_slice(name: &str, min: u32, max: &str) -> serde_json::V
 
 /// The child `child` of the slice `slice` of `Patient.identifier`, with the
 /// extra properties `extra`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn identifier_child(
     slice: &str,
     child: &str,
@@ -65,6 +77,10 @@ pub(crate) fn identifier_child(
 }
 
 /// A slice of `Patient.identifier` whose `system` is fixed to `system`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn system_slice(name: &str, system: &str, max: &str) -> Vec<serde_json::Value> {
     vec![
         identifier_slice(name, 0, max),
@@ -79,6 +95,10 @@ pub(crate) fn sliced_url() -> String {
 
 /// Validates a Patient carrying `identifiers` against `definitions[0]`, with
 /// every definition in the set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn patient_with(
     definitions: &[serde_json::Value],
     identifiers: &serde_json::Value,
@@ -90,6 +110,10 @@ pub(crate) fn patient_with(
 
 /// Validates `resource` against the profile `url`, with `definitions` in
 /// the set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn against(
     definitions: &[serde_json::Value],
     resource: &serde_json::Value,

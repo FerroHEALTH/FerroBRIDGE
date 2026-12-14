@@ -734,6 +734,10 @@ mod tests {
     use http::StatusCode;
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn each_resource_names_the_resource_it_maps() {
         let document = Value::from_serde_json(serde_json::json!({
             "resourceType": "Observation",
@@ -747,6 +751,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_given_item_is_named_whatever_the_resource() {
         let document = Value::from_serde_json(serde_json::json!({
             "resourceType": "Observation",

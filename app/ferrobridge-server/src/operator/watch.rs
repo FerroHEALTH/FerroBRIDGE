@@ -79,7 +79,10 @@ impl Operator {
 pub fn start(operator: &Arc<Operator>) -> Option<Arc<Listened>> {
     operator.revisions()?;
     let wake = Arc::new(Wake::one());
-    let listened = Arc::new(Listened::with_subscriber(MAPPINGS.name(), wake.clone()));
+    let listened = Arc::new(Listened::with_subscriber(
+        MAPPINGS.name(),
+        Arc::<Wake>::clone(&wake),
+    ));
     tokio::spawn(converging(Arc::clone(operator), wake));
     Some(listened)
 }

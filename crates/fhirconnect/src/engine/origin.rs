@@ -340,6 +340,10 @@ mod tests {
     use fhir_types::codec::Value;
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_source_item_reads_the_type_the_id_and_the_version() {
         let document = Value::from_serde_json(serde_json::json!({
             "resourceType": "Condition",
@@ -380,6 +384,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_document_with_no_resource_type_is_no_source() {
         let document = Value::from_serde_json(serde_json::json!({"id": "x"}));
         assert_eq!(SourceItem::of(&document), None);

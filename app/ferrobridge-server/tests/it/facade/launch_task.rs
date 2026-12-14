@@ -6,6 +6,11 @@
 //! round-tripped, the search by `patient`, `status` and `code`, the
 //! refusal of a `Task` of neither profile, and the `CapabilityStatement`.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 use std::sync::Arc;
 
@@ -102,6 +107,10 @@ pub(super) fn get(path: &str) -> Request<Body> {
 
 /// Returns `resource` without the elements the server writes, `id` and
 /// `meta.versionId` and `meta.lastUpdated`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn content(mut resource: Value) -> Value {
     if let Some(object) = resource.as_object_mut() {
         object.remove("id");
@@ -114,6 +123,10 @@ fn content(mut resource: Value) -> Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_guide_examples_round_trip() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());
@@ -173,6 +186,10 @@ async fn a_search_finds_the_tasks_by_patient_status_and_code() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_task_of_neither_launch_profile_is_refused() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());

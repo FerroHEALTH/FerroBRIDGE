@@ -96,6 +96,10 @@ impl Case {
 
     /// Sends `request` under a token carrying `claims` and returns the
     /// status, the challenge and the body text.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send_claims(
         &self,
         request: Request<Body>,

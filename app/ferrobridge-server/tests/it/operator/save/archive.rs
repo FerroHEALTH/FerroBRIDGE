@@ -83,6 +83,10 @@ fn zipped(entries: &[(&str, &str)]) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_export_and_its_import_round_trip_byte_identically() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());
@@ -125,6 +129,10 @@ async fn an_export_and_its_import_round_trip_byte_identically() -> Result<(), Bo
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_import_that_does_not_compile_is_refused_with_its_diagnostics()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -179,6 +187,10 @@ async fn an_imported_revision_applies_through_the_apply_route() -> Result<(), Bo
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_import_that_is_no_mapping_archive_is_refused() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());

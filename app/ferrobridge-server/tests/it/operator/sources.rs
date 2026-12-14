@@ -74,6 +74,10 @@ async fn sourced() -> Result<Option<Sourced>, Box<dyn Error>> {
 }
 
 /// A webhook source named `name` with one tenant per entry of `tenants`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn webhook(name: &str, enabled: bool, tenants: &[&str]) -> serde_json::Value {
     json!({
         "name": name,
@@ -228,6 +232,10 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_document_naming_a_missing_secret_or_a_taken_name_is_refused()
 -> Result<(), Box<dyn Error>> {
     let Some(Sourced { case, store, _kept }) = sourced().await? else {
@@ -390,6 +398,10 @@ async fn nedap() -> Result<Option<Nedap>, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
 -> Result<(), Box<dyn Error>> {
     let Some(Nedap {

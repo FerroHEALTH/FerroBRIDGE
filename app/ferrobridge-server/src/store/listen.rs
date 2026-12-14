@@ -451,7 +451,8 @@ mod tests {
     #[tokio::test]
     async fn a_copy_is_read_while_unlistened_and_once_per_notification() {
         let recorded = Arc::new(Recorded::default());
-        let listened = Listened::with_subscriber("ferrobridge_test", recorded.clone());
+        let listened =
+            Listened::with_subscriber("ferrobridge_test", Arc::<Recorded>::clone(&recorded));
         assert_eq!("ferrobridge_test", listened.channel());
         assert!(listened.must_read());
         assert!(listened.must_read(), "every request reads while unlistened");

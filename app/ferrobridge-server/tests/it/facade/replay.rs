@@ -42,6 +42,10 @@ fn source(
 
 /// Posts `first` and then `second` as two creates and asserts each commits a
 /// composition and answers `201 Created`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_twice(
     first: &serde_json::Value,
     second: &serde_json::Value,

@@ -35,6 +35,10 @@ const EXTENSION: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-rea
 
 /// Returns a synthetic `Condition` whose code carries the data-absent reason
 /// `code` and the text `text`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(code: &str) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -49,6 +53,10 @@ fn condition(code: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Returns the problem name element the composition holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn element_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -76,6 +84,10 @@ fn inbound(document: &Value) -> Result<CanonicalComposition, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_data_absent_reason_travels_as_a_null_flavour_and_back() -> Result<(), Box<dyn Error>> {
     // NULL_FLAVOUR.adoc: `asked-declined` is "unknown", 253, with the code
     // kept in `null_reason`.
@@ -171,6 +183,10 @@ fn a_free_text_reason_is_declared_going_out() -> Result<(), Box<dyn Error>> {
 
 /// Replaces the text of every `null_reason` in `value`, returning whether
 /// one was found.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn replace_reason(value: &mut serde_json::Value, text: &str) -> bool {
     match *value {
         serde_json::Value::Object(ref mut object) => {

@@ -505,6 +505,10 @@ mod tests {
     use crate::config::WireVersion;
     use http::StatusCode;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn outcome_body(tx_code: &str) -> String {
         serde_json::json!({
             "resourceType": "OperationOutcome",

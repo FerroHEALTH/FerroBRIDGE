@@ -21,6 +21,10 @@ use crate::support::validate;
 
 /// Validates a Patient whose general practitioner is `reference` against a
 /// profile setting `rule` on `Patient.generalPractitioner`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner(rule: &str, reference: &serde_json::Value) -> TestResult<Report> {
     let definition = profile(
         "versioned-gp",
@@ -39,6 +43,10 @@ fn practitioner(rule: &str, reference: &serde_json::Value) -> TestResult<Report>
 
 /// Validates a Questionnaire derived from `canonical` against a profile
 /// setting `rule` on `Questionnaire.derivedFrom`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn derived(rule: &str, canonical: &str) -> TestResult<Report> {
     let definition = profile(
         "versioned-derivation",
@@ -66,6 +74,10 @@ fn refused(report: &Report) -> Vec<String> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_specific_rule_refuses_a_reference_without_a_version() -> TestResult {
     let report = practitioner("specific", &json!({"reference": "Practitioner/p1"}))?;
     assert_eq!(refused(&report), ["Patient.generalPractitioner[0]"]);
@@ -73,6 +85,10 @@ fn a_specific_rule_refuses_a_reference_without_a_version() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_specific_rule_admits_a_reference_with_a_version() -> TestResult {
     let report = practitioner(
         "specific",
@@ -83,6 +99,10 @@ fn a_specific_rule_admits_a_reference_with_a_version() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_independent_rule_refuses_a_reference_with_a_version() -> TestResult {
     let report = practitioner(
         "independent",
@@ -93,6 +113,10 @@ fn an_independent_rule_refuses_a_reference_with_a_version() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_independent_rule_admits_a_reference_without_a_version() -> TestResult {
     let report = practitioner("independent", &json!({"reference": "Practitioner/p1"}))?;
     assert!(refused(&report).is_empty(), "{:#?}", report.issues());
@@ -100,6 +124,10 @@ fn an_independent_rule_admits_a_reference_without_a_version() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_versioning_rule_refuses_a_reference_without_a_literal_reference() -> TestResult {
     let report = practitioner("either", &json!({"display": "Dr. Smith"}))?;
     assert_eq!(refused(&report), ["Patient.generalPractitioner[0]"]);
@@ -107,6 +135,10 @@ fn a_versioning_rule_refuses_a_reference_without_a_literal_reference() -> TestRe
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_specific_rule_assumes_a_reference_outside_a_rest_server_is_specific() -> TestResult {
     // references.html, Reference.reference: "If the reference is not to a FHIR RESTful
     // server, then it should be assumed to be version specific."
@@ -119,6 +151,10 @@ fn a_specific_rule_assumes_a_reference_outside_a_rest_server_is_specific() -> Te
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_independent_rule_lists_a_reference_outside_a_rest_server() -> TestResult {
     let report = practitioner(
         "independent",

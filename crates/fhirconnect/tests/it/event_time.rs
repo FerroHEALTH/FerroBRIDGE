@@ -45,6 +45,10 @@ const EVENT: &str =
     "/content[openEHR-EHR-OBSERVATION.ferrobridge_reading.v1]/data[at0001]/events[at0002]";
 
 /// Returns a synthetic `Observation` whose `effective[x]` is `key: value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(key: &str, value: serde_json::Value) -> serde_json::Value {
     let mut resource = json!({
         "resourceType": "Observation",
@@ -65,6 +69,10 @@ fn observation(key: &str, value: serde_json::Value) -> serde_json::Value {
 
 /// Runs `resource` into openEHR and returns the composition, or the engine's
 /// refusal as the inner error.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inbound(
     index: &WebTemplateIndex,
     resource: &serde_json::Value,
@@ -83,6 +91,10 @@ fn inbound(
 }
 
 /// Returns the first event the composition holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -94,6 +106,10 @@ fn event_of(
 }
 
 /// Runs `composition` out to FHIR and returns the resource with the losses.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn outbound(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -121,6 +137,10 @@ fn outbound(
 /// Returns a composition of one point event at `time` whose history's origin
 /// is the instant the FLAT build defaults it to, the earliest event's time,
 /// since the mapping carries no origin.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn point_reading(
     index: &WebTemplateIndex,
     time: &str,
@@ -139,6 +159,10 @@ fn point_reading(
 
 /// Returns a composition of one event at `end`, made an `INTERVAL_EVENT` of
 /// `width` whose function is `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn interval_reading(
     index: &WebTemplateIndex,
     end: &str,
@@ -227,6 +251,10 @@ fn an_instant_and_a_date_go_in_as_the_time_of_a_point_event() -> Result<(), Box<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_period_goes_in_as_an_interval_event_and_comes_back() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;
     let period = json!({"start": "2026-09-12T06:00:00+02:00", "end": "2026-09-12T08:30:00+02:00"});
@@ -261,6 +289,10 @@ fn a_period_goes_in_as_an_interval_event_and_comes_back() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_interval_event_of_another_function_declares_it_lost() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;
     let composition = interval_reading(&index, "2026-09-12T08:30:00+02:00", "PT1H", "146")?;
@@ -284,6 +316,10 @@ fn an_interval_event_of_another_function_declares_it_lost() -> Result<(), Box<dy
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_period_with_a_missing_bound_is_refused() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;
     let refused = inbound(
@@ -307,6 +343,10 @@ fn a_period_with_a_missing_bound_is_refused() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_period_that_ends_before_it_starts_is_refused() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;
     let refused = inbound(
@@ -330,6 +370,10 @@ fn a_period_that_ends_before_it_starts_is_refused() -> Result<(), Box<dyn Error>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_timing_is_paired_with_no_event_class() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;
     let refused = inbound(
@@ -353,6 +397,10 @@ fn a_timing_is_paired_with_no_event_class() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn putget_holds_for_a_point_and_an_interval_event() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;
     let program = compiled_against("ferrobridge_event_time", &index)?;

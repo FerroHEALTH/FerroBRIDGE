@@ -208,6 +208,10 @@ pub fn registry(
 /// Returns the error of a start that fails for any reason other than a CDR
 /// that is not ready yet, the error `bind` returns, and the I/O error from
 /// serving.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a CI provider's variables name the run, and are no configuration"
+)]
 pub async fn serve_settings<B, BindFuture, F>(
     settings: &Settings,
     bind: B,

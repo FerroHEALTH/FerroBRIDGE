@@ -225,6 +225,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_template_is_tagged_by_its_source() {
         let directory = Template::Directory {
             id: String::from("synthetic.v1"),
@@ -246,6 +250,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_document_reads_back_and_an_unknown_field_is_refused() {
         let text = serde_json::json!({
             "contexts": [], "templates": [], "omocl": {"files": [], "valid": true},

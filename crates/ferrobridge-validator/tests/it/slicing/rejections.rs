@@ -26,6 +26,10 @@ use crate::support::profile;
 
 /// The identifier profile with no discriminator and the slice `official`
 /// of `min..1`, whose system is fixed and whose value is required.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn official(min: u32) -> Vec<serde_json::Value> {
     vec![identifier_profile(
         &json!({"rules": "open"}),
@@ -47,6 +51,10 @@ fn rejections(report: &Report) -> Vec<&Issue> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_short_slice_names_why_the_item_without_a_discriminator_failed_it() -> TestResult {
     let report = patient_with(
         &official(1),
@@ -71,6 +79,10 @@ fn a_short_slice_names_why_the_item_without_a_discriminator_failed_it() -> TestR
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_rejected_item_with_the_fewest_errors_is_the_one_named() -> TestResult {
     let report = patient_with(
         &official(1),
@@ -83,6 +95,10 @@ fn the_rejected_item_with_the_fewest_errors_is_the_one_named() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_slice_that_holds_enough_items_names_no_rejection() -> TestResult {
     let report = patient_with(
         &official(0),
@@ -93,6 +109,10 @@ fn a_slice_that_holds_enough_items_names_no_rejection() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_short_slice_names_why_the_target_failed_its_profile_discriminator() -> TestResult {
     let definition = profile(
         "named-gp-required",

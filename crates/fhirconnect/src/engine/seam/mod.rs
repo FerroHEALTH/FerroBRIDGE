@@ -367,6 +367,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_bundle_entry_answers_by_full_url_and_by_type_and_id() {
         let specimen = Value::from_serde_json(serde_json::json!({
             "resourceType": "Specimen",
@@ -398,6 +402,10 @@ mod tests {
     }
 
     /// Returns a synthetic `Specimen` with `id`, at `version` when given.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn specimen(id: &str, version: Option<&str>) -> Value {
         let mut resource = serde_json::json!({ "resourceType": "Specimen", "id": id });
         if let (Some(version), Some(object)) = (version, resource.as_object_mut()) {

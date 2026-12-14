@@ -94,6 +94,10 @@ fn the_test_result_context_compiles_against_the_published_template() -> Result<(
 /// A synthetic lipid panel in the shape `medicalTestResult-eu-core`
 /// constrains: the required category, subject and effective time, the code,
 /// the status and the business identifier, with one member result.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn panel() -> (serde_json::Value, serde_json::Value) {
     let panel = serde_json::json!({
         "resourceType": "Observation",
@@ -141,6 +145,10 @@ fn panel() -> (serde_json::Value, serde_json::Value) {
 
 /// Runs the synthetic panel into openEHR and back, returning the panel and
 /// the members the run out of openEHR created.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn Error>> {
     let (program, index) = program()?;
     let (panel, member) = panel();
@@ -180,6 +188,10 @@ fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_test_result_survive_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (input, _) = panel();
     let (output, members) = round_trip()?;
@@ -221,6 +233,10 @@ fn the_profile_elements_of_the_test_result_survive_the_round_trip() -> Result<()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_member_of_the_test_result_survives_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (_, input) = panel();
     let (_, members) = round_trip()?;

@@ -79,6 +79,10 @@ fn material() -> Result<Material, BoxError> {
 }
 
 /// The `$lookup` answer the stub sends.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn lookup_answer() -> String {
     serde_json::json!({
         "resourceType": "Parameters",
@@ -197,6 +201,10 @@ impl TlsBuilder for Pem<'_> {
 
 /// Returns a client for the stub at `address` that builds its TLS through
 /// `tls`, sent once with a short budget.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn client(address: SocketAddr, tls: &Pem<'_>) -> Result<Client, BoxError> {
     let table: EndpointSection = serde_json::from_value(serde_json::json!({
         "url": format!("https://localhost:{}/r4", address.port()),

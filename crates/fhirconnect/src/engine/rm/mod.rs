@@ -15,6 +15,11 @@
 //! model `openehr-rm` generates from the RM BMM, so nothing here restates the
 //! attributes of a class.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;

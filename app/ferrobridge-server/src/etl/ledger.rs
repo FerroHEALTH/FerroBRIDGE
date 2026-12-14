@@ -19,6 +19,11 @@
 //! element whole, so every element below a read element shares its outcome.
 //! No specification governs the ledger: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
+)]
+
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;

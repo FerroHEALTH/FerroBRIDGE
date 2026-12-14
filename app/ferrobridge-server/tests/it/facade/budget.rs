@@ -209,6 +209,10 @@ async fn bench() -> Result<Option<Bench>, Box<dyn Error>> {
 }
 
 /// Returns the event that changed [`CONTAINER`] in [`EHR_ID`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn changed(seq: u64) -> Result<Event, Box<dyn Error>> {
     Ok(Event {
         position: Position::Outbox {
@@ -233,6 +237,10 @@ fn changed(seq: u64) -> Result<Event, Box<dyn Error>> {
 
 /// Returns the synthetic Condition under a source id and an identifier of
 /// its own, so each measured create is a new delivery.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn identified(attempt: usize) -> serde_json::Value {
     let mut resource = condition();
     resource["id"] = serde_json::json!(format!("ferrobridge-budget-condition-{attempt}"));
@@ -245,6 +253,10 @@ fn identified(attempt: usize) -> serde_json::Value {
 
 /// Answers every later composition create `201` under a version container
 /// of its own, so each measured create commits a new composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_fresh_creates(cdr: &MockServer, body: &serde_json::Value) {
     let body = body.to_string();
     let next = AtomicU64::new(1);

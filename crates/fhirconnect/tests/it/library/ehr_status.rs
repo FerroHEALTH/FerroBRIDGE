@@ -27,6 +27,10 @@ fn the_function_is_registered_with_no_port_and_writes_the_subject() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_identifier_is_offered_with_its_system_and_value() -> Result<(), MappingCodeError> {
     let offered = Library.to_subject(
         CODE,
@@ -48,6 +52,10 @@ fn an_identifier_is_offered_with_its_system_and_value() -> Result<(), MappingCod
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_identifier_with_no_system_is_offered_without_one() -> Result<(), MappingCodeError> {
     let offered = Library.to_subject(CODE, &element(json!({"value": "synthetic-42"})))?;
     assert_eq!(offered, [SubjectIdentifier::new(None, "synthetic-42")]);
@@ -55,6 +63,10 @@ fn an_identifier_with_no_system_is_offered_without_one() -> Result<(), MappingCo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_identifier_with_no_value_names_no_subject_and_is_refused() {
     let refused = Library.to_subject(CODE, &element(json!({"system": "urn:oid:2.999.1"})));
     assert!(
@@ -64,6 +76,10 @@ fn an_identifier_with_no_value_names_no_subject_and_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn neither_template_direction_runs() {
     assert!(matches!(
         Library.to_openehr(CODE, &element(json!({"value": "synthetic-42"}))),

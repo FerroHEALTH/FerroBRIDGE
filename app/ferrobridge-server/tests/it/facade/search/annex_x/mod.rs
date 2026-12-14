@@ -277,6 +277,10 @@ async fn served(cdr: &MockServer) -> ferrobridge_server::facade::Settings {
 
 /// One Annex X group served as a resource: its context, a resource it maps,
 /// the `QEDm` searches its option asks for, and the profile it answers with.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Group {
     /// The Annex X data group.
     name: &'static str,
@@ -308,6 +312,10 @@ use party::patient;
 use party::serve_party;
 
 /// Returns the composition `group`'s context maps its resource to.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_of(harness: &Harness, group: &Group) -> serde_json::Value {
     let mut resource = group.resource.clone();
     if resource.get("meta").is_none() {
@@ -317,6 +325,10 @@ fn composition_of(harness: &Harness, group: &Group) -> serde_json::Value {
 }
 
 /// Returns the first node of `archetype` in `value`, at any depth.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn node_of<'a>(value: &'a serde_json::Value, archetype: &str) -> Option<&'a serde_json::Value> {
     // NOTE: an ADL 2 template's data names the archetype with its full version,
     // `<id>.v2.0.0`, which the major version `<id>.v2` identifies.
@@ -338,6 +350,10 @@ fn node_of<'a>(value: &'a serde_json::Value, archetype: &str) -> Option<&'a serd
 
 /// Returns the row of `composition` whose bound nodes, as many as a search
 /// of the suite binds, are each its entry of `archetype`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn entry_row(
     composition: &serde_json::Value,
     archetype: &str,
@@ -403,6 +419,10 @@ fn ensure(holds: bool, reason: impl FnOnce() -> String) -> Result<(), Box<dyn Er
 
 /// Holds every search of `group` to one answer with the group's profile, and
 /// returns that resource as it reads back by its id.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn serve(group: &Group) -> Result<serde_json::Value, Box<dyn Error>> {
     let harness = annex_x().await?;
     let composition = composition_of(&harness, group);
@@ -585,6 +605,10 @@ async fn serve_embedded(embedded: &Embedded) -> Result<(), Box<dyn Error>> {
 
 /// Serves `EHDSLocation`: the context of an encounter composition, searched
 /// by its location's name and read back by the id the search answers.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn serve_location() -> Result<serde_json::Value, Box<dyn Error>> {
     let harness = annex_x().await?;
     let mut composition = composition_of(&harness, &group_named("EHDSEncounter")?);

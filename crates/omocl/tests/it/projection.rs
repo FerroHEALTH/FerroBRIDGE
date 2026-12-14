@@ -170,6 +170,10 @@ fn a_key_without_column_really_has_no_column() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_schema_admits_exactly_the_projected_keys_per_target() -> Result<(), Box<dyn Error>> {
     let schema: serde_json::Value = serde_json::from_str(SCHEMA)?;
     for target in Target::ALL {

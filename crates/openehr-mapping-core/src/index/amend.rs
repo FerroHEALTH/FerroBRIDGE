@@ -11,6 +11,11 @@
 //! validated against the template like any composition that reaches the
 //! bridge. No specification governs the edit: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an edit changes one node of a built composition's canonical JSON"
+)]
+
 use openehr_rm::v1_2::paths::RmPath;
 use openehr_sdt::flat::navigate::Instance;
 use serde_json::Map;

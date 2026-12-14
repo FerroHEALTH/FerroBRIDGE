@@ -37,6 +37,10 @@ const REFERENCE_PROFILE: &str =
 const SPLIT_PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobridge-created-split";
 
 /// Returns the synthetic Condition claiming `profile`, with `members` added.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_claiming(profile: &str, members: serde_json::Value) -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -49,6 +53,10 @@ fn condition_claiming(profile: &str, members: serde_json::Value) -> serde_json::
 }
 
 /// Returns the Condition whose evidence names a contained Observation.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn with_evidence() -> serde_json::Value {
     condition_claiming(
         REFERENCE_PROFILE,
@@ -65,6 +73,10 @@ fn with_evidence() -> serde_json::Value {
 }
 
 /// Returns the Condition with one `bodySite` per text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn with_sites(texts: &[&str]) -> serde_json::Value {
     let sites: Vec<serde_json::Value> = texts
         .iter()
@@ -74,6 +86,10 @@ fn with_sites(texts: &[&str]) -> serde_json::Value {
 }
 
 /// Returns the canonical composition `resource` maps to under `context`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_under(
     harness: &Harness,
     context: &str,
@@ -104,6 +120,10 @@ fn composition_under(
 
 /// Creates `resource` over the stub CDR serving `composition`, and returns
 /// the answered body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create(
     harness: &Harness,
     resource: &serde_json::Value,
@@ -125,12 +145,20 @@ async fn create(
 }
 
 /// Returns the reference the first evidence detail of `condition` holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn evidence_reference(condition: &serde_json::Value) -> Option<&str> {
     condition["evidence"][0]["detail"][0]["reference"].as_str()
 }
 
 /// Creates the Condition with evidence and returns the created Observation's
 /// id with the parent's body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn created_observation(
     harness: &Harness,
 ) -> Result<(String, serde_json::Value), Box<dyn Error>> {
@@ -301,6 +329,10 @@ async fn an_update_of_a_created_resource_is_refused() -> Result<(), Box<dyn Erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_type_only_a_reference_creates_is_declared_readable() -> Result<(), Box<dyn Error>> {
     // R4 capabilitystatement.html: the statement names the interactions each
     // type supports, and a created Observation answers read and vread alone.
@@ -347,6 +379,10 @@ async fn a_type_only_a_reference_creates_is_declared_readable() -> Result<(), Bo
 
 /// Returns `composition` carrying the version uid `version`, as the CDR
 /// stores it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn at_version(composition: &serde_json::Value, version: &str) -> serde_json::Value {
     let mut held = composition.clone();
     held["uid"] = serde_json::json!({ "_type": "OBJECT_VERSION_ID", "value": version });

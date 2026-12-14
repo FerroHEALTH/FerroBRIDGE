@@ -30,6 +30,10 @@ const BINDING_ISSUER: &str = "https://login.example/persons";
 
 /// Returns the synthetic `PERSON` at version `tree` carrying the identifier
 /// `value` of `issuer` in its details.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn identified(tree: u32, issuer: &str, value: &str) -> serde_json::Value {
     let mut party = person(tree);
     party["details"] = serde_json::json!({
@@ -52,6 +56,10 @@ fn identified(tree: u32, issuer: &str, value: &str) -> serde_json::Value {
 }
 
 /// Returns a `Practitioner` with id `id`, a name and no identifier.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner(id: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Practitioner",
@@ -130,6 +138,10 @@ async fn a_delete_of_a_bound_practitioner_is_forbidden_and_writes_nothing()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_create_carrying_a_binding_key_is_forbidden_and_reaches_no_cdr()
 -> Result<(), Box<dyn Error>> {
     let (cdr, app) = bound().await?;

@@ -5,6 +5,11 @@
 //! State): the page's API examples replayed in order, each refusal the page
 //! names, and the `CapabilityStatement` that declares the endpoint.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 use std::sync::Arc;
 
@@ -83,6 +88,10 @@ pub(super) fn at_base(reference: &str) -> String {
 }
 
 /// Returns the page's Example 1 body, the user preferences of a practitioner.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn preferences() -> Value {
     json!({
         "resourceType": "Basic",
@@ -96,6 +105,10 @@ pub(super) fn preferences() -> Value {
 }
 
 /// Returns the page's Example 2 body, the access keys of a patient.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn keys(value: &str) -> Value {
     json!({
         "resourceType": "Basic",
@@ -106,6 +119,10 @@ pub(super) fn keys(value: &str) -> Value {
 }
 
 /// Returns a request of `method` on `path` carrying `body` as FHIR JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn with_body(method: &str, path: &str, body: &Value) -> Request<Body> {
     Request::builder()
         .method(method)
@@ -131,6 +148,10 @@ pub(super) fn get(path: &str) -> Request<Body> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_page_examples_create_query_update_and_delete_in_order() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());

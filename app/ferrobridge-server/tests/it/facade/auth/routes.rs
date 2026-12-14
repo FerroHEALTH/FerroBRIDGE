@@ -199,6 +199,10 @@ async fn every_classified_route_reaches_its_handler_under_a_full_scope()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_unclassified_route_is_refused_under_auth_and_open_without_it()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);

@@ -22,6 +22,10 @@ const LOCAL: &str = "http://example.org/fhir/identifiers/local";
 
 /// Validates `resource` against an STU3 Patient profile whose identifiers
 /// are sliced closed by `system`, with one required slice `local`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn against_sliced(resource: &serde_json::Value) -> TestResult<Report> {
     let definition = stu3_profile(
         "stu3-sliced",
@@ -42,6 +46,10 @@ fn against_sliced(resource: &serde_json::Value) -> TestResult<Report> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_item_matching_its_slice_raises_no_error() -> TestResult {
     let report = against_sliced(&json!({
         "resourceType": "Patient",
@@ -52,6 +60,10 @@ fn an_item_matching_its_slice_raises_no_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_item_in_no_slice_of_a_closed_slicing_is_an_error() -> TestResult {
     let report = against_sliced(&json!({
         "resourceType": "Patient",
@@ -68,6 +80,10 @@ fn an_item_in_no_slice_of_a_closed_slicing_is_an_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_slice_left_empty_is_below_its_minimum() -> TestResult {
     let report = against_sliced(&json!({"resourceType": "Patient", "active": true}))?;
     assert_eq!(locations(&report, MessageId::MinCardinality), ["Patient"]);

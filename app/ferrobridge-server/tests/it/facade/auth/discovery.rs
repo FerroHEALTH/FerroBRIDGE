@@ -28,6 +28,10 @@ use crate::facade::raw;
 
 /// Reads `path` through `app` without a token, returning the status, the
 /// media type and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn read_open(
     app: axum::Router,
     path: &str,

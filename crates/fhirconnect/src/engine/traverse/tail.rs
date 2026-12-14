@@ -4,6 +4,11 @@
 //! A value read and written below the template's deepest node, one tail
 //! attribute at a time.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;

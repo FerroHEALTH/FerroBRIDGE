@@ -17,6 +17,11 @@
 //! design, under the guide's leave to add a mapping locally
 //! (`mapping_guidelines.md` §General Format/Approach).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the generator reads the vendored FHIR packages as JSON"
+)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

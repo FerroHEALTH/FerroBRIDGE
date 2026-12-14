@@ -139,6 +139,10 @@ pub(crate) fn kds_laborauftrag_chain() -> Result<crate::support::Chain, Box<dyn 
 }
 
 /// Returns the synthetic MII laboratory `ServiceRequest` of the testkit.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_service_request() -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(serde_json::from_str(
         ferrobridge_testkit::fixtures::KDS_LABORAUFTRAG_SERVICE_REQUEST,
@@ -146,6 +150,10 @@ fn kds_service_request() -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 /// Returns the resource the synthetic request contains under `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn contained(request: &serde_json::Value, id: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     request
         .get("contained")
@@ -160,6 +168,10 @@ fn contained(request: &serde_json::Value, id: &str) -> Result<serde_json::Value,
 }
 
 /// Builds the synthetic `KDS_Laborauftrag` composition from its FLAT fixture.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_laborauftrag_composition(
     index: &WebTemplateIndex,
 ) -> Result<CanonicalComposition, Box<dyn Error>> {
@@ -169,6 +181,10 @@ fn kds_laborauftrag_composition(
 }
 
 /// Renders a document of the engine's model as JSON, rooted at its type.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn json_of(document: &Value, resource_type: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(document.to_serde_json(&mut fhir_types::codec::Path::root(resource_type))?)
 }
@@ -179,6 +195,10 @@ const CREATED: [&str; 2] = ["Organization", "Specimen"];
 
 /// Returns the one resource of `resource_type` a run out of openEHR created,
 /// after checking the run created exactly one of each type in [`CREATED`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn created_of(created: &[Value], resource_type: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let types: Vec<Option<&str>> = created
         .iter()
@@ -203,6 +223,10 @@ fn messages(warnings: &[fhirconnect::engine::outcome::Warning]) -> Vec<String> {
 
 /// Maps `request` into a `KDS_Laborauftrag` composition with no reference
 /// source.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inbound(
     program: &Program,
     index: &WebTemplateIndex,
@@ -259,6 +283,10 @@ fn putget_holds_on_the_kds_service_request() -> Result<(), Box<dyn Error>> {
 /// # Errors
 ///
 /// The errors of [`contained_putget`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn organization_putget() -> Result<serde_json::Value, Box<dyn Error>> {
     contained_putget("Organization", CONTAINED_ID, "/requester/reference")
 }
@@ -275,6 +303,10 @@ pub(crate) fn organization_putget() -> Result<serde_json::Value, Box<dyn Error>>
 ///
 /// Returns an error when a leg refuses or the request does not reference the
 /// resource the run created.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn contained_putget(
     resource_type: &str,
     id: &str,
@@ -331,6 +363,10 @@ fn contained_putget(
 ///
 /// Returns an error when a leg refuses or the run out of openEHR creates
 /// another number of resources than the one `Organization`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn laborauftrag_getput() -> Result<serde_json::Value, Box<dyn Error>> {
     let (program, index) = kds_laborauftrag_program()?;
     let composition = kds_laborauftrag_composition(&index)?;
@@ -406,6 +442,10 @@ fn getput_holds_on_the_kds_laborauftrag_composition() -> Result<(), Box<dyn Erro
 /// run declares the fill once, as a warning and in the composition's
 /// `FEEDER_AUDIT` (RM common IM, the `FEEDER_AUDIT` class).
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_instruction_narrative_left_to_the_builder_is_declared() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_laborauftrag_program()?;
     let into = to_openehr(
@@ -451,6 +491,10 @@ fn an_instruction_narrative_left_to_the_builder_is_declared() -> Result<(), Box<
 /// mandatory node empty and builds no composition the template admits; the
 /// run refuses rather than commit a request with no sender.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unresolved_requester_builds_no_kds_laborauftrag_composition() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_laborauftrag_program()?;
     let mut request = kds_service_request()?;
@@ -485,6 +529,10 @@ fn an_unresolved_requester_builds_no_kds_laborauftrag_composition() -> Result<()
 /// design on the silence, #1888), so the mandatory `Einsender` cluster stays
 /// empty and the template admits no composition.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_requester_of_another_type_builds_no_kds_laborauftrag_composition() -> Result<(), Box<dyn Error>>
 {
     let (program, index) = kds_laborauftrag_program()?;

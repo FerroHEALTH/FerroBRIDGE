@@ -15,6 +15,11 @@
 //! (<https://hl7.org/fhir/R4/conformance-rules.html#cardinality>). No
 //! specification governs the fill: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
@@ -243,6 +248,10 @@ mod tests {
     }
 
     /// Returns `literal` as a resource object.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn object(literal: serde_json::Value) -> Object {
         let Value::Object(object) = Value::from_serde_json(literal) else {
             panic!("the literal is an object");
@@ -251,6 +260,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_condition_without_subject_lacks_the_one_element_r4_requires() {
         // R4 condition.html: Condition.subject is 1..1.
         let body = object(serde_json::json!({
@@ -264,6 +277,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_subject_is_filled_from_the_binding_and_the_resource_is_then_complete() {
         let mut body = object(serde_json::json!({ "resourceType": "Condition" }));
         let person = PersonId::new("http://example.org/fhir/sid/mrn", "p-1").expect("a person");
@@ -277,6 +294,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_subject_the_mapping_wrote_is_kept() {
         let mapped = serde_json::json!({ "reference": "Patient/mapped" });
         let mut body = object(serde_json::json!({
@@ -290,6 +311,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_type_naming_its_subject_patient_is_filled_there() {
         // R4 allergyintolerance.html: AllergyIntolerance.patient is 1..1.
         let mut body = object(serde_json::json!({ "resourceType": "AllergyIntolerance" }));
@@ -308,6 +333,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_person_with_a_literal_reference_renders_as_that_reference() {
         let named = PersonId::new("ferrobridge", "pseudonym-1").expect("a person");
         assert_eq!(
@@ -325,6 +354,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_pseudonym_renders_as_a_patient_reference_to_itself() {
         let bare = PersonId::new("ferrobridge", "p-1").expect("a person");
         assert_eq!(
@@ -334,6 +367,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_required_element_inside_a_present_element_is_checked() {
         // R4 observation.html: Observation.status and Observation.code are
         // 1..1, and so is Observation.component.code.
@@ -350,6 +387,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_primitive_carried_only_by_its_extension_sibling_is_present() {
         let body = object(serde_json::json!({
             "resourceType": "Observation",
@@ -360,6 +401,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_contained_resource_is_checked_as_its_own_type() {
         let body = object(serde_json::json!({
             "resourceType": "Condition",
@@ -373,6 +418,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn a_required_element_the_binding_cannot_fill_is_refused_by_its_path_alone() {
         // A Condition whose EHR has no recorded person keeps lacking subject.
         let mut body = object(serde_json::json!({

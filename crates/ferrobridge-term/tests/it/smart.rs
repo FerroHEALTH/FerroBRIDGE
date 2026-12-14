@@ -22,6 +22,10 @@ use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// A token response of RFC 6749 §5.1 carrying the synthetic `token`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn token_response(token: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "access_token": token,
@@ -103,6 +107,10 @@ async fn a_refused_token_is_fetched_anew_and_the_request_sent_once_more()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_grant_is_a_typed_error_and_sends_nothing()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;

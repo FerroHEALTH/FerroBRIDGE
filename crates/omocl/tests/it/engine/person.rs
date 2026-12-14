@@ -7,6 +7,11 @@
 //! Every value of the composition and every concept id is invented for the
 //! tests.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use omocl::engine::RefusalKind;
@@ -48,6 +53,10 @@ fn template() -> Result<WebTemplateIndex, Box<dyn Error>> {
 
 /// Returns the synthetic FLAT person: a birth date and an administrative
 /// gender.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flat() -> Result<serde_json::Map<String, Value>, Box<dyn Error>> {
     Ok(serde_json::from_str(
         ferrobridge_testkit::fixtures::KDS_PERSON_FLAT,
@@ -63,6 +72,10 @@ async fn person(
 }
 
 /// Runs `corpus` and `inline` over the person `flat` describes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn person_from(
     flat: &serde_json::Map<String, Value>,
     corpus: &[&str],
@@ -178,6 +191,10 @@ const KDS_PERSON_DATA: &str = concat!(
 );
 
 /// Runs FerroBRIDGE's KDS `Person` mapping over the person `flat` describes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn kds_person(
     flat: &serde_json::Map<String, Value>,
 ) -> Result<(RecordGraph, Vec<omocl::engine::RecordRefusal>), Box<dyn Error>> {
@@ -204,6 +221,10 @@ async fn the_kds_person_mapping_writes_the_administrative_gender() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_kds_gender_code_with_no_standard_concept_writes_concept_zero_and_its_source()
 -> Result<(), Box<dyn Error>> {
     let mut flat = flat()?;

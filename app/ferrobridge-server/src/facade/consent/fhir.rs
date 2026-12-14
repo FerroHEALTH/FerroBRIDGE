@@ -393,6 +393,10 @@ fn render(
 
 /// Returns the `searchset` Bundle of `entries`, in either release (R4 and
 /// R5 `bundle.html`; `search.html` §3.1.1.5.2).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 fn searchset(
     base: &str,
     self_link: &str,

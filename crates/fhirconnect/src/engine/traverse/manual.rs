@@ -3,6 +3,11 @@
 
 //! The `manual` entries of a model mapping.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;

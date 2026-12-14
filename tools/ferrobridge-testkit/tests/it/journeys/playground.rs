@@ -17,6 +17,10 @@ use crate::journeys::stack::{Lanes, PROFILE, Stack};
 
 /// The testkit's synthetic `Condition` claiming the provisioned profile, in
 /// a `collection` Bundle.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn bundle() -> Result<String, Box<dyn Error>> {
     let mut condition: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -43,6 +47,10 @@ const RUN: &str = "pg-run";
 /// (`ferrohealth_ui::script::HOOK`) marked ready by it
 /// (`ferrohealth_ui::script::READY`), so a journey drives no control before
 /// its module listens.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn loaded(browser: &Browser) -> Result<(), Box<dyn Error>> {
     browser
         .element(By::Css(format!("html[{}]", ferrohealth_ui::script::MARK)))

@@ -177,6 +177,10 @@ fn section_code(slice: &str) -> Option<&'static str> {
 /// The values `element`, an element id of a profile, holds in `bundle`: the
 /// `Composition` of a document for a `Composition` element, every resource
 /// of the type otherwise.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn values<'a>(bundle: &'a Value, element: &str) -> Vec<&'a Value> {
     let mut segments = element.split('.');
     let Some(kind) = segments.next() else {
@@ -318,6 +322,10 @@ fn parents(rows: &[&Row], element: &str, test: impl Fn(&Row) -> bool) -> bool {
 /// The cases of a narrative-only document `bundle` named `name`: one per data
 /// group of the category, held when the section slice [`GROUPS`] names for
 /// it is in the document with its narrative.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn narrated(
     category: &Category,
     rows: &[&Row],
@@ -352,6 +360,10 @@ fn narrated(
 /// The cases of a PDF document `document`, a `DocumentReference` named
 /// `name`: the embedded PDF, and each Annex III Table 1 element on the
 /// element [`DESCRIBED`] names for it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn described_pdf(
     crosswalk: &AnnexCrosswalk,
     name: &str,
@@ -418,6 +430,10 @@ fn described_pdf(
 }
 
 /// The result of one category over the documents under `dir`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn measure(category: &Category, dir: &Path) -> Result<Value, Box<dyn Error>> {
     let crosswalk: AnnexCrosswalk = SHIPPED.parse()?;
     let rows: Vec<&Row> = crosswalk
@@ -516,6 +532,10 @@ fn measure(category: &Category, dir: &Path) -> Result<Value, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn conformance_the_eehrxf_draft_corpus_measures_the_emitted_documents() -> Result<(), Box<dyn Error>>
 {
     let Some(dir) = std::env::var_os(CORPUS_DIR) else {
@@ -589,6 +609,10 @@ fn conformance_the_xtehr_crosswalk_holds_its_pass_list() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_id_finds_its_section_slice() {
     let bundle = json!({"entry": [{"resource": {
         "resourceType": "Composition",
@@ -620,6 +644,10 @@ fn an_element_id_finds_its_section_slice() {
 /// references.html §2.3.0.5), the rule the profile validator applies to a
 /// `meta.profile`, so the order the directory lists its packages in never
 /// picks the definition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn snapshot(url: &str) -> Result<Value, Box<dyn Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/fhir-packages");
     let mut found: Vec<(String, String, Value)> = Vec::new();
@@ -703,6 +731,14 @@ fn profile_of(annex: Annex, resource: &str) -> Option<&'static str> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn every_path_is_an_element_of_its_profile() -> Result<(), Box<dyn Error>> {
     if std::env::var("FERROBRIDGE_SKIP_PROFILE_PACKAGES").is_ok_and(|value| value == "1") {
         return Ok(());
@@ -728,6 +764,14 @@ fn every_path_is_an_element_of_its_profile() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn every_group_slice_is_a_section_slice_of_its_profile() -> Result<(), Box<dyn Error>> {
     if std::env::var("FERROBRIDGE_SKIP_PROFILE_PACKAGES").is_ok_and(|value| value == "1") {
         return Ok(());
@@ -831,6 +875,10 @@ fn every_row_the_crosswalks_miss_has_a_path() -> Result<(), Box<dyn Error>> {
 
 /// The definition at the canonical `url`: an R4 core definition from the
 /// vendored core package, else a profile of a fetched HL7 Europe guide.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn definition(url: &str) -> Result<Value, Box<dyn Error>> {
     if let Some(name) = url.strip_prefix("http://hl7.org/fhir/StructureDefinition/") {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
@@ -842,6 +890,14 @@ fn definition(url: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn every_common_decision_names_an_element_of_its_definition() -> Result<(), Box<dyn Error>> {
     if std::env::var("FERROBRIDGE_SKIP_PROFILE_PACKAGES").is_ok_and(|value| value == "1") {
         return Ok(());

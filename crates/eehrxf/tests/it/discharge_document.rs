@@ -7,6 +7,10 @@
 //! `bundle-eu-hdr` the profiles constrain, with its encounter and language.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -42,6 +46,10 @@ const IDENTIFIER: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d001";
 
 /// Reads the JSON member `path` of the vendored Hospital Discharge Report
 /// package.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
     let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(hdr_package())?));
     for entry in archive.entries()? {
@@ -194,6 +202,10 @@ fn unauthored_bare(encounter: bool, language: bool) -> Result<Document, Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_document_is_a_bundle_the_discharge_report_profiles_constrain() -> Result<(), Box<dyn Error>>
 {
     let bundle = serde_json::to_value(document(true, true)?.into_bundle()?)?;
@@ -359,6 +371,10 @@ fn the_profile_requires_no_section_slice_so_the_form_requires_none() -> Result<(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_custodian_a_document_names_is_its_composition_s() -> Result<(), Box<dyn Error>> {
     let profile = package_member("package/StructureDefinition-composition-eu-hdr.json")?;
     let custodian = profile["snapshot"]["element"]

@@ -50,11 +50,19 @@ fn form(decision: &str, reason: &str, base: &str, path: &str) -> String {
 }
 
 /// The report of a set that compiled.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn clean() -> serde_json::Value {
     json!({"clean": true, "counts": {"fhirconnect_files": 1, "contexts": 1, "programs": 1, "templates": 1, "omocl_files": 0}, "diagnostics": []})
 }
 
 /// The report of a set the draft broke.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn broken() -> serde_json::Value {
     json!({"clean": false, "counts": {"fhirconnect_files": 1, "contexts": 1, "programs": 1, "templates": 1, "omocl_files": 0}, "diagnostics": [{
         "file": CONTEXT, "line": 4, "column": 9, "severity": "error",
@@ -302,6 +310,10 @@ async fn a_refused_draft_writes_nothing_and_leaves_the_set_unchanged() -> Result
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_file_that_changed_meanwhile_is_a_conflict_never_overwritten()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;

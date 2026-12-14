@@ -112,6 +112,10 @@ impl Case {
 }
 
 /// Asserts the step-up refusal naming `accepted` as `acr_values`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_step_up(
     (status, challenge, body): &(StatusCode, Option<String>, String),
     accepted: &str,

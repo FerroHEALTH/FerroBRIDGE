@@ -25,6 +25,10 @@ const GESTATIONAL_AGE: &str =
     "http://hl7.eu/fhir/eps/StructureDefinition/observation-pregnancy-gestationalAge-eu-eps";
 
 /// A synthetic observation coded with the LOINC code `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(code: &str) -> serde_json::Value {
     json!({
         "resourceType": "Observation",

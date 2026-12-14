@@ -39,6 +39,10 @@ use super::row;
 use super::searching;
 
 /// Returns the composition one synthetic `Condition` coded `code` maps to.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded(harness: &super::super::Harness, code: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["code"]["coding"][0]["code"] = serde_json::json!(code);
@@ -47,6 +51,10 @@ fn coded(harness: &super::super::Harness, code: &str) -> serde_json::Value {
 
 /// Returns a composition holding two diagnoses, `SYN-001` then `SYN-002`,
 /// with each diagnosis entry.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_diagnoses(
     harness: &super::super::Harness,
 ) -> (serde_json::Value, serde_json::Value, serde_json::Value) {
@@ -61,11 +69,19 @@ fn two_diagnoses(
 }
 
 /// Returns the code of the resource one match carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn code_of(entry: &serde_json::Value) -> Option<&str> {
     entry["resource"]["code"]["coding"][0]["code"].as_str()
 }
 
 /// Returns the logical id of the resource one match carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn id_of(entry: &serde_json::Value) -> Option<&str> {
     entry["resource"]["id"].as_str()
 }
@@ -148,6 +164,10 @@ async fn both_entries_matching_answer_two_resources() -> Result<(), Box<dyn Erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_page_boundary_inside_a_composition_answers_each_entry_once() -> Result<(), Box<dyn Error>>
 {
     // One composition, two matching entries, pages of one: the next page
@@ -335,6 +355,10 @@ async fn a_count_of_a_search_binding_no_node_counts_entries() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_accurate_total_is_one_count_query_for_one_and_two_entry_compositions()
 -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.5.2: _total=accurate asks for the exact number;
@@ -405,6 +429,10 @@ async fn a_later_entry_is_bound_by_the_positional_path_of_its_place_in_content()
 /// Returns the ids of the `Condition`s `$tofhir` answers for `composition`,
 /// run by the operations lane over the mapping set under `fixtures` and the
 /// operational template `template`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn tofhir_ids(
     fixtures: &str,
     template: &str,
@@ -417,6 +445,10 @@ pub(super) async fn tofhir_ids(
 // NOTE: FHIRconnect v1.0.0 `engine/id-management.adoc` §Deterministic IDs: one
 // occurrence takes one id, the hash of the composition uid and the entry path.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_facade_read_its_search_and_tofhir_give_each_occurrence_one_id()
 -> Result<(), Box<dyn Error>> {
     let harness = searching().await;

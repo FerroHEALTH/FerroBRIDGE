@@ -727,6 +727,10 @@ fn section_of(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_summary_holds_the_medicine_and_the_vaccine_in_their_sections() -> Result<(), Box<dyn Error>>
 {
     let composition = medicine_and_vaccine();
@@ -806,6 +810,10 @@ fn the_summary_holds_the_medicine_and_the_vaccine_in_their_sections() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_summary_in_the_ips_form_validates_against_bundle_uv_ips() -> Result<(), Box<dyn Error>> {
     let Some(set) = profile_set()? else {
         return Ok(());

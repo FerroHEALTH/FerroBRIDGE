@@ -18,6 +18,10 @@ use crate::support::locations;
 
 /// A simple STU3 extension `id` with a `boolean` value, usable where
 /// `context_type` and `contexts` say.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn extension(id: &str, context_type: &str, contexts: &[&str]) -> serde_json::Value {
     let mut definition = stu3_profile(
         id,
@@ -38,6 +42,10 @@ fn extension(id: &str, context_type: &str, contexts: &[&str]) -> serde_json::Val
 
 /// Validates `resource` against its core definition, with the extensions
 /// `on-patient` (resource `Patient`) and `on-string` (datatype `string`).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report(resource: &serde_json::Value) -> TestResult<Report> {
     let (_synthetic, set) = stu3_set(&[
         extension("on-patient", "resource", &["Patient"]),
@@ -47,11 +55,19 @@ fn report(resource: &serde_json::Value) -> TestResult<Report> {
 }
 
 /// An extension of the definition `id` with the value `true`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn used(id: &str) -> serde_json::Value {
     json!([{"url": format!("{BASE}{id}"), "valueBoolean": true}])
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_resource_context_admits_its_resource() -> TestResult {
     let report = report(&json!({"resourceType": "Patient", "extension": used("on-patient")}))?;
     assert!(
@@ -63,6 +79,10 @@ fn a_resource_context_admits_its_resource() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_resource_context_refuses_another_resource() -> TestResult {
     let report = report(&json!({
         "resourceType": "Observation",
@@ -78,6 +98,10 @@ fn a_resource_context_refuses_another_resource() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_datatype_context_admits_its_primitive() -> TestResult {
     let report = report(&json!({
         "resourceType": "Patient",
@@ -92,6 +116,10 @@ fn a_datatype_context_admits_its_primitive() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_string_context_refuses_a_code_in_stu3() -> TestResult {
     // STU3 StructureDefinition.context: a context of string does not admit the string
     // patterns such as id, and code is one of them.

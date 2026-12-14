@@ -49,6 +49,10 @@ const GLUE: &str = "wasm-bindgen";
 const BROWSER: &str = "wasm32-unknown-unknown";
 
 /// The target triple of the host the tests run on, as rustc names it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn host() -> String {
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let output = Command::new(rustc).arg("-vV").output().expect("rustc runs");
@@ -61,6 +65,14 @@ fn host() -> String {
 
 /// The resolved graph `cargo metadata` answers for the workspace, every
 /// target included or only `platform`'s.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn metadata(platform: Option<&str>) -> Value {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
@@ -86,6 +98,10 @@ fn metadata(platform: Option<&str>) -> Value {
 }
 
 /// The package id of `name` among the workspace members.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn member_id(metadata: &Value, name: &str) -> String {
     let members: BTreeSet<&str> = metadata["workspace_members"]
         .as_array()
@@ -107,6 +123,10 @@ fn member_id(metadata: &Value, name: &str) -> String {
 
 /// Every package `root` reaches through normal and build edges, by name,
 /// split into workspace members and the rest.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn closure(metadata: &Value, root: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let names: BTreeMap<&str, &str> = metadata["packages"]
         .as_array()
@@ -166,6 +186,10 @@ fn browser_half(reached: &BTreeSet<String>, glue: bool) -> BTreeSet<String> {
 /// Adds the package `name`, which the workspace does not resolve, to
 /// `metadata`'s graph with an edge from the member `from`, as a dependency
 /// on it would.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inject_package(metadata: &mut Value, from: &str, name: &str) {
     let id = format!("registry+https://github.com/rust-lang/crates.io-index#{name}@0.0.0");
     metadata["packages"]
@@ -204,6 +228,10 @@ fn outside(reached: &BTreeSet<String>, allowed: &[&str]) -> BTreeSet<String> {
 
 /// Adds an edge of `kind` (`null` for a normal one) from `from` to `to`,
 /// both workspace members, to `metadata`'s resolved graph.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inject(metadata: &mut Value, from: &str, to: &str, kind: &Value) {
     let from = member_id(metadata, from);
     let to = member_id(metadata, to);

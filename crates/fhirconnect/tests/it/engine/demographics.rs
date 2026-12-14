@@ -28,6 +28,10 @@ use crate::support::template;
 const BASE: &str = "https://bridge.example/fhir";
 
 /// A synthetic `Condition` whose `recorder` is `recorder`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(recorder: &serde_json::Value) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Condition",
@@ -51,6 +55,10 @@ fn defaults() -> Defaults {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_provider_reference_travels_as_an_identifier_and_reads_back_as_the_reference()
 -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_derived")?;
@@ -104,6 +112,10 @@ fn a_provider_reference_travels_as_an_identifier_and_reads_back_as_the_reference
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_provider_reference_is_never_dropped_without_an_endpoint() -> Result<(), Box<dyn Error>> {
     // The reference was once left out of the composition without a trace; with no endpoint the
     // run refuses instead.
@@ -126,6 +138,10 @@ fn a_provider_reference_is_never_dropped_without_an_endpoint() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_request_local_reference_is_refused_by_the_bridge_endpoint() -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_derived")?;
     let index = template()?;

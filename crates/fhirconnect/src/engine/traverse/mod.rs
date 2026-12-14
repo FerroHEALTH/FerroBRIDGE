@@ -21,6 +21,11 @@
 //! leaves only its last occurrence, with the rest declared lost
 //! (`recurrence/TransformingList.adoc`).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 pub mod build;
 pub mod convert;
 pub mod defaults;

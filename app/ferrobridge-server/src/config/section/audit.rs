@@ -11,6 +11,14 @@
 //! `AuditEvent` over the ITI-20 ATX: FHIR Feed. The section's shape is our
 //! own design; no specification governs the configuration.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use ehds_logging::regulatory::Regulatory;
 use ferrohealth_config::units::Duration;
 use ferrohealth_smart::config::endpoint::EndpointSection;

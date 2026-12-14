@@ -282,6 +282,10 @@ fn the_device_cluster_is_refused_at_load() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn putget_holds_on_a_synthetic_patient_gender() -> Result<(), Box<dyn Error>> {
     let (program, index) = program(REPORT, "ferrobridge_library_gender.context", GENDER, &[])?;
     let patient = serde_json::json!({"resourceType": "Patient", "gender": "female"});

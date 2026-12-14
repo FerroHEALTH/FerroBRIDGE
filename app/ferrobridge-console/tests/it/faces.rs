@@ -73,6 +73,10 @@ async fn the_flow_draws_the_designs_glyphs_and_explains_how_it_is_drawn()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_dashboard_with_every_indicator_up_needs_no_attention() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     answer(&server, "/health/info", 200, &info()).await;
@@ -115,6 +119,10 @@ async fn the_facade_lists_its_resource_types_each_opening_its_program() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_facade_that_is_off_keeps_overview_alone() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     let mut off = info();
@@ -148,6 +156,10 @@ async fn the_hl7v2_face_and_the_etl_say_what_they_run() -> Result<(), Box<dyn Er
 const RUN_ID: &str = "0b6c5a3e-1d3f-4c7e-9a43-000000000001";
 
 /// A synthetic kept run, with one refused record.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kept_run() -> serde_json::Value {
     json!({
         "id": RUN_ID,
@@ -177,6 +189,10 @@ fn kept_run() -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_etl_lists_the_runs_the_bridge_keeps_each_linked_to_its_report()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
@@ -211,6 +227,10 @@ async fn the_etl_lists_the_runs_the_bridge_keeps_each_linked_to_its_report()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bridge_with_no_run_kept_says_so() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(&bridge, "/operator/etl/runs", 200, &json!({"runs": []})).await;
@@ -255,6 +275,10 @@ async fn a_run_report_shows_its_rows_deletions_and_refusals() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_run_the_bridge_does_not_keep_is_not_found() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(
@@ -275,6 +299,10 @@ async fn a_run_the_bridge_does_not_keep_is_not_found() -> Result<(), Box<dyn Err
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_hl7v2_face_lists_its_concept_maps_and_the_messages_each_served()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
@@ -328,6 +356,10 @@ async fn the_hl7v2_face_lists_its_concept_maps_and_the_messages_each_served()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_concept_maps_of_a_face_that_is_off_say_so() -> Result<(), Box<dyn Error>> {
     let bridge = MockServer::start().await;
     let mut off = info();
@@ -367,6 +399,10 @@ async fn each_upstream_carries_its_indicator_and_the_lanes_that_use_it()
 
 /// A synthetic events document: one consumer of the reference CDR's feed,
 /// stalled on the broker after one published message.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn stalled_events() -> serde_json::Value {
     json!({
         "consumers": [{
@@ -436,6 +472,10 @@ async fn the_events_page_draws_a_degraded_consumer_with_its_cause_and_the_topolo
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_events_page_says_so_when_no_consumer_runs() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(

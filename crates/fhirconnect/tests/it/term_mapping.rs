@@ -40,6 +40,10 @@ pub(crate) const BROADER_SYSTEM: &str = "http://example.org/fhir/CodeSystem/synt
 pub(crate) const BROADER_CODE: &str = "SYN-BROAD-7";
 
 /// Returns one canonical `TERM_MAPPING`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn term(relation: char, system: &str, code: &str) -> serde_json::Value {
     serde_json::json!({
         "_type": "TERM_MAPPING",
@@ -53,6 +57,10 @@ fn term(relation: char, system: &str, code: &str) -> serde_json::Value {
 }
 
 /// Merges `fields` into the value of the element `node_id` names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn annotate(
     document: &mut serde_json::Value,
     node_id: &str,
@@ -85,6 +93,10 @@ fn annotate(
 
 /// Returns the mappings the problem name carries: one with `relation` to the
 /// withheld term, then an `=` mapping to `SYN-001`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn problem_mappings(relation: char) -> serde_json::Value {
     serde_json::json!([
         term(relation, BROADER_SYSTEM, BROADER_CODE),
@@ -98,6 +110,10 @@ fn problem_mappings(relation: char) -> serde_json::Value {
 
 /// Builds the synthetic composition whose problem name value carries
 /// `fields` beside its text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_with(
     index: &WebTemplateIndex,
     fields: &serde_json::Map<String, serde_json::Value>,
@@ -124,6 +140,10 @@ fn composition_with(
 }
 
 /// Builds the synthetic composition whose problem name carries no mapping.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn composition_without_mappings(
     index: &WebTemplateIndex,
 ) -> Result<CanonicalComposition, Box<dyn Error>> {
@@ -132,6 +152,10 @@ pub(crate) fn composition_without_mappings(
 
 /// Builds the synthetic composition whose problem name carries a mapping
 /// with `relation` to the withheld term, then an `=` mapping to `SYN-001`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn annotated_composition(
     index: &WebTemplateIndex,
     relation: char,
@@ -150,6 +174,10 @@ pub(crate) const DEFINING_CODE: &str = "SYN-PROB-3";
 /// Builds the synthetic composition whose problem name is a `DV_CODED_TEXT`
 /// coded as [`DEFINING_CODE`], carrying the mappings of
 /// [`annotated_composition`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn coded_composition(
     index: &WebTemplateIndex,
     relation: char,
@@ -169,6 +197,10 @@ pub(crate) fn coded_composition(
 }
 
 /// Returns the `Condition.code` a run out of openEHR wrote.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn code_of(resource: &serde_json::Value) -> serde_json::Value {
     resource
         .get("code")
@@ -177,6 +209,10 @@ fn code_of(resource: &serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_relation_fhir_cannot_carry_is_a_located_skip_and_the_rest_converts()
 -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_diagnose_minimal")?;
@@ -226,6 +262,10 @@ fn each_relation_fhir_cannot_carry_is_a_located_skip_and_the_rest_converts()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn equivalent_mappings_all_convert_and_declare_nothing() -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_diagnose_minimal")?;
     let index = template()?;

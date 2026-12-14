@@ -61,6 +61,10 @@ mappings:
 
 /// Returns a Bundle with one Condition whose verification status carries a
 /// coding with no display.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle() -> String {
     serde_json::json!({
         "resourceType": "Bundle",
@@ -99,6 +103,10 @@ async fn mount_lookup(server: &MockServer, answer: wiremock::ResponseTemplate) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_display_the_server_knows_becomes_the_coded_value() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount_lookup(
@@ -121,6 +129,10 @@ async fn a_display_the_server_knows_becomes_the_coded_value() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_display_the_server_answers_with_a_warning_reports_the_warning()
 -> Result<(), Box<dyn Error>> {
     // The terminology ecosystem IG, icd-11.html Display Terms: a display in a
@@ -172,6 +184,10 @@ async fn a_code_the_server_does_not_know_refuses_by_default() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_code_the_server_does_not_know_keeps_its_code_when_the_fallback_is_configured()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
@@ -204,6 +220,10 @@ async fn a_lookup_the_server_refuses_refuses_the_run_with_the_upstream_status()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn with_no_terminology_server_the_code_stands_as_the_value() -> Result<(), Box<dyn Error>> {
     let (status, body) = mapped(Translator::default()).await?;
     assert_eq!(StatusCode::OK, status, "{body}");

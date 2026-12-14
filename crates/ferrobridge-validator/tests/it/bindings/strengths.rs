@@ -22,6 +22,10 @@ use crate::support::issues;
 use crate::support::locations;
 
 /// A Patient with `members` merged in.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient(members: &serde_json::Value) -> serde_json::Value {
     let mut patient = json!({"resourceType": "Patient"});
     if let (Some(target), Some(source)) = (patient.as_object_mut(), members.as_object()) {
@@ -31,11 +35,19 @@ fn patient(members: &serde_json::Value) -> serde_json::Value {
 }
 
 /// A coding of [`COLORS`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn color(code: &str) -> serde_json::Value {
     json!({"system": COLORS, "code": code})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_code_outside_the_set_is_an_error() -> TestResult {
     let definition = bound(
         "Patient.gender",
@@ -60,6 +72,10 @@ fn a_required_code_outside_the_set_is_an_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_coding_is_held_by_system_and_code() -> TestResult {
     let definition = bound(
         "Patient.meta.tag",
@@ -79,6 +95,10 @@ fn a_required_coding_is_held_by_system_and_code() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_coding_without_a_system_is_from_no_value_set() -> TestResult {
     let definition = bound(
         "Patient.meta.tag",
@@ -99,6 +119,10 @@ fn a_required_coding_without_a_system_is_from_no_value_set() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_codeable_concept_needs_one_coding_from_the_set() -> TestResult {
     let definition = bound(
         "Patient.maritalStatus",
@@ -120,6 +144,10 @@ fn a_required_codeable_concept_needs_one_coding_from_the_set() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn text_is_no_substitute_for_the_code_of_a_required_binding() -> TestResult {
     let definition = bound(
         "Patient.maritalStatus",
@@ -140,6 +168,10 @@ fn text_is_no_substitute_for_the_code_of_a_required_binding() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_binding_on_a_repeating_string_holds_each_value() -> TestResult {
     let definition = bound(
         "Patient.name.given",
@@ -157,6 +189,10 @@ fn a_binding_on_a_repeating_string_holds_each_value() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_uri_is_held_by_its_value_alone() -> TestResult {
     let uris = value_set(
         "uris",
@@ -181,6 +217,10 @@ fn a_uri_is_held_by_its_value_alone() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extensible_code_outside_the_set_is_a_warning() -> TestResult {
     let definition = bound(
         "Patient.gender",
@@ -197,6 +237,10 @@ fn an_extensible_code_outside_the_set_is_a_warning() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_preferred_code_outside_the_set_is_information() -> TestResult {
     let definition = bound(
         "Patient.gender",
@@ -212,6 +256,10 @@ fn a_preferred_code_outside_the_set_is_information() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_example_binding_is_not_checked_or_listed() -> TestResult {
     let definition = bound("Patient.gender", "code", "1", &binding("example", "listed"));
     let report = check(&definition, &[], &patient(&json!({"gender": "purple"})))?;
@@ -225,6 +273,10 @@ fn an_example_binding_is_not_checked_or_listed() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_maximum_value_set_is_held_as_a_required_binding() -> TestResult {
     let mut extensible = binding("extensible", "listed");
     extensible["extension"] = json!([{
@@ -245,6 +297,10 @@ fn the_maximum_value_set_is_held_as_a_required_binding() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_binding_without_a_value_set_is_named() -> TestResult {
     let definition = bound(
         "Patient.gender",
@@ -267,6 +323,10 @@ fn a_binding_without_a_value_set_is_named() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_display_the_code_system_does_not_give_is_a_warning() -> TestResult {
     let definition = bound(
         "Patient.meta.tag",
@@ -292,6 +352,10 @@ fn a_display_the_code_system_does_not_give_is_a_warning() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_display_inside_a_codeable_concept_is_located_at_its_coding() -> TestResult {
     let definition = bound(
         "Patient.maritalStatus",

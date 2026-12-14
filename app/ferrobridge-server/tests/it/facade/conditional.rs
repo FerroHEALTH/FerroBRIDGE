@@ -227,6 +227,10 @@ async fn if_none_exist_on_every_code_of_a_system_is_refused() -> Result<(), Box<
 
 /// Returns a transaction whose entries are the synthetic Condition, the first
 /// carrying `request.ifNoneExist` of `if_none_exist`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn conditional_transaction(if_none_exist: &str, entries: usize) -> serde_json::Value {
     let resources: Vec<(String, serde_json::Value)> = (0..entries)
         .map(|position| (format!("urn:uuid:0000-entry-{position}"), condition()))

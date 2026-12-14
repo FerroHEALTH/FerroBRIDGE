@@ -13,6 +13,10 @@
 //! the same profiles.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -120,6 +124,10 @@ fn settings() -> Settings {
 const COMPOSER: &str = "Synthetic Radiologist";
 
 /// Decodes the FHIR JSON `value` as the R4 resource of `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn resource(kind: &str, value: &Value) -> Result<Resource, Box<dyn Error>> {
     let fhir_types::codec::Value::Object(object) =
         serde_json::from_str::<fhir_types::codec::Value>(&value.to_string())?
@@ -132,6 +140,10 @@ fn resource(kind: &str, value: &Value) -> Result<Resource, Box<dyn Error>> {
 /// A synthetic study in the shape `ImagingStudyEuImaging` constrains: its
 /// DICOM study instance UID under the `2.25` UUID arc, its modality, its
 /// start and its description.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn study() -> Value {
     serde_json::json!({
         "resourceType": "ImagingStudy",
@@ -160,6 +172,10 @@ fn study() -> Value {
 
 /// A synthetic report in the shape `DiagnosticReportEuImaging` constrains,
 /// performed by the synthetic radiology department and naming the study.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report() -> Value {
     serde_json::json!({
         "resourceType": "DiagnosticReport",
@@ -241,12 +257,20 @@ fn received_text() -> Result<String, Box<dyn Error>> {
 }
 
 /// The received document of [`received_text`], its report `report`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn received_text_of(report: &Value) -> Result<String, Box<dyn Error>> {
     received_text_with(report, None)
 }
 
 /// The received document of [`received_text_of`], holding `practitioner`
 /// beside the performing organization when one is given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn received_text_with(
     report: &Value,
     practitioner: Option<Practitioner>,
@@ -281,6 +305,10 @@ fn reference(url: &str) -> Reference {
 
 /// The composition `canonical` as a CDR answers it once committed, with a
 /// synthetic `OBJECT_VERSION_ID`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn committed(canonical: &str) -> Result<String, Box<dyn Error>> {
     let mut composition: Value = serde_json::from_str(canonical)?;
     let object = composition
@@ -297,6 +325,10 @@ fn committed(canonical: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// The resources of `bundle` of type `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
     bundle["entry"]
         .as_array()
@@ -308,6 +340,10 @@ fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
 }
 
 /// The one resource of type `kind` in `bundle`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn only<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> {
     match of_type(bundle, kind).as_slice() {
         [one] => Ok(one),
@@ -316,6 +352,10 @@ fn only<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> 
 }
 
 /// The `fullUrl` of the one entry of `bundle` whose resource is of `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn full_url<'a>(bundle: &'a Value, kind: &str) -> Result<&'a str, Box<dyn Error>> {
     bundle["entry"]
         .as_array()
@@ -417,6 +457,10 @@ fn a_received_imaging_report_is_of_its_category_and_conforms() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_imaging_report_maps_into_one_composition_that_keeps_it() -> Result<(), Box<dyn Error>>
 {
     let text = received_text()?;
@@ -463,6 +507,10 @@ fn a_received_imaging_report_maps_into_one_composition_that_keeps_it() -> Result
 // NOTE: draft EEHRxF Annex VII EHDSImagingStudy header.author[x] is the reporting clinician, the RM
 // COMPOSITION.composer of the imaging report.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_study_mapped_out_names_the_composer_as_its_interpreter() -> Result<(), Box<dyn Error>> {
     let (_, written) = round_trip()?;
     let output: Value = serde_json::from_str(&written)?;
@@ -477,6 +525,10 @@ fn the_study_mapped_out_names_the_composer_as_its_interpreter() -> Result<(), Bo
 
 /// Asserts the type of the study's DICOM UID identifier carries the coding
 /// each version of `StudyInstanceUidIdentifierEuImaging` asks for.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn study_uid_type_meets_both_imaging_versions(study_after: &Value) {
     // NOTE: HL7 Europe Imaging Report 1.0.0-ballot, StudyInstanceUidIdentifierEuImaging requires
     // Identifier.type with the DICOM coding 110180 "Study Instance UID".
@@ -525,6 +577,10 @@ async fn the_report_mapped_back_out_is_received_with_no_terminology_server()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(), Box<dyn Error>> {
     let (received, written) = round_trip()?;
     let document = ReceivedDocument::read(&written)?;
@@ -624,6 +680,10 @@ fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(
 // NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.performer:organization
 // is an organization-eu-core, whose name is 1..1; the imaging service slot holds the name.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_imaging_service_is_served_as_the_performing_organization() -> Result<(), Box<dyn Error>> {
     let (_, written) = round_trip()?;
     let output: Value = serde_json::from_str(&written)?;
@@ -652,6 +712,10 @@ fn the_imaging_service_is_served_as_the_performing_organization() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_study_section_lists_the_study_entry_the_document_holds() -> Result<(), Box<dyn Error>> {
     let (_, written) = round_trip()?;
     let output: Value = serde_json::from_str(&written)?;
@@ -671,6 +735,10 @@ fn the_study_section_lists_the_study_entry_the_document_holds() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn one_provenance_covers_the_mapped_composition() -> Result<(), Box<dyn Error>> {
     let (_, written) = round_trip()?;
     let output: Value = serde_json::from_str(&written)?;
@@ -723,11 +791,19 @@ fn declared_losses() -> Result<Vec<String>, Box<dyn Error>> {
 
 /// The expression of each issue `keep` holds to, in the order the run that
 /// mapped the received `text` into openEHR declared them.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn expressions(text: &str, keep: impl Fn(&Value) -> bool) -> Result<Vec<String>, Box<dyn Error>> {
     expressions_by(&mapping()?, text, keep)
 }
 
 /// The expressions of [`expressions`], the run made by `mapping`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn expressions_by(
     mapping: &Mapping,
     text: &str,
@@ -779,6 +855,10 @@ fn the_report_identifier_the_archetype_holds_one_of_is_declared_lost() -> Result
 
 /// The composition the received document of `report` maps into, as a CDR
 /// answers it once committed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_of(report: &Value) -> Result<String, Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text_of(report)?)?;
     let composition = mapping()?.to_openehr(&document, &settings())?;
@@ -788,6 +868,10 @@ fn composition_of(report: &Value) -> Result<String, Box<dyn Error>> {
 // NOTE: R4 DiagnosticReport.conclusionCode, "One or more codes that represent the summary
 // conclusion": each imaging diagnosis (at0020) is one, in both directions.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_imaging_diagnosis_is_a_conclusion_code_both_ways() -> Result<(), Box<dyn Error>> {
     let mut coded = report();
     coded["conclusionCode"] = serde_json::json!([{
@@ -822,6 +906,10 @@ fn each_imaging_diagnosis_is_a_conclusion_code_both_ways() -> Result<(), Box<dyn
 
 /// Adds `items` to the result data (`at0003`) of the first event `value`
 /// holds, answering whether it found one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn add_findings(value: &mut Value, items: &[Value]) -> bool {
     match value {
         Value::Object(members) => {
@@ -844,6 +932,10 @@ fn add_findings(value: &mut Value, items: &[Value]) -> bool {
 // a findings narrative, a differential, a comparison, a clinical summary, a recommendation or a
 // comment, so a served report declares each the composition records, the received losses too.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_finding_element_the_report_has_no_place_for_is_declared() -> Result<(), Box<dyn Error>> {
     let mut canonical: Value = serde_json::from_str(&composition_of(&report())?)?;
     let element = |at: &str, name: &str, text: &str| {

@@ -18,6 +18,10 @@ use crate::support::patient;
 use crate::support::validate;
 
 /// An Observation carrying `value` as its `valueX` member.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(member: &str, value: serde_json::Value) -> serde_json::Value {
     let mut observation =
         json!({"resourceType": "Observation", "status": "final", "code": {"text": "t"}});
@@ -84,6 +88,10 @@ fn an_integer_above_the_32_bit_range_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_integer_with_a_fraction_is_refused() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let value: serde_json::Value = serde_json::from_str("1.5")?;
@@ -157,6 +165,10 @@ fn a_value_other_than_the_fixed_value_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_fixed_primitive_with_an_extension_beside_it_matches() -> TestResult {
     let mut resource = patient();
     resource["_gender"] = json!({"id": "g"});
@@ -182,6 +194,10 @@ fn a_value_without_the_pattern_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_holding_the_pattern_among_more_content_matches() -> TestResult {
     let mut resource = patient();
     resource["maritalStatus"] = json!({

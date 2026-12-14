@@ -95,6 +95,10 @@ async fn a_composition_whose_two_nodes_match_is_one_entry() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn paging_and_the_total_count_compositions_and_never_nodes() -> Result<(), Box<dyn Error>> {
     // Rows A, A, B: two compositions, the first matching on two nodes. A page
     // of one holds A, and the next page starts at B's row, offset 2.

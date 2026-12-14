@@ -124,6 +124,10 @@ async fn the_entries_map_back_by_position_in_both_releases()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_bundle_carries_one_post_entry_per_request() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     mount(&server, WireVersion::R4, answers()).await;
@@ -306,6 +310,10 @@ async fn a_bundle_that_is_not_a_batch_response_is_a_decode_error()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_expansion_and_a_subsumption_map_back_by_position_in_both_releases()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {

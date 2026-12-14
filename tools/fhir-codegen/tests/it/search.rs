@@ -8,6 +8,11 @@
 //! Every expectation is read from the package JSON with `serde_json`, so the
 //! registry is compared with the definitions rather than with the lowering.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::fs;
 
 use fhir_codegen::package::without_byte_order_mark;
@@ -35,6 +40,10 @@ fn registries() -> [(&'static str, &'static SearchParameters); 5] {
 }
 
 /// Every `SearchParameter` file of the package at `dir`, parsed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn search_parameters(dir: &std::path::Path) -> Vec<Value> {
     let content = dir.join("package");
     let mut files: Vec<_> = fs::read_dir(&content)
@@ -57,6 +66,10 @@ fn search_parameters(dir: &std::path::Path) -> Vec<Value> {
 }
 
 /// Whether `resource` is one of the specification's example parameters.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn is_example(resource: &Value) -> bool {
     resource["id"]
         .as_str()
@@ -64,6 +77,10 @@ fn is_example(resource: &Value) -> bool {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_definition_the_package_holds_is_in_the_registry_as_written() {
     for ((module, dir, _), (registry_module, registry)) in packages().iter().zip(registries()) {
         assert_eq!(*module, registry_module);

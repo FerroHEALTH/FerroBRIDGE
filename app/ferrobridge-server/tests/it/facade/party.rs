@@ -33,6 +33,10 @@ const REFUSAL: &str = "identified parties are not admitted in EHR content";
 const DETAIL: &str = "/content[0]/provider/identifiers is not allowed";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cdr_refusing_an_identified_party_answers_through_the_422_row_unchanged()
 -> Result<(), Box<dyn Error>> {
     let harness = harness_over(FIXTURES, settings()).await;

@@ -50,11 +50,19 @@ const V2_0001: &str = "http://terminology.hl7.org/CodeSystem/v2-0001";
 const GENDER_CONCEPT: i64 = 6001;
 
 /// Returns the FLAT person fixture.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flat() -> Result<Map<String, Value>, Box<dyn Error>> {
     Ok(serde_json::from_str(KDS_PERSON_FLAT)?)
 }
 
 /// Returns the canonical person composition `flat` describes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person_composition(flat: &Map<String, Value>) -> Result<Value, Box<dyn Error>> {
     let source = openehr_mapping_core::template::TemplateSource::opt14(KDS_PERSON_OPT)?;
     let index = openehr_mapping_core::index::WebTemplateIndex::build(&source)?;
@@ -87,6 +95,10 @@ async fn cdm(postgres: &Postgres) -> Result<(CdmPool, CdmWriter), Box<dyn Error>
 }
 
 /// Returns a stubbed CDR serving one person composition and its template.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn person_cdr(composition: Value) -> Result<MockServer, Box<dyn Error>> {
     let uid = COMPOSITIONS_UIDS.first().ok_or("a composition uid")?;
     let row = json!([EHR, uid, format!("{uid}::ferrobridge.test::1"), composition]);
@@ -114,6 +126,10 @@ async fn person_cdr(composition: Value) -> Result<MockServer, Box<dyn Error>> {
 
 /// Runs the mapping file at `mapping` over the person `flat` describes, with
 /// `aliases`, and returns the report.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn run_person(
     postgres: &Postgres,
     mapping: &Path,
@@ -208,6 +224,10 @@ async fn the_corpus_person_mapping_writes_the_person_row_with_race_concept_zero(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_configured_alias_resolves_a_uri_gender_code_through_the_vocabulary()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -237,6 +257,10 @@ async fn a_configured_alias_resolves_a_uri_gender_code_through_the_vocabulary()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_uri_gender_code_with_no_alias_writes_concept_zero_and_keeps_its_source()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

@@ -20,6 +20,11 @@
 //! an entry that is no `LOCATABLE_REF`) is left in place, so the strict reader
 //! refuses it as Release 1.1.0 does.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the CDR answers openEHR canonical JSON"
+)]
+
 use bytes::Bytes;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use serde::Deserialize;

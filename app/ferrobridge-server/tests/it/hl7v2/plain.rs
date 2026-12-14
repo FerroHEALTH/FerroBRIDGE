@@ -20,6 +20,10 @@ use crate::facade::ehr_body;
 const ORDERING: &str = "|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB";
 
 /// Returns the source of a device at `facility` connecting from `networks`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn device(facility: &str, networks: &[&str]) -> serde_json::Value {
     serde_json::json!({
         "routes": [route("LAB", facility, None, networks)],
@@ -32,6 +36,10 @@ fn device(facility: &str, networks: &[&str]) -> serde_json::Value {
 
 /// Returns the face's settings with `devices` as sources beside NORTHLAB's,
 /// on a plain listener.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn plain_settings(devices: Vec<serde_json::Value>) -> Result<Lane, Box<dyn Error>> {
     let mut lane = face_settings(true);
     lane.sources.extend(devices);
@@ -53,6 +61,10 @@ fn result_of(facility: &str, control_id: &str) -> Result<Vec<u8>, Box<dyn Error>
 }
 
 /// Starts the face on its plain listener with `plain` as its plain senders.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn start(plain: Vec<serde_json::Value>) -> Result<Running, Box<dyn Error>> {
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     Running::start_with(plain_settings(plain)?, lookup).await
@@ -154,6 +166,10 @@ async fn a_tls_sender_s_facility_on_the_plain_listener_is_answered_ar() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_plain_device_s_identifier_is_still_its_issuer_s() -> Result<(), Box<dyn Error>> {
     let running = start(vec![device("ANALYSER", &["127.0.0.1/32"])]).await?;
     let mut stream = TcpStream::connect(running.serving.address).await?;

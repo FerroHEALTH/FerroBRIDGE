@@ -73,6 +73,10 @@ impl Guarded {
     }
 
     /// Sends `request` under `token` and returns the status and the body.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send(
         &self,
         request: Request<Body>,
@@ -226,6 +230,10 @@ async fn an_app_state_request_without_a_token_is_refused() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn discovery_lists_smart_app_state_only_when_the_endpoint_is_on() -> Result<(), Box<dyn Error>>
 {
     let Some(guarded) = Guarded::new().await? else {

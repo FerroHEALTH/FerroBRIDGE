@@ -27,6 +27,10 @@ const BASE: &str = "https://bridge.example/fhir";
 
 /// Runs the composer fixture over the synthetic `Condition` with `recorder`,
 /// resolving party references as the FHIR server at [`BASE`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn run(
     recorder: Option<serde_json::Value>,
 ) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
@@ -36,6 +40,10 @@ fn run(
 
 /// Runs the composer fixture over the synthetic `Condition` with `recorder`
 /// under `seams`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn run_with(
     recorder: Option<serde_json::Value>,
     seams: &Seams<'_>,
@@ -59,6 +67,10 @@ fn run_with(
 }
 
 /// Returns the composer of the built composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composer(outcome: Outcome<CanonicalComposition>) -> serde_json::Value {
     outcome
         .into_value()
@@ -77,6 +89,10 @@ fn defaulted(outcome: &Outcome<CanonicalComposition>) -> bool {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_recorder_with_a_display_names_the_composer() -> Result<(), Box<dyn Error>> {
     let outcome = run(Some(serde_json::json!({
         "reference": "Practitioner/synthetic-practitioner-1",
@@ -91,6 +107,10 @@ fn a_recorder_with_a_display_names_the_composer() -> Result<(), Box<dyn Error>> 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_recorder_reference_reaches_the_composer_as_its_external_ref() -> Result<(), Box<dyn Error>> {
     // RM Common IM, PARTY_PROXY.external_ref: "Optional reference to more detailed demographic
     // or identification information for this party, in an external system".
@@ -118,6 +138,10 @@ fn a_recorder_reference_reaches_the_composer_as_its_external_ref() -> Result<(),
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_recorder_reference_with_no_demographics_endpoint_refuses_the_run() -> Result<(), Box<dyn Error>>
 {
     // engine/demographics.adoc: the reference is resolved, never dropped; with no endpoint the
@@ -150,6 +174,10 @@ fn no_recorder_leaves_the_default_composer() -> Result<(), Box<dyn Error>> {
 const OTHER_BASE: &str = "https://other.example/fhir";
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_composer_reference_leaves_another_party_its_own_namespace_and_scheme()
 -> Result<(), Box<dyn Error>> {
     // Simplified Formats master06 §ID Namespace and Scheme: `ctx/id_namespace`

@@ -8,6 +8,11 @@
 //! it over `GET`, because "Requests based on the `GET` method have URI length
 //! restriction".
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the CDR answers openEHR canonical JSON"
+)]
+
 use futures_core::Stream;
 use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_its::rest::generated::query::QueryExecuteAdhocQueryBodyParams;

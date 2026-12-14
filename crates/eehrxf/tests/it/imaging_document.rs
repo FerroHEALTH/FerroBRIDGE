@@ -8,6 +8,10 @@
 //! report's performers (`dr-comp-author-org`) and the operator its custodian.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -943,6 +947,10 @@ fn concepts(packages: &[std::path::PathBuf], url: &str) -> Result<Vec<String>, B
 // NOTE: MyHealth@EU imaging 9.1.1 composition-img-myhealtheu binds Composition.type required to Core
 // 1.0.0 eHDSIDocumentTypes over the 9.1.0 catalogue, met by one coding (FHIR R4 terminologies §4.1.5.1).
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn the_type_holds_a_coding_the_myhealth_eu_imaging_binding_requires() -> Result<(), Box<dyn Error>>
 {
     if std::env::var("FERROBRIDGE_SKIP_PROFILE_PACKAGES").is_ok_and(|value| value == "1") {

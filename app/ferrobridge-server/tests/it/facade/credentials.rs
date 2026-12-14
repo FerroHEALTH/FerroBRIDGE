@@ -78,6 +78,10 @@ async fn app_over(cdr: &MockServer, authorization: &str) -> Result<axum::Router,
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_client_credentials_grant_answers_502_naming_the_oauth_error()
 -> Result<(), Box<dyn Error>> {
     // NOTE: RFC 6749 §5.2 makes `invalid_client` the token endpoint's refusal
@@ -179,6 +183,10 @@ async fn a_cdr_401_whose_token_renewal_is_refused_answers_502_naming_the_oauth_e
 struct IssueThenRefuse(std::sync::atomic::AtomicUsize);
 
 impl wiremock::Respond for IssueThenRefuse {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn respond(&self, _: &wiremock::Request) -> ResponseTemplate {
         let seen = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if seen.is_multiple_of(2) {

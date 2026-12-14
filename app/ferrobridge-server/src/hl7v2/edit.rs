@@ -131,6 +131,10 @@ mod tests {
     use fhir_types::codec::Value;
     use std::collections::BTreeMap;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn bundle() -> Value {
         Value::from_serde_json(serde_json::json!({
             "resourceType": "Bundle",
@@ -197,6 +201,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_entry_naming_no_subject_references_the_one_patient() {
         let mut bundle = Value::from_serde_json(serde_json::json!({
             "resourceType": "Bundle",
@@ -233,6 +241,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn two_patients_leave_every_subject_unset() {
         let mut bundle = Value::from_serde_json(serde_json::json!({
             "resourceType": "Bundle",

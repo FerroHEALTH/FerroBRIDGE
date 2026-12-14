@@ -22,6 +22,10 @@ fn request(headers: &HeaderMap) -> Request<'_> {
 }
 
 /// Returns the network verifier over `networks`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn network(networks: &[&str]) -> Verifier {
     serde_json::from_value(serde_json::json!({"kind": "network", "networks": networks}))
         .expect("the network verifier reads")
@@ -109,6 +113,10 @@ fn a_network_proof_needs_a_peer_address() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_network_that_does_not_read_is_refused() {
     let read = serde_json::from_value::<Network>(serde_json::json!({"networks": ["10.0.0.0/33"]}));
     assert!(read.is_err());

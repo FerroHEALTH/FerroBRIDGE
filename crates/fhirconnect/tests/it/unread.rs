@@ -8,6 +8,11 @@
 //! level). No specification governs the declaration: the engine's own
 //! design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use core::error::Error;
 use std::sync::Arc;
 
@@ -58,6 +63,10 @@ fn program(index: &WebTemplateIndex, name: &str) -> Result<Arc<Program>, Box<dyn
 
 /// The first object below `value` whose `archetype_node_id` is `id`, an
 /// archetype id matched with or without the full version the example names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn entry<'a>(value: &'a mut Value, id: &str) -> Option<&'a mut Value> {
     let named = value.get("archetype_node_id").and_then(Value::as_str);
     if named.is_some_and(|named| {
@@ -78,6 +87,10 @@ fn entry<'a>(value: &'a mut Value, id: &str) -> Option<&'a mut Value> {
 /// A composition of the medication template holding one occurrence of
 /// every node, the medication order's activity given a timing, changed by
 /// `edit`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_element(
     index: &WebTemplateIndex,
     edit: impl FnOnce(&mut Value) -> Result<(), Box<dyn Error>>,
@@ -222,6 +235,10 @@ fn an_element_of_two_data_value_types_is_declared_unless_read() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_of_two_data_value_types_held_as_its_second_type_is_declared()
 -> Result<(), Box<dyn Error>> {
     let index = medication_template()?;

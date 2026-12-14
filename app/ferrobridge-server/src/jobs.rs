@@ -7,6 +7,11 @@
 //! Each runs on the run path's runtime, does its one job and prints what it
 //! did for the operator. No specification governs the job output: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use crate::config;
 use crate::config::Settings;
 use crate::etl;

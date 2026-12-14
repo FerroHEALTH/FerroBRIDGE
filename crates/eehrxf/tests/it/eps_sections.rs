@@ -439,6 +439,10 @@ async fn document_of(form: &'static Form) -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_summary_with_one_of_each_validates_in_both_forms() -> Result<(), Box<dyn Error>> {
     let Some(set) = profile_set()? else {
         return Ok(());

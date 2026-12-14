@@ -4,6 +4,11 @@
 //! The walk over the mappings: the conditions, the input occurrences and the
 //! children a mapping runs.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::paths::FlatId;

@@ -499,6 +499,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_date_time_against_an_instant_runs_its_cell_both_ways() {
         let held = RmValue::from_canonical(
             "DV_DATE_TIME",
@@ -547,6 +551,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_generic_interval_node_runs_the_cell_of_its_bound_class() {
         // RM 1.1.0 data_types §DV_INTERVAL: the Web Template names the node
         // `DV_INTERVAL<DV_QUANTITY>`, and DV_INTERVAL.adoc §Range is its cell.
@@ -587,6 +595,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_quantity_and_a_count_run_their_cells_both_ways() {
         // DV_QUANTITY.adoc §Quantity and §Primitives, DV_COUNT.adoc §Primitive,
         // §Quantity and §Count.
@@ -643,6 +655,10 @@ mod tests {
     }
 
     /// Returns two synthetic `TERM_MAPPING`s, one `=` and one `>`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn mappings() -> serde_json::Value {
         let term = |relation: &str, code: &str| {
             serde_json::json!({
@@ -659,6 +675,10 @@ mod tests {
     }
 
     /// Returns a synthetic `DV_TEXT` annotated with [`mappings`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn text() -> RmValue {
         let value = serde_json::json!({
             "_type": "DV_TEXT",
@@ -669,6 +689,10 @@ mod tests {
     }
 
     /// Returns a synthetic `DV_CODED_TEXT` annotated with [`mappings`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn coded_text() -> RmValue {
         let value = serde_json::json!({
             "_type": "DV_CODED_TEXT",

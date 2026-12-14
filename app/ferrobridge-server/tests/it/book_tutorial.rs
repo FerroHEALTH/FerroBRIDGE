@@ -233,6 +233,10 @@ fn request(text: &str) -> Result<Request, Box<dyn Error>> {
 
 /// The text a JSON value compares as: a string as itself, anything else as
 /// its JSON form.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn text_of(value: &serde_json::Value) -> String {
     value
         .as_str()
@@ -241,6 +245,10 @@ fn text_of(value: &serde_json::Value) -> String {
 
 /// Sends every request of `tutorial` to `address` in order and checks each
 /// answer against its marker.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn send_all(tutorial: &Tutorial, address: SocketAddr) -> Result<(), Box<dyn Error>> {
     let client = reqwest::Client::new();
     for step in &tutorial.steps {

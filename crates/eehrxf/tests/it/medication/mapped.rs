@@ -110,6 +110,10 @@ fn settings() -> Settings {
 }
 
 /// A synthetic `Medication-eu-mpd`: its code, its form and its batch.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn medication() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Medication",
@@ -130,6 +134,10 @@ fn medication() -> serde_json::Value {
 
 /// A synthetic `MedicationRequest-eu-mpd` that authorises two refills, 28
 /// days apart, with one left, and 56 tablets for one fill.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn request() -> serde_json::Value {
     // DV_DURATION.adoc gives a Duration's `unit` no openEHR row, so a duration carries none.
     serde_json::json!({
@@ -172,6 +180,10 @@ fn request() -> serde_json::Value {
 }
 
 /// A synthetic `MedicationDispense-eu-mpd` of 20 tablets.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn dispense() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationDispense",
@@ -195,6 +207,10 @@ fn dispense() -> serde_json::Value {
 }
 
 /// The `collection` Bundle of `resource` and the product it references.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn collection(resource: &serde_json::Value) -> String {
     let name = resource
         .get("resourceType")
@@ -213,6 +229,10 @@ fn collection(resource: &serde_json::Value) -> String {
 
 /// Receives `resource` through `context` and maps the composition back out,
 /// answering the composition and the resources of the Bundle out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(
     context: &str,
     resource: &serde_json::Value,
@@ -222,6 +242,10 @@ fn round_trip(
 
 /// Receives `resource` through `mapping` and maps the composition back out,
 /// as [`round_trip`] does.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip_through(
     mapping: &Mapping,
     resource: &serde_json::Value,
@@ -246,6 +270,10 @@ fn round_trip_through(
 /// Receives `resource` through `context`, maps the composition back out and
 /// writes the `collection` Bundle the mapping answers to the directory
 /// `EEHRXF_EMIT_DIR` names as `name`, for a run of HL7's FHIR Validator.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn emit_mapped(
     context: &str,
     resource: &serde_json::Value,
@@ -275,6 +303,10 @@ const ACTIVITY: &str = "activities[at0001]";
 /// Receives `resource` through `mapping`, answering the composition received
 /// and the composition as a CDR holds it once committed; a dispense names
 /// the order it carries out, as a caller that resolved the order commits it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn held(
     mapping: &Mapping,
     resource: &serde_json::Value,
@@ -291,6 +323,10 @@ fn held(
 
 /// Returns `composition` as a CDR serves it once committed: the version id a
 /// mapped resource's id derives from, and the uid of its one entry.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn committed(composition: &str) -> Result<String, Box<dyn Error>> {
     let mut canonical: serde_json::Value = serde_json::from_str(composition)?;
     let object = canonical
@@ -451,6 +487,10 @@ fn a_mapped_prescription_has_one_provenance() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_dispense_is_one_composition_that_keeps_the_collection() -> Result<(), Box<dyn Error>>
 {
     let mapping = mapping(DISPENSE)?;
@@ -517,6 +557,10 @@ fn a_mapped_dispense_reads_as_the_native_record() -> Result<(), Box<dyn Error>> 
 }
 
 /// A synthetic reference to the medication order of a versioned composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn order() -> Result<LocatableRef, Box<dyn Error>> {
     Ok(serde_json::from_value(serde_json::json!({
         "_type": "LOCATABLE_REF",
@@ -531,6 +575,10 @@ fn order() -> Result<LocatableRef, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_dispense_names_the_order_it_carries_out() -> Result<(), Box<dyn Error>> {
     let mapping = mapping(DISPENSE)?;
     let received = ReceivedResources::read(&collection(&dispense()))?;
@@ -580,6 +628,10 @@ fn a_composition_with_no_action_names_no_order() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_document_is_no_collection_of_resources() {
     let text = serde_json::json!({
         "resourceType": "Bundle",
@@ -603,6 +655,10 @@ fn a_collection_that_repeats_a_name_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_resource_the_collection_cannot_hold_is_refused() {
     let mut product = medication();
     if let Some(object) = product.as_object_mut() {

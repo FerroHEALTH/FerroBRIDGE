@@ -88,6 +88,10 @@ enum Answer {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn depending_on_the_crate_leaves_a_dependent_own_json_alone() {
     let answer = Answer::Ordinal { score: 1.5 };
     let text = serde_json::to_string(&answer).expect("the answer writes");

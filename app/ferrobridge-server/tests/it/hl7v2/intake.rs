@@ -37,6 +37,10 @@ fn adt(event: &str, rest: &[&str]) -> Message {
 }
 
 /// Returns a Bundle holding one `Patient` per identifier value of `values`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle(values: &[&str]) -> Value {
     let entries: Vec<serde_json::Value> = values
         .iter()
@@ -73,6 +77,10 @@ fn each_patient_trigger_enters_the_intake_and_no_other_message() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_upsert_is_keyed_by_msh_10_stamped_by_evn_2_and_carries_the_minimised_patient()
 -> Result<(), Box<dyn std::error::Error>> {
     let stored = events(&adt("A08", &[]), &bundle(&["PAT-0002"]), Trigger::Upsert)?;
@@ -112,6 +120,10 @@ fn an_event_without_evn_2_is_stamped_by_msh_7() -> Result<(), Box<dyn std::error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_patient_without_a_system_is_unidentified_at_pid_3() {
     let bare: Value =
         serde_json::from_value(serde_json::json!({"resourceType": "Bundle", "entry": [
@@ -128,6 +140,10 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a40_states_the_prior_identifier_replaced_by_the_patient()
 -> Result<(), Box<dyn std::error::Error>> {
     let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
@@ -212,6 +228,10 @@ async fn a_message_that_is_no_patient_trigger_never_touches_the_intake()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn each_patient_trigger_is_stored_and_answered_aa_after_the_commit()
 -> Result<(), Box<dyn std::error::Error>> {
     let Some((_postgres, store)) = crate::store::sealed_store().await? else {

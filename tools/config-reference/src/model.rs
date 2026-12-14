@@ -5,6 +5,11 @@
 //! table, each holding its leaf [`Key`]s in the order the schema declares
 //! them. No specification governs this reading: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the configuration reference is read from the JSON Schema the server generates"
+)]
+
 use serde_json::{Map, Value};
 
 /// How a section is written in TOML.
@@ -502,6 +507,10 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_nested_optional_table_and_its_keys_are_read_with_their_defaults() {
         let root = json!({
             "type": "object",
@@ -551,6 +560,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_array_of_tables_is_not_addressable_by_the_environment() {
         let root = json!({
             "type": "object",

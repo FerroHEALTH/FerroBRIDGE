@@ -355,6 +355,10 @@ impl CdmConnection {
     /// [`ConnectionError::Url`] or [`ConnectionError::PoolUrl`] when a client
     /// refuses the URL, and [`ConnectionError::Hosts`] for a URL that asks
     /// for TLS and names other than one TCP host and port.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the connection refuses sqlx's own TLS environment variables, which would bypass the configuration"
+    )]
     pub fn new(url: &str, ca: Option<&[u8]>) -> Result<Self, ConnectionError> {
         // NOTE: rustls docs, `CryptoProvider`: a process with two providers
         // compiled in has no default, and the process's other rustls clients read it.

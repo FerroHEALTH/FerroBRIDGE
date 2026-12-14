@@ -65,6 +65,10 @@ impl Guarded {
     }
 
     /// Sends `request` under `token` and returns the status and the body.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send(
         &self,
         request: Request<Body>,

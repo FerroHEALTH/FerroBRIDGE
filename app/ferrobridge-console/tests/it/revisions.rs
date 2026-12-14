@@ -19,6 +19,10 @@ use crate::support::{OPERATOR_TOKEN, get_with, send};
 const FILE: &str = "fhirconnect/synthetic_console.yml";
 
 /// Mounts the history, revision 2 and its diff against the running 3.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn history(bridge: &MockServer) {
     answer(
         bridge,
@@ -78,6 +82,10 @@ async fn the_revisions_tab_lists_each_revision_with_its_standing() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bridge_that_saves_nothing_keeps_no_revisions() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(
@@ -118,6 +126,10 @@ async fn a_revision_shows_its_diff_the_provisioned_files_and_the_apply()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_running_revision_offers_no_apply() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     history(&bridge).await;
@@ -145,6 +157,10 @@ async fn the_running_revision_offers_no_apply() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_apply_posts_the_running_revision_and_the_reason_and_draws_the_answer()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
@@ -206,6 +222,10 @@ async fn an_apply_without_a_reason_is_refused_before_the_bridge_is_asked()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_stale_apply_draws_the_bridges_refusal() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     history(&bridge).await;

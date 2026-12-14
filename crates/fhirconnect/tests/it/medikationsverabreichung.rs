@@ -150,6 +150,10 @@ pub(crate) fn kds_medikationsverabreichung_chain() -> Result<crate::support::Cha
 
 /// Returns a synthetic MII medication administration: one tablet of a
 /// referenced medication, given and completed, with its reason and dose.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_administration() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationAdministration",
@@ -174,6 +178,10 @@ fn kds_administration() -> serde_json::Value {
 /// Returns the synthetic medication the administration references: a
 /// tablet with one active ingredient and its strength, in the unit `1` the
 /// template admits.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_medication() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Medication",
@@ -213,6 +221,10 @@ fn kds_medication() -> serde_json::Value {
 /// [`laws::putget_with`], and the medication the run creates coming out
 /// against the one the seam served going in.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn putget_holds_on_the_kds_medication_administration() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_program()?;
     let references = MapReferences(BTreeMap::from([(
@@ -383,6 +395,10 @@ fn the_kds_substance_extension_applies_to_the_substance_cluster() -> Result<(), 
 /// `PutGet` over a synthetic substance: the KDS extension writes the coding
 /// display as the cluster's name.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn putget_holds_on_a_kds_substance() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_substance_program()?;
     let substance = serde_json::json!({
