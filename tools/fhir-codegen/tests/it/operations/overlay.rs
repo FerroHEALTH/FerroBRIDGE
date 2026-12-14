@@ -240,6 +240,7 @@ fn the_translate_match_carries_the_ecosystem_parts_and_pre_adopts_origin_map() {
             ("used-conceptmap", "uri"),
             ("used-system", "uri"),
             ("error", "string"),
+            ("issues", "OperationOutcome"),
         ] {
             let field = translate
                 .outputs

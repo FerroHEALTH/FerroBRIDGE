@@ -435,6 +435,15 @@ fn ecosystem_parameters(url: &str, own: &OperationDefinition) -> Vec<OperationPa
                 "string",
                 "That a returned target code is not valid in its code system, one parameter per such target; the match is still returned as the map states it (IG 1.11.0, `$translate`, The result).",
             ),
+            // NOTE: tx-ecosystem IG requirements.md at c624672, `$translate`: a named map that
+            // gives no translation SHALL say why in an `issues` OperationOutcome.
+            ecosystem_parameter(
+                "issues",
+                ParameterUse::Out,
+                "1",
+                "OperationOutcome",
+                "Why the map the request names gives no translation, one `error` issue per reason, as in `$validate-code`; the answer stays `result = false` (requirements, `$translate`, Choosing the ConceptMap).",
+            ),
         ]
         .into_iter()
         .chain(reverse_target_code(own))
