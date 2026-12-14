@@ -34,6 +34,21 @@ type Answer = (String, String, String);
 pub(crate) struct PackageTables {
     answers: BTreeMap<Question, Vec<Answer>>,
     reversed: BTreeMap<Question, Vec<Answer>>,
+    shape: ReverseShape,
+}
+
+/// How the stub reports a `reverse` match.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) enum ReverseShape {
+    /// `concept` is the code mapped to the sent one, the translation outcome
+    /// R4 `$translate` names (`match.concept`).
+    #[default]
+    Outcome,
+    /// `concept` is the sent code and `sourceConcept` the code mapped to it,
+    /// the match as the map states it (tx-ecosystem `translate-reverse-r4`).
+    AsMapStates,
+    /// `concept` is the sent code and nothing else: no outcome at all.
+    SentOnly,
 }
 
 impl PackageTables {
@@ -92,7 +107,17 @@ impl PackageTables {
                 }
             }
         }
-        Ok(Self { answers, reversed })
+        Ok(Self {
+            answers,
+            reversed,
+            shape: ReverseShape::Outcome,
+        })
+    }
+
+    /// Reports each `reverse` match in `shape`.
+    pub(crate) const fn with_reverse_shape(mut self, shape: ReverseShape) -> Self {
+        self.shape = shape;
+        self
     }
 
     /// Mounts the stub on a new server and returns a client of it.
@@ -167,10 +192,25 @@ impl PackageTables {
                 if !display.is_empty() {
                     coding["display"] = serde_json::Value::from(display.as_str());
                 }
-                serde_json::json!({"name": "match", "part": [
-                    {"name": "equivalence", "valueCode": equivalence},
-                    {"name": "concept", "valueCoding": coding},
-                ]})
+                let sent = serde_json::json!({"system": key.1, "code": key.2});
+                let equivalence =
+                    serde_json::json!({"name": "equivalence", "valueCode": equivalence});
+                let parts = match (reverse, self.shape) {
+                    (true, ReverseShape::AsMapStates) => vec![
+                        equivalence,
+                        serde_json::json!({"name": "concept", "valueCoding": sent}),
+                        serde_json::json!({"name": "sourceConcept", "valueCoding": coding}),
+                    ],
+                    (true, ReverseShape::SentOnly) => vec![
+                        equivalence,
+                        serde_json::json!({"name": "concept", "valueCoding": sent}),
+                    ],
+                    _ => vec![
+                        equivalence,
+                        serde_json::json!({"name": "concept", "valueCoding": coding}),
+                    ],
+                };
+                serde_json::json!({"name": "match", "part": parts})
             })
             .collect();
         if matches.is_empty() {
