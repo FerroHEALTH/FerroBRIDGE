@@ -1346,6 +1346,7 @@ The HTTP surface.
 | `base_path` | string | `""` | `FERROBRIDGE__SERVER__BASE_PATH` | The path every route is served under: empty, or starting with `/` and not ending with one. |
 | `body_limit` | string | `"1MiB"` | `FERROBRIDGE__SERVER__BODY_LIMIT` | The largest request body the server reads before answering `413`. |
 | `compression` | boolean | `true` | `FERROBRIDGE__SERVER__COMPRESSION` | Whether a response is compressed with gzip or Brotli when the client accepts one. |
+| `compression_level` | integer | `3` | `FERROBRIDGE__SERVER__COMPRESSION_LEVEL` | The level gzip and Brotli compress at, 1 to 9: 3 by default, which spends about 15% less encoder CPU than 6 for 1 to 9% more bytes. |
 | `compression_min_size` | string | `"1KiB"` | `FERROBRIDGE__SERVER__COMPRESSION_MIN_SIZE` | The smallest response body that is compressed. |
 | `drain_delay` | string | `"0s"` | `FERROBRIDGE__SERVER__DRAIN_DELAY` | How long readiness stays withdrawn before the listener closes, so an orchestrator stops sending requests first. |
 | `forwarded_header` | `forwarded` or `x-forwarded-for` | `"forwarded"` | `FERROBRIDGE__SERVER__FORWARDED_HEADER` | The header a trusted proxy names the client in. |
