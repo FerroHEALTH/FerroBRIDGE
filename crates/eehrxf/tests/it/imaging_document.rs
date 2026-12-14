@@ -63,10 +63,6 @@ const IDENTIFIER: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000c001";
 const MR_BRAIN: &str = "24802-1";
 
 /// Reads the JSON member `path` of the vendored Imaging Report package.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
     let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(imaging_package())?));
     for entry in archive.entries()? {
@@ -82,10 +78,6 @@ fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
 
 /// Reads the JSON member `path` of the committed MyHealth@EU Imaging 9.1.1
 /// tarball, the guide built on HL7 Europe Imaging Report 1.0.0-alpha.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn myhealth_member(path: &str) -> Result<Value, Box<dyn Error>> {
     let tarball = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/specs/ehdsi-imaging/myhealth.eu.fhir.imaging-9.1.1.tgz");
@@ -103,10 +95,6 @@ fn myhealth_member(path: &str) -> Result<Value, Box<dyn Error>> {
 
 /// Returns whether one of `codes` carries the system and code of the first
 /// coding of the `patternCodeableConcept` of `element`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn meets(codes: &[eehrxf::document::form::Code], element: &Value) -> bool {
     let pattern = &element["patternCodeableConcept"]["coding"][0];
     codes
@@ -115,10 +103,6 @@ fn meets(codes: &[eehrxf::document::form::Code], element: &Value) -> bool {
 }
 
 /// The snapshot element `id` of `profile`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn element<'a>(profile: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
     profile["snapshot"]["element"]
         .as_array()
@@ -129,10 +113,6 @@ fn element<'a>(profile: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn every_slot_and_category_is_the_profile_s() -> Result<(), Box<dyn Error>> {
     let composition = package_member("package/StructureDefinition-CompositionEuImaging.json")?;
     assert_eq!(composition["url"], IMAGING_REPORT_FORM.composition);
@@ -334,10 +314,6 @@ fn document_with(
 }
 
 /// The one resource of `bundle` of type `kind`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn the<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> {
     let found: Vec<&Value> = bundle["entry"]
         .as_array()
@@ -353,10 +329,6 @@ fn the<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn the_document_is_a_bundle_the_imaging_report_profiles_constrain() -> Result<(), Box<dyn Error>> {
     let bundle = serde_json::to_value(document(Some(MR_BRAIN))?.into_bundle()?)?;
     assert_eq!(bundle["meta"]["profile"][0], IMAGING_BUNDLE);
@@ -674,10 +646,6 @@ fn custodied() -> Result<(Document, String), Box<dyn Error>> {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn a_named_custodian_replaces_the_first_organization_author() -> Result<(), Box<dyn Error>> {
     let composition = package_member("package/StructureDefinition-CompositionEuImaging.json")?;
     let custodian = element(&composition, "Composition.custodian")?;
@@ -848,10 +816,6 @@ fn ct_exposure() -> ExposureInformation {
 // NOTE: HL7 Europe Imaging Report 1.0.0-ballot CompositionEuImaging.section:procedure carries the
 // RadiationDose summary extension and the entry:radiation-dose slice of ObservationRadiationDoseEuImaging.
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn the_exposure_is_the_procedure_section_s_radiation_dose() -> Result<(), Box<dyn Error>> {
     let exposed = ct_exposure();
     let bundle =
@@ -936,10 +900,6 @@ fn fetched(name: &str, version: &str) -> std::path::PathBuf {
 }
 
 /// The resource of `kind` whose `url` is `url` among the files of `package`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn canonical(package: &std::path::Path, kind: &str, url: &str) -> Result<Value, Box<dyn Error>> {
     for file in std::fs::read_dir(package)? {
         let file = file?.path();
