@@ -49,7 +49,7 @@
 #   scripts/vendor/profile-packages.sh --cache-key # a CI cache key over the pins
 #   scripts/vendor/profile-packages.sh --mirror-stage <dir>
 #                                                  # every canonical-site tarball, verified, under
-#                                                  # its mirror asset name, and the list to upload
+#                                                  # <dir>/<sha256>/, for scripts/vendor/mirror.sh
 #
 # Requires: curl, jq, tar, shasum, and git.
 #
@@ -259,26 +259,26 @@ provenance_gap() {
 }
 
 # The file name the mirror publishes the tarball of package $1 at version $2
-# under, beside its sha256 (pinned_mirror_asset).
+# under, in the release of its sha256 (pinned_mirror_url).
 mirror_file() {
   printf '%s-%s.tgz\n' "$1" "$2"
 }
 
 # Writes into the directory $1 the tarball of every pin docs/VERSIONS.md takes
-# from a canonical site, each under its mirror asset name and held to its
-# pinned sha256, and prints one `asset  sha256  tarball URL` line each, the
-# list the mirror release is filled from.
+# from a canonical site, as <sha256>/<mirror file> and held to its pinned
+# sha256, and prints each path, the list `scripts/vendor/mirror.sh publish`
+# takes.
 mirror_stage() {
-  local out="$1" ref files digest tarball_url sha asset
-  mkdir -p "$out"
+  local out="$1" ref files digest tarball_url sha file
   while read -r ref files digest; do
     [[ -n "$ref" ]] || continue
     read -r tarball_url sha <<< "$(pinned_source "$pins" "$ref")"
     [[ -n "$tarball_url" ]] || continue
-    asset="$(pinned_mirror_asset "$sha" "$(mirror_file "${ref%%#*}" "${ref#*#}")")"
-    pinned_fetch "$out/$asset" "$tarball_url" "$sha" "$(mirror_file "${ref%%#*}" "${ref#*#}")" \
+    file="$(mirror_file "${ref%%#*}" "${ref#*#}")"
+    mkdir -p "$out/$sha"
+    pinned_fetch "$out/$sha/$file" "$tarball_url" "$sha" "$file" \
       || die "neither $tarball_url nor the mirror serves the pinned sha256 $sha of $ref"
-    printf '%s  %s  %s\n' "$asset" "$sha" "$tarball_url"
+    printf '%s\n' "$out/$sha/$file"
   done <<< "$(pinned_rows "$pins")"
 }
 
@@ -431,7 +431,7 @@ render_provenance() {
   [[ -z "$canonical" ]] || sha1_note="tarball"
   if [[ -n "$canonical" && "$license" = "CC0-1.0" ]]; then
     mirror="
-- Mirror: $pinned_mirror/$(pinned_mirror_asset "$sha256" "$(mirror_file "$pkg" "$ver")"), the
+- Mirror: $(pinned_mirror_url "$sha256" "$(mirror_file "$pkg" "$ver")"), the
   same bytes, read when the tarball URL serves others; CC0-1.0 allows the copy"
   fi
   # A canonical-site tarball whose URL names no version is a CI build, which
@@ -979,7 +979,7 @@ PINS
   pinned_fetch "$work/m.tgz" "https://example.invalid/ig/package.tgz" "$want" "a-1.0.0.tgz" 2> "$work/out" \
     || die "self-test: a rebuilt tarball is not read from the mirror: $(cat "$work/out")"
   [[ "$(cat "$work/m.tgz")" = pinned ]] || die "self-test: the mirror's bytes are not the ones kept"
-  grep -qF "$pinned_mirror/$want-a-1.0.0.tgz" "$work/out" || die "self-test: the mirror asset is not named by its sha256 and file"
+  grep -qF "$pinned_mirror/vendor-mirror-$want/a-1.0.0.tgz" "$work/out" || die "self-test: the mirror asset is not named by its sha256 and file"
   mirror_body=other
   if pinned_fetch "$work/m.tgz" "https://example.invalid/ig/package.tgz" "$want" "a-1.0.0.tgz" 2> "$work/out"; then
     die "self-test: a mirror that serves other bytes is accepted"
@@ -1001,7 +1001,7 @@ PINS
   render_provenance > "$work/rendered.md"
   grep -qxF -- '- SHA-1 (tarball): s' "$work/rendered.md" || die "self-test: a canonical-site tarball names a registry shasum"
   grep -q '^## Why the canonical site' "$work/rendered.md" || die "self-test: a canonical-site tarball does not say why"
-  grep -qxF -- "- Mirror: $pinned_mirror/h-example.dep-2.0.0.tgz, the" "$work/rendered.md" \
+  grep -qxF -- "- Mirror: $pinned_mirror/vendor-mirror-h/example.dep-2.0.0.tgz, the" "$work/rendered.md" \
     || die "self-test: a CC0 canonical-site tarball names no mirror asset"
   license=CC-BY-4.0 render_provenance > "$work/rendered.md"
   ! grep -q '^- Mirror: ' "$work/rendered.md" || die "self-test: a tarball whose licence does not allow the copy names a mirror"
