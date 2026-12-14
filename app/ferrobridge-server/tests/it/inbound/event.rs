@@ -4,11 +4,6 @@
 //! The event map picks the action, the tenant, the entity and the
 //! de-duplication key from a verified event.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use ferrobridge_server::inbound::event::{Answered, Change, EventMap, Part, Reading, Unreadable};
 use http::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};

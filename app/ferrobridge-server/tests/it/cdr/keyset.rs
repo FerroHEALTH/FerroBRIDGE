@@ -7,11 +7,6 @@
 //! read (ITS-REST 1.1.0 `query-codegen.openapi.yaml`, `fetch`; QUERY AQL
 //! 1.1.0 §3.8.1). No specification governs the keyset: our own design.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use super::support;
 use ferrobridge_server::aql::{CheckedQuery, Query};
 use ferrobridge_server::cdr::query::{KeysetError, PageSize};

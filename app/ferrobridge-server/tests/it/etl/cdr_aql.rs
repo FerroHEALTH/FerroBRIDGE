@@ -11,11 +11,6 @@
 //! and the logical deletion of openEHR RM Common 1.1.0, never from what the
 //! reference server answers.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use ferrobridge_server::aql::{CheckedQuery, Query};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::Prefer;

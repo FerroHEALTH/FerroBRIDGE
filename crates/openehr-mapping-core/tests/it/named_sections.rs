@@ -14,11 +14,6 @@
 //! holding both is accepted and each entry reads from its own section, and a
 //! second "Notes" section is still refused.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::error::Error;
 
 use ferrobridge_testkit::fixtures::CKM_MEDICATION_ARCHETYPES;

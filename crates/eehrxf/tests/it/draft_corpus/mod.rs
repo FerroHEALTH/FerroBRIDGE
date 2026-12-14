@@ -26,10 +26,6 @@
 //! how the documents are measured: our own design.
 
 #![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]

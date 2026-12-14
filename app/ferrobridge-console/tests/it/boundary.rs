@@ -15,11 +15,6 @@
 //! are not followed. The tests that inject an edge into the real graph show
 //! the check refuses what it exists to refuse.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 

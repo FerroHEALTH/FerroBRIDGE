@@ -6,11 +6,6 @@
 //! request" (<https://hl7.org/fhir/R4/valueset-operation-expand.html>), and
 //! an expansion read without the request that asked for it.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use ferrobridge_term::config::{Form, WireVersion};
 use ferrobridge_term::error::Error;
 use ferrobridge_term::invocation::{Invocation, expand_answer};

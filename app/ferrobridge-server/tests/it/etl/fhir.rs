@@ -10,11 +10,6 @@
 //! dated by the composition's context. Every resource is synthetic. The
 //! container-backed cases run only when `FERROBRIDGE_E2E=1`.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::error::Error;
 
 use ferrobridge_server::config::DeletionPolicy;

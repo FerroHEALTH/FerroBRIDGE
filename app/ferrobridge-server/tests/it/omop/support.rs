@@ -7,11 +7,6 @@
 //! from `docs/specs/omocl`, the CDM built from the vendored DDL with the
 //! synthetic vocabulary loaded, the configuration and the `etl run` call.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::Prefer;
 use ferrobridge_server::cdr::commit::CommitContext;

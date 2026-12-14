@@ -8,11 +8,6 @@
 //! answers `401` unstored. The cases run only when `FERROBRIDGE_E2E=1`
 //! admits the harness.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;

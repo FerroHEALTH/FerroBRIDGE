@@ -6,11 +6,6 @@
 //! published `KDS_Person` template and a synthetic composition built from its
 //! FLAT fixture.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use ferrobridge_server::config::Config;
 use ferrobridge_server::config::Process;
 use ferrobridge_server::etl::report::RunReport;

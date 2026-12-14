@@ -9,11 +9,6 @@
 //! The contract is `FerroPULSE` `docs/report-v2.md` at the commit
 //! `docs/VERSIONS.md` pins; no other specification governs the report.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};

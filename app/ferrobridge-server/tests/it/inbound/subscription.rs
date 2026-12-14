@@ -5,11 +5,6 @@
 //! STU 1.1.0 examples (`docs/specs/subscriptions-backport/`), and the rules
 //! of the R4 status profile a Bundle may break.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::error::Error;
 
 use ferrobridge_server::inbound::subscription::{

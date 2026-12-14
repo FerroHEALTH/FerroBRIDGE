@@ -12,11 +12,6 @@
 //! a normal or a build edge. The injected edge shows the check refuses what
 //! it exists to refuse.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 

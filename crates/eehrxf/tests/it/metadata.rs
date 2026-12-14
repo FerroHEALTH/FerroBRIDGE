@@ -6,10 +6,6 @@
 //! it, the shape MyHealth@EU DocumentReference-minimal constrains.
 
 #![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
