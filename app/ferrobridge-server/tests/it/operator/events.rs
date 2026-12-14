@@ -27,6 +27,10 @@ use super::{Case, OPERATOR, bytes};
 const ENVELOPE_MARKER: &str = "ferrobridge-envelope-marker";
 
 /// The parked event, synthetic: clinical seq 7 of one contribution.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn poisoned() -> Result<Event, Box<dyn Error>> {
     let mut envelope = serde_json::Map::new();
     envelope.insert(
@@ -146,6 +150,10 @@ async fn a_bridge_with_no_consumer_answers_an_empty_document() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_running_lane_reports_its_consumer_and_topology() -> Result<(), Box<dyn Error>> {
     let password = uuid::Uuid::new_v4().to_string();
     let Some((_postgres, report, _id)) = report(&password).await? else {
@@ -179,6 +187,10 @@ async fn a_running_lane_reports_its_consumer_and_topology() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn every_consumer_is_listed_with_its_own_reader_and_parked_events()
 -> Result<(), Box<dyn Error>> {
     let Some((_postgres, report, id)) = report(&uuid::Uuid::new_v4().to_string()).await? else {
@@ -217,6 +229,10 @@ async fn every_consumer_is_listed_with_its_own_reader_and_parked_events()
 const REASON: &str = "the synthetic template was deployed";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_retry_marks_the_parked_event_with_who_decided_and_why() -> Result<(), Box<dyn Error>> {
     let Some((_postgres, report, id)) = report(&uuid::Uuid::new_v4().to_string()).await? else {
         return Ok(());
@@ -245,6 +261,10 @@ async fn a_retry_marks_the_parked_event_with_who_decided_and_why() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_discard_settles_the_parked_event_out_of_the_document() -> Result<(), Box<dyn Error>> {
     let Some((_postgres, report, id)) = report(&uuid::Uuid::new_v4().to_string()).await? else {
         return Ok(());
@@ -262,6 +282,10 @@ async fn a_discard_settles_the_parked_event_out_of_the_document() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_settlement_without_a_reason_is_refused() -> Result<(), Box<dyn Error>> {
     let Some((_postgres, report, id)) = report(&uuid::Uuid::new_v4().to_string()).await? else {
         return Ok(());
@@ -285,6 +309,10 @@ async fn a_settlement_without_a_reason_is_refused() -> Result<(), Box<dyn Error>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_settlement_of_an_unknown_consumer_or_event_is_not_found() -> Result<(), Box<dyn Error>> {
     let Some((_postgres, report, id)) = report(&uuid::Uuid::new_v4().to_string()).await? else {
         return Ok(());
@@ -303,6 +331,10 @@ async fn a_settlement_of_an_unknown_consumer_or_event_is_not_found() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_settlement_needs_the_operator_scope() -> Result<(), Box<dyn Error>> {
     let Some((_postgres, report, id)) = report(&uuid::Uuid::new_v4().to_string()).await? else {
         return Ok(());

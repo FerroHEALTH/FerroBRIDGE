@@ -79,6 +79,10 @@ struct Viewport {
 }
 
 /// Lays the page out in a window `width` by `height` CSS pixels.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn window(browser: &Browser, width: u32, height: u32) -> Result<(), Box<dyn Error>> {
     browser
         .driver()
@@ -92,6 +96,10 @@ async fn window(browser: &Browser, width: u32, height: u32) -> Result<(), Box<dy
 }
 
 /// Fails when a page of [`PAGES`] scrolls sideways at 320 CSS pixels.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn every_page_reads_whole(browser: &Browser, stack: &Stack) -> Result<(), Box<dyn Error>> {
     window(browser, 320, 800).await?;
     for page in PAGES {
@@ -112,6 +120,10 @@ async fn every_page_reads_whole(browser: &Browser, stack: &Stack) -> Result<(), 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn every_page_reflows_at_320_pixels_with_the_modules_loaded_and_refused()
 -> Result<(), Box<dyn Error>> {
     if !journeys_enabled() {

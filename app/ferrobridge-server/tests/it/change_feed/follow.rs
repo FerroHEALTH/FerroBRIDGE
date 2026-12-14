@@ -127,6 +127,10 @@ async fn a_failing_feed_is_degraded_and_the_process_stays_ready() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_answering_feed_is_up() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -183,6 +187,10 @@ impl Clocked {
 
 #[async_trait::async_trait]
 impl ChangeFeed for Clocked {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn page(&self, _reader: &ReaderName, limit: PageSize) -> Result<Page, FeedError> {
         self.reads
             .lock()
@@ -298,6 +306,10 @@ async fn the_first_event_after_a_quiet_spell_resets_the_wait_to_the_interval() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_empty_outbox_feed_is_read_in_both_domains_less_often_over_time()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;

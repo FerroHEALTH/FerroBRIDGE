@@ -6,6 +6,11 @@
 //! run carries into no structured element is declared in its outcome, in the
 //! feeder audit and in the composition's comment.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
@@ -24,6 +29,10 @@ use super::{
 
 /// The element paths the run's outcome declares not carried into the
 /// composition, mapping the report `report` of the result `result`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text_of(result, report)?)?;
     let composition = mapping()?.to_openehr(&document, &settings())?;
@@ -48,6 +57,10 @@ fn not_carried(result: &Value, report: &Value) -> Result<Vec<String>, Box<dyn Er
 
 /// Returns the `DV_QUANTITY` of the canonical composition `value` whose
 /// magnitude is `magnitude`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn quantity_of(value: &Value, magnitude: f64) -> Option<&Value> {
     match value {
         Value::Object(members) => {
@@ -69,6 +82,10 @@ fn quantity_of(value: &Value, magnitude: f64) -> Option<&Value> {
 
 /// The synthetic result with one further range per `(meaning, low, high)`,
 /// each typed by its code in the R4 `referencerange-meaning` code system.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn typed_result(ranges: &[(&str, Option<u32>, Option<u32>)]) -> Result<Value, Box<dyn Error>> {
     let quantity = |value: u32| {
         serde_json::json!({
@@ -105,6 +122,10 @@ const REFERENCE_RANGE_MEANING: &str =
 // NOTE: openEHR RM data_types §DV_ORDERED `normal_range`, and R4 Observation.referenceRange.type:
 // "If this element is not present then the normal range is assumed".
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_reference_range_is_the_normal_range_of_the_result() -> Result<(), Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text()?)?;
     let composition = mapping()?.to_openehr(&document, &settings())?;
@@ -129,6 +150,10 @@ fn a_received_reference_range_is_the_normal_range_of_the_result() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_order_identifier_is_the_order_the_template_holds() -> Result<(), Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text()?)?;
     let composition = mapping()?.to_openehr(&document, &settings())?;
@@ -145,6 +170,10 @@ fn a_received_order_identifier_is_the_order_the_template_holds() -> Result<(), B
 // NOTE: openEHR RM data_types §DV_ORDERED `other_reference_ranges` and FHIRconnect DV_QUANTITY.adoc
 // §Range: a range that is not the normal range is one of the quantity's other reference ranges.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_typed_reference_range_is_another_reference_range_of_the_result() -> Result<(), Box<dyn Error>>
 {
     let typed = typed_result(&[("treatment", None, Some(160))])?;
@@ -199,6 +228,10 @@ fn a_typed_reference_range_is_another_reference_range_of_the_result() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_range_text_is_declared_not_carried() -> Result<(), Box<dyn Error>> {
     let mut described = result();
     described["referenceRange"][0]["text"] = Value::from("Synthetic range text.");
@@ -210,6 +243,10 @@ fn a_reference_range_text_is_declared_not_carried() -> Result<(), Box<dyn Error>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_order_a_result_answers_is_declared_not_carried() -> Result<(), Box<dyn Error>> {
     let mut ordered = result();
     ordered["basedOn"] = serde_json::json!([{"reference": "ServiceRequest/synthetic-order"}]);
@@ -221,6 +258,10 @@ fn the_order_a_result_answers_is_declared_not_carried() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_order_named_by_reference_alone_is_declared_not_carried() -> Result<(), Box<dyn Error>> {
     let mut referenced = report();
     referenced["basedOn"] = serde_json::json!([{"reference": "ServiceRequest/synthetic-order"}]);
@@ -234,6 +275,10 @@ fn an_order_named_by_reference_alone_is_declared_not_carried() -> Result<(), Box
 // NOTE: R4 Observation.referenceRange.type: "Codes to indicate what part of the targeted reference
 // population it applies to"; each other reference range is served with its meaning as the type.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_other_reference_range_of_a_result_is_served_with_its_type() -> Result<(), Box<dyn Error>> {
     let typed = typed_result(&[
         ("treatment", None, Some(160)),
@@ -290,6 +335,10 @@ fn each_other_reference_range_of_a_result_is_served_with_its_type() -> Result<()
 }
 
 /// The composition the report `report` of the result `result` maps into.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn received(
     result: &Value,
     report: &Value,
@@ -301,6 +350,10 @@ fn received(
 // NOTE: RM Release 1.1.0, Common IM, FEEDER_AUDIT_DETAILS.other_details carries "any custom
 // meta-data"; a report the run carries whole is stored with no declaration.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_report_carried_whole_names_nothing_in_its_feeder_audit() -> Result<(), Box<dyn Error>> {
     let composition = received(&result(), &report())?;
     assert!(
@@ -320,6 +373,10 @@ fn a_report_carried_whole_names_nothing_in_its_feeder_audit() -> Result<(), Box<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_range_text_is_named_in_the_feeder_audit_and_the_composition_validates()
 -> Result<(), Box<dyn Error>> {
     let mut described = result();
@@ -345,6 +402,10 @@ fn a_reference_range_text_is_named_in_the_feeder_audit_and_the_composition_valid
 }
 
 /// The comments `canonical`, a composition, holds in its context.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn comments(canonical: &Value) -> Vec<&Value> {
     canonical["context"]["other_context"]["items"]
         .as_array()
@@ -357,6 +418,10 @@ fn comments(canonical: &Value) -> Vec<&Value> {
 // NOTE: openEHR-EHR-COMPOSITION.report-result.v1 revision 1.1.0 at0007 is the composition's
 // Comment, a DV_TEXT in other_context, where the record's reader sees what it does not carry.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_range_text_is_named_in_the_comment_the_reader_sees_and_the_composition_validates()
 -> Result<(), Box<dyn Error>> {
     let mut described = result();

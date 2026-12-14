@@ -6,6 +6,11 @@
 //! sends it as it sends one of its own, and still writes a received
 //! document under its own template.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use eehrxf::mapping::{Mapping, MappingError};
@@ -26,6 +31,10 @@ fn reading_kds() -> Result<Mapping, Box<dyn Error>> {
 
 /// The received synthetic report as a committed composition of the
 /// project's template, and the same composition under `KDS_Laborbericht`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn compositions() -> Result<(String, String), Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text()?)?;
     let own = committed(mapping()?.to_openehr(&document, &settings())?.composition())?;
@@ -65,6 +74,10 @@ fn a_report_held_under_the_published_template_is_sent_as_one_of_the_project_temp
 
 /// The resources of the run's `bundle` other than its `Provenance`, and the
 /// template the `Provenance` names as the source composition's.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn split(bundle: &Value) -> Result<(Vec<Value>, String), Box<dyn Error>> {
     let resources: Vec<Value> = bundle["entry"]
         .as_array()

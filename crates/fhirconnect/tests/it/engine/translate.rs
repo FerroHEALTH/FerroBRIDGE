@@ -153,6 +153,10 @@ fn local_confirmed() -> Coding {
 
 /// Returns the synthetic `Condition` of the testkit, with `code` removed when
 /// `with_code` is false.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(with_code: bool) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -163,6 +167,10 @@ fn condition(with_code: bool) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Returns the certainty value a composition holds, when it holds one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn certainty_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -238,6 +246,10 @@ fn a_translate_with_no_terminology_server_is_a_typed_error() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_translated_code_writes_the_concept_and_its_display_wins() -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_translate")?;
     let index = template()?;
@@ -361,6 +373,10 @@ fn translate_is_called_once_before_a_refusal_later_in_the_unit() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_code_repeated_in_one_concept_is_translated_once() -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_translate")?;
     let index = template()?;
@@ -547,6 +563,10 @@ fn two_equivalent_concepts_refuse_as_ambiguous() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coming_out_of_openehr_the_read_code_is_translated() -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_translate")?;
     let index = template()?;

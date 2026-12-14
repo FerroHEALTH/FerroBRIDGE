@@ -62,6 +62,10 @@ pub struct Holder(Uuid);
 impl Holder {
     /// Returns a holder id no other replica holds.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+    )]
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
@@ -158,6 +162,10 @@ impl Lease {
     /// Returns how often the holder renews: a third of the period, so two
     /// renewals may fail before the lease runs out.
     #[must_use]
+    #[expect(
+        clippy::same_name_method,
+        reason = "the inherent method is the lease's own API, and the Leadership implementation forwards to it"
+    )]
     pub fn renew_every(&self) -> Duration {
         self.ttl / 3
     }
@@ -174,6 +182,10 @@ impl Lease {
     ///
     /// # Errors
     /// Returns [`LeaseError::Database`] when a statement fails.
+    #[expect(
+        clippy::same_name_method,
+        reason = "the inherent method is the lease's own API, and the Leadership implementation forwards to it"
+    )]
     pub async fn claim(&self) -> Result<Option<Generation>, LeaseError> {
         sqlx::query("INSERT INTO lane_lease (lane) VALUES ($1) ON CONFLICT (lane) DO NOTHING")
             .bind(self.lane.as_str())
@@ -198,6 +210,10 @@ impl Lease {
     ///
     /// # Errors
     /// Returns [`LeaseError::Database`] when the statement fails.
+    #[expect(
+        clippy::same_name_method,
+        reason = "the inherent method is the lease's own API, and the Leadership implementation forwards to it"
+    )]
     pub async fn renew(&self, generation: Generation) -> Result<Renewed, LeaseError> {
         let renewed = sqlx::query(
             "UPDATE lane_lease SET leased_until = clock_timestamp() + $4 * interval '1 millisecond' \
@@ -221,6 +237,10 @@ impl Lease {
     ///
     /// # Errors
     /// Returns [`LeaseError::Database`] when the statement fails.
+    #[expect(
+        clippy::same_name_method,
+        reason = "the inherent method is the lease's own API, and the Leadership implementation forwards to it"
+    )]
     pub async fn release(&self, generation: Generation) -> Result<(), LeaseError> {
         sqlx::query(
             "UPDATE lane_lease SET holder = NULL, leased_until = NULL \

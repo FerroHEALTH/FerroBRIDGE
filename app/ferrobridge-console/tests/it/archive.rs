@@ -76,6 +76,10 @@ async fn the_import_page_holds_a_multipart_form_with_the_archive_field()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_import_sends_the_archive_raw_and_links_the_new_revision() -> Result<(), Box<dyn Error>>
 {
     let bridge = bridge().await;
@@ -129,6 +133,10 @@ async fn an_import_with_no_archive_asks_for_one_before_the_bridge_is_asked()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_import_the_bridge_refuses_shows_its_diagnostics() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("POST"))

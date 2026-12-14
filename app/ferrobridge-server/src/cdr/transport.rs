@@ -270,6 +270,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn the_retry_after_a_401_resends_the_same_body_buffer() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))

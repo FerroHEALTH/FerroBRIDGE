@@ -151,6 +151,10 @@ async fn a_false_result_is_a_no_match_outcome() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_request_carries_the_declared_parameter_names() -> Result<(), Box<dyn std::error::Error>>
 {
     for &version in RELEASES {
@@ -236,6 +240,10 @@ async fn an_unknown_concept_map_is_a_typed_error_and_never_a_missing_translation
 
 /// Sends `translation` to a server that answers `equivalent` and returns
 /// the request body the server received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sent(
     version: WireVersion,
     translation: &Translation,
@@ -257,6 +265,10 @@ async fn sent(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_map_url_alone_sends_no_target_system_and_no_reverse()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
@@ -283,6 +295,10 @@ async fn a_map_url_alone_sends_no_target_system_and_no_reverse()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_system_version_is_sent_when_given() -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
         let translation =
@@ -299,6 +315,10 @@ async fn the_system_version_is_sent_when_given() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn reverse_is_sent_as_a_boolean_only_when_given() -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
         for reverse in [true, false] {
@@ -320,6 +340,10 @@ async fn reverse_is_sent_as_a_boolean_only_when_given() -> Result<(), Box<dyn st
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_batch_translation_carries_the_same_optional_parameters()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;

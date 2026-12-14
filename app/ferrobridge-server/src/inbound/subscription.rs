@@ -13,6 +13,11 @@
 //! each event's number, focus and carried resource. A Bundle that breaks a
 //! rule of the profile is refused, naming the rule and no value.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an inbound FHIR resource or notification is JSON at the wire"
+)]
+
 use serde_json::Value;
 
 /// The notification types of `SubscriptionNotificationType`.

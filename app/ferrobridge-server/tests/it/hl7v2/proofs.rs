@@ -18,6 +18,10 @@ use rustls::pki_types::CertificateDer;
 const SUBJECT: &str = "northlab.example.org";
 
 /// Returns the route of `LAB^NORTHLAB` bound to `subject` and `networks`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn route(subject: Option<&str>, networks: &[&str]) -> Route {
     serde_json::from_value(serde_json::json!({
         "sending_application": "LAB",

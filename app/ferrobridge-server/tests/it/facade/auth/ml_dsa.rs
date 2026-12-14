@@ -107,6 +107,10 @@ async fn an_unsecured_token_is_refused() -> Result<(), Box<dyn Error>> {
 
 /// The JOSE examples of RFC 9964 Appendix A.1, one JSON object per parameter
 /// set, read from the vendored RFC text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn rfc_9964_examples() -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     let text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

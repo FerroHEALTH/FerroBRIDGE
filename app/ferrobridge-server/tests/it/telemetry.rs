@@ -32,6 +32,10 @@ fn an_explicit_rendering_ignores_the_terminal() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_json_rendering_writes_one_object_per_line() {
     let text = emitted(Rendering::Json, DEFAULT_FILTER);
     let line = text.lines().next().expect("one line was written");
@@ -42,6 +46,10 @@ fn the_json_rendering_writes_one_object_per_line() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_pretty_rendering_writes_readable_text() {
     let text = emitted(Rendering::Pretty, DEFAULT_FILTER);
     assert!(text.contains("a line"), "{text}");
@@ -99,6 +107,10 @@ fn a_line_feed_in_a_field_cannot_forge_a_second_pretty_line() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_line_feed_in_a_field_stays_escaped_in_the_json_line() {
     let text = emitted_forged(Rendering::Json);
     assert_eq!(1, text.lines().count(), "one object, one line: {text:?}");

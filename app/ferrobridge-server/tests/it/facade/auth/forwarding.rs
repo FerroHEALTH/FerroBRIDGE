@@ -144,6 +144,10 @@ fn assert_bridge_credential_only(
 }
 
 /// Mounts the AQL endpoint answering an empty result set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_empty_query(cdr: &MockServer) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
@@ -156,6 +160,10 @@ async fn mount_empty_query(cdr: &MockServer) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_read_and_search_reach_the_cdr_with_the_bridge_credential_alone()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);
@@ -212,6 +220,10 @@ async fn create_read_and_search_reach_the_cdr_with_the_bridge_credential_alone()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn each_batch_entry_reaches_the_cdr_with_the_bridge_credential_alone()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);

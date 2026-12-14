@@ -41,6 +41,10 @@ const SNOMED_CT: &str = "http://snomed.info/sct";
 const DIAGNOSIS_TERMINOLOGY: &str = "diagnose/diagnose:0/kodierte_diagnose|terminology";
 
 /// Maps `resource` into openEHR through the KDS program.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn put(
     program: &Program,
     index: &WebTemplateIndex,
@@ -59,6 +63,10 @@ fn put(
 }
 
 /// Maps `composition` out of openEHR through the KDS program.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn get(
     program: &Program,
     index: &WebTemplateIndex,
@@ -80,6 +88,10 @@ fn get(
 }
 
 /// Builds the synthetic KDS composition with its diagnosis coded in `system`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded_in(
     index: &WebTemplateIndex,
     system: &str,
@@ -93,6 +105,10 @@ fn coded_in(
 }
 
 /// Returns the synthetic KDS Condition with its diagnosis coded in SNOMED CT.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn snomed_condition() -> Result<serde_json::Value, Box<dyn Error>> {
     let mut condition = kds_condition()?;
     let coding = condition
@@ -105,6 +121,10 @@ fn snomed_condition() -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_composition_coded_outside_icd_10_gm_keeps_its_system_going_out() -> Result<(), Box<dyn Error>>
 {
     let (program, index) = kds_program()?;
@@ -118,6 +138,10 @@ fn a_composition_coded_outside_icd_10_gm_keeps_its_system_going_out() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_composition_coded_in_icd_10_gm_reads_with_the_icd_10_gm_system() -> Result<(), Box<dyn Error>>
 {
     let (program, index) = kds_program()?;
@@ -130,6 +154,10 @@ fn a_composition_coded_in_icd_10_gm_reads_with_the_icd_10_gm_system() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_snomed_condition_stores_and_reads_back_its_snomed_system() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_program()?;
     let input = snomed_condition()?;
@@ -147,6 +175,10 @@ fn a_snomed_condition_stores_and_reads_back_its_snomed_system() -> Result<(), Bo
 /// Returns whether every extension under `node` has a value or extensions of
 /// its own, never both and never neither (FHIR R4 Extension, ext-1:
 /// `extension.exists() != value.exists()`).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn holds_ext_1(node: &serde_json::Value) -> bool {
     match *node {
         serde_json::Value::Array(ref items) => items.iter().all(holds_ext_1),
@@ -212,6 +244,10 @@ fn an_icd_10_gm_composition_without_a_certainty_reads_no_extension() -> Result<(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_icd_10_gm_condition_without_a_certainty_reads_back_no_extension() -> Result<(), Box<dyn Error>>
 {
     let (program, index) = kds_program()?;

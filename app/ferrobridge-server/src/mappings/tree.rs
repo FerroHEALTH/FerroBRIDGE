@@ -10,6 +10,11 @@
 //! (`crate::mappings::revisions`). No specification governs this: our own
 //! design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;

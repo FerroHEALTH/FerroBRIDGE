@@ -227,6 +227,10 @@ fn the_readiness_matrix_names_only_evidence_that_exists() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn the_book_carries_the_readiness_matrix_the_metadata_generates() -> Result<(), Box<dyn Error>> {
     let readiness: Readiness = toml::from_str(&std::fs::read_to_string(rooted(METADATA))?)?;
     let page_path = rooted(PAGE);

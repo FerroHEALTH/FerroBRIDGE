@@ -4,6 +4,11 @@
 //! The composition versions a read takes from the CDR: the latest, the one an
 //! `ETag` or an update names, and the canonical form each is read in.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::cdr::ids::entity_tag;

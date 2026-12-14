@@ -4,6 +4,11 @@
 //! The FHIR answers of the resources the facade keeps itself: a created or
 //! updated resource with its `ETag` and `Location`, and a `searchset`.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use std::sync::Arc;
 
 use axum::body::Bytes;

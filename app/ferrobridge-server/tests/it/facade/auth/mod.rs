@@ -76,6 +76,10 @@ const JWKS_PATH: &str = "/jwks";
 const TOKEN_PATH: &str = "/token";
 
 /// One signing key, generated for the case.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) struct SigningKey {
     /// The `kid` the key is published and used under.
     kid: String,
@@ -166,6 +170,10 @@ impl Issuer {
     }
 
     /// Returns the metadata document this issuer answers with.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(super) fn metadata(&self) -> serde_json::Value {
         let uri = self.uri();
         serde_json::json!({
@@ -187,6 +195,10 @@ impl Issuer {
     }
 
     /// Mounts `document` as the JSON answer of `path`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(super) async fn mount_document(&self, path: &str, document: serde_json::Value) {
         Mock::given(matchers::method("GET"))
             .and(matchers::path(path))
@@ -196,6 +208,10 @@ impl Issuer {
     }
 
     /// Mounts the key set holding `keys`, answered `times` times when given.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(super) async fn mount_keys(&self, keys: &[&SigningKey], times: Option<u64>) {
         let set: Vec<serde_json::Value> = keys.iter().map(|key| key.jwk.clone()).collect();
         let mock = Mock::given(matchers::method("GET"))
@@ -247,6 +263,10 @@ impl Issuer {
     /// Returns the claims of a machine's client credentials token granting
     /// `scope`, whose `sub` is its client (RFC 9068 §2.2), so the issuer's
     /// profile classifies it as a system caller.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) fn machine_claims(&self, scope: &str) -> serde_json::Value {
         let mut claims = self.claims(scope);
         claims["sub"] = serde_json::json!(CLIENT);
@@ -254,6 +274,10 @@ impl Issuer {
     }
 
     /// Returns the claims of a valid token granting `scope`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) fn claims(&self, scope: &str) -> serde_json::Value {
         let now = now();
         serde_json::json!({
@@ -275,6 +299,10 @@ pub(crate) fn now() -> i64 {
 }
 
 /// Returns `claims` signed by `key` with `typ` of `at+jwt`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn mint(key: &SigningKey, claims: &serde_json::Value) -> String {
     match key.signer {
         Signer::Jose(alg, _) => {
@@ -294,6 +322,10 @@ pub(crate) fn mint(key: &SigningKey, claims: &serde_json::Value) -> String {
 }
 
 /// Returns `claims` signed by `key`, an RSA or ECDSA key, under `header`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn mint_with(key: &SigningKey, header: &Header, claims: &serde_json::Value) -> String {
     let encoding = match key.signer {
         Signer::Jose(_, ref encoding) => Some(encoding),
@@ -348,6 +380,10 @@ pub(crate) fn challenge(response: &http::Response<Body>) -> Option<String> {
 }
 
 /// Returns a Condition whose subject is the literal `Patient/{patient}`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn condition_of(patient: &str) -> serde_json::Value {
     let mut resource = super::condition();
     resource["subject"] = serde_json::json!({ "reference": format!("Patient/{patient}") });

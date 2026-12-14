@@ -51,6 +51,10 @@ fn stu3_client(server: &MockServer) -> TestResult<Client> {
 
 /// Validates a Patient whose marital status and one tag carry codes of
 /// [`REMOTE_SYSTEM`], bound required to `status` and `tag`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report(status: &str, tag: &str) -> TestResult<Report> {
     let definition = profile(
         "bound",
@@ -73,6 +77,10 @@ fn report(status: &str, tag: &str) -> TestResult<Report> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_stu3_server_answers_a_binding_to_an_unversioned_value_set() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

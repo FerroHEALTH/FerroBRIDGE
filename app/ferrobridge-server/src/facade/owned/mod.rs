@@ -12,6 +12,11 @@
 //! its write, so two writers racing on one version cannot both win. No
 //! specification governs the store: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 pub mod answer;
 
 use fhir_types::codec::Object;
@@ -106,6 +111,10 @@ impl OwnedStore {
     /// # Errors
     ///
     /// Returns [`OwnedError`] when the write does not commit.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+    )]
     pub async fn create(
         &self,
         resource_type: &str,

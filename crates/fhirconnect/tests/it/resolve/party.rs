@@ -276,6 +276,10 @@ fn a_party_context_refuses_entering_a_context_that_slots_a_composition()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_party_program_never_reaches_the_composition_builder() -> Result<(), Box<dyn Error>> {
     let model = person_model("PERSON.synthetic.v1", NAME);
     let context = person_context(&[]);

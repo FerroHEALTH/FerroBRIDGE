@@ -12,6 +12,11 @@
 //! does not answer is an [`Error`], because the check did not run. No
 //! specification governs the checker: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;

@@ -174,6 +174,10 @@ fn a_date_and_time_keeps_its_text_in_both_directions() -> Result<(), Box<dyn Err
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_the_element_does_not_admit_names_the_element() -> Result<(), Box<dyn Error>> {
     // Coercion is strict: a value that does not read as the element the
     // mapping names refuses the unit rather than being carried as text.
@@ -206,6 +210,10 @@ fn a_value_the_element_does_not_admit_names_the_element() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_child_the_input_does_not_carry_refuses_the_unit() -> Result<(), Box<dyn Error>> {
     // Fail.adoc: "if we have a parent node with a 1..1 cardinality and a child
     // node with a 1..1 cardinality, the mapping should fail if the child is
@@ -376,6 +384,10 @@ fn a_slotted_files_preprocessor_gate_skips_the_slot_when_it_closes() -> Result<(
 
 /// Returns the synthetic FHIR `Condition` with `onset` set and one coded
 /// `bodySite` added.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_with_onset_and_body_site(onset: &str) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -440,6 +452,10 @@ fn two_mappings_into_one_list_append_and_into_one_value_overwrite() -> Result<()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_manual_block_merges_its_paths_into_one_element() -> Result<(), Box<dyn Error>> {
     // manual.adoc: "`defining_code/terminology_id/value` and
     // `defining_code/code_string` are merged together in the same data element

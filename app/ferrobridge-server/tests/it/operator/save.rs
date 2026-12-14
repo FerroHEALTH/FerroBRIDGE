@@ -323,6 +323,10 @@ impl Case {
     }
 
     /// Returns the operator state document.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn state(&self) -> Result<serde_json::Value, Box<dyn Error>> {
         let response = self
             .send(Request::get("/operator/state").body(Body::empty())?)
@@ -332,6 +336,10 @@ impl Case {
     }
 
     /// Returns the resource types the `CapabilityStatement` names.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn declared_types(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let response = self
             .app
@@ -362,6 +370,10 @@ fn server_settings() -> ferrohealth_server::section::ServerSection {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_saved_file_is_byte_identical_and_the_capability_statement_follows()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -408,6 +420,10 @@ async fn a_saved_file_is_byte_identical_and_the_capability_statement_follows()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_listing_and_the_file_route_serve_a_saved_file_as_the_consoles()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -444,6 +460,10 @@ async fn the_listing_and_the_file_route_serve_a_saved_file_as_the_consoles()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_failing_draft_is_refused_and_leaves_disk_and_programs_unchanged()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -604,6 +624,10 @@ async fn a_save_over_a_provisioned_path_is_refused() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_draft_check_answers_its_diagnostics_and_writes_nothing() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());
@@ -668,6 +692,10 @@ async fn a_reload_compiles_the_revision_another_replica_recorded() -> Result<(),
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_check_save_and_reload_handlers_prepare_the_set_from_a_runtime_worker()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -701,6 +729,10 @@ async fn the_check_save_and_reload_handlers_prepare_the_set_from_a_runtime_worke
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_save_audit_line_names_the_caller_file_digests_and_reason_and_no_content()
 -> Result<(), Box<dyn Error>> {
     if !ferrobridge_testkit::containers::e2e_enabled() {
@@ -755,6 +787,10 @@ fn the_save_audit_line_names_the_caller_file_digests_and_reason_and_no_content()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_omocl_file_saves_under_the_console_tree_and_joins_the_set() -> Result<(), Box<dyn Error>>
 {
     let Some(case) = Case::new().await? else {
@@ -796,6 +832,10 @@ async fn an_omocl_file_saves_under_the_console_tree_and_joins_the_set() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_omocl_draft_that_does_not_load_is_refused_and_writes_nothing()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {

@@ -18,6 +18,10 @@ use crate::support::patient;
 use crate::support::validate;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_missing_required_element_of_the_base_is_reported_at_its_parent() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let report = validate(
@@ -33,6 +37,10 @@ fn a_missing_required_element_of_the_base_is_reported_at_its_parent() -> TestRes
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_primitive_present_only_through_its_sibling_counts_as_present() -> TestResult {
     // json.html §2.6.2.3: a primitive with an extension and no value is
     // written as the `_` member alone, and it is an occurrence.
@@ -62,6 +70,10 @@ fn a_minimum_the_profile_raises_is_reported() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_maximum_the_profile_lowers_is_reported() -> TestResult {
     let mut resource = patient();
     resource["name"] = json!([{"family": "Doe"}, {"family": "Roe"}, {"family": "Poe"}]);
@@ -74,6 +86,10 @@ fn a_maximum_the_profile_lowers_is_reported() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_child_minimum_applies_to_each_parent_occurrence() -> TestResult {
     let mut resource = patient();
     resource["name"] = json!([{"family": "Doe"}, {"given": ["Bea"]}]);

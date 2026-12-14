@@ -52,6 +52,10 @@ pub(crate) fn listed<'r>(report: &'r Report, key: &str) -> Vec<&'r Unevaluated> 
 }
 
 /// Validates `resource` against the core definition of its type.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn against_core(resource: &serde_json::Value) -> TestResult<Report> {
     let set = PackageSet::<R4>::load([core()])?;
     validate(&set, resource, None)

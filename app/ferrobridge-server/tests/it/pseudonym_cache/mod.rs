@@ -79,7 +79,7 @@ async fn an_audited_identity_source_records_each_iti_94_exchange_of_its_subscrip
         registry.uri()
     ))?;
     let kept = Arc::new(Kept::default());
-    let identity = identity.audited(kept.clone());
+    let identity = identity.audited(Arc::<Kept>::clone(&kept));
     let subscription = &identity
         .cache_settings()
         .ok_or("the cache is configured")?

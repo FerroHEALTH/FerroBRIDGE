@@ -90,6 +90,10 @@ async fn an_unknown_property_is_four_hundred_structure() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_resource_no_program_claims_is_four_hundred_and_twenty_two() -> Result<(), Box<dyn Error>>
 {
     let harness = harness().await;
@@ -252,6 +256,10 @@ async fn the_three_absences_differ_on_the_wire() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn both_json_media_types_are_read_on_every_write() -> Result<(), Box<dyn Error>> {
     // "The MIME-type for JSON content is `application/fhir+json`" and
     // `application/json` is its alias (<https://hl7.org/fhir/R4/http.html#mime-type>).
@@ -397,6 +405,10 @@ const UNDOCUMENTED_MEMBER: &str = "ferrobridge-stack-trace-0001";
 
 /// Returns a CDR error body with a `message` and a member outside the
 /// `{error, message, validationErrors}` shape.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn leaky_error_body(message: &str) -> String {
     serde_json::json!({ "message": message, "trace": UNDOCUMENTED_MEMBER }).to_string()
 }

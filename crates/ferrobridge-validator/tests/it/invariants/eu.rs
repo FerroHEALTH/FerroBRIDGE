@@ -23,6 +23,10 @@ const PATIENT: &str = "http://hl7.eu/fhir/eps/StructureDefinition/patient-eu-eps
 
 /// A synthetic EPS document whose Observation entry has a subject when
 /// `subject`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document(subject: bool) -> serde_json::Value {
     let patient = "urn:uuid:4a1e8f9e-0000-4000-8000-000000000070";
     let author = "urn:uuid:4a1e8f9e-0000-4000-8000-000000000071";
@@ -80,6 +84,10 @@ fn eps_bundle_subject_ref_reports_an_entry_without_a_subject() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ips_pat_1_reports_a_name_without_a_family_given_or_text() -> TestResult {
     let Some(set) = eu_set()? else { return Ok(()) };
     let patient = |name: serde_json::Value| {

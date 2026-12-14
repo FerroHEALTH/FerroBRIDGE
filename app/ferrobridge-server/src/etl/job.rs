@@ -213,6 +213,10 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
 ///
 /// Returns [`JobError::Writer`] when the writer cannot connect, and
 /// [`JobError::RunId`] when the run id is refused.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 async fn open_run(
     cdm: &crate::config::CdmSettings,
 ) -> Result<(CdmWriter, RunId, jiff::Timestamp), JobError> {

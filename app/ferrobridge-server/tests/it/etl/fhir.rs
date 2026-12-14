@@ -56,6 +56,10 @@ mappings:
 const UPDATED: &str = "2026-10-01T09:00:00Z";
 
 /// A synthetic Condition of `patient` claiming the context's profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(id: &str, version: &str) -> Value {
     json!({
         "resourceType": "Condition",
@@ -136,6 +140,10 @@ async fn assert_lineage(writer: &CdmWriter) -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_condition_lands_in_the_cdm_with_no_cdr_and_a_rerun_changes_nothing()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -244,6 +252,10 @@ async fn a_condition_lands_in_the_cdm_with_no_cdr_and_a_rerun_changes_nothing()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_ndjson_file_and_a_bundle_read_their_resources_in_order() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let ndjson = dir.path().join("Condition.ndjson");
@@ -281,6 +293,10 @@ fn an_ndjson_file_and_a_bundle_read_their_resources_in_order() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_document_bundle_gives_every_resource_the_language_of_its_composition()
 -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
@@ -319,6 +335,10 @@ fn a_document_bundle_gives_every_resource_the_language_of_its_composition()
 /// Maps `resource`, which came in a document stating `document`, with no
 /// configured language, and returns the composition's language or the
 /// refusal.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn language_of(
     resource: Value,
     document: Option<&str>,
@@ -463,6 +483,10 @@ mappings:
 const PATIENT: &str = "ferrobridge-kds-patient-1";
 
 /// Returns the synthetic MII Person `Patient` of the testkit.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> Result<Value, Box<dyn Error>> {
     Ok(serde_json::from_str(
         ferrobridge_testkit::fixtures::KDS_PERSON_PATIENT,
@@ -470,6 +494,10 @@ fn patient() -> Result<Value, Box<dyn Error>> {
 }
 
 /// A synthetic Procedure of the testkit's `Patient`, performed on 2 October.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn procedure() -> Value {
     json!({
         "resourceType": "Procedure",
@@ -512,6 +540,10 @@ fn mixed_tree() -> Result<tempfile::TempDir, Box<dyn Error>> {
 
 /// Returns the template a resource's composition names, refusing any other
 /// outcome.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn template_of(outcome: fhir::Outcome) -> Result<(String, Value), Box<dyn Error>> {
     match outcome {
         fhir::Outcome::Mapped {
@@ -629,6 +661,10 @@ async fn a_patient_a_condition_and_a_procedure_land_in_their_cdm_tables()
 
 /// Returns the ledger of `resource` through the synthetic Condition context
 /// and OMOCL mapping, the whole chain run without a database.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_ledger(
     resource: &Value,
 ) -> Result<ferrobridge_server::etl::ledger::ResourceLedger, Box<dyn Error>> {
@@ -680,6 +716,10 @@ fn condition_ledger(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_ledger_names_the_outcome_of_every_element_of_a_condition() -> Result<(), Box<dyn Error>> {
     let mut resource = condition("c-1", "1");
     resource["note"] = json!([{"text": "Synthetic note"}]);
@@ -689,6 +729,10 @@ fn the_ledger_names_the_outcome_of_every_element_of_a_condition() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_refused_resource_refuses_every_element_with_the_reason() {
     let resource = json!({"resourceType": "Observation", "id": "o-1", "status": "final",
                           "code": {"text": "Synthetic observation"}});

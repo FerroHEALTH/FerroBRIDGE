@@ -11,6 +11,10 @@
 //! carries no display.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -62,6 +66,10 @@ enum Rank {
 type Displays = BTreeMap<String, BTreeMap<Rank, BTreeSet<String>>>;
 
 /// Collects the LOINC codings and concepts under `value` into `found`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn collect(value: &Value, rank: Rank, found: &mut Displays) {
     match value {
         Value::Object(object) => {
@@ -114,6 +122,10 @@ fn keep(found: &mut Displays, code: &str, rank: Rank, text: &str) {
 }
 
 /// Reads every LOINC display of the vendored packages.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn vendored() -> Result<Displays, Box<dyn Error>> {
     let mut found = Displays::new();
     for package in PACKAGES {
@@ -209,6 +221,10 @@ fn a_code_of_no_vendored_source_carries_no_display() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_empty_reason_carries_its_r4_display() -> Result<(), Box<dyn Error>> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
         "../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/CodeSystem-list-empty-reason.json",
@@ -227,6 +243,10 @@ fn every_empty_reason_carries_its_r4_display() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_data_absent_reason_carries_its_r4_display() -> Result<(), Box<dyn Error>> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
         "../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/CodeSystem-data-absent-reason.json",
@@ -273,6 +293,10 @@ fn every_data_absent_reason_carries_its_r4_display() -> Result<(), Box<dyn Error
 }
 
 /// Returns the vendored member `file` of the package `package`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn member(package: &str, file: &str) -> Result<Value, Box<dyn Error>> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/specs")

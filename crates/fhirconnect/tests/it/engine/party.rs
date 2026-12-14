@@ -38,6 +38,10 @@ fn program() -> Result<std::sync::Arc<fhirconnect::resolve::program::Program>, B
 }
 
 /// A synthetic `Patient` with a name and an identifier.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Patient",
@@ -47,6 +51,10 @@ fn patient() -> Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_patient_maps_into_a_person() -> Result<(), Box<dyn Error>> {
     let program = program()?;
     let index = person()?;

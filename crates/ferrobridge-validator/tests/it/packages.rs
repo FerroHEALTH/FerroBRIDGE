@@ -157,6 +157,10 @@ fn a_path_that_is_no_package_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_package_index_naming_an_absent_file_is_refused() -> TestResult {
     let synthetic = package("example.a", "1.0.0", &[], &[])?;
     let index = json!({"index-version": 1, "files": [

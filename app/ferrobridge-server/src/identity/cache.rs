@@ -229,7 +229,7 @@ impl IdentityCopy {
             return None;
         }
         let rows = Arc::new(Rows::new(entries));
-        let subscriber: Arc<dyn Subscriber> = rows.clone();
+        let subscriber: Arc<dyn Subscriber> = Arc::<Rows>::clone(&rows);
         let listened = Arc::new(Listened::with_subscriber(IDENTITY.name(), subscriber));
         Some(Self { rows, listened })
     }

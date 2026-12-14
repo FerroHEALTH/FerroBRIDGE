@@ -3,6 +3,11 @@
 
 //! The data types and their components against the definitions.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use fhir_codegen::roots::{V2_COMPLEX_DIR, V2_DATA_TYPE_DIRS, V2_PRIMITIVE_DIR};
 use hl7v2_types::model::{ConformanceLength, Length};
 use serde_json::Value;
@@ -17,6 +22,10 @@ use crate::v2::raw;
 use crate::v2::raw_cardinality;
 use crate::v2::raw_integer;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw_bool_or_integer(value: &Value) -> Option<bool> {
     match value {
         Value::Bool(flag) => Some(*flag),
@@ -30,6 +39,10 @@ fn raw_bool_or_integer(value: &Value) -> Option<bool> {
 
 /// Compares the `length` and `conformance-length` extensions of `element` with
 /// the emitted ones; `noTruncate` is `1`/`0` on a field and `true`/`false` on a component.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn assert_lengths(
     element: &Value,
     length: Option<Length>,

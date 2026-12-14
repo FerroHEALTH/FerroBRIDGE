@@ -12,6 +12,11 @@
 //! source's recovery lease. No specification governs where the state is
 //! kept: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an inbound FHIR resource or notification is JSON at the wire"
+)]
+
 use std::collections::BTreeMap;
 
 use serde_json::Value;

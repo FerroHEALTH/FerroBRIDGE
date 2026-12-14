@@ -105,6 +105,10 @@ fn serve_under_pretty_prints_the_banner_with_the_version_and_the_pins() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn serve_under_json_prints_no_banner_and_only_json_lines() {
     let stdout = serve_until_the_bind_fails("json");
     assert!(!stdout.contains("https://ferrobridge.eu"), "{stdout}");

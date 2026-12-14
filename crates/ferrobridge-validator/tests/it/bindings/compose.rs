@@ -22,6 +22,10 @@ use crate::support::locations;
 
 /// Validates a Patient whose gender is `code` against a required binding to
 /// the value set `set`, with `extra` beside it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn gender(set: &serde_json::Value, extra: &[serde_json::Value], code: &str) -> TestResult<Report> {
     let id = set["id"].as_str().unwrap_or_default();
     let definition = bound("Patient.gender", "code", "1", &binding("required", id));
@@ -35,6 +39,10 @@ fn gender(set: &serde_json::Value, extra: &[serde_json::Value], code: &str) -> T
 }
 
 /// Answers whether `code` is accepted by a required binding to `set`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn accepts(set: &serde_json::Value, code: &str) -> TestResult<bool> {
     let report = gender(set, &[], code)?;
     assert!(
@@ -46,6 +54,10 @@ fn accepts(set: &serde_json::Value, code: &str) -> TestResult<bool> {
 }
 
 /// A value set over [`COLORS`] with one filter.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn filtered(id: &str, property: &str, op: &str, value: &str) -> serde_json::Value {
     value_set(
         id,
@@ -55,6 +67,10 @@ fn filtered(id: &str, property: &str, op: &str, value: &str) -> serde_json::Valu
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_whole_code_system_holds_its_nested_codes() -> TestResult {
     let every = value_set("every", &json!({"include": [{"system": COLORS}]}));
     assert!(accepts(&every, "navy")?);
@@ -100,6 +116,10 @@ fn property_filters_select_by_value() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_exclude_removes_codes_the_includes_hold() -> TestResult {
     let but_green = value_set(
         "but-green",
@@ -112,6 +132,10 @@ fn an_exclude_removes_codes_the_includes_hold() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn imported_value_sets_intersect() -> TestResult {
     let imported = value_set(
         "imported",
@@ -126,6 +150,10 @@ fn imported_value_sets_intersect() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_subsumption_filter_over_an_undeclared_hierarchy_is_named() -> TestResult {
     let flat_url = "http://example.org/fhir/CodeSystem/flat";
     let flat = json!({
@@ -163,6 +191,10 @@ fn a_regex_filter_is_named_and_decides_nothing() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_code_a_fragment_does_not_carry_is_undecided() -> TestResult {
     let part_url = "http://example.org/fhir/CodeSystem/part";
     let part = json!({
@@ -188,6 +220,10 @@ fn a_code_a_fragment_does_not_carry_is_undecided() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_pinned_version_is_held() -> TestResult {
     let pinned = value_set(
         "pinned",
@@ -214,6 +250,10 @@ fn a_pinned_version_is_held() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_pinned_version_the_set_does_not_carry_is_named() -> TestResult {
     let set = value_set(
         "missing-version",
@@ -231,6 +271,10 @@ fn a_pinned_version_the_set_does_not_carry_is_named() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_expansion_carried_whole_answers_without_a_compose() -> TestResult {
     let expanded = json!({
         "resourceType": "ValueSet", "id": "expanded", "url": format!("{VS}expanded"),
@@ -244,6 +288,10 @@ fn an_expansion_carried_whole_answers_without_a_compose() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_set_without_inactive_codes_leaves_a_retired_code_out() -> TestResult {
     let statuses_url = "http://example.org/fhir/CodeSystem/statuses";
     let statuses = json!({

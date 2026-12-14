@@ -6,6 +6,11 @@
 //! and its source the party itself once its uid is known (RM Demographic IM,
 //! the `PARTY` class, invariant `Relationships_validity`).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ADL2;
@@ -48,6 +53,10 @@ fn related_person() -> Result<WebTemplateIndex, Box<dyn Error>> {
 
 /// Returns a whole value at the node of `path`, at the first instance of
 /// each repeating node on the way.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw(index: &WebTemplateIndex, path: &str, value: Value) -> Result<NodeValue, Box<dyn Error>> {
     let node = index.node(&AqlPath::new(path))?;
     let repeating = index
@@ -63,6 +72,10 @@ fn raw(index: &WebTemplateIndex, path: &str, value: Value) -> Result<NodeValue, 
 }
 
 /// Returns the `PARTY_REF` of the patient `PERSON`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> Value {
     json!({
         "_type": "PARTY_REF",
@@ -74,6 +87,10 @@ fn patient() -> Value {
 
 /// Returns the values of a related person whose relationship to the patient
 /// carries `relationship`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn values(index: &WebTemplateIndex, relationship: Value) -> Result<Vec<NodeValue>, Box<dyn Error>> {
     Ok(vec![
         raw(
@@ -99,6 +116,10 @@ fn values(index: &WebTemplateIndex, relationship: Value) -> Result<Vec<NodeValue
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_built_relationship_awaits_the_party_as_its_source() -> Result<(), Box<dyn Error>> {
     let index = related_person()?;
     let party = index.build_party(&values(
@@ -135,6 +156,10 @@ fn a_built_relationship_awaits_the_party_as_its_source() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_writing_the_source_of_a_relationship_is_refused() -> Result<(), Box<dyn Error>> {
     let index = related_person()?;
     let refused = index.build_party(&values(
@@ -149,6 +174,10 @@ fn a_value_writing_the_source_of_a_relationship_is_refused() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_party_without_relationships_awaits_no_source() -> Result<(), Box<dyn Error>> {
     let index = related_person()?;
     let party = index.build_party(&[raw(

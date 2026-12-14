@@ -41,6 +41,10 @@ const SYNTHETIC: &str = "http://example.org/fhir/sid/synthetic";
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures_demographic");
 
 /// Sends a request with a FHIR JSON body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn with_body(
     method: http::Method,
     uri: &str,
@@ -58,6 +62,10 @@ pub(crate) fn with_body(
 }
 
 /// Returns `resource` with an identifier and `name` set as `type` names it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn resource(resource_type: &str, name: &str) -> serde_json::Value {
     let identifier = serde_json::json!([{"system": SYNTHETIC, "value": "SYN-0001"}]);
     match resource_type {
@@ -72,6 +80,10 @@ fn resource(resource_type: &str, name: &str) -> serde_json::Value {
 
 /// Returns a `PractitionerRole` coded `name` whose practitioner is the
 /// `Practitioner` the facade serves under `performer`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner_role(name: &str, performer: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "PractitionerRole",
@@ -82,6 +94,10 @@ fn practitioner_role(name: &str, performer: &str) -> serde_json::Value {
 }
 
 /// Returns the name `body` carries, as `type` spells it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn name_of<'b>(resource_type: &str, body: &'b serde_json::Value) -> &'b serde_json::Value {
     match resource_type {
         "Organization" => &body["name"],
@@ -91,6 +107,10 @@ fn name_of<'b>(resource_type: &str, body: &'b serde_json::Value) -> &'b serde_js
 }
 
 /// Runs the whole lifecycle of one resource type through the facade.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn lifecycle(
     facade: &Arc<Facade>,
     resource_type: &str,

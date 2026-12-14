@@ -94,6 +94,10 @@ async fn a_post_to_the_session_route_extends_the_idle_timeout() -> Result<(), Bo
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_session_route_answers_401_with_no_session_or_an_ended_one()
 -> Result<(), Box<dyn Error>> {
     let (_provider, service, _cookie) = signed_in().await?;

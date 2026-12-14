@@ -38,6 +38,10 @@ const CONTEXT: &str = "ferrobridge_condition_outside";
 
 /// Builds a composition of two events, each with an amount, and a protocol
 /// batch naming one lot.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_events(index: &WebTemplateIndex) -> Result<CanonicalComposition, Box<dyn Error>> {
     let event = |instance: u32| RmPosition::new(instance).map(|position| vec![position]);
     let mut values = vec![

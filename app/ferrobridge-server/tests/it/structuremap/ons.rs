@@ -36,6 +36,10 @@ fn structures() -> Result<Known, Box<dyn Error>> {
 }
 
 /// Returns `value` as a codec value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn codec(value: serde_json::Value) -> Value {
     Value::from_serde_json(value)
 }
@@ -77,6 +81,10 @@ fn the_schemas_become_logical_models_with_their_inherited_and_nested_elements()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_client_and_its_bsn_render_a_patient() -> Result<(), Box<dyn Error>> {
     let map = parse(&fixture("ons-patient.map")?)?;
     let engine = Engine::new(vec![map], structures()?);
@@ -113,6 +121,10 @@ fn a_client_and_its_bsn_render_a_patient() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unverified_bsn_and_absent_fields_are_left_out() -> Result<(), Box<dyn Error>> {
     let map = parse(&fixture("ons-patient.map")?)?;
     let engine = Engine::new(vec![map], structures()?);

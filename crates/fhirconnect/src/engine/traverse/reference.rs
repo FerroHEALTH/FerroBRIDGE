@@ -4,6 +4,11 @@
 //! The `reference` mappings: the resource resolved going in and created going
 //! out, and the id every created resource takes.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 

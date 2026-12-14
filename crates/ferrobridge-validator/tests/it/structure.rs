@@ -41,6 +41,10 @@ fn an_unknown_member_is_an_error_at_its_location() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_member_inside_a_primitive_sibling_is_an_error() -> TestResult {
     let mut resource = patient();
     resource["_gender"] = json!({"comment": "x"});
@@ -53,6 +57,10 @@ fn an_unknown_member_inside_a_primitive_sibling_is_an_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_sibling_for_a_complex_element_is_unknown() -> TestResult {
     let mut resource = patient();
     resource["_maritalStatus"] = json!({"id": "m"});
@@ -65,6 +73,10 @@ fn a_sibling_for_a_complex_element_is_unknown() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_repeating_element_written_as_a_single_value_is_refused() -> TestResult {
     let mut resource = patient();
     resource["name"] = json!({"family": "Doe"});
@@ -86,6 +98,10 @@ fn a_single_element_written_as_an_array_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_empty_object_is_refused() -> TestResult {
     let mut resource = patient();
     resource["maritalStatus"] = json!({});
@@ -122,6 +138,10 @@ fn a_null_no_aligned_array_needs_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_null_paired_with_a_sibling_entry_is_accepted() -> TestResult {
     let mut resource = patient();
     resource["name"][0]["given"] = json!(["Ada", null]);
@@ -135,6 +155,10 @@ fn a_null_paired_with_a_sibling_entry_is_accepted() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn misaligned_primitive_arrays_are_refused() -> TestResult {
     let mut resource = patient();
     resource["name"][0]["given"] = json!(["Ada", "Bea"]);
@@ -176,6 +200,10 @@ fn two_forms_of_one_choice_are_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_resource_type_is_fatal() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let report = validate(&set, &json!({"resourceType": "Patience"}), None)?;
@@ -188,6 +216,10 @@ fn an_unknown_resource_type_is_fatal() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_profile_for_another_type_is_reported() -> TestResult {
     let report = against_patient(&json!({"resourceType": "Observation", "status": "final",
         "code": {"text": "t"}}))?;
@@ -199,6 +231,10 @@ fn a_profile_for_another_type_is_reported() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_content_reference_walks_the_target_definition() -> TestResult {
     // Questionnaire.item.item carries contentReference #Questionnaire.item
     // (elementdefinition.html#ElementDefinition.contentReference).
@@ -221,6 +257,10 @@ fn a_content_reference_walks_the_target_definition() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_contained_resource_is_walked_against_its_own_type() -> TestResult {
     let mut resource = patient();
     resource["contained"] = json!([{"resourceType": "Organization", "id": "o1", "colour": "red"}]);
@@ -233,12 +273,20 @@ fn a_contained_resource_is_walked_against_its_own_type() -> TestResult {
 }
 
 /// A collection Bundle whose one entry holds `resource`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle_of(resource: &serde_json::Value) -> serde_json::Value {
     json!({"resourceType": "Bundle", "type": "collection",
            "entry": [{"fullUrl": "urn:uuid:00000000-0000-0000-0000-000000000001", "resource": resource}]})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_resource_of_a_type_its_element_does_not_name_is_refused() -> TestResult {
     let definition = profile(
         "composition-bundle",
@@ -264,6 +312,10 @@ fn a_resource_of_a_type_its_element_does_not_name_is_refused() -> TestResult {
 }
 
 /// A profile on Bundle whose entries are typed `DomainResource`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn domain_resource_bundle() -> serde_json::Value {
     profile(
         "domain-resource-bundle",
@@ -277,6 +329,10 @@ fn domain_resource_bundle() -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_typed_domain_resource_accepts_a_resource_that_specializes_it() -> TestResult {
     let (_synthetic, set) = set_with(&[domain_resource_bundle()])?;
     let url = format!("{BASE}domain-resource-bundle");
@@ -293,6 +349,10 @@ fn an_element_typed_domain_resource_accepts_a_resource_that_specializes_it() -> 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_typed_domain_resource_refuses_a_resource_that_does_not_specialize_it() -> TestResult {
     // NOTE: Binary specializes Resource and not DomainResource (https://hl7.org/fhir/R4/binary.html).
     let (_synthetic, set) = set_with(&[domain_resource_bundle()])?;
@@ -307,6 +367,10 @@ fn an_element_typed_domain_resource_refuses_a_resource_that_does_not_specialize_
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_typed_resource_accepts_any_resource() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let report = validate(&set, &bundle_of(&json!({"resourceType": "Patient"})), None)?;

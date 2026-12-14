@@ -8,6 +8,11 @@
 //! form and validated against its `Bundle` profile before it is served
 //! (HL7 IPS 2.0.1, `OperationDefinition/summary`).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -85,6 +90,10 @@ fn packages() -> Result<Option<PackageSet>, Box<dyn Error>> {
 
 /// The paths of the profile packages the documents are validated over;
 /// `None` when they are not fetched outside CI.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn package_paths() -> Result<Option<Vec<PathBuf>>, Box<dyn Error>> {
     static FOUND: OnceLock<Option<Vec<PathBuf>>> = OnceLock::new();
     let found = FOUND.get_or_init(|| {
@@ -381,6 +390,10 @@ pub(crate) async fn mount_terminology(term: &MockServer) {
 
 /// Writes `body`, a document the bridge served, as `name` under the
 /// directory `EEHRXF_EMIT_DIR` names, for a run of HL7's FHIR Validator.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn emit(name: &str, body: &serde_json::Value) -> Result<(), Box<dyn Error>> {
     let Some(dir) = std::env::var_os("EEHRXF_EMIT_DIR") else {
         return Ok(());

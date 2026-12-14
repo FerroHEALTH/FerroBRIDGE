@@ -10,6 +10,11 @@
 //! (§3.1.1.3); a modifier the set does not support is refused, which R4
 //! states as a SHALL (§3.1.1.4.4).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use crate::facade::search::value::coded;
 use fhir_search::date::DateValue;
 use fhir_search::date::Instants;

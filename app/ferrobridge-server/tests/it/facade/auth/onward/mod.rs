@@ -225,6 +225,10 @@ impl World {
     /// Returns the claims of a person's token at the facade, naming the
     /// bridge in its `aud` beside the facade, as an on-behalf-of issuer
     /// requires of a subject token.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn person_claims(&self) -> serde_json::Value {
         let mut claims = self.issuer.claims("user/Condition.cru");
         claims["aud"] = serde_json::json!([AUDIENCE, BRIDGE_CLIENT]);
@@ -234,6 +238,10 @@ impl World {
     /// Returns the claims of the token the authorization server issues for
     /// the CDR on behalf of the person of `person_claims`, living `lifetime`
     /// seconds.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn issued_claims(&self, lifetime: i64) -> serde_json::Value {
         let now = now();
         serde_json::json!({
@@ -249,6 +257,10 @@ impl World {
 
     /// Mounts the token endpoint answering the onward grant with `issued`,
     /// and the client credentials grant with [`OWN_TOKEN`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn mount_token_endpoint(&self, grant: Grant, issued: &str, lifetime: i64) {
         let answer = match grant {
             Grant::Standard | Grant::Audience => serde_json::json!({
@@ -279,6 +291,10 @@ impl World {
     }
 
     /// Mounts the client credentials grant answering [`OWN_TOKEN`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn mount_own_token(&self) {
         Mock::given(matchers::method("POST"))
             .and(matchers::path("/token"))
@@ -341,6 +357,10 @@ impl World {
     }
 
     /// Mounts the CDR answers of a create and a read of `resource`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn mount_cdr(&self, resource: &serde_json::Value) {
         mount_ehr(&self.harness.cdr).await;
         let composition = self.harness.composition_of(resource);
@@ -379,6 +399,10 @@ fn assert_every_call_under(calls: &[(String, Option<String>)], expected: &str) {
 }
 
 /// Creates and reads a Condition as `token`, asserting both succeed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_and_read(world: &World, token: &str) -> Result<(), Box<dyn Error>> {
     let authority = authority(world.trusted.clone()).await;
     let resource = condition_of("p-1");
@@ -553,6 +577,10 @@ async fn an_issued_token_naming_another_person_is_refused() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_interaction_required_answer_is_a_401_with_the_claims_challenge()
 -> Result<(), Box<dyn Error>> {
     let world = World::start(Grant::OnBehalfOf, "").await?;
@@ -628,6 +656,10 @@ async fn an_expiring_exchanged_token_is_exchanged_again() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_exchange_answers_its_status_and_reaches_no_cdr() -> Result<(), Box<dyn Error>> {
     let world = World::start(Grant::Standard, "").await?;
     world.mount_own_token().await;

@@ -34,6 +34,10 @@ fn seam(server: &MockServer) -> Result<Server, Box<dyn Error>> {
 
 /// Mounts a `$lookup` answer with an English display and a Dutch
 /// designation.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount(server: &MockServer) {
     Mock::given(method("POST"))
         .and(path("/r4/CodeSystem/$lookup"))
@@ -53,6 +57,10 @@ async fn mount(server: &MockServer) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_designation_is_asked_in_its_language_and_read_in_it() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount(&server).await;

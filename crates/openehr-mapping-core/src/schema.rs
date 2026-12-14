@@ -11,6 +11,11 @@
 //! validation step that turns each schema error into a diagnostic; nothing
 //! downstream sees the projection.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a JSON Schema validator reads a JSON document"
+)]
+
 use std::path::Path;
 
 use crate::diagnostic::Diagnostic;

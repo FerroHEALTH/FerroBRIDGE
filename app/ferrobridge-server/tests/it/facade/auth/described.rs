@@ -68,6 +68,10 @@ fn trusting(issuers: Vec<Settings>, named: Option<&Issuer>) -> SmartSettings {
 
 /// Returns the discovery document and the `oauth-uris` members of the
 /// `CapabilityStatement` the resource server `settings` describe serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn documents(
     settings: SmartSettings,
 ) -> Result<(serde_json::Value, Vec<(String, String)>), Box<dyn Error>> {

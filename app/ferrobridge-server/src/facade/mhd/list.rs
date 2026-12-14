@@ -12,6 +12,11 @@
 //! keeps no Folder, so a search for one finds none. No specification maps a
 //! CONTRIBUTION to a submission set: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::codec::Object;

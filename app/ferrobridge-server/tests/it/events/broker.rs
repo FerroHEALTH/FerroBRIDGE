@@ -117,6 +117,10 @@ async fn the_broker_connection_speaks_tls_1_2_only_where_min_version_lowers_it()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_real_broker_holds_every_confirmed_message_in_order() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

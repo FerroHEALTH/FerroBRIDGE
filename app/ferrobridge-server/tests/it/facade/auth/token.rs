@@ -36,6 +36,10 @@ const REFUSED: &str = "the request carries no valid access token for this server
 
 /// Sends the read under `token` and returns the status, the challenge and
 /// the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn read_with(
     app: axum::Router,
     token: Option<&str>,
@@ -58,6 +62,10 @@ async fn read_with(
 
 /// Asserts the generic refusal of an invalid token, whose challenge names
 /// the reason `code` of the check that refused it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_refused(
     (status, challenge, body): &(StatusCode, Option<String>, serde_json::Value),
     code: &str,

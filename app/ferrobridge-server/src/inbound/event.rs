@@ -12,6 +12,11 @@
 //! together tell one event from another where it has none. A refusal names
 //! the part that failed, never a value of the event.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an inbound FHIR resource or notification is JSON at the wire"
+)]
+
 use std::collections::BTreeMap;
 
 use http::HeaderMap;

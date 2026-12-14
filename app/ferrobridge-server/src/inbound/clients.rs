@@ -176,6 +176,10 @@ mod tests {
     }
 
     /// The source `id` at `version`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn source(id: Uuid, version: i64) -> Source {
         Source {
             id,
@@ -195,6 +199,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     async fn a_source_version_builds_one_client_and_a_new_version_replaces_it() {
         let (clients, sources, id) = (Clients::default(), sources(), Uuid::new_v4());
         for version in [1, 1, 2] {
@@ -211,6 +219,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     async fn a_credential_no_secret_directory_answers_is_refused() {
         let refused = Clients::default().client(
             &sources(),
@@ -236,6 +248,10 @@ mod tests {
     // NOTE: RFC 8446 §4.2.1 and RFC 9325 §3.1.1; a recovery call offers TLS 1.3 alone
     // until `min_version` lowers it, so a TLS 1.2 source is reached only then.
     #[tokio::test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     async fn a_recovery_call_speaks_tls_1_2_only_where_min_version_lowers_it() {
         let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
         let directory = tempfile::tempdir().expect("a directory");

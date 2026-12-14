@@ -6,6 +6,11 @@
 //! organization the imaging service slot carries, a performer of another
 //! type declared, and the composition's comment naming what it does not carry.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use eehrxf::mapping::Mapping;
@@ -39,6 +44,10 @@ fn not_carried_by(mapping: &Mapping, text: &str) -> Result<Vec<String>, Box<dyn 
 // NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.performer admits a
 // Practitioner beside the organization slice; the imaging service slot holds an organisation alone.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_performer_that_is_no_organization_is_declared_and_the_organization_carried()
 -> Result<(), Box<dyn Error>> {
     let mut performed = report();
@@ -89,6 +98,10 @@ fn a_report_mapped_by_the_shipped_files_declares_what_the_project_declares()
 }
 
 /// The path of the section of the received `document` coded `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn section_at(document: &Value, code: &str) -> Result<String, Box<dyn Error>> {
     let index = only(document, "Composition")?["section"]
         .as_array()
@@ -101,6 +114,10 @@ fn section_at(document: &Value, code: &str) -> Result<String, Box<dyn Error>> {
 
 /// The path of the element of the received report's `member` list whose
 /// `field` is `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report_member_at(
     document: &Value,
     member: &str,
@@ -119,6 +136,10 @@ fn report_member_at(
 // NOTE: CompositionEuImaging requires the order, history and procedure sections, which the
 // template holds no section for, and DiagnosticReportEuImaging the composition link and two categories.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_report_declares_each_section_and_element_it_does_not_carry()
 -> Result<(), Box<dyn Error>> {
     let text = received_text()?;
@@ -150,6 +171,10 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_report_and_study_element_and_narrative_section_is_declared() -> Result<(), Box<dyn Error>> {
     let mut document: Value = serde_json::from_str(&received_text()?)?;
     let entries = document["entry"].as_array_mut().ok_or("the entries")?;
@@ -214,6 +239,10 @@ fn each_report_and_study_element_and_narrative_section_is_declared() -> Result<(
 // NOTE: openEHR-EHR-COMPOSITION.report-result.v1 at0007 is the composition's Comment, a DV_TEXT
 // in other_context, where the record's reader sees each element the composition does not carry.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_composition_names_what_it_does_not_carry_in_its_comment_and_validates()
 -> Result<(), Box<dyn Error>> {
     let document = ReceivedDocument::read(&received_text()?)?;

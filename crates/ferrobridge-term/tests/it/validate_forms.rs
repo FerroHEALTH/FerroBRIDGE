@@ -63,6 +63,10 @@ fn validation(coded: Coded) -> Validation {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_coding_goes_as_the_coding_parameter_in_both_releases()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
@@ -97,6 +101,10 @@ async fn a_coding_goes_as_the_coding_parameter_in_both_releases()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_codeable_concept_goes_with_every_coding_and_its_text()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
@@ -328,6 +336,10 @@ async fn a_code_in_context_goes_with_its_context_and_no_system()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_code_in_context_goes_in_a_batch() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     let entry = json!({

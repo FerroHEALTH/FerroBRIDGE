@@ -14,6 +14,11 @@
 //! FHIRPath `where()` can carry, or that runs past [`EXPRESSION_LIMIT`]. No
 //! specification governs the excerpt: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use core::fmt;
 
 use fhir_types::codec::{Json, Path, Value};
@@ -168,11 +173,19 @@ mod tests {
     use serde_json::json;
 
     /// Returns the excerpt of `outcome` as JSON.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn excerpt(outcome: &serde_json::Value) -> Option<OutcomeExcerpt> {
         OutcomeExcerpt::of_body(outcome.to_string().as_bytes())
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_issue_keeps_its_severity_code_and_expression_and_drops_its_text() {
         let excerpt = excerpt(&json!({
             "resourceType": "OperationOutcome",
@@ -194,6 +207,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_expression_with_a_quoted_literal_is_withheld() {
         let excerpt = excerpt(&json!({
             "resourceType": "OperationOutcome",
@@ -211,6 +228,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_location_stands_in_for_a_missing_expression() {
         let excerpt = excerpt(&json!({
             "resourceType": "OperationOutcome",
@@ -224,6 +245,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn issues_past_the_bound_are_counted() {
         let issues: Vec<serde_json::Value> = (0..ISSUES + 3)
             .map(|_| json!({"severity": "error", "code": "structure"}))
@@ -236,6 +261,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_body_that_is_no_operation_outcome_has_no_excerpt() {
         assert_eq!(None, excerpt(&json!({"resourceType": "Patient"})));
         assert_eq!(None, OutcomeExcerpt::of_body(b"<html>bad gateway</html>"));

@@ -21,6 +21,10 @@ use secrecy::SecretSlice;
 const CDR: &str = "http://cdr.invalid/";
 
 /// The synthetic record numbered `n`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn record(n: usize) -> SecretSlice<u8> {
     SecretSlice::from(
         serde_json::to_vec(&serde_json::json!({

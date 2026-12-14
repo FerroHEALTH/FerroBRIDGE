@@ -53,6 +53,10 @@ fn sample() -> Result<Vec<String>, Box<dyn Error>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_first_passing_facade_examples_round_trip_through_a_real_cdr()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

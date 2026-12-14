@@ -8,6 +8,11 @@
 //! return, so a client test states which documented answer it stubs instead of
 //! rebuilding the body.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: the stubs answer with the documented JSON bodies of the ITS-REST and terminology wires"
+)]
+
 /// The openEHR ITS-REST 1.1.0 answers, by status.
 pub mod its_rest {
     use wiremock::ResponseTemplate;

@@ -85,6 +85,10 @@ fn by_value() -> IdentifierSearch {
 }
 
 /// Whether a request body is a demographic query.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn is_demographic(request: &wiremock::Request) -> bool {
     serde_json::from_slice::<serde_json::Value>(&request.body)
         .ok()
@@ -93,6 +97,10 @@ fn is_demographic(request: &wiremock::Request) -> bool {
 }
 
 /// Answers every demographic query with one row per uid of `parties`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_parties(harness: &Harness, parties: &[&str]) {
     let rows: Vec<serde_json::Value> = parties.iter().map(|uid| serde_json::json!([uid])).collect();
     Mock::given(matchers::method("POST"))
@@ -109,6 +117,10 @@ async fn mount_parties(harness: &Harness, parties: &[&str]) {
 }
 
 /// Returns the demographic and the clinical queries the CDR received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn split_queries(harness: &Harness) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
     queries(harness).await.into_iter().partition(|query| {
         query["q"]
@@ -409,6 +421,10 @@ async fn a_party_with_no_ehr_matches_nothing() -> Result<(), Box<dyn Error>> {
 /// one answer the party search gives too: `501 not-supported` (RFC 9110
 /// §15.6.2), never a `500`.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_identifier_query_is_a_501_naming_the_extension() -> Result<(), Box<dyn Error>> {
     let harness = identifying(Some(by_value()), true).await;
     Mock::given(matchers::method("POST"))
@@ -509,6 +525,10 @@ async fn another_chain_is_unknown_and_lenient_handling_ignores_it() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_modifier_on_the_chain_is_refused() -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.4.4: a server SHALL reject an unsupported modifier.
     let harness = identifying(Some(by_value()), true).await;
@@ -529,6 +549,10 @@ async fn a_modifier_on_the_chain_is_refused() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_chain_through_another_target_type_matches_nothing() -> Result<(), Box<dyn Error>> {
     let harness = identifying(Some(by_value()), true).await;
     let (status, body) = get(&harness, "Condition?subject:Group.identifier=G-1").await?;

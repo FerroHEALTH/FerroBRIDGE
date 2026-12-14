@@ -8,6 +8,10 @@
 //! the HL7 FHIR Validator lane.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -255,6 +259,10 @@ fn immunisations_narrative(bundle: &Bundle) -> Result<String, Box<dyn Error>> {
 }
 
 /// The FHIR JSON of the resources of `resources` of the type `name`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn objects(resources: &[Resource], name: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut found = Vec::new();
     for resource in resources {
@@ -401,6 +409,10 @@ fn a_dose_with_no_sequence_number_states_its_number_absent() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_vaccination_history_validates_against_the_euvac_profiles() -> Result<(), Box<dyn Error>> {
     let bundle = written(&with_left_out())?;
     let text = serde_json::to_string(&bundle)?;

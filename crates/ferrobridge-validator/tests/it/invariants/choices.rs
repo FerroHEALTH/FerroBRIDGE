@@ -28,6 +28,10 @@ fn url() -> String {
 
 /// An Observation profile narrowing `value[x]` to Quantity, carrying the
 /// constraint `key` with `expression`, declared by `source`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn narrowed(key: &str, expression: &str, source: &str) -> serde_json::Value {
     profile(
         "observation-quantity",
@@ -43,6 +47,10 @@ fn narrowed(key: &str, expression: &str, source: &str) -> serde_json::Value {
 }
 
 /// Validates an Observation whose value is `quantity` against the profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observed(definition: serde_json::Value, quantity: &serde_json::Value) -> TestResult<Report> {
     let (_synthetic, set) = set_with(&[definition])?;
     let resource = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"},
@@ -51,6 +59,10 @@ fn observed(definition: serde_json::Value, quantity: &serde_json::Value) -> Test
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_profile_invariant_naming_a_member_only_a_removed_type_defines_is_refused() -> TestResult {
     // `coding` belongs to CodeableConcept, which the base choice admits and the profile removes.
     let report = observed(
@@ -75,6 +87,10 @@ fn a_profile_invariant_naming_a_member_only_a_removed_type_defines_is_refused() 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_profile_invariant_on_a_kept_type_is_evaluated() -> TestResult {
     let definition = || narrowed("test-unit", "unit.exists()", &url());
     let report = observed(definition(), &json!({"value": 1, "unit": "mg"}))?;
@@ -97,6 +113,10 @@ fn a_profile_invariant_on_a_kept_type_is_evaluated() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_inherited_invariant_is_checked_against_the_base_choice() -> TestResult {
     // The rule comes from another definition, written against the base choice, where
     // CodeableConcept defines `coding`.

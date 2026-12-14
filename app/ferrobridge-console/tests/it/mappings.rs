@@ -107,6 +107,10 @@ async fn an_unknown_tab_is_a_404() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_reload_posts_and_the_page_draws_whether_it_replaced_the_set()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
@@ -131,6 +135,10 @@ async fn a_reload_posts_and_the_page_draws_whether_it_replaced_the_set()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_reload_draws_its_diagnostics_and_the_set_stands() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("POST"))
@@ -154,6 +162,10 @@ async fn a_refused_reload_draws_its_diagnostics_and_the_set_stands() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_operator_api_that_is_off_says_so_in_one_line() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     answer(&server, "/health/info", 200, &crate::stub::info()).await;

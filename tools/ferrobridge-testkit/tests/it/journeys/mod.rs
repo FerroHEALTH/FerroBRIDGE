@@ -46,6 +46,10 @@ mod states;
 const JOURNEYS_GATE: &str = "FERROBRIDGE_JOURNEYS";
 
 /// Whether the browser journeys run: only when [`JOURNEYS_GATE`] is `1`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn journeys_enabled() -> bool {
     std::env::var(JOURNEYS_GATE).is_ok_and(|value| value == "1")
 }

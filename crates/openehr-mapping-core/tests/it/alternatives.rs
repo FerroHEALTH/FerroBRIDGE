@@ -10,6 +10,11 @@
 //! value the element holds picks the node that reads it. The template is the
 //! testkit's synthetic note with its text element turned polymorphic.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use core::error::Error;
 
 use ferrobridge_testkit::fixtures::MINIMAL_EVALUATION_OPT;
@@ -36,9 +41,17 @@ const ADDED: [&str; 4] = [
 
 /// A canonical document of the note template, written by hand.
 #[derive(Debug)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Document(Value);
 
 impl CanonicalDocument for Document {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn document(&self) -> &Value {
         &self.0
     }
@@ -79,6 +92,10 @@ fn polymorphic_index() -> Result<WebTemplateIndex, Box<dyn Error>> {
 }
 
 /// Returns a note whose element holds `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn holding(value: &Value) -> Document {
     Document(json!({
         "_type": "COMPOSITION",
@@ -111,6 +128,10 @@ fn node<'index>(
 }
 
 /// Returns the classes of the value nodes that read `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn readers(index: &WebTemplateIndex, value: &Value) -> Result<Vec<String>, Box<dyn Error>> {
     let document = holding(value);
     let mut classes = Vec::new();
@@ -152,6 +173,10 @@ fn the_alternatives_share_the_element_path() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_text_reads_at_the_text_node_only() -> Result<(), Box<dyn Error>> {
     let index = polymorphic_index()?;
     let value = json!({"_type": "DV_TEXT", "value": "a synthetic note"});
@@ -160,6 +185,10 @@ fn a_text_reads_at_the_text_node_only() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_coded_text_reads_at_the_text_node_it_conforms_to() -> Result<(), Box<dyn Error>> {
     // RM data types: DV_CODED_TEXT inherits DV_TEXT.
     let index = polymorphic_index()?;
@@ -177,6 +206,10 @@ fn a_coded_text_reads_at_the_text_node_it_conforms_to() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_date_time_reads_at_the_date_time_node_only() -> Result<(), Box<dyn Error>> {
     let index = polymorphic_index()?;
     let value = json!({"_type": "DV_DATE_TIME", "value": "2026-10-20T08:00:00Z"});
@@ -185,6 +218,10 @@ fn a_date_time_reads_at_the_date_time_node_only() -> Result<(), Box<dyn Error>> 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_count_reads_at_the_count_node_only() -> Result<(), Box<dyn Error>> {
     let index = polymorphic_index()?;
     let value = json!({"_type": "DV_COUNT", "magnitude": 3});
@@ -193,6 +230,10 @@ fn a_count_reads_at_the_count_node_only() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_interval_reads_at_the_node_of_its_limit_class() -> Result<(), Box<dyn Error>> {
     let index = polymorphic_index()?;
     let quantities = json!({
@@ -214,6 +255,10 @@ fn an_interval_reads_at_the_node_of_its_limit_class() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_class_no_alternative_admits_reads_nowhere_but_is_held() -> Result<(), Box<dyn Error>> {
     let index = polymorphic_index()?;
     let value = json!({"_type": "DV_BOOLEAN", "value": true});
@@ -222,6 +267,10 @@ fn a_class_no_alternative_admits_reads_nowhere_but_is_held() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_untyped_value_at_a_polymorphic_element_is_refused() -> Result<(), Box<dyn Error>> {
     // Simplified Formats master04 §Raw canonical JSON: the value "must include
     // the `_type` property".

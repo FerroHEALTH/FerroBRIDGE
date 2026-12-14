@@ -4,6 +4,11 @@
 //! The pairing of a contribution's versions with the entries sent, and the
 //! tie-break on content when two entries share one `FEEDER_AUDIT` key.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_rm::v1_2::composition::composition::Composition;
 
@@ -204,6 +209,10 @@ pub(super) fn pair(
 #[cfg(test)]
 mod tests {
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_clock_mask_names_every_date_time_at_the_instant_and_nothing_else() {
         let instant = "2026-09-25T10:00:00.123456789Z";
         let composition = serde_json::json!({

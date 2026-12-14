@@ -59,6 +59,10 @@ async fn splitting(limits: Limits) -> Harness {
 
 /// Returns the composition the Condition with two body sites maps to under
 /// the split context.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_sites(harness: &Harness) -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -89,6 +93,10 @@ fn two_sites(harness: &Harness) -> serde_json::Value {
 }
 
 /// Returns the first `bodySite.text` of each matched resource, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn sites(body: &serde_json::Value) -> Vec<&str> {
     matches(body)
         .iter()
@@ -97,6 +105,10 @@ fn sites(body: &serde_json::Value) -> Vec<&str> {
 }
 
 /// Returns the id of each matched resource, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ids(body: &serde_json::Value) -> Vec<String> {
     matches(body)
         .iter()

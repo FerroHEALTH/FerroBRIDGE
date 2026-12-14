@@ -219,10 +219,18 @@ mod tests {
 
     const BASE: &str = "https://ehr.example.org/fhir";
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn body(value: &serde_json::Value) -> Vec<u8> {
         serde_json::to_vec(value).expect("JSON")
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn state() -> serde_json::Value {
         serde_json::json!({
             "resourceType": "Basic",
@@ -232,6 +240,10 @@ mod tests {
         })
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn refused_at(value: &serde_json::Value, intent: Intent<'_>) -> StatusCode {
         read(&body(value), intent, BASE)
             .expect_err("refused")
@@ -253,6 +265,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_create_with_an_id_or_a_version_is_refused() {
         let mut with_id = state();
         with_id["id"] = serde_json::json!("1");
@@ -283,6 +299,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn two_codings_or_a_coding_without_a_system_are_refused() {
         let mut two = state();
         two["code"]["coding"] = serde_json::json!([
@@ -313,6 +333,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_extension_of_another_value_type_is_refused() {
         let mut value = state();
         value["extension"] = serde_json::json!([{"url": "https://a", "valueInteger": 1}]);

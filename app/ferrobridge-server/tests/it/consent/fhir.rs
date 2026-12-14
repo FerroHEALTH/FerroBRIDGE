@@ -5,6 +5,11 @@
 //! through each release, every loss refused with its element, and the
 //! extension for every attribute with no core element.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use openehr_base::v1_3::base_types::identification::archetype_id::ArchetypeId;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
@@ -486,6 +491,10 @@ fn case(release: Release, consent: serde_json::Value, element: &'static str, los
 }
 
 /// The losses of the provision structure.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn structure_cases() -> Vec<Case> {
     use Release::{R4, R5};
     let deep = serde_json::json!({ "actor": actor(), "provision": [{ "actor": actor(),
@@ -577,6 +586,10 @@ fn structure_cases() -> Vec<Case> {
 }
 
 /// The losses of codes and extensions.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn code_cases() -> Vec<Case> {
     use Release::R4;
     let mut cases = Vec::new();

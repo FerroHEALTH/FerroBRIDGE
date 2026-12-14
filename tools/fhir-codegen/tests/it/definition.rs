@@ -26,6 +26,10 @@ fn decode<T: Json>(text: &str) -> T {
 
 /// The snapshot element at `path` of the core `Observation` definition of the
 /// vendored package `package`, decoded as `T`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation_element<T: Json>(package: &str, path: &str) -> T {
     let file = vendor_dir()
         .join(package)
@@ -206,6 +210,10 @@ fn a_constraint_xpath_reads_as_absent_in_r5_which_drops_it() {
 }
 /// The element at `path` of the core definition `name` of the vendored
 /// package `package`, decoded as `T`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn core_element<T: Json>(package: &str, name: &str, path: &str) -> T {
     let raw = core_definition_json(package, name);
     let element = raw
@@ -221,6 +229,10 @@ fn core_element<T: Json>(package: &str, name: &str, path: &str) -> T {
 }
 
 /// The core definition `name` of the vendored package `package`, as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn core_definition_json(package: &str, name: &str) -> serde_json::Value {
     let file = vendor_dir()
         .join(package)

@@ -21,6 +21,10 @@ use crate::operations::program_set;
 use crate::operations::settings;
 
 /// Returns the synthetic `Condition` claiming the subject profile, as `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_as(id: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let mut resource = condition(SUBJECT_PROFILE)?;
     resource
@@ -31,6 +35,10 @@ fn condition_as(id: &str) -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_bundle_of_two_mapped_resources_maps_the_one_the_request_names() -> Result<(), Box<dyn Error>> {
     let set = program_set(&[SUBJECT_CONTEXT])?;
     let two = || bundle(vec![condition_as("c-1")?, condition_as("c-2")?]);

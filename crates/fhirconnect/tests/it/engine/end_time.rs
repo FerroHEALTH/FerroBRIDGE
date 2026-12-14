@@ -41,6 +41,10 @@ const BODY: &str = "mappings:\n  - name: \"problem\"\n    with:\n      fhir: \"$
                     \"$composition/context/end_time\"\n";
 
 /// Returns the synthetic `Condition` with `recordedDate` set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn recorded_condition() -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -55,6 +59,10 @@ fn recorded_condition() -> Result<Value, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_context_end_time_round_trips_through_its_flat_family() -> Result<(), Box<dyn Error>> {
     let files = [
         ("model.yml", start_model(BODY)),

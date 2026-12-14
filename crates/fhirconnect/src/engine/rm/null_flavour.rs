@@ -6,6 +6,11 @@
 //! `null_flavour` and `null_reason` are optional attributes of `ELEMENT`
 //! (<https://specifications.openehr.org/releases/RM/Release-1.1.0/data_structures.html#_element_class>).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_its::json::JsonParseError;
 use openehr_its::json::from_canonical_value;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;

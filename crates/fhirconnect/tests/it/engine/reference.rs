@@ -30,6 +30,10 @@ use crate::engine::MapReferences;
 use crate::engine::defaults;
 
 /// Returns the synthetic `Condition` with the given members set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn condition_with(members: serde_json::Value) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -46,6 +50,10 @@ fn evidence_observation() -> Value {
 
 /// Returns the synthetic `Observation` the evidence reference points at, as
 /// JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn evidence_json() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Observation",
@@ -69,6 +77,10 @@ fn comment_of(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_maps_the_referenced_resource_into_openehr() -> Result<(), Box<dyn Error>> {
     // Reference.adoc: the `reference` mapping initializes the referenced
     // resource and its mappings run over it, with `$fhirRoot` its root.
@@ -100,6 +112,10 @@ fn a_reference_maps_the_referenced_resource_into_openehr() -> Result<(), Box<dyn
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_contained_reference_resolves_in_the_document_itself() -> Result<(), Box<dyn Error>> {
     // R4 references.html#contained: `#id` names a contained resource.
     let program = compiled("ferrobridge_reference")?;
@@ -128,6 +144,10 @@ fn a_contained_reference_resolves_in_the_document_itself() -> Result<(), Box<dyn
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_that_resolves_to_nothing_is_a_declared_skip() -> Result<(), Box<dyn Error>> {
     // references.adoc: "If not possible, the engine proceeds with the mapping".
     let program = compiled("ferrobridge_reference")?;
@@ -165,6 +185,10 @@ const SPECIMEN: &str = "Specimen/synthetic-specimen-1";
 /// Maps a `Condition` whose evidence details name `details` into openEHR,
 /// the reference source holding the synthetic `Specimen` and evidence
 /// `Observation`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn evidence_over(
     details: &[&str],
 ) -> Result<
@@ -251,6 +275,10 @@ fn a_repeating_reference_maps_the_targets_of_its_type_alone() -> Result<(), Box<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_out_of_openehr_creates_the_resource_the_sink_names() -> Result<(), Box<dyn Error>> {
     // Reference.adoc: "initialize a new resource in FHIR ... and reference it
     // inside the resource we are currently mapping".
@@ -327,6 +355,10 @@ fn a_reference_out_of_openehr_creates_the_resource_the_sink_names() -> Result<()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_chain_that_reaches_itself_refuses() -> Result<(), Box<dyn Error>> {
     // references.adoc: the engine should "keep track of which ones are
     // already resolved" to prevent circular dependencies.
@@ -365,6 +397,10 @@ fn a_reference_chain_that_reaches_itself_refuses() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_skipped_reference_is_located_at_the_element_holding_it_and_never_by_its_text()
 -> Result<(), Box<dyn Error>> {
     // The location names the Reference element; the literal reference and the
@@ -437,6 +473,10 @@ fn a_skipped_reference_is_located_at_the_element_holding_it_and_never_by_its_tex
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_reference_without_a_literal_is_skipped_whatever_else_it_carries() -> Result<(), Box<dyn Error>>
 {
     // R4 references.html §2.3.0.3 and §2.3.0.4: an `identifier` is a logical
@@ -479,6 +519,10 @@ fn a_reference_without_a_literal_is_skipped_whatever_else_it_carries() -> Result
 }
 /// Returns a synthetic `Encounter` whose one diagnosis references the
 /// synthetic `Condition` and carries `use_code` as its use.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn encounter_using(use_code: &str) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Encounter",
@@ -496,6 +540,10 @@ fn encounter_using(use_code: &str) -> Value {
 }
 
 /// Returns the referenced `Condition` of [`encounter_using`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn referenced_condition() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Condition",
@@ -658,6 +706,10 @@ fn the_worked_caret_example_writes_the_diagnosis_use_beside_the_created_referenc
     Ok(())
 }
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_caret_run_reads_only_the_occurrence_the_reference_was_entered_at() -> Result<(), Box<dyn Error>>
 {
     // `^^` climbs from the referenced Condition to the diagnosis that

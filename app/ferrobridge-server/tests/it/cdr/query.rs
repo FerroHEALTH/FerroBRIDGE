@@ -99,6 +99,10 @@ async fn query_aql_reports_the_408_execution_timeout() -> Result<(), Box<dyn Err
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn query_aql_keyset_rows_walks_two_pages() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -138,6 +142,10 @@ async fn query_aql_keyset_rows_walks_two_pages() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn query_aql_keyset_rows_ends_the_stream_on_a_refusal() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

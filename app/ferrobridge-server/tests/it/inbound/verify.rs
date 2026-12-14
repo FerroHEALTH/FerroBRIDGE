@@ -355,6 +355,10 @@ fn mtls_admits_only_a_certificate_carrying_a_listed_name() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_verifier_reads_from_its_document_form() {
     let verifier: Verifier = serde_json::from_value(json!({
         "kind": "standard-webhooks", "schemes": ["v1", "v2a"], "tolerance": 120, "endpoint_id": "ep_1"

@@ -59,6 +59,10 @@ const COMMITTED: &str = "2026-11-02T10:00:00Z";
 /// An endpoint that records every Bundle it is sent and answers `200` after
 /// the delay it holds at the time.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Endpoint {
     /// The Bundles received, in order.
     received: Arc<Mutex<Vec<serde_json::Value>>>,
@@ -68,6 +72,10 @@ struct Endpoint {
 
 impl Endpoint {
     /// Returns the Bundles received.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn received(&self) -> Vec<serde_json::Value> {
         self.received
             .lock()
@@ -83,6 +91,10 @@ impl Endpoint {
     /// What the endpoint holds once every entry received is applied in
     /// order: each `PUT` writes its resource at its URL and each `DELETE`
     /// removes it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn holds(&self) -> BTreeMap<String, serde_json::Value> {
         let mut held = BTreeMap::new();
         for bundle in self.received() {

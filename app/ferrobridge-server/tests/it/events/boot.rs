@@ -83,6 +83,10 @@ async fn a_cdr_that_serves_no_feed_for_the_reader_refuses_the_start() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_broker_that_is_down_degrades_the_lane_and_the_process_stays_ready()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

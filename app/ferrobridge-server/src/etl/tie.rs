@@ -333,11 +333,19 @@ mod tests {
     }
 
     /// Wraps canonical JSON as a composition of a synthetic template.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn canonical(value: serde_json::Value) -> CanonicalComposition {
         CanonicalComposition::new(value, "ferrobridge.synthetic.v1", Generation::Adl14)
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_anchor_is_the_context_start_and_the_facility_name() {
         let anchored = anchor(&canonical(json!({
             "context": {

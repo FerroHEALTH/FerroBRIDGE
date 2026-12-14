@@ -14,6 +14,11 @@
 //! refusal: it answers `500` with a plain outcome rather than a truncated
 //! document.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use axum::body::Body;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -177,6 +182,10 @@ impl Refusal {
 
     /// Returns the response this refusal carries.
     #[must_use]
+    #[expect(
+        clippy::same_name_method,
+        reason = "the handlers name the conversion as a path, Refusal::into_response, which the IntoResponse implementation shares"
+    )]
     pub fn into_response(self) -> Response {
         *self.0
     }

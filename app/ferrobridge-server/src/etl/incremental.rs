@@ -23,6 +23,11 @@
 //! incremental run therefore writes the same rows. No specification governs
 //! the incremental mode: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
+)]
+
 use omop_cdm::graph::key::Source;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::error::WriteError;
@@ -162,6 +167,10 @@ impl Incremental {
     /// is not configured, [`JobError::Mappings`] when the set does not load,
     /// the connection variants when the resolver cannot connect, and
     /// [`JobError::RunId`] when the run identifier cannot be formed.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+    )]
     pub async fn start(
         settings: &crate::config::Settings,
         store: Option<&crate::store::Store>,

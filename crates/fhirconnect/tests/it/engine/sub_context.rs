@@ -82,6 +82,10 @@ fn program() -> Result<Arc<Program>, Box<dyn Error>> {
 }
 
 /// The synthetic `Observation` the evidence reference points at, coded.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn evidence() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Observation",
@@ -115,6 +119,10 @@ fn qualifier_code(
 }
 
 /// Maps the synthetic Condition into openEHR with the evidence resolvable.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inbound(
     program: &Program,
     index: &WebTemplateIndex,

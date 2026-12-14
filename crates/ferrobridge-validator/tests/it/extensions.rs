@@ -16,6 +16,10 @@ use crate::support::locations;
 use crate::support::patient;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_known_extension_with_the_type_it_defines_raises_no_error() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": format!("{BASE}flag"), "valueBoolean": true}]);
@@ -25,6 +29,10 @@ fn a_known_extension_with_the_type_it_defines_raises_no_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_url_with_a_fragment_is_an_unknown_extension_and_the_walk_goes_on() -> TestResult {
     // extensibility.html §2.5.0.3: an extension the processor does not know is ignored; a
     // fragment names no StructureDefinition the package set resolves.
@@ -46,6 +54,10 @@ fn an_extension_url_with_a_fragment_is_an_unknown_extension_and_the_walk_goes_on
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_modifier_extension_url_with_a_fragment_is_an_unknown_modifier_error() -> TestResult {
     // extensibility.html §2.5.0.2: an unknown modifier extension is not processed.
     let mut resource = patient();
@@ -60,6 +72,10 @@ fn a_modifier_extension_url_with_a_fragment_is_an_unknown_modifier_error() -> Te
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_value_of_a_type_its_definition_does_not_allow_is_refused() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": format!("{BASE}flag"), "valueString": "yes"}]);
@@ -72,6 +88,10 @@ fn an_extension_value_of_a_type_its_definition_does_not_allow_is_refused() -> Te
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_missing_the_value_its_definition_requires_is_refused() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": format!("{BASE}flag"),
@@ -89,6 +109,10 @@ fn an_extension_missing_the_value_its_definition_requires_is_refused() -> TestRe
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_on_a_primitive_is_resolved_too() -> TestResult {
     let mut resource = patient();
     resource["_gender"] = json!({"extension": [{"url": format!("{BASE}flag"), "valueCode": "x"}]});
@@ -101,6 +125,10 @@ fn an_extension_on_a_primitive_is_resolved_too() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_extension_is_a_warning() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": "http://example.org/unknown", "valueBoolean": true}]);
@@ -114,6 +142,10 @@ fn an_unknown_extension_is_a_warning() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_modifier_extension_is_an_error() -> TestResult {
     let mut resource = patient();
     resource["modifierExtension"] =
@@ -127,6 +159,10 @@ fn an_unknown_modifier_extension_is_an_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_known_modifier_in_modifier_extension_raises_no_error() -> TestResult {
     let mut resource = patient();
     resource["modifierExtension"] = json!([{"url": format!("{BASE}stop"), "valueBoolean": true}]);
@@ -136,6 +172,10 @@ fn a_known_modifier_in_modifier_extension_raises_no_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_modifier_carried_in_extension_is_refused() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": format!("{BASE}stop"), "valueBoolean": true}]);
@@ -148,6 +188,10 @@ fn a_modifier_carried_in_extension_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_relative_url_outside_a_complex_extension_is_refused() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": "flag", "valueBoolean": true}]);
@@ -160,6 +204,10 @@ fn a_relative_url_outside_a_complex_extension_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_url_naming_a_definition_of_another_type_is_refused() -> TestResult {
     let mut resource = patient();
     resource["extension"] =

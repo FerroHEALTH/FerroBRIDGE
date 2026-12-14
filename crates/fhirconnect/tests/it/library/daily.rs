@@ -30,6 +30,10 @@ const INTERVAL: &str = "items[at0014]";
 const TIME_OF_DAY: &str = "items[at0004]";
 
 /// Runs the function into openEHR and back, returning both sides.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn both_ways(repeat: &serde_json::Value) -> Result<(Ports, serde_json::Value), Box<dyn Error>> {
     let ports = Library.to_openehr(DAILY, &element(repeat.clone()))?;
     let back = written(Library.to_fhir(DAILY, &ports)?)?;
@@ -37,11 +41,19 @@ fn both_ways(repeat: &serde_json::Value) -> Result<(Ports, serde_json::Value), B
 }
 
 /// Returns the frequency quantity JSON of `magnitude` per `units`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn frequency(magnitude: u32, units: &str) -> serde_json::Value {
     serde_json::json!({"_type": "DV_QUANTITY", "magnitude": magnitude, "units": units, "precision": 0})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_frequency_per_one_unit_is_the_frequency_quantity() -> Result<(), Box<dyn Error>> {
     let repeat = serde_json::json!({"frequency": 3, "period": 1, "periodUnit": "d"});
     let (ports, back) = both_ways(&repeat)?;
@@ -58,6 +70,10 @@ fn a_frequency_per_one_unit_is_the_frequency_quantity() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_range_of_frequencies_is_an_interval_of_quantities() -> Result<(), Box<dyn Error>> {
     let repeat =
         serde_json::json!({"frequency": 2, "frequencyMax": 4, "period": 1, "periodUnit": "h"});
@@ -75,6 +91,10 @@ fn a_range_of_frequencies_is_an_interval_of_quantities() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn one_event_per_period_of_more_than_one_unit_is_the_interval() -> Result<(), Box<dyn Error>> {
     let repeat = serde_json::json!({"frequency": 1, "period": 8, "periodUnit": "h"});
     let (ports, back) = both_ways(&repeat)?;
@@ -87,6 +107,10 @@ fn one_event_per_period_of_more_than_one_unit_is_the_interval() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_time_of_day_is_the_time() -> Result<(), Box<dyn Error>> {
     let repeat = serde_json::json!({"timeOfDay": ["08:30:00"]});
     let (ports, back) = both_ways(&repeat)?;
@@ -101,6 +125,10 @@ fn the_time_of_day_is_the_time() -> Result<(), Box<dyn Error>> {
 /// The CKM daily timing cluster repeats its time of day (`at0004`, `0..*`), as
 /// R4 `Timing.repeat.timeOfDay` does, so every time goes in, in order (#1972).
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_time_of_day_is_a_time() -> Result<(), Box<dyn Error>> {
     let repeat = serde_json::json!({"timeOfDay": ["08:00:00", "20:00:00"]});
     let ports = Library.to_openehr(DAILY, &element(repeat.clone()))?;
@@ -121,6 +149,10 @@ fn every_time_of_day_is_a_time() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_frequency_with_no_frequency_counts_once_per_period() -> Result<(), Box<dyn Error>> {
     // R4 Timing.repeat.frequency.meaningWhenMissing: "once per period".
     let ports = Library.to_openehr(
@@ -135,6 +167,10 @@ fn a_frequency_with_no_frequency_counts_once_per_period() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_timing_the_daily_cluster_has_no_place_for_is_refused() {
     for repeat in [
         serde_json::json!({"frequency": 1, "period": 1, "periodMax": 2, "periodUnit": "h"}),
@@ -152,6 +188,10 @@ fn a_timing_the_daily_cluster_has_no_place_for_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_daily_timing_with_no_timing_repeat_form_is_refused() {
     let both = holding(FREQUENCY, "DV_QUANTITY", frequency(3, "1/d")).with(
         INTERVAL,
@@ -209,6 +249,7 @@ const DAILY_UNITS: [&str; 4] = ["s", "min", "h", "d"];
 
 proptest! {
     #[test]
+    #[expect(clippy::disallowed_types, reason = "the test's fixtures and wire assertions are JSON")]
     fn the_daily_timing_satisfies_both_lens_laws(
         events in 1u32..1_000,
         period in 2u32..1_000,

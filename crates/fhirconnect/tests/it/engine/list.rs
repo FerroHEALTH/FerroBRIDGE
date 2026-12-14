@@ -18,6 +18,10 @@ use crate::term_mapping::BROADER_SYSTEM;
 use crate::term_mapping::annotated_composition;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_element_of_a_list_reads_out_as_one_occurrence() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 data_types §DV_TEXT: `mappings` is a List<TERM_MAPPING>, and FHIRconnect
     // DV_TEXT.adoc pairs each mapping with one `coding`.

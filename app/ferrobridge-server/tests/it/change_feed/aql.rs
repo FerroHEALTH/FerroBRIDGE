@@ -55,6 +55,10 @@ const COLUMNS: [(&str, &str); 6] = [
 
 /// Returns a synthetic row of the version `object` at trunk version
 /// `version`, committed at `at`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn row(object: u32, version: u32, at: &str) -> Vec<serde_json::Value> {
     vec![
         json!("7d44b88c-4199-4bad-97dc-d78268e01398"),
@@ -69,6 +73,10 @@ fn row(object: u32, version: u32, at: &str) -> Vec<serde_json::Value> {
 }
 
 /// Returns the result set of `rows`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn answer(rows: &[Vec<serde_json::Value>]) -> ResponseTemplate {
     its_rest::result_set("SELECT synthetic", &COLUMNS, rows)
 }
@@ -122,6 +130,10 @@ fn limit() -> PageSize {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_first_read_binds_the_start_and_records_it_as_the_watermark() -> Result<(), Box<dyn Error>>
 {
     let Some(Kept {
@@ -163,6 +175,10 @@ async fn a_first_read_binds_the_start_and_records_it_as_the_watermark() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_reader_that_starts_at_the_beginning_sends_no_window() -> Result<(), Box<dyn Error>> {
     let Some(Kept {
         _postgres,
@@ -248,6 +264,10 @@ async fn each_row_is_one_composition_event_with_the_versions_at_its_instant()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_watermark_survives_a_restart_and_a_version_sharing_its_instant_is_still_read()
 -> Result<(), Box<dyn Error>> {
     let Some(Kept {

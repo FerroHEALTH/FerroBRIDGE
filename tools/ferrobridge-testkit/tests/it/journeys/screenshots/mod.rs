@@ -215,6 +215,10 @@ struct ContentSize {
 }
 
 /// Lays the page out in a window `height` CSS pixels tall at `width`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn window(browser: &Browser, width: Width, height: u32) -> Result<(), Box<dyn Error>> {
     browser
         .driver()
@@ -242,6 +246,10 @@ fn output(image: &str, theme: Theme, width: Width) -> PathBuf {
 /// form controls the browser draws match the page, and ask for reduced
 /// motion, so a control the last action left under the pointer or in focus
 /// is drawn at rest and never midway through its transition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn scheme(browser: &Browser, theme: Theme) -> Result<(), Box<dyn Error>> {
     browser
         .driver()
@@ -264,6 +272,10 @@ async fn scheme(browser: &Browser, theme: Theme) -> Result<(), Box<dyn Error>> {
 /// laying out an answer, still grows for a frame or two, so the height is
 /// read after the fonts load and two animation frames pass, again until two
 /// readings agree, at most [`SETTLE_READINGS`] times.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn content_height(browser: &Browser) -> Result<u32, Box<dyn Error>> {
     let mut last = None;
     for _ in 0..SETTLE_READINGS {
@@ -345,6 +357,10 @@ fn pixels(bytes: &[u8]) -> Option<Decoded> {
 /// lies under it again only some time after a layout change, such as the
 /// resize to the page's height, so a control there could be captured hovered
 /// in one run and at rest in the next.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn rest_pointer(browser: &Browser) -> Result<(), Box<dyn Error>> {
     browser
         .driver()
@@ -359,6 +375,10 @@ async fn rest_pointer(browser: &Browser) -> Result<(), Box<dyn Error>> {
 
 /// Waits until the page's fonts have loaded and two animation frames have
 /// been drawn, so a layout the last change started has been painted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn settle(browser: &Browser) -> Result<(), Box<dyn Error>> {
     browser
         .driver()
@@ -391,6 +411,10 @@ struct Document {
 
 /// Scrolls the page back to its top, where the lockup or the sign-in card
 /// sits: an answer takes the focus and scrolls the page to it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn to_top(browser: &Browser) -> Result<(), Box<dyn Error>> {
     let cdp = browser.driver().cdp();
     let document: Document =
@@ -466,6 +490,10 @@ const PINNED: &str = "2026-11-03T09:00:00Z";
 /// Draws [`PINNED`] in place of every instant the page shows in a code span,
 /// so the image is the same at every capture (no specification governs this:
 /// our own design).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn pin_instants(browser: &Browser) -> Result<(), Box<dyn Error>> {
     let expression = format!(
         r"for (const node of document.querySelectorAll('code')) {{ if (/^\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}(\.\d+)?Z$/.test(node.textContent.trim())) {{ node.textContent = '{PINNED}'; }} }} true"
@@ -600,6 +628,10 @@ async fn etl_runs(
 }
 
 /// Runs `script` in the page the browser shows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn submit(browser: &Browser, script: &str) -> Result<(), Box<dyn Error>> {
     browser
         .driver()
@@ -662,6 +694,10 @@ async fn lane_off(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 async fn the_book_shows_every_console_page_in_light_and_dark() -> Result<(), Box<dyn Error>> {
     if !std::env::var(SCREENSHOTS_GATE).is_ok_and(|value| value == "1") {
         return Ok(());
@@ -732,6 +768,10 @@ fn book() -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn every_console_route_has_a_screenshot_in_light_and_dark() -> Result<(), Box<dyn Error>> {
     // NOTE: no specification governs this: our own design; a capture run rewrites the files
     // this guard reads, so the guard holds them in every run but the capture's own.

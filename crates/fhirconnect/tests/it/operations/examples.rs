@@ -73,6 +73,10 @@ fn the_chapter_flat_tofhir_example_round_trips() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_chapter_toopenehr_responses_round_trip() -> Result<(), Box<dyn Error>> {
     // rest-api.adoc section $toopenehr Output: the two serializations
     // and the partial-result shape.

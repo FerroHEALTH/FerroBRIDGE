@@ -40,6 +40,10 @@ fn capture(logs: &Logs) -> impl tracing::Subscriber + Send + Sync {
 
 /// Asserts `logs` holds exactly one operator audit line of `action` on
 /// `source` with `status`, naming the caller and no value of the event.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_audited(logs: &Logs, action: &str, source: Uuid, status: u16) {
     let text = logs.text();
     let lines: Vec<serde_json::Value> = text
@@ -56,6 +60,10 @@ fn assert_audited(logs: &Logs, action: &str, source: Uuid, status: u16) {
 }
 
 /// The event of tenant `t1` about entity `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event(id: u32) -> ferrobridge_server::inbound::event::Event {
     let map: EventMap = serde_json::from_value(json!({
         "tenant": "/customerCode", "entity": "/id", "otherwise": "upsert",
@@ -83,6 +91,10 @@ struct Parked {
 }
 
 /// Returns the case, `None` unless `FERROBRIDGE_E2E=1`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn parked_case() -> Result<Option<Parked>, Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(None);
@@ -121,6 +133,10 @@ async fn parked_case() -> Result<Option<Parked>, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_parked_item_is_listed_and_settled() -> Result<(), Box<dyn Error>> {
     let Some(Parked {
         case,
@@ -200,6 +216,14 @@ async fn a_parked_item_is_listed_and_settled() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn work_is_replayed_by_entity_and_a_backwards_range_is_refused() -> Result<(), Box<dyn Error>>
 {
     let Some(Parked {
@@ -252,6 +276,10 @@ async fn work_is_replayed_by_entity_and_a_backwards_range_is_refused() -> Result
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_settlement_and_a_replay_each_log_one_audit_line() -> Result<(), Box<dyn Error>> {
     let logs = Logs::default();
     let _logging = tracing::subscriber::set_default(capture(&logs));

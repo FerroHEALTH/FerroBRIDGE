@@ -40,11 +40,13 @@
 # from FerroFED's library of the same name with the eehrxf crate (#1314).
 
 pinned_cache_root=".vendor-cache"
-# The release whose assets hold the pinned bytes of an artefact its publisher
-# rebuilds in place under one URL, each asset named `<sha256>-<file>`
-# (pinned_mirror_asset). It serves only bytes a pin names, and those only
-# where their licence allows the copy (CC0-1.0 for every asset there).
-pinned_mirror="https://github.com/FerroHEALTH/FerroBRIDGE/releases/download/vendor-mirror"
+# Where the pinned bytes of an artefact its publisher rebuilds in place are
+# kept: one immutable release per sha256, tagged `vendor-mirror-<sha256>`,
+# whose one asset is the file (pinned_mirror_url). A re-pin adds a release
+# and never changes one. It serves only bytes a pin names, and those only
+# where their licence allows the copy; `scripts/vendor/mirror.sh` publishes
+# and checks them.
+pinned_mirror="https://github.com/FerroHEALTH/FerroBRIDGE/releases/download"
 pinned_browser_ua="Mozilla/5.0"
 pinned_table=""
 
@@ -56,15 +58,15 @@ pinned_begin() {
   trap "rm -rf '$pinned_scratch'" EXIT
 }
 
-# The mirror asset name of the bytes with sha256 $1 published as the file $2.
-pinned_mirror_asset() {
-  printf '%s-%s\n' "$1" "$2"
+# The mirror URL of the bytes with sha256 $1 published as the file $2.
+pinned_mirror_url() {
+  printf '%s/vendor-mirror-%s/%s\n' "$pinned_mirror" "$1" "$2"
 }
 
 # pinned_fetch OUT URL SHA256 FILE
 #
 # Fetches URL into OUT and holds it to SHA256. When URL fails or serves other
-# bytes, as a CI build rebuilt in place does, it fetches the mirror asset of
+# bytes, as a CI build rebuilt in place does, it fetches the mirror URL of
 # SHA256 and FILE and holds that to SHA256 too. Returns 1, with each source
 # and the sha256 it served on standard error, when neither serves the pinned
 # bytes, and never leaves unverified bytes at OUT. A deliberate re-pin still
@@ -80,7 +82,7 @@ pinned_fetch() {
     echo "   $url could not be read; reading the pinned bytes from the mirror" >&2
   fi
   rm -f "$out"
-  mirror="$pinned_mirror/$(pinned_mirror_asset "$sha" "$file")"
+  mirror="$(pinned_mirror_url "$sha" "$file")"
   if fetch_url "$out" "$mirror"; then
     got="$(corpus_sha256 "$out")"
     if [ "$got" = "$sha" ]; then

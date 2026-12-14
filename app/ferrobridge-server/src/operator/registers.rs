@@ -12,6 +12,11 @@
 //! versions, never the document. No specification governs the operator
 //! surface: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use std::sync::Arc;
 
 use axum::Router;

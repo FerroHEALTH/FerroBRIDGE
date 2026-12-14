@@ -46,6 +46,10 @@ pub(crate) fn reader() -> ReaderName {
 /// Returns a CDR client against `server`, with basic credentials (a password
 /// drawn per run, so no credential is written down) and one
 /// attempt per call.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 pub(crate) fn client(server: &MockServer) -> Result<CdrClient, Box<dyn Error>> {
     let config = CdrConfig::new(format!("{}/v1", server.uri()).parse()?)
         .with_timeout(Duration::from_secs(5))

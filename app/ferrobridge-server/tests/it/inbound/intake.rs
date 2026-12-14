@@ -39,6 +39,10 @@ fn signature(body: &[u8]) -> String {
 }
 
 /// A notification of tenant `tenant` about entity `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn notification(tenant: &str, event_type: &str, id: u32) -> Vec<u8> {
     json!({"customerCode": tenant, "eventType": event_type, "id": id, "timestamp": "2026-11-24T10:00:00Z"})
         .to_string()
@@ -74,6 +78,10 @@ fn app(sources: Arc<Sources>, pool: sqlx::postgres::PgPool) -> axum::Router {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_verified_event_is_stored_and_a_repeat_changes_nothing() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -104,6 +112,10 @@ async fn a_verified_event_is_stored_and_a_repeat_changes_nothing() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_wrong_signature_answers_401_and_stores_nothing() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

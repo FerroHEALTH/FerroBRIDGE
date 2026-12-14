@@ -137,6 +137,10 @@ pub(crate) fn kds_fall_chain() -> Result<crate::support::Chain, Box<dyn Error>> 
 
 /// Returns a synthetic MII case `Encounter`: an inpatient stay admitted by
 /// referral and discharged regularly, with the coded reason for admission.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_encounter() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Encounter",
@@ -267,6 +271,10 @@ fn the_kds_fall_chain_as_published_is_refused_exactly() -> Result<(), Box<dyn Er
 /// extension with a `url` and no value, and the run refuses it under FHIR R4
 /// `ext-1` (<https://hl7.org/fhir/R4/extensibility.html>, #101).
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_case_with_no_discharge_reason_is_refused_out_of_openehr_naming_ext_1()
 -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_fall_program()?;

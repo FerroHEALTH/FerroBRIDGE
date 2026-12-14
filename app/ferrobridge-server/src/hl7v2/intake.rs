@@ -11,6 +11,11 @@
 //! it. Which triggers enter the intake is our own design over the IHE
 //! transactions.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use fhir_types::codec::{Object, Value};
 

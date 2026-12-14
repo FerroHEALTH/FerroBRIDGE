@@ -13,6 +13,11 @@
 //! held to the vendored profiles, received, and mapped back into one
 //! composition.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use super::support::annex_iii;
@@ -356,6 +361,10 @@ fn reference(url: &str) -> Reference {
 }
 
 /// The resources of `bundle` of the type `kind`, as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn of_type(bundle: &Bundle, kind: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut found = Vec::new();
     for resource in bundle
@@ -387,6 +396,10 @@ fn object(bundle: &Bundle, kind: &str) -> Result<Object, Box<dyn Error>> {
 }
 
 /// The one resource of `bundle` of the type `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn only(bundle: &Bundle, kind: &str) -> Result<Value, Box<dyn Error>> {
     let mut found = of_type(bundle, kind)?;
     match (found.pop(), found.is_empty()) {
@@ -515,6 +528,10 @@ fn sent(mapping: &Mapping, composition: &str, identifier: &str) -> Result<String
 /// The discharge report of `composition` in the MyHealth@EU form, named
 /// `identifier`: its author the one the record names and its language held
 /// to eHDSILanguage by a terminology server that answers it holds it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sent_myhealtheu(
     mapping: &Mapping,
     composition: &str,
@@ -583,6 +600,10 @@ const MEDICATION_REQUEST_EU_CORE: &str =
     "http://hl7.eu/fhir/base/StructureDefinition/medicationRequest-eu-core";
 
 /// The `entry` references of the section of `composition` coded `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn section_entries(composition: &Value, code: &str) -> Vec<String> {
     composition["section"]
         .as_array()

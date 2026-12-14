@@ -7,6 +7,10 @@
 //! The agreement tests read each table as plain JSON, apart from the
 //! generator's own projection, and compare it with the lowered model and the
 //! emitted statics.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
 #![allow(
     clippy::indexing_slicing,
     clippy::panic,
@@ -50,6 +54,10 @@ static TABLE: LazyLock<Table0354> =
 static LEGACY: LazyLock<LegacyModel> =
     LazyLock::new(|| LegacyModel::lower(&TABLES, &MODEL, &TABLE).expect("the legacy tables lower"));
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw(version: &str, table: &str) -> Vec<Value> {
     let text = fs::read_to_string(tables_dir().join(version).join(format!("{table}.json")))
         .expect("table readable");

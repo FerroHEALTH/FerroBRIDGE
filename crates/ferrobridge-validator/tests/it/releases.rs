@@ -28,6 +28,10 @@ use crate::support::patient;
 use crate::support::profile;
 
 /// Sets the member `key` of the manifest of `synthetic` to `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn declare(synthetic: &Synthetic, key: &str, value: serde_json::Value) -> TestResult {
     let path = synthetic.path().join("package/package.json");
     let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
@@ -193,6 +197,10 @@ fn a_profile_of_another_release_is_refused_with_a_typed_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_of_another_release_is_refused_with_a_typed_error() -> TestResult {
     let (guide, models) = guide_and_models()?;
     let set = PackageSet::<R4>::load([core(), guide.path().to_owned(), models.path().to_owned()])?;

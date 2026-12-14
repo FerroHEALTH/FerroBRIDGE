@@ -137,6 +137,10 @@ fn searching(types: &[&str]) -> PartySearch {
 }
 
 /// Returns the canonical party of `class` the CDR holds under `uid`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn party(class: &str, concept: &str, template: &str, uid: &str) -> serde_json::Value {
     let mut party = serde_json::json!({
         "_type": class,
@@ -224,6 +228,10 @@ async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>
 }
 
 /// Answers every query with one row per uid of `uids`, as versioned uids.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_rows(cdr: &MockServer, uids: &[&str]) {
     let rows: Vec<serde_json::Value> = uids
         .iter()
@@ -241,6 +249,10 @@ async fn mount_rows(cdr: &MockServer, uids: &[&str]) {
 }
 
 /// Mounts `GET /demographic/{path}/{uid}` answering the party.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_party(cdr: &MockServer, path: &str, body: &serde_json::Value, uid: &str) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!("/demographic/{path}/{uid}")))
@@ -255,6 +267,10 @@ async fn mount_party(cdr: &MockServer, path: &str, body: &serde_json::Value, uid
 }
 
 /// Sends `GET /fhir/{path}`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     facade: &Arc<Facade>,
     path: &str,
@@ -267,6 +283,10 @@ async fn get(
 }
 
 /// Returns the queries the CDR received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn queries(cdr: &MockServer) -> Vec<serde_json::Value> {
     cdr.received_requests()
         .await
@@ -322,6 +342,10 @@ async fn a_page_with_a_row_left_links_the_next_page() -> Result<(), Box<dyn Erro
 /// RFC 9110 §15.6.2: a CDR without the extension refuses the query, and the
 /// server cannot serve the search.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cdr_that_does_not_serve_the_extension_is_a_501() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness(Some(searching(&["Patient"]))).await?;
     Mock::given(matchers::method("POST"))
@@ -410,6 +434,10 @@ async fn a_lenient_search_ignores_another_parameter_and_reports_it() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_statement_declares_search_on_the_configured_types_only() -> Result<(), Box<dyn Error>>
 {
     let (_cdr, facade) = harness(Some(searching(&["Patient", "Organization"]))).await?;
@@ -485,6 +513,10 @@ async fn a_search_of_a_type_no_party_context_serves_does_not_boot() -> Result<()
 }
 
 /// The canonical `PERSON` the CDR holds under `uid`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person(uid: &str) -> serde_json::Value {
     party("PERSON", "ferrobridge_person", "ferrobridge.person.v1", uid)
 }
@@ -625,6 +657,10 @@ async fn an_id_naming_no_party_of_the_type_matches_nothing() -> Result<(), Box<d
 /// reports the total number of resources that match in Bundle.total, but
 /// with no entries, and no prev/next/last links."
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_count_of_zero_answers_the_total_and_no_entry() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness(Some(searching(&["Patient"]))).await?;
     mount_rows(&cdr, &[UID, OTHER]).await;

@@ -248,6 +248,10 @@ fn an_occurrence_list_that_does_not_match_the_template_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_context_value_and_a_raw_value_build_the_same_composition() {
     // Simplified Formats master06 §Composer, §Language and Territory: the
     // `ctx/` keys set what the path spellings set; master04 §Raw canonical

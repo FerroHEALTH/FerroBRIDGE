@@ -39,6 +39,10 @@ fn program() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
 }
 
 /// Returns the synthetic `Condition` with `identifiers`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(identifiers: &serde_json::Value) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -48,6 +52,10 @@ fn condition(identifiers: &serde_json::Value) -> Result<Value, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_identifier_is_offered_as_the_subject_going_in() -> Result<(), Box<dyn Error>> {
     let (program, index) = program()?;
     let inbound = to_openehr(
@@ -92,6 +100,10 @@ fn a_resource_with_no_identifier_offers_no_subject() -> Result<(), Box<dyn Error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coming_out_the_mapping_is_declared_skipped() -> Result<(), Box<dyn Error>> {
     let (program, index) = program()?;
     let seams = Seams::default().with_functions(&Library);

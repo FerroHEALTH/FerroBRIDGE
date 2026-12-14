@@ -64,6 +64,10 @@ fn member(wanted: &str) -> Result<String, Box<dyn Error>> {
 /// The semi-structured example with its `Composition.category` codings
 /// replaced by `categories`, a JSON array, re-serialised so the document
 /// stays faithful to the R4 model.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn semi_structured_with(categories: &str) -> Result<String, Box<dyn Error>> {
     let mut bundle: serde_json::Value =
         serde_json::from_str(&example("Bundle-bundle-report-semi-structured.json")?)?;
@@ -100,6 +104,10 @@ fn the_imaging_category_is_named_by_the_composition_category_its_profile_require
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_requires_the_category_the_component_reads() -> Result<(), Box<dyn Error>> {
     let json: serde_json::Value = serde_json::from_str(&member(
         "package/StructureDefinition-CompositionEuImaging.json",
@@ -209,6 +217,10 @@ fn the_category_under_the_preview_url_alone_names_an_imaging_report() -> Result<
 
 #[cfg(feature = "laboratory")]
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_document_naming_two_categories_is_of_neither() -> Result<(), Box<dyn Error>> {
     let mut bundle: serde_json::Value =
         serde_json::from_str(&example("Bundle-bundle-report-semi-structured.json")?)?;

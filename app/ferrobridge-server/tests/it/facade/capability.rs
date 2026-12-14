@@ -37,6 +37,10 @@ async fn a_disabled_facade_mounts_no_route_and_answers_four_hundred_and_four()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_capability_statement_names_exactly_the_loaded_programs() -> Result<(), Box<dyn Error>>
 {
     let harness = harness().await;
@@ -126,6 +130,10 @@ async fn a_conditional_update_that_matches_nothing_and_names_an_id_writes_nothin
 
 /// Returns the `(name, definition)` pairs of the system-level operations
 /// `body` declares.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn system_operations(body: &serde_json::Value) -> Vec<(String, String)> {
     body["rest"][0]["operation"]
         .as_array()
@@ -254,6 +262,10 @@ async fn a_type_with_no_program_is_not_supported_on_the_wire() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_compiler_warning_reaches_the_log_once_as_the_facade_loads() -> Result<(), Box<dyn Error>> {
     // The KDS project context lists an extension of a model no mapping of it
     // reaches, which the compiler accepts with `fc-unreached-extension`.

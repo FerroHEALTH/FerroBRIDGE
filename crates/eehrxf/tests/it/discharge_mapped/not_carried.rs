@@ -7,6 +7,10 @@
 //! record's reader sees them.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -30,6 +34,10 @@ fn received(text: &str) -> Result<ReceivedComposition, Box<dyn Error>> {
 
 /// A received report of one diagnosis whose `Condition` carries a
 /// `severity`, an element the HDR project accounts for and does not read.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn noted() -> Result<String, Box<dyn Error>> {
     let text = sent(
         &mapping()?,
@@ -55,6 +63,10 @@ fn noted() -> Result<String, Box<dyn Error>> {
 // NOTE: RM Release 1.1.0, Common IM, FEEDER_AUDIT_DETAILS.other_details carries "any custom
 // meta-data"; the declaration names each element by its FHIRPath and never by its value.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_the_composition_does_not_carry_is_named_in_its_feeder_audit()
 -> Result<(), Box<dyn Error>> {
     let composition = received(&noted()?)?;
@@ -104,6 +116,10 @@ fn the_composition_naming_its_losses_validates_against_its_template() -> Result<
 // NOTE: RM Release 1.1.0, EHR IM, EVENT_CONTEXT.other_context holds the template's Comment, the
 // composition-level element its reader sees; it names each element by its FHIRPath alone.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result<(), Box<dyn Error>>
 {
     let composition = received(&noted()?)?;
@@ -135,6 +151,10 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_comment() -> Result
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_report_that_loses_nothing_has_no_comment() -> Result<(), Box<dyn Error>> {
     let document = ReceivedDocument::read(&noted()?)?;
     let composition = mapping()?

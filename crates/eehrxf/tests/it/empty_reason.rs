@@ -7,6 +7,10 @@
 //! section's information is unstructured text only.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -119,6 +123,10 @@ fn empty(slice: &str, text: &str) -> Result<Section, Box<dyn Error>> {
 }
 
 /// The composition sections of `bundle`, by their LOINC code.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn sections(bundle: &Bundle) -> Result<Vec<Value>, Box<dyn Error>> {
     let root = serde_json::to_value(bundle)?;
     Ok(root["entry"][0]["resource"]["section"]

@@ -15,6 +15,11 @@
 //! no reading of a date from a structure, so taking that attribute is our own
 //! design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the OMOCL engine reads openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use core::str::FromStr;
 
 use omop_cdm::value::CdmDate;

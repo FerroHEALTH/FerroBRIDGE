@@ -71,6 +71,10 @@ async fn mount_ehr_create(cdr: &MockServer) {
 
 /// Returns the requests the CDR received on `/ehr` itself, as the method
 /// and the query or body they carried.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn ehr_calls(cdr: &MockServer) -> Vec<(String, String, serde_json::Value)> {
     cdr.received_requests()
         .await
@@ -156,6 +160,10 @@ async fn an_ehr_the_cdr_holds_for_the_party_is_found_not_created() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn under_the_existing_policy_a_patient_create_sends_no_ehr_call() -> Result<(), Box<dyn Error>>
 {
     let (cdr, facade) = harness_with(linked(Policy::Existing)).await?;
@@ -206,6 +214,10 @@ async fn a_created_patient_party_is_recorded_against_its_pseudonym() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_with_no_accepted_identifier_is_refused_before_the_party_commit()
 -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness_with(linked(Policy::CreateOnFirstWrite)).await?;
@@ -234,6 +246,10 @@ async fn a_patient_with_no_accepted_identifier_is_refused_before_the_party_commi
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_practitioner_create_sends_no_ehr_call() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness_with(linked(Policy::CreateOnFirstWrite)).await?;
     mount_party_create(&cdr, "person").await;
@@ -256,6 +272,10 @@ async fn a_practitioner_create_sends_no_ehr_call() -> Result<(), Box<dyn Error>>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_ehr_creation_is_a_refusal_that_names_the_stored_patient()
 -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness_with(linked(Policy::CreateOnFirstWrite)).await?;
@@ -299,6 +319,10 @@ async fn a_refused_ehr_creation_is_a_refusal_that_names_the_stored_patient()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn two_concurrent_creates_for_one_subject_converge_on_one_ehr() -> Result<(), Box<dyn Error>>
 {
     let cdr = MockServer::start().await;
@@ -395,7 +419,10 @@ async fn an_audited_identity_source_records_each_iti_83_exchange_as_its_consumer
     // PIXm 3.1.0 §2:3.83.5.1.1: the Consumer records every ITI-83 query.
     let (_pix, link) = crate::support::per_identifier(&[]).await;
     let kept = std::sync::Arc::new(Kept::default());
-    let identity = link.identity().clone().audited(kept.clone());
+    let identity = link
+        .identity()
+        .clone()
+        .audited(std::sync::Arc::<Kept>::clone(&kept));
     let source = identity.source(Some(crate::support::SOURCE_DOMAIN), "synthetic-a")?;
     identity
         .pseudonym(&source, &ihe_atna::user::OnBehalfOf::System)

@@ -51,6 +51,10 @@ pub(super) fn version(tree: u32) -> String {
 
 /// Returns the canonical `PARTY` of `class` and `template` the CDR holds,
 /// with `name` on its identity and `id` on its details identifier.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn party(class: &str, concept: &str, template: &str, name: &str, tree: u32) -> serde_json::Value {
     serde_json::json!({
         "_type": class,
@@ -83,6 +87,10 @@ fn party(class: &str, concept: &str, template: &str, name: &str, tree: u32) -> s
 }
 
 /// Returns the synthetic `PERSON` at version `tree`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn person(tree: u32) -> serde_json::Value {
     party(
         "PERSON",
@@ -94,6 +102,10 @@ pub(super) fn person(tree: u32) -> serde_json::Value {
 }
 
 /// Returns a synthetic `Patient` with a name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn patient() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Patient",
@@ -168,6 +180,10 @@ fn demographic_client(cdr: &MockServer, on: bool) -> Result<CdrClient, Box<dyn E
 }
 
 /// Mounts `GET /demographic/person/{uid}` answering `200` with `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn mount_person(cdr: &MockServer, uid: &str, body: &serde_json::Value, tree: u32) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!("/demographic/person/{uid}")))
@@ -182,6 +198,10 @@ pub(super) async fn mount_person(cdr: &MockServer, uid: &str, body: &serde_json:
 }
 
 /// Returns an openEHR error answer with `status`, carrying `etag` when given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn refusal(status: u16, etag: Option<&str>) -> ResponseTemplate {
     let answer = ResponseTemplate::new(status)
         .insert_header("Content-Type", "application/json")
@@ -193,6 +213,10 @@ fn refusal(status: u16, etag: Option<&str>) -> ResponseTemplate {
 }
 
 /// Sends a request with a FHIR JSON body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn with_body(
     method: http::Method,
     uri: &str,
@@ -259,6 +283,10 @@ async fn the_statement_declares_the_party_types_as_development() -> Result<(), B
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_creates_a_person() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     Mock::given(matchers::method("POST"))
@@ -341,6 +369,10 @@ async fn a_patient_vreads_one_version() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_lists_its_history() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     mount_person(&cdr, &version(1), &person(1), 1).await;
@@ -385,6 +417,10 @@ async fn a_patient_lists_its_history() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_updates_over_the_version_if_match_names() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     mount_person(&cdr, UID, &person(1), 1).await;
@@ -537,6 +573,10 @@ async fn a_demographic_409_is_a_409() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_demographic_412_is_a_412() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     mount_person(&cdr, UID, &person(2), 2).await;
@@ -580,6 +620,10 @@ async fn a_demographic_422_is_a_422() -> Result<(), Box<dyn Error>> {
 }
 
 /// Asserts that the CDR's error body travels in the issue's diagnostics.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_diagnoses(body: &serde_json::Value) {
     let diagnostics = body["issue"][0]["diagnostics"].as_str().unwrap_or_default();
     assert!(
@@ -628,6 +672,10 @@ async fn a_type_no_party_context_serves_has_no_delete_or_history() -> Result<(),
 }
 
 /// A synthetic `PractitionerRole` whose practitioner is `reference`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner_role(reference: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "PractitionerRole",
@@ -639,6 +687,10 @@ fn practitioner_role(reference: &str) -> serde_json::Value {
 /// RM Demographic IM, the `ROLE` class: `performer` names the actor playing
 /// the role, here the `Practitioner` the facade serves under `UID`.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_practitioner_role_creates_a_role_performed_by_its_practitioner()
 -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;

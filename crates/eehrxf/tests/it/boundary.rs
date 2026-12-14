@@ -35,6 +35,10 @@ const LOGGING: [&str; 2] = ["ehds-logging", "ihe-atna"];
 /// The package names in the normal and build closure of this crate with the
 /// features `selection` names, as `cargo tree` prints them from the lockfile
 /// and the registry already on disk.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn closure(selection: &[&str]) -> Result<BTreeSet<String>, Box<dyn Error>> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");

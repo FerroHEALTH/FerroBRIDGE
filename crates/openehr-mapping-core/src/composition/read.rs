@@ -4,6 +4,11 @@
 //! Building a canonical composition from node values and reading one value
 //! back out of it, through the template index.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a canonical composition is built and read as openEHR canonical JSON"
+)]
+
 use openehr_rm::v1_2::paths::PathSegment;
 use openehr_rm::v1_2::paths::RmPath;
 use openehr_sdt::flat::build::BuildOptions;

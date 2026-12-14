@@ -35,9 +35,17 @@ pub(crate) fn defaults() -> Defaults {
 }
 
 /// Changes one value an intermediate document carries, for the corrupted cases.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) type Corruption<'a> = &'a dyn Fn(&mut serde_json::Value) -> bool;
 
 /// Leaves the intermediate document as the first leg produced it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn untouched(_: &mut serde_json::Value) -> bool {
     true
 }
@@ -47,6 +55,10 @@ pub(crate) fn untouched(_: &mut serde_json::Value) -> bool {
 /// `corrupt` edits the composition between the two legs; it answers whether
 /// it found what it changes, so a corruption that misses is a failure rather
 /// than a clean run.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn putget(
     program: &Program,
     index: &WebTemplateIndex,
@@ -58,6 +70,10 @@ pub(crate) fn putget(
 
 /// Runs `PutGet` over `resource` with `seams` on both legs and returns its
 /// declared set, as [`putget`] does.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn putget_with(
     program: &Program,
     index: &WebTemplateIndex,
@@ -106,6 +122,10 @@ pub(crate) fn putget_with(
 /// `corrupt` edits the FHIR resource between the two legs, as for
 /// [`putget`]. The compositions are compared in their FLAT form, whose keys
 /// are the template paths (Simplified Formats, §Flat format).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn getput(
     program: &Program,
     index: &WebTemplateIndex,

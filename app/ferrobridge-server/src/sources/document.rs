@@ -9,6 +9,11 @@
 //! is rotated by adding the new one before removing the old. No
 //! specification governs a bridge's source documents: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a source document is kept as the JSON it arrived as"
+)]
+
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 
@@ -640,6 +645,10 @@ mod tests {
     use super::{Document, cidr};
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_webhook_names_its_keys_and_tenants() {
         let document = Document::read(
             Kind::Webhook,
@@ -659,6 +668,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn each_broken_rule_is_refused() {
         let events = json!({"entity": "/id", "dedupe": {"pointers": ["/id"]}});
         let hmac = json!({"kind": "hmac", "header": "X"});
@@ -726,6 +739,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn each_broken_resolution_rule_is_refused() {
         for (resolve, base) in [
             (
@@ -766,6 +783,10 @@ mod tests {
     }
 
     /// Returns an mTLS webhook declaring `resolve`, its tenant below `base`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn resolving(resolve: &serde_json::Value, base: Option<&str>) -> serde_json::Value {
         json!({
             "verify": {"kind": "mtls", "subjects": ["CN=a"]},
@@ -776,6 +797,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_resolution_below_each_tenant_base_reads() {
         let document = Document::read(
             Kind::Webhook,

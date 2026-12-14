@@ -79,6 +79,10 @@ fn text_node<'a>(index: &'a WebTemplateIndex, section: &str) -> Result<&'a Resol
 }
 
 /// A canonical EVALUATION of `archetype` whose one element holds `text`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn entry(archetype: &str, text: &str) -> Value {
     json!({
         "_type": "EVALUATION",
@@ -107,6 +111,10 @@ fn entry(archetype: &str, text: &str) -> Value {
 }
 
 /// A canonical ad hoc SECTION named `name` holding `item`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn section(name: &str, item: &Value) -> Value {
     json!({
         "_type": "SECTION",
@@ -122,6 +130,10 @@ fn section(name: &str, item: &Value) -> Value {
 }
 
 /// A canonical composition of the template holding `content`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition(content: &[Value]) -> Value {
     json!({
         "_type": "COMPOSITION",
@@ -146,6 +158,10 @@ fn composition(content: &[Value]) -> Value {
 }
 
 /// The note in "Notes" and the alert in "Alerts".
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn both() -> Vec<Value> {
     vec![
         section(
@@ -166,6 +182,10 @@ fn both() -> Vec<Value> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_composition_holding_both_named_sections_is_accepted_and_each_entry_reads_from_its_own()
 -> Result<(), Box<dyn Error>> {
     let index = index()?;

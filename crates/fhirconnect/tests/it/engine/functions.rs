@@ -93,6 +93,10 @@ fn dosage_program(index: &WebTemplateIndex) -> Result<Arc<Program>, Box<dyn Erro
 
 /// Returns a synthetic `MedicationStatement` with one dosage whose timing
 /// carries `repeat` as its `Timing.repeat`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn statement(repeat: &serde_json::Value) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "MedicationStatement",
@@ -102,6 +106,10 @@ fn statement(repeat: &serde_json::Value) -> Value {
 }
 
 /// Returns the `Timing.repeat` of the first dosage of a statement.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn repeat_of(statement: &Value) -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(statement
         .get("dosage")
@@ -127,6 +135,10 @@ fn the_default_registry_holds_nothing() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_programmed_mapping_round_trips_the_timing_through_its_ports() -> Result<(), Box<dyn Error>> {
     let index = medication_template()?;
     let program = dosage_program(&index)?;
@@ -163,6 +175,10 @@ fn a_programmed_mapping_round_trips_the_timing_through_its_ports() -> Result<(),
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_port_onto_a_polymorphic_element_writes_the_class_the_function_chose()
 -> Result<(), Box<dyn Error>> {
     // The dose ELEMENT admits DV_QUANTITY and DV_INTERVAL<DV_QUANTITY>, so a
@@ -248,6 +264,10 @@ fn a_program_compiled_against_the_library_resolves_every_port() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_function_the_run_does_not_register_refuses_the_unit() -> Result<(), Box<dyn Error>> {
     let index = medication_template()?;
     let program = dosage_program(&index)?;
@@ -269,6 +289,10 @@ fn a_function_the_run_does_not_register_refuses_the_unit() -> Result<(), Box<dyn
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_function_that_refuses_its_input_refuses_the_unit() -> Result<(), Box<dyn Error>> {
     let index = medication_template()?;
     let program = dosage_program(&index)?;
@@ -338,6 +362,10 @@ impl MappingFunctions for Stray {
         Ok(None)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn to_openehr(&self, code: &str, _element: &Value) -> Result<Ports, MappingCodeError> {
         if code != STRAY_CODE {
             return Ok(Ports::new());
@@ -354,6 +382,10 @@ impl MappingFunctions for Stray {
 
 /// Runs the dosage fixture into openEHR through `stray`, compiled and run
 /// alike, and returns the refusal.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn stray_run(stray: &Stray) -> Result<EngineError, Box<dyn Error>> {
     let index = medication_template()?;
     let context = MappingName::new("ferrobridge_dosage.context")?;

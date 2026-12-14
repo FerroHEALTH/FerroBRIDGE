@@ -79,6 +79,10 @@ impl Outbox {
 }
 
 /// Returns the synthetic event at `seq`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event(seq: u64) -> Event {
     Event {
         position: clinical(seq),
@@ -508,6 +512,10 @@ const ROOT: &str = "/ext";
 
 /// Mounts the clinical outbox of `reader` on `server`, serving `seqs`, an
 /// empty party outbox, and an acknowledgement of `last` expected once.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn reader_feed(server: &MockServer, reader: &str, seqs: &[u64], last: u64) {
     let feed = format!("{ROOT}/admin/outbox/{reader}");
     let events: Vec<serde_json::Value> = seqs

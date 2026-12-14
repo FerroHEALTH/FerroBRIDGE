@@ -42,6 +42,10 @@ impl TlsBuilder for NoMaterial {
 }
 
 /// Returns the endpoint table `json` writes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn endpoint(json: &serde_json::Value) -> Result<EndpointSection, serde_json::Error> {
     serde_json::from_value(json.clone())
 }
@@ -63,6 +67,10 @@ async fn lookup(client: &Client) -> Result<LookupOutcome, ferrobridge_term::erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_endpoint_client_carries_its_basic_credential() -> Result<(), Box<dyn std::error::Error>>
 {
     let server = MockServer::start().await;
@@ -95,6 +103,10 @@ async fn an_endpoint_client_carries_its_basic_credential() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_endpoint_client_is_bounded_by_the_tables_timeout()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;

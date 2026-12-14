@@ -45,6 +45,10 @@ fn a_child_of_a_datatype_the_snapshot_omits_keeps_its_core_binding() -> TestResu
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_backbone_element_the_snapshot_omits_keeps_its_core_invariant() -> TestResult {
     // The core Patient.contact carries pat-1: a contact names a person, a telecom, an
     // address or an organization.

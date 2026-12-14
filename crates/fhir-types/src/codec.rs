@@ -198,6 +198,10 @@ impl Value {
     ///
     /// Returns [`ValueConversionError`] naming the element path of the first
     /// number `serde_json` would alter or cannot hold.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the conversion to and from serde_json::Value is the seam to code that holds JSON as serde_json"
+    )]
     pub fn into_serde_json(
         self,
         path: &mut Path,
@@ -235,6 +239,10 @@ impl Value {
     ///
     /// Returns [`ValueConversionError`] naming the element path of the first
     /// number `serde_json` would alter or cannot hold.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the conversion to and from serde_json::Value is the seam to code that holds JSON as serde_json"
+    )]
     pub fn to_serde_json(
         &self,
         path: &mut Path,
@@ -251,6 +259,10 @@ impl Value {
     /// [`Value`] decoder instead; this direction serves the HTTP edge and test
     /// fixtures, where the document is already a `serde_json::Value`.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the conversion to and from serde_json::Value is the seam to code that holds JSON as serde_json"
+    )]
     pub fn from_serde_json(value: serde_json::Value) -> Self {
         match value {
             serde_json::Value::Null => Self::Null,
@@ -330,6 +342,10 @@ fn convert_number(
     })
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the conversion to and from serde_json::Value is the seam to code that holds JSON as serde_json"
+)]
 fn convert_member(
     key: &str,
     member: Value,

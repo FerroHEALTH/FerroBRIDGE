@@ -123,6 +123,10 @@ fn unaudited(error: &ihe_atna::balp::AuditError) -> Response {
 }
 
 /// Takes one ITI-93 message.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Bytes) -> Response {
     let media = headers
         .get(CONTENT_TYPE)
@@ -229,6 +233,10 @@ mod tests {
     use super::{Changed, changed};
 
     /// A synthetic ITI-93 message whose history carries `entries`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn message(entries: &serde_json::Value) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
             "resourceType": "Bundle",
@@ -256,6 +264,10 @@ mod tests {
     }
 
     /// A history entry that `method`s the Patient `id` with `body`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn entry(method: &str, id: &str, body: &serde_json::Value) -> serde_json::Value {
         let mut patient = body.clone();
         patient["resourceType"] = serde_json::json!("Patient");
@@ -272,6 +284,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_update_forgets_its_identifiers_and_a_create_none() {
         let body = message(&serde_json::json!([
             entry(
@@ -302,6 +318,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_merge_forgets_every_pseudonym() {
         // The subsumed patient as FerroPIX sends it: its master identity alone.
         let body = message(&serde_json::json!([

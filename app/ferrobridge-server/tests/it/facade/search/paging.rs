@@ -132,6 +132,10 @@ async fn count_zero_answers_the_total_with_no_entries_and_no_next_link()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn count_zero_for_an_unknown_subject_needs_no_cdr_call() -> Result<(), Box<dyn Error>> {
     let harness = searching().await;
     let (status, body) = get(&harness, "Condition?patient=nobody&_count=0").await?;
@@ -142,6 +146,10 @@ async fn count_zero_for_an_unknown_subject_needs_no_cdr_call() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_next_link_round_trips_across_a_page_boundary_in_a_stable_order()
 -> Result<(), Box<dyn Error>> {
     let harness = searching().await;
@@ -286,6 +294,10 @@ async fn total_estimate_never_reads_a_composition_to_count() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_count_past_the_row_budget_reads_no_further_and_leaves_the_total_out()
 -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.5.2: "The Bundle.total element is still optional,
@@ -338,6 +350,10 @@ async fn a_count_past_the_row_budget_reads_no_further_and_leaves_the_total_out()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cursor_of_another_search_is_refused() -> Result<(), Box<dyn Error>> {
     let harness = searching().await;
     let (status, body) = get(

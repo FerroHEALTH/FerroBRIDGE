@@ -123,6 +123,10 @@ fn a_core_definition_resolves_from_the_vendored_package() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_profile_without_a_snapshot_is_refused_by_its_url() -> TestResult {
     let mut definition = profile("no-snapshot", "Patient", &json!([]));
     definition
@@ -146,6 +150,10 @@ fn a_profile_without_a_snapshot_is_refused_by_its_url() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_profile_is_an_error_naming_it() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let error = validate(

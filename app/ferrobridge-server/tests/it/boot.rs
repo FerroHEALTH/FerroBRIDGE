@@ -56,6 +56,10 @@ async fn template(cdr: &MockServer, response: ResponseTemplate) {
 }
 
 /// Returns the status and the JSON body of `GET {path}` on `address`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     client: &reqwest::Client,
     address: SocketAddr,
@@ -70,6 +74,10 @@ async fn get(
 
 /// Asks readiness on `address` until it answers `wanted`, for at most five
 /// seconds, and returns the last body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn readiness_until(
     client: &reqwest::Client,
     address: SocketAddr,
@@ -205,6 +213,10 @@ async fn a_stop_while_the_cdr_is_not_ready_ends_the_wait() -> Result<(), Box<dyn
 }
 
 /// Returns the indicator called `name` in the readiness document `document`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn indicator<'d>(document: &'d serde_json::Value, name: &str) -> Option<&'d serde_json::Value> {
     document["indicators"]
         .as_array()?

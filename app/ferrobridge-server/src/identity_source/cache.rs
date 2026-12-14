@@ -216,7 +216,7 @@ impl PseudonymCache {
             pool,
             changes: AtomicU64::new(0),
         });
-        let subscriber: Arc<dyn Subscriber> = shared.clone();
+        let subscriber: Arc<dyn Subscriber> = Arc::<Shared>::clone(&shared);
         let listened = Arc::new(Listened::with_subscriber(PSEUDONYMS.name(), subscriber));
         Self {
             shared,

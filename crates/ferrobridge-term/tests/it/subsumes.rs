@@ -58,6 +58,10 @@ async fn each_of_the_four_outcomes_is_read_in_every_release()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_request_carries_the_declared_parameter_names() -> Result<(), Box<dyn std::error::Error>>
 {
     for &version in RELEASES {

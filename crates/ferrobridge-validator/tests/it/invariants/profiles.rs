@@ -26,6 +26,10 @@ fn url() -> String {
 }
 
 /// One constraint of the profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn constraint(key: &str, severity: &str, expression: Option<&str>) -> serde_json::Value {
     let mut constraint = json!({
         "key": key, "severity": severity, "human": format!("the synthetic rule {key}"), "source": url()
@@ -40,6 +44,10 @@ fn constraint(key: &str, severity: &str, expression: Option<&str>) -> serde_json
 /// not parse, one that names no element of Patient and one without an
 /// expression, and whose names carry `ele-1` as the core declares it and a
 /// rule of their own.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn invariants_profile() -> serde_json::Value {
     profile(
         "patient-invariants",
@@ -64,6 +72,10 @@ fn invariants_profile() -> serde_json::Value {
 }
 
 /// Validates the Patient with `names` against the profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn against_profile(names: &serde_json::Value) -> TestResult<Report> {
     let (_synthetic, set) = set_with(&[invariants_profile()])?;
     validate(
@@ -74,6 +86,10 @@ fn against_profile(names: &serde_json::Value) -> TestResult<Report> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_profile_rule_below_the_root_is_evaluated_on_each_occurrence() -> TestResult {
     let report = against_profile(&json!([{"family": "Doe"}, {"given": ["Ada"]}]))?;
     assert_eq!(failed_at(&report, "test-family"), ["Patient.name[1]"]);
@@ -81,6 +97,10 @@ fn a_profile_rule_below_the_root_is_evaluated_on_each_occurrence() -> TestResult
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_core_rule_the_profile_repeats_is_evaluated_once_per_occurrence() -> TestResult {
     let report = against_profile(&json!([{"id": "n1"}]))?;
     assert_eq!(failed_at(&report, "ele-1"), ["Patient.name[0]"]);
@@ -88,6 +108,10 @@ fn a_core_rule_the_profile_repeats_is_evaluated_once_per_occurrence() -> TestRes
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_warning_rule_is_reported_as_a_warning() -> TestResult {
     let report = against_profile(&json!([{"family": "Doe"}]))?;
     let found = failures(&report, "test-warn");
@@ -98,6 +122,10 @@ fn a_warning_rule_is_reported_as_a_warning() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_expression_that_does_not_parse_or_fit_is_listed_with_its_error() -> TestResult {
     let report = against_profile(&json!([{"family": "Doe"}]))?;
     for (key, stage) in [

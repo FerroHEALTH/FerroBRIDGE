@@ -38,6 +38,10 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures")
 
 /// Returns the committer name of every composition version the CDR holds,
 /// read as the Basic user over AQL.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn committers(base_url: &str, password: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let answer: serde_json::Value = reqwest::Client::new()
         .post(format!("{base_url}/query/aql"))
@@ -64,6 +68,10 @@ async fn committers(base_url: &str, password: &str) -> Result<Vec<String>, Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_facade_write_and_a_transaction_commit_under_the_committer_the_cdr_writes()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

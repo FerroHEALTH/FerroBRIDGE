@@ -29,6 +29,10 @@ use crate::support::profile;
 /// A Patient profile slicing `generalPractitioner` by a `type`
 /// discriminator on `$this.resolve()`, with one closed slice for
 /// organizations.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner_profile() -> serde_json::Value {
     profile(
         "gp-patient",
@@ -48,6 +52,10 @@ fn practitioner_profile() -> serde_json::Value {
 
 /// A Patient holding a contained Organization `o1` and a contained
 /// Practitioner `p1`, naming `reference` as its general practitioner.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient_naming(reference: &str) -> serde_json::Value {
     json!({
         "resourceType": "Patient",
@@ -135,6 +143,10 @@ fn a_reference_outside_the_resource_is_named_unevaluated() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_relative_path_through_resolve_reaches_the_contained_resource() -> TestResult {
     let definition = profile(
         "patient-list",
@@ -173,6 +185,10 @@ fn a_relative_path_through_resolve_reaches_the_contained_resource() -> TestResul
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_this_path_followed_by_a_step_reads_as_the_relative_path() -> TestResult {
     let definition = identifier_profile(
         &json!({"discriminator": [{"type": "value", "path": "$this.system"}], "rules": "closed"}),
@@ -192,6 +208,10 @@ fn a_this_path_followed_by_a_step_reads_as_the_relative_path() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_path_outside_the_subset_is_named_unevaluated_never_a_non_match() -> TestResult {
     let definition = identifier_profile(
         &json!({"discriminator": [{"type": "value", "path": "value@$this.function"}], "rules": "closed"}),
@@ -219,6 +239,10 @@ fn a_path_outside_the_subset_is_named_unevaluated_never_a_non_match() -> TestRes
 /// An Observation profile slicing `component` by an `exists`
 /// discriminator on `path`, with one closed slice whose value is a
 /// required Quantity.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn component_profile(path: &str) -> serde_json::Value {
     profile(
         "quantity-components",
@@ -239,6 +263,10 @@ fn component_profile(path: &str) -> serde_json::Value {
 }
 
 /// An Observation with one component whose value is `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation_with(key: &str, value: &serde_json::Value) -> serde_json::Value {
     let mut component = json!({"code": {"text": "c"}});
     component[key] = value.clone();
@@ -247,6 +275,10 @@ fn observation_with(key: &str, value: &serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_of_type_path_selects_the_typed_form_of_a_choice() -> TestResult {
     let url = format!("{BASE}quantity-components");
     let definition = component_profile("value.ofType(Quantity)");
@@ -273,6 +305,10 @@ fn an_of_type_path_selects_the_typed_form_of_a_choice() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_as_path_reads_the_same_as_of_type() -> TestResult {
     let url = format!("{BASE}quantity-components");
     let definition = component_profile("value.as(Quantity)");
@@ -299,6 +335,10 @@ fn an_as_path_reads_the_same_as_of_type() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_path_selects_the_extension_by_url() -> TestResult {
     let flag = format!("{BASE}flag");
     let definition = identifier_profile(

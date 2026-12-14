@@ -131,6 +131,10 @@ async fn linking(base: &str, committing: Committing) -> Result<Harness, Box<dyn 
 
 /// Returns a sending site that serves the synthetic Encounter claiming
 /// `profiles`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sender(profiles: &[&str]) -> MockServer {
     let sender = MockServer::start().await;
     Mock::given(matchers::method("GET"))
@@ -170,6 +174,10 @@ async fn sender(profiles: &[&str]) -> MockServer {
 
 /// Returns the linking Condition, whose `encounter` names the Encounter
 /// `sender` serves.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(sender: &MockServer) -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -182,6 +190,10 @@ fn condition(sender: &MockServer) -> serde_json::Value {
 }
 
 /// Posts the linking Condition and returns the answer.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn post(
     harness: &Harness,
     resource: &serde_json::Value,
@@ -196,6 +208,10 @@ async fn post(
 }
 
 /// Returns the bodies of the compositions the CDR was sent, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn committed(harness: &Harness) -> Vec<serde_json::Value> {
     harness
         .cdr
@@ -212,6 +228,10 @@ async fn committed(harness: &Harness) -> Vec<serde_json::Value> {
 }
 
 /// Returns the `LINK.target` values a composition's entry carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn link_targets(composition: &serde_json::Value) -> Vec<String> {
     composition
         .pointer("/content/0/links")
@@ -315,6 +335,10 @@ async fn a_linking_commit_the_cdr_refuses_names_the_linked_composition_it_left()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_entry_that_links_a_resource_is_refused_whole() -> Result<(), Box<dyn Error>>
 {
     // R4 http.html §transaction: all or nothing in one CONTRIBUTION, and the
@@ -418,6 +442,10 @@ async fn a_linked_resource_no_context_maps_is_a_loss_the_writer_is_shown()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_batch_entry_that_links_a_resource_commits_both_compositions()
 -> Result<(), Box<dyn Error>> {
     // R4 http.html §batch: "each entry is treated as if an individual

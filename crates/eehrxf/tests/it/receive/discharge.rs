@@ -104,6 +104,10 @@ fn every_example_conforms_to_the_hdr_document_profiles() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_discharge_report_without_its_encounter_is_found() -> Result<(), Box<dyn Error>> {
     let text = example("package/examples/Bundle-HDR-Paolo-Marcheschi-Example.json")?;
     let mut tree: serde_json::Value = serde_json::from_str(&text)?;
@@ -132,6 +136,10 @@ fn a_discharge_report_without_its_encounter_is_found() -> Result<(), Box<dyn Err
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_discharge_code_in_another_system_names_no_category() -> Result<(), Box<dyn Error>> {
     let text = example("package/examples/Bundle-HDR-Paolo-Marcheschi-Example.json")?;
     let mut tree: serde_json::Value = serde_json::from_str(&text)?;
@@ -148,6 +156,10 @@ fn a_discharge_code_in_another_system_names_no_category() -> Result<(), Box<dyn 
 /// against `bundle-eu-hdr` over every fetched profile package, with no
 /// terminology server (a binding the set cannot decide stays listed);
 /// `None` when a local run opts out of the absent packages.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn validated(
     path: &str,
     edit: impl FnOnce(&mut serde_json::Value) -> Result<(), Box<dyn Error>>,
@@ -179,6 +191,10 @@ fn a_discharge_report_validates_against_bundle_eu_hdr() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_discharge_report_without_its_encounter_is_refused_by_the_validator()
 -> Result<(), Box<dyn Error>> {
     let path = "package/examples/Bundle-HDR-Paolo-Marcheschi-Example.json";

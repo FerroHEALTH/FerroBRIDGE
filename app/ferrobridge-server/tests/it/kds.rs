@@ -125,6 +125,10 @@ pub(crate) fn write_person_mappings(directory: &Path) -> Result<(), Box<dyn Erro
 /// # Errors
 ///
 /// Returns the I/O or JSON error of a fixture that cannot be read.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn flat_composition()
 -> Result<serde_json::Map<String, serde_json::Value>, Box<dyn Error>> {
     let text = std::fs::read_to_string(Path::new(PROJECT).join("kds_diagnose.flat.json"))?;

@@ -26,6 +26,10 @@ use super::store::{create, replica, sources};
 
 /// A webhook source whose recovery calls `stub`: a redelivery after two
 /// `503` answers, and the updates and deletes polls every hour.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn recovering(name: &str, stub: &str) -> Write {
     Write {
         name: name.to_owned(),
@@ -55,6 +59,10 @@ pub(crate) fn recovering(name: &str, stub: &str) -> Write {
 }
 
 /// Answers the two polls of [`recovering`] on `stub`, each once.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn polls(stub: &MockServer, updated: &[u32], deleted: &[u32]) {
     for (route, ids) in [
         ("/v0/xstream/clients/updates", updated),
@@ -73,6 +81,10 @@ pub(crate) async fn polls(stub: &MockServer, updated: &[u32], deleted: &[u32]) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_reconciliation_catches_a_patient_whose_event_was_lost() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -118,6 +130,14 @@ async fn a_reconciliation_catches_a_patient_whose_event_was_lost() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_redelivery_runs_at_start_and_after_a_run_of_503() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

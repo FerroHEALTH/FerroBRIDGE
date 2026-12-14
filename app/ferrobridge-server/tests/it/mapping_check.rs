@@ -376,6 +376,10 @@ fn the_binary_exits_one_and_prints_every_diagnostic_on_a_broken_set()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_json_report_is_one_document_with_every_diagnostic() -> Result<(), Box<dyn std::error::Error>>
 {
     let tree = Tree::clean()?;
@@ -412,6 +416,10 @@ fn the_json_report_is_one_document_with_every_diagnostic() -> Result<(), Box<dyn
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_json_report_of_a_clean_set_says_so() -> Result<(), Box<dyn std::error::Error>> {
     let tree = Tree::clean()?;
     let output = tree.run(&["--format", "json"])?;

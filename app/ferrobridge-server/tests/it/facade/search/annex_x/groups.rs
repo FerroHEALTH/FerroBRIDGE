@@ -9,11 +9,19 @@ use super::BASE;
 use super::Group;
 
 /// Returns the subject reference every resource carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn subject() -> serde_json::Value {
     serde_json::json!({ "reference": SUBJECT })
 }
 
 /// Returns the `EHDSAllergyIntolerance` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_allergy_intolerance() -> Group {
     Group {
         name: "EHDSAllergyIntolerance",
@@ -38,6 +46,10 @@ pub(super) fn group_allergy_intolerance() -> Group {
 }
 
 /// Returns the `EHDSCondition` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_condition() -> Group {
     Group {
         name: "EHDSCondition",
@@ -62,6 +74,10 @@ pub(super) fn group_condition() -> Group {
 }
 
 /// Returns the `EHDSProcedure` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_procedure() -> Group {
     Group {
         name: "EHDSProcedure",
@@ -87,6 +103,10 @@ pub(super) fn group_procedure() -> Group {
 }
 
 /// Returns the `EHDSMedicationUse` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_medication_use() -> Group {
     Group {
         name: "EHDSMedicationUse",
@@ -115,6 +135,10 @@ pub(super) fn group_medication_use() -> Group {
 }
 
 /// Returns the `EHDSImmunisation` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_immunisation() -> Group {
     Group {
         name: "EHDSImmunisation",
@@ -137,6 +161,10 @@ pub(super) fn group_immunisation() -> Group {
 }
 
 /// Returns the `EHDSObservation` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_observation() -> Group {
     Group {
         name: "EHDSObservation",
@@ -173,6 +201,10 @@ pub(super) const LAB: &str = "http://hl7.eu/fhir/laboratory/StructureDefinition"
 
 /// Returns a laboratory report whose result and specimen it contains, in
 /// the shapes HL7 Europe Laboratory Report 2.1.0 constrains.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn laboratory_report() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "DiagnosticReport",
@@ -265,6 +297,10 @@ pub(super) fn group_laboratory_observation() -> Group {
 
 /// Returns the `EHDSServiceRequest` group: the testkit's synthetic
 /// laboratory request.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_service_request() -> Group {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::KDS_LABORAUFTRAG_SERVICE_REQUEST)
@@ -283,6 +319,10 @@ pub(super) fn group_service_request() -> Group {
 }
 
 /// Returns the `EHDSDeviceUse` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_device_use() -> Group {
     Group {
         name: "EHDSDeviceUse",
@@ -335,6 +375,10 @@ const HDR: &str = "http://hl7.eu/fhir/hdr/StructureDefinition";
 const IPS: &str = "http://hl7.org/fhir/uv/ips/StructureDefinition";
 
 /// Returns the `EHDSAlert` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_alert() -> Group {
     Group {
         name: "EHDSAlert",
@@ -359,6 +403,10 @@ pub(super) fn group_alert() -> Group {
 
 /// Returns the `EHDSAdvanceDirective` group, its directive document the
 /// `EHDSAttachment`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_advance_directive() -> Group {
     Group {
         name: "EHDSAdvanceDirective",
@@ -391,6 +439,10 @@ pub(super) fn group_advance_directive() -> Group {
 }
 
 /// Returns the `EHDSBodyStructure` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_body_structure() -> Group {
     Group {
         name: "EHDSBodyStructure",
@@ -413,6 +465,10 @@ pub(super) fn group_body_structure() -> Group {
 }
 
 /// Returns the `EHDSCarePlan` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_care_plan() -> Group {
     Group {
         name: "EHDSCarePlan",
@@ -438,6 +494,10 @@ pub(super) fn group_care_plan() -> Group {
 }
 
 /// Returns the `EHDSCurrentPregnancyStatus` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_pregnancy_status() -> Group {
     Group {
         name: "EHDSCurrentPregnancyStatus",
@@ -462,6 +522,10 @@ pub(super) fn group_pregnancy_status() -> Group {
 }
 
 /// Returns the `EHDSPregnancyHistory` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_pregnancy_history() -> Group {
     Group {
         name: "EHDSPregnancyHistory",
@@ -486,6 +550,10 @@ pub(super) fn group_pregnancy_history() -> Group {
 }
 
 /// Returns the `EHDSTravelHistory` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_travel_history() -> Group {
     Group {
         name: "EHDSTravelHistory",
@@ -511,6 +579,10 @@ pub(super) fn group_travel_history() -> Group {
 
 /// Returns the `EHDSMedicationAdministration` group, its dosage the
 /// `EHDSAdministeredDosage`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_medication_administration() -> Group {
     Group {
         name: "EHDSMedicationAdministration",
@@ -544,6 +616,10 @@ pub(super) fn group_medication_administration() -> Group {
 }
 
 /// Returns the `EHDSEncounter` group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn group_encounter() -> Group {
     Group {
         name: "EHDSEncounter",

@@ -172,6 +172,10 @@ impl Stack {
 struct SubjectPseudonym;
 
 impl wiremock::Respond for SubjectPseudonym {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
         let value = serde_json::from_slice::<serde_json::Value>(&request.body)
             .ok()
@@ -216,6 +220,10 @@ fn password_hash(password: &str) -> Result<String, Box<dyn Error>> {
 
 /// The bridge's assertion key for `private_key_jwt` at FerroSMART (RFC 7523
 /// §2.2), written where the bridge reads it, with its public JWK.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Assertion {
     /// The directory the key file lives in.
     directory: tempfile::TempDir,
@@ -260,6 +268,10 @@ impl Assertion {
 /// resources, its own Backend Services client, the upstream provider with
 /// `client_secret_basic` and its assurance levels, the app and the bridge as
 /// clients.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn smart_launch(
     port: u16,
     database: &Postgres,
@@ -405,6 +417,10 @@ fn bridge_config(config: &BridgeConfig<'_>) -> Result<String, Box<dyn Error>> {
 }
 
 /// Returns the base64 of 32 random bytes, a key of `[state.seal]`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 fn key32() -> String {
     let bytes: Vec<u8> = [uuid::Uuid::new_v4(), uuid::Uuid::new_v4()]
         .iter()

@@ -37,6 +37,10 @@ fn serving(state: AppState) -> Arc<AppState> {
 /// open route names no indicator's detail, and returns its status with its
 /// state and every indicator by name, each with the detail the registry
 /// holds behind the route.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn readiness(
     state: Arc<AppState>,
 ) -> Result<(StatusCode, serde_json::Value), Box<dyn Error>> {
@@ -143,6 +147,10 @@ async fn a_cdr_that_refuses_the_credentials_makes_readiness_five_hundred_and_thr
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cdr_token_that_cannot_be_obtained_makes_readiness_five_hundred_and_three()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;

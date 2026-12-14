@@ -6,6 +6,11 @@
 //! as `Person`, and every value of a form the build does not take refused.
 //! No specification governs a party build: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use ferrobridge_testkit::fixtures::MINIMAL_EVALUATION_OPT;
 use ferrobridge_testkit::fixtures::PERSON_OPT;
 use ferrobridge_testkit::fixtures::PERSON_TEMPLATE_ID;
@@ -38,6 +43,10 @@ fn index_of(opt: &str) -> WebTemplateIndex {
 /// Returns a whole value at the node of `path`, at the first instance of
 /// each repeating node on the way.
 #[expect(clippy::expect_used, reason = "test plumbing")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw(index: &WebTemplateIndex, path: &str, value: Value) -> NodeValue {
     let node = index.node(&AqlPath::new(path)).expect("the node");
     let repeating = index
@@ -50,6 +59,10 @@ fn raw(index: &WebTemplateIndex, path: &str, value: Value) -> NodeValue {
 }
 
 /// The values of one synthetic person: a name and an identifier.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person_values(index: &WebTemplateIndex) -> Vec<NodeValue> {
     vec![
         raw(
@@ -72,6 +85,10 @@ fn person_values(index: &WebTemplateIndex) -> Vec<NodeValue> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_person_builds_and_decodes_as_a_person() {
     let index = index_of(PERSON_OPT);
     let party = index
@@ -109,6 +126,10 @@ fn a_person_builds_and_decodes_as_a_person() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_built_person_reads_back_through_the_index() {
     let index = index_of(PERSON_OPT);
     let party = index
@@ -140,6 +161,10 @@ fn a_person_without_an_identity_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_context_value_is_refused() {
     let index = index_of(PERSON_OPT);
     let mut values = person_values(&index);
@@ -152,6 +177,10 @@ fn a_context_value_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_not_under_raw_is_refused() {
     let index = index_of(PERSON_OPT);
     let name = index.node(&AqlPath::new(NAME)).expect("the name node");
@@ -168,6 +197,10 @@ fn a_value_not_under_raw_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_the_class_refuses_is_refused() {
     let index = index_of(PERSON_OPT);
     let mut values = person_values(&index);
@@ -205,6 +238,10 @@ fn values_the_builder_refuses_are_a_build_refusal() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_built_role_names_release_1_1_0() {
     let index = index_of(ROLE_OPT);
     let built = index
@@ -221,6 +258,10 @@ fn a_built_role_names_release_1_1_0() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_later_value_at_one_place_replaces_the_earlier() {
     let index = index_of(PERSON_OPT);
     let mut values = person_values(&index);
@@ -239,6 +280,10 @@ fn a_later_value_at_one_place_replaces_the_earlier() {
 }
 
 /// The values of one synthetic role: a name, and the performer at the root.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn role_values(index: &WebTemplateIndex, performer: Option<Value>) -> Vec<NodeValue> {
     let mut values = vec![raw(
         index,
@@ -258,6 +303,10 @@ fn role_values(index: &WebTemplateIndex, performer: Option<Value>) -> Vec<NodeVa
 }
 
 /// A synthetic `PARTY_REF` to a party of the demographic store.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn performer() -> Value {
     json!({
         "_type": "PARTY_REF",
@@ -268,6 +317,10 @@ fn performer() -> Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_at_the_role_root_places_the_performer_on_the_root() {
     let index = index_of(ROLE_OPT);
     let built = index
@@ -317,6 +370,10 @@ fn a_served_role_without_a_performer_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_root_value_naming_no_attribute_of_the_class_is_refused() {
     let index = index_of(ROLE_OPT);
     let mut values = role_values(&index, Some(performer()));
@@ -335,6 +392,10 @@ fn a_root_value_naming_no_attribute_of_the_class_is_refused() {
 /// not define decodes as a `PERSON` and is refused by its template, with the
 /// `openehr-sdt` validation's messages.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_served_person_breaking_its_template_is_refused() {
     let index = index_of(PERSON_OPT);
     let mut served = index

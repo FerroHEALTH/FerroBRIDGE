@@ -30,6 +30,10 @@ const INTERVAL: &str = "DV_INTERVAL<DV_QUANTITY>";
 
 /// Returns a UCUM quantity of `value` in `code`, the form the `DV_QUANTITY`
 /// cell reads back.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ucum(value: i64, code: &str) -> serde_json::Value {
     serde_json::json!({
         "value": value,
@@ -40,6 +44,10 @@ fn ucum(value: i64, code: &str) -> serde_json::Value {
 }
 
 /// Runs `code` into openEHR and back.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn both_ways(
     code: &str,
     range: &serde_json::Value,
@@ -53,6 +61,10 @@ fn both_ways(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_dose_range_is_an_included_interval_of_quantities() -> Result<(), Box<dyn Error>> {
     // DV_INTERVAL.adoc: low and high are lower and upper, included and bounded.
     let range = serde_json::json!({"low": ucum(1, "mg"), "high": ucum(2, "mg")});
@@ -75,6 +87,10 @@ fn a_dose_range_is_an_included_interval_of_quantities() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_dose_range_with_one_bound_is_unbounded_on_the_other_side() -> Result<(), Box<dyn Error>> {
     let range = serde_json::json!({"low": ucum(5, "mg")});
     let (ports, back) = both_ways(DOSE_RANGE, &range)?;
@@ -88,6 +104,10 @@ fn a_dose_range_with_one_bound_is_unbounded_on_the_other_side() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_dose_held_as_one_quantity_is_no_range() -> Result<(), Box<dyn Error>> {
     let ports = holding(
         SELF_PORT,
@@ -99,6 +119,10 @@ fn a_dose_held_as_one_quantity_is_no_range() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_dose_range_the_interval_cannot_carry_is_refused() {
     for range in [
         serde_json::json!({"id": "r1", "low": ucum(1, "mg")}),
@@ -112,6 +136,10 @@ fn a_dose_range_the_interval_cannot_carry_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_interval_a_range_cannot_carry_is_refused() {
     let quantity = serde_json::json!({"_type": "DV_QUANTITY", "magnitude": 1.0, "units": "mg"});
     for interval in [
@@ -132,6 +160,10 @@ fn an_interval_a_range_cannot_carry_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_rate_range_is_written_as_its_text() -> Result<(), Box<dyn Error>> {
     let range = serde_json::json!({"low": ucum(10, "mL/h"), "high": ucum(20, "mL/h")});
     let (ports, back) = both_ways(RANGE_TEXT, &range)?;
@@ -144,6 +176,10 @@ fn a_rate_range_is_written_as_its_text() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_rate_held_as_a_quantity_is_no_range() -> Result<(), Box<dyn Error>> {
     let ports = holding(
         SELF_PORT,
@@ -155,6 +191,10 @@ fn a_rate_held_as_a_quantity_is_no_range() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_rate_range_the_text_cannot_carry_is_refused() {
     let mut displayed = ucum(1, "mL/h");
     if let Some(object) = displayed.as_object_mut() {
@@ -184,6 +224,10 @@ fn a_rate_range_the_text_cannot_carry_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_rate_text_that_is_no_written_range_is_refused() {
     for text in ["slowly", "10 mL/h", "10 mL/h - fast", "ten mL/h - 20 mL/h"] {
         let error = Library
@@ -209,6 +253,7 @@ fn a_function_with_nothing_at_its_port_writes_nothing() -> Result<(), Box<dyn Er
 
 proptest! {
     #[test]
+    #[expect(clippy::disallowed_types, reason = "the test's fixtures and wire assertions are JSON")]
     fn the_rate_text_satisfies_both_lens_laws(low in 0u32..100_000, span in 0u32..100_000) {
         let high = low.saturating_add(span);
         let range = serde_json::json!({
@@ -231,6 +276,7 @@ proptest! {
     }
 
     #[test]
+    #[expect(clippy::disallowed_types, reason = "the test's fixtures and wire assertions are JSON")]
     fn the_dose_range_satisfies_both_lens_laws(low in 0u32..100_000, span in 0u32..100_000) {
         let high = low.saturating_add(span);
         let range = serde_json::json!({

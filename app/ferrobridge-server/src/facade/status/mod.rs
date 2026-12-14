@@ -491,6 +491,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_failed_renewal_after_a_cdr_401_is_the_credentials_row() {
         let oauth = serde_json::from_value(serde_json::json!({ "error": "invalid_grant" }))
             .expect("an RFC 6749 §5.2 error body");

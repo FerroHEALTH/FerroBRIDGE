@@ -9,6 +9,11 @@
 //! (<https://hl7.org/fhir/R4/elementdefinition.html>) rather than with the
 //! lowering that produced it.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -55,6 +60,10 @@ fn tables() -> [(&'static str, &'static Schemas); 5] {
     clippy::panic,
     reason = "the test fails by naming the structure it could not read"
 )]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn snapshot_elements(package: &Package, type_name: &str) -> Vec<Value> {
     let definition = package
         .structure_definition_named(type_name)
@@ -78,6 +87,10 @@ fn snapshot_elements(package: &Package, type_name: &str) -> Vec<Value> {
 /// extension (<https://hl7.org/fhir/R4/elementdefinition.html>). An STU3
 /// primitive's `value` carries no code, only its `_code` JSON type, and takes
 /// the primitive's own name, the code R4 states for the same element.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn type_code(path: &str, entry: &Value) -> String {
     let Some(code) = entry.get("code").and_then(Value::as_str) else {
         assert!(
@@ -108,6 +121,10 @@ fn type_code(path: &str, entry: &Value) -> String {
 /// (<https://hl7.org/fhir/R4B/element-definitions.html#Element.id>,
 /// <https://hl7.org/fhir/R5/types-definitions.html#Element.id>), where the
 /// 4.3.0 and 5.0.0 snapshots state `id` (#672).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn element_id_code(element: &Value, code: String) -> String {
     let element_id = element.get("path").and_then(Value::as_str) == Some("Element.id")
         || element.pointer("/base/path").and_then(Value::as_str) == Some("Element.id");
@@ -122,6 +139,10 @@ fn element_id_code(element: &Value, code: String) -> String {
 /// published definitions type the logical id in every version
 /// (<https://hl7.org/fhir/R4/resource-definitions.html#Resource.id>), where the
 /// 4.0.1 snapshot states `string` (#798).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn resource_id_code(element: &Value, code: String) -> String {
     let resource_id = element.get("path").and_then(Value::as_str) == Some("Resource.id")
         || element.pointer("/base/path").and_then(Value::as_str) == Some("Resource.id");
@@ -151,6 +172,10 @@ fn the_logical_id_of_a_resource_is_an_id_in_every_version() {
 }
 
 /// The maximum cardinality as a bound, `None` for `*`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn max_of(element: &Value) -> Option<u32> {
     let max = element
         .get("max")
@@ -164,6 +189,10 @@ fn max_of(element: &Value) -> Option<u32> {
 
 /// The direct children of `parent`, in snapshot order, without the elements a
 /// max of 0 prohibits (<https://hl7.org/fhir/R4/conformance-rules.html#cardinality>).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn children_of(elements: &[Value], parent: &str) -> Vec<Expected> {
     let prefix = format!("{parent}.");
     elements
@@ -219,6 +248,10 @@ fn children_of(elements: &[Value], parent: &str) -> Vec<Expected> {
 /// The `targetProfile` canonicals of every type entry of `element`, in order:
 /// a list from R4 on, one URI per entry in STU3
 /// (<https://hl7.org/fhir/STU3/elementdefinition-definitions.html#ElementDefinition.type.targetProfile>).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn target_profiles_of(element: &Value) -> Vec<String> {
     element
         .get("type")
@@ -342,6 +375,10 @@ fn assert_type(module: &str, schema: &TypeSchema, expected: &[Expected]) {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_emitted_element_agrees_with_its_definition() {
     for ((module, _, package), (named, schemas)) in packages().into_iter().zip(tables()) {
         assert_eq!(module, named, "the tables follow the package order");

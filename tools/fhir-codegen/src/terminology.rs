@@ -31,6 +31,11 @@
 //! keeps the bundles to the specification's own CC0 terminology by
 //! construction.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the generator projects the vendored FHIR terminology resources as JSON"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;

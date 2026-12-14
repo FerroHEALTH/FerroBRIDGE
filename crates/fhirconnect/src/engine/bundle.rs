@@ -150,6 +150,10 @@ mod tests {
 
     /// Returns a synthetic entry of `kind` and `id` at `full_url`, at
     /// `version` when one is given.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn entry(full_url: Option<&str>, kind: &str, id: &str, version: Option<&str>) -> Entry {
         let mut resource = serde_json::json!({ "resourceType": kind, "id": id });
         if let (Some(version), Some(object)) = (version, resource.as_object_mut()) {

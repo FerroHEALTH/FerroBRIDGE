@@ -3,6 +3,11 @@
 
 //! The defects refused on a damaged copy of the tables.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::fs;
 use std::path::Path;
 
@@ -40,6 +45,10 @@ fn copy_version_as(version: &str, name: &str) -> tempfile::TempDir {
     dir
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn damage(path: &Path, change: impl FnOnce(&mut Vec<Value>)) {
     let mut rows: Vec<Value> =
         serde_json::from_str(&fs::read_to_string(path).expect("readable")).expect("JSON");
@@ -89,6 +98,10 @@ fn a_repeated_position_outside_its_files_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_structure_table_0354_marks_active_outside_its_list_is_refused() {
     let vendor = tempfile::tempdir().expect("tempdir");
     let path = vendor.path().join(TABLE_0354);
@@ -119,6 +132,10 @@ fn a_structure_table_0354_marks_active_outside_its_list_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_usage_code_is_refused() {
     let copy = copy_version("2.3");
     let fields = copy.path().join(TABLES_DIR).join("2.3/fields.json");

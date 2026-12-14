@@ -19,11 +19,19 @@ use crate::support::TestResult;
 use crate::support::locations;
 
 /// A closed slicing of `Patient.identifier` by `discriminators`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn closed(discriminators: &serde_json::Value) -> serde_json::Value {
     json!({"discriminator": discriminators, "rules": "closed"})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_discriminator_matches_the_fixed_value_of_the_slice() -> TestResult {
     let definition = identifier_profile(
         &closed(&json!([{"type": "value", "path": "system"}])),
@@ -39,6 +47,10 @@ fn a_value_discriminator_matches_the_fixed_value_of_the_slice() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_discriminator_does_not_match_another_value() -> TestResult {
     let definition = identifier_profile(
         &closed(&json!([{"type": "value", "path": "system"}])),
@@ -56,6 +68,10 @@ fn a_value_discriminator_does_not_match_another_value() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_pattern_discriminator_matches_the_pattern_of_the_slice() -> TestResult {
     let pattern = json!({"coding": [{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "MR"}]});
     let definition = identifier_profile(
@@ -83,6 +99,10 @@ fn a_pattern_discriminator_matches_the_pattern_of_the_slice() -> TestResult {
 
 /// A slice `official` of `Patient.identifier` whose `use` is bound
 /// (required) to the value set `value_set`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bound_use(value_set: &str) -> Vec<serde_json::Value> {
     vec![
         identifier_slice("official", 0, "1"),
@@ -95,6 +115,10 @@ fn bound_use(value_set: &str) -> Vec<serde_json::Value> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_discriminator_matches_a_code_of_an_enumerated_required_binding() -> TestResult {
     let value_set = json!({
         "resourceType": "ValueSet", "id": "official-use", "status": "active",
@@ -118,6 +142,10 @@ fn a_value_discriminator_matches_a_code_of_an_enumerated_required_binding() -> T
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_binding_over_a_whole_code_system_enumerates_its_nested_codes() -> TestResult {
     let code_system = json!({
         "resourceType": "CodeSystem", "id": "kinds", "status": "active", "content": "complete",
@@ -147,6 +175,10 @@ fn a_required_binding_over_a_whole_code_system_enumerates_its_nested_codes() -> 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_set_the_set_cannot_enumerate_is_named_and_decides_nothing() -> TestResult {
     let value_set = json!({
         "resourceType": "ValueSet", "id": "filtered", "status": "active",
@@ -178,6 +210,10 @@ fn a_value_set_the_set_cannot_enumerate_is_named_and_decides_nothing() -> TestRe
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_exists_discriminator_matches_presence_and_absence() -> TestResult {
     let definition = identifier_profile(
         &closed(&json!([{"type": "exists", "path": "period"}])),
@@ -204,6 +240,10 @@ fn an_exists_discriminator_matches_presence_and_absence() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_discriminator_of_a_slice_must_match() -> TestResult {
     let definition = identifier_profile(
         &closed(&json!([{"type": "value", "path": "system"}, {"type": "value", "path": "use"}])),
@@ -226,6 +266,10 @@ fn every_discriminator_of_a_slice_must_match() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_type_discriminator_matches_the_type_of_a_choice() -> TestResult {
     let definition = crate::support::profile(
         "typed-observation",
@@ -264,6 +308,10 @@ fn a_type_discriminator_matches_the_type_of_a_choice() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn slicing_without_a_discriminator_matches_the_slice_the_item_validates_against() -> TestResult {
     let definition = identifier_profile(
         &json!({"rules": "closed"}),
@@ -283,6 +331,10 @@ fn slicing_without_a_discriminator_matches_the_slice_the_item_validates_against(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_item_matching_two_slices_is_an_overlap() -> TestResult {
     let mut slices = system_slice("first", "urn:same", "*");
     slices.extend(system_slice("second", "urn:same", "*"));
@@ -299,6 +351,10 @@ fn an_item_matching_two_slices_is_an_overlap() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_discriminator_type_r4_does_not_define_is_named() -> TestResult {
     let definition = identifier_profile(
         &closed(&json!([{"type": "position", "path": "system"}])),
@@ -321,6 +377,10 @@ fn a_discriminator_type_r4_does_not_define_is_named() -> TestResult {
 
 /// A closed slicing of `Bundle.entry` by the type of its resource, with one
 /// slice whose resource is typed `DomainResource`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn domain_resource_entries() -> serde_json::Value {
     crate::support::profile(
         "domain-resource-entries",
@@ -338,12 +398,20 @@ fn domain_resource_entries() -> serde_json::Value {
 }
 
 /// A collection Bundle whose one entry holds `resource`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle_of(resource: &serde_json::Value) -> serde_json::Value {
     json!({"resourceType": "Bundle", "type": "collection",
            "entry": [{"fullUrl": "urn:uuid:00000000-0000-0000-0000-000000000001", "resource": resource}]})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_type_discriminator_matches_a_resource_that_specializes_the_slice_type() -> TestResult {
     // NOTE: Patient specializes DomainResource (https://hl7.org/fhir/R4/patient.html).
     let url = format!("{}domain-resource-entries", crate::support::BASE);
@@ -360,6 +428,10 @@ fn a_type_discriminator_matches_a_resource_that_specializes_the_slice_type() -> 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_type_discriminator_does_not_match_a_resource_outside_the_slice_type() -> TestResult {
     // NOTE: Binary specializes Resource and not DomainResource (https://hl7.org/fhir/R4/binary.html).
     let url = format!("{}domain-resource-entries", crate::support::BASE);

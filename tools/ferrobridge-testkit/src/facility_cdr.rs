@@ -16,6 +16,11 @@
 //! container, so every commit of that client is checked against its grant.
 //! No specification governs the harness: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: the facility CDR stands in for a CDR and answers its JSON bodies"
+)]
+
 use crate::containers::{
     CDR, CDR_DATABASE_CA, CDR_DATABASE_ROLE, CDR_PORT, CDR_POSTGRES, CDR_READERS, Cdr,
     HarnessError, NETWORK_SEQUENCE, POSTGRES_PORT, PinnedImage, TLS_ENTRYPOINT, await_readiness,

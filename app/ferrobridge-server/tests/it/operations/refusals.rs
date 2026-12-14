@@ -16,6 +16,10 @@ use super::composition;
 use super::mapping_tree;
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_flat_composition_without_a_template_is_four_hundred_required()
 -> Result<(), Box<dyn Error>> {
     // "`templateId` ... is also required when submitting a flat Composition to
@@ -44,6 +48,10 @@ async fn a_flat_composition_without_a_template_is_four_hundred_required()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn another_media_type_is_four_hundred_fifteen() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     for route in [
@@ -90,6 +98,10 @@ async fn an_openehr_body_on_the_enveloped_route_is_four_hundred_fifteen()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_body_that_is_not_a_parameters_answers_an_operation_outcome() -> Result<(), Box<dyn Error>>
 {
     let root = mapping_tree()?;
@@ -109,6 +121,10 @@ async fn a_body_that_is_not_a_parameters_answers_an_operation_outcome() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_mapping_that_cannot_run_answers_an_outcome_and_nothing_else()
 -> Result<(), Box<dyn Error>> {
     // Strictness is the default: a failed mapping answers an OperationOutcome
@@ -140,6 +156,10 @@ async fn a_mapping_that_cannot_run_answers_an_outcome_and_nothing_else()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bundle_with_two_subjects_is_refused_naming_them() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let mut first: serde_json::Value =

@@ -9,6 +9,10 @@
 //! and received back into a composition of the template.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -203,6 +207,10 @@ fn reference(url: &str) -> Reference {
 
 /// Maps `composition` and writes the report into a document with its
 /// Annex III metadata, answering the document as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document_of(
     context: &str,
     composition: &str,
@@ -267,6 +275,10 @@ fn document_of(
 }
 
 /// The one resource of type `kind` in `bundle`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn only<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> {
     let found: Vec<&Value> = bundle["entry"]
         .as_array()
@@ -426,6 +438,10 @@ const ACCOUNTED: &[&str] = &[
 ];
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_report_maps_into_one_composition_of_the_template() -> Result<(), Box<dyn Error>> {
     let index = WebTemplateIndex::build(&template()?)?;
     for (context, composition, archetype, identifier) in [
@@ -469,6 +485,10 @@ fn a_received_report_maps_into_one_composition_of_the_template() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_received_report_carries_the_result_it_was_sent_with() -> Result<(), Box<dyn Error>> {
     let mapping = mapping(SPIROMETRY_CONTEXT)?;
     let composition = received(
@@ -494,6 +514,10 @@ fn the_received_report_carries_the_result_it_was_sent_with() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_fully_carried_report_has_no_comment_on_what_it_does_not_carry() -> Result<(), Box<dyn Error>> {
     let composition = received(
         &mapping(SPIROMETRY_CONTEXT)?,
@@ -514,6 +538,10 @@ fn a_fully_carried_report_has_no_comment_on_what_it_does_not_carry() -> Result<(
 // NOTE: openEHR-EHR-COMPOSITION.report-result.v1 at0007 is the composition's Comment, a DV_TEXT
 // in other_context; each element a received report's composition does not carry is named there.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_the_received_report_does_not_carry_is_named_in_its_comment()
 -> Result<(), Box<dyn Error>> {
     let mapping = mapping(SPIROMETRY_CONTEXT)?.accounting(ACCOUNTED);
@@ -539,6 +567,10 @@ fn an_element_the_received_report_does_not_carry_is_named_in_its_comment()
 }
 
 /// The comment of the composition `canonical`, when it holds one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn comment(canonical: &Value) -> Option<&Value> {
     canonical["context"]["other_context"]["items"]
         .as_array()?

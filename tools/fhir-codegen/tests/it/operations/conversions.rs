@@ -198,6 +198,10 @@ fn a_part_error_names_the_dotted_path() {
 /// A `$lookup` answer whose designation carries the
 /// `structuredefinition-standards-status` extension on its parameter, the
 /// marker the terminology ecosystem IG puts on an inactive designation.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn withdrawn_designation() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Parameters",
@@ -257,6 +261,10 @@ designation_extension_round_trips!(a_designation_extension_round_trips_on_r5, r5
 /// subproperty names a cluster member and carries the member's own
 /// `postcoordination` subproperty, with no value, holding its axis, and a
 /// `source` property with a designation. Every id is invented.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn icd_11_shapes() -> serde_json::Value {
     let coding = |system: &str, code: &str| serde_json::json!({ "system": system, "code": code });
     serde_json::json!({

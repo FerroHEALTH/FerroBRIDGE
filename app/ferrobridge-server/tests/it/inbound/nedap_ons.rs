@@ -71,6 +71,10 @@ pub(crate) fn template() -> Result<Write, Box<dyn Error>> {
 
 /// Returns the template's webhook document with the tenant `TE1000` below
 /// the production base.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn webhook() -> Result<Webhook, Box<dyn Error>> {
     let mut write = template()?;
     write.document["tenants"] = json!([{
@@ -160,6 +164,10 @@ fn the_java_sample_verifies_and_a_wrong_signature_does_not() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_notification_model_reads_and_the_nop_pair_is_a_probe() -> Result<(), Box<dyn Error>> {
     let webhook = webhook()?;
     let headers = HeaderMap::new();
@@ -217,6 +225,10 @@ fn the_notification_model_reads_and_the_nop_pair_is_a_probe() -> Result<(), Box<
 }
 
 /// Returns the template's map and logical models.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn set() -> Result<Set, Box<dyn Error>> {
     let mut set = Set::default();
     set.maps.push(parse(&read(
@@ -232,6 +244,10 @@ pub(crate) fn set() -> Result<Set, Box<dyn Error>> {
 
 /// Mounts on `server` a terminology server translating through the
 /// template's gender `ConceptMap`, and returns the translator over it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn gender_translator(server: &MockServer) -> Result<Terminology, Box<dyn Error>> {
     let concept_map: serde_json::Value = serde_json::from_str(&read(
         "terminology/nedap-ons-values/ConceptMap-gender.json",
@@ -266,6 +282,10 @@ async fn gender_translator(server: &MockServer) -> Result<Terminology, Box<dyn E
 
 /// The client `4711` as the Ons API answers it under the template's field
 /// whitelist.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn client() -> serde_json::Value {
     json!({
         "id": 4711, "firstName": "Testa", "lastName": "Voorbeeld",
@@ -274,11 +294,19 @@ fn client() -> serde_json::Value {
 }
 
 /// The BSN of the client `4711`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bsn() -> serde_json::Value {
     json!({"clientId": 4711, "number": "999990019", "idVerified": true})
 }
 
 /// The `Patient` the template's map renders from [`client`] and [`bsn`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn rendered() -> serde_json::Value {
     json!({
         "resourceType": "Patient",
@@ -320,6 +348,10 @@ async fn the_template_map_renders_a_client_and_its_bsn() -> Result<(), Box<dyn E
 
 /// Returns the template's source with the tenant `TE1002` below `base`,
 /// over sources running the template's map and translating on `server`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn resolving(base: &str, server: &MockServer) -> Result<(Source, Declared), Box<dyn Error>> {
     let mut write = template()?;
     write.enabled = true;

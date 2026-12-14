@@ -56,6 +56,10 @@ async fn served_professional(base_url: &str) -> Result<(), Box<dyn Error>> {
 }
 
 /// Returns a synthetic `Practitioner` named `name`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner(name: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Practitioner",
@@ -65,6 +69,10 @@ fn practitioner(name: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_practitioner_round_trips_over_the_reference_cdrs_professional_person()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

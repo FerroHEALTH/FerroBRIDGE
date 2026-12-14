@@ -9,6 +9,14 @@
 //! and did not write: the rules of a structure map over an inbound source's
 //! data, and the include expressions of a facade search.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use ferrobridge_fhirpath::eval::limits::Limits;
 use serde::{Deserialize, Serialize};
 

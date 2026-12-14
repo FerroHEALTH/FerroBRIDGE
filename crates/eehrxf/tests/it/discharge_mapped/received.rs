@@ -4,6 +4,10 @@
 //! A received discharge report mapped into openEHR, and the report mapped back out of it.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -23,6 +27,10 @@ use super::{
     section_entries, sent, settings,
 };
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
 -> Result<(), Box<dyn Error>> {
     let mapping = mapping()?;
@@ -93,6 +101,10 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_discharge_report_survive_the_round_trip()
 -> Result<(), Box<dyn Error>> {
     let mapping = mapping()?;
@@ -150,6 +162,10 @@ fn document_bundle(text: &str) -> Result<Box<Bundle>, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_section_of_the_report_survives_the_round_trip() -> Result<(), Box<dyn Error>> {
     let mapping = mapping()?;
     let first = sent(

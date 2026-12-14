@@ -25,6 +25,10 @@ use super::serve;
 use super::type_of;
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_medication_statement_includes_the_medication_it_references() -> Result<(), Box<dyn Error>>
 {
     // PCC-44 2:3.44.4.1.2.1.5: MedicationStatement with
@@ -142,6 +146,10 @@ async fn the_statement_lists_each_group_s_searches() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn each_date_search_compares_the_instant_the_mapping_writes() -> Result<(), Box<dyn Error>> {
     // A date search reads the RM attribute the mapping fills from the
     // resource's own date, so the stub's rows and a CDR's WHERE agree.
@@ -194,6 +202,10 @@ async fn each_date_search_compares_the_instant_the_mapping_writes() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_laboratory_report_answers_its_qedm_searches_and_includes_its_results()
 -> Result<(), Box<dyn Error>> {
     // PCC-44 2:3.44.4.1.2.1.4; R4 search.html §3.1.1.5.4 for the include.
@@ -265,6 +277,10 @@ async fn a_report_code_matches_the_test_name_under_any_event() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_location_is_read_only() -> Result<(), Box<dyn Error>> {
     // Location derives from EVENT_CONTEXT, which openEHR records only as the
     // encounter's context, so a write is refused and none is declared.

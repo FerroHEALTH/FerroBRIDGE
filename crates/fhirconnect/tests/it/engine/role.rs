@@ -102,6 +102,10 @@ fn program() -> Result<Arc<Program>, Box<dyn Error>> {
 }
 
 /// A synthetic `PractitionerRole` whose practitioner is `reference`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner_role(reference: &str) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "PractitionerRole",
@@ -125,6 +129,10 @@ fn into_role(document: &Value) -> Result<Result<CanonicalParty, EngineError>, Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_practitioner_reference_becomes_the_roles_performer() -> Result<(), Box<dyn Error>> {
     let party = into_role(&practitioner_role(&format!("Practitioner/{PERFORMER}")))??;
     let role: Role = openehr_its::json::from_canonical_value(party.value())?;
@@ -203,6 +211,10 @@ fn a_reference_of_another_type_is_refused() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_display_beside_the_reference_is_refused_rather_than_dropped() -> Result<(), Box<dyn Error>> {
     let refused = into_role(&Value::from_serde_json(serde_json::json!({
         "resourceType": "PractitionerRole",
@@ -218,6 +230,10 @@ fn a_display_beside_the_reference_is_refused_rather_than_dropped() -> Result<(),
 
 /// RM Demographic IM, the `ROLE` class: `performer` is `1..1`.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_practitioner_role_with_no_practitioner_builds_no_role() -> Result<(), Box<dyn Error>> {
     let refused = into_role(&Value::from_serde_json(serde_json::json!({
         "resourceType": "PractitionerRole",

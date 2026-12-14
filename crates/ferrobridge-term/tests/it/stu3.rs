@@ -53,6 +53,10 @@ async fn received(server: &MockServer) -> Result<usize, Box<dyn std::error::Erro
 }
 
 /// Returns a `200` carrying `parameters` as an STU3 `Parameters`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn parameters(parameters: &[serde_json::Value]) -> ResponseTemplate {
     ResponseTemplate::new(200)
         .insert_header("Content-Type", FHIR_JSON)
@@ -213,6 +217,10 @@ async fn an_unknown_code_is_not_found_in_stu3() -> Result<(), Box<dyn std::error
 
 #[cfg(feature = "stu3")]
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_translation_reads_the_stu3_match_parts() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     mount(

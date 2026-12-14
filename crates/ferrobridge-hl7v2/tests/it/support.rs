@@ -180,6 +180,10 @@ impl Respond for Tables {
 impl Tables {
     /// Returns the `Parameters` answering the `$translate` `Parameters` `body`,
     /// and records the question.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) fn reply(&self, body: &serde_json::Value) -> serde_json::Value {
         let parameter = |name: &str, kind: &str| {
             body["parameter"]
@@ -251,6 +255,10 @@ pub(crate) async fn mount_translate<R: Respond + Clone + 'static>(server: &MockS
 
 /// Answers `request`, a `$translate` or a `batch` of them, with `answer`
 /// for each `Parameters`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn answer_each(
     request: &Request,
     answer: impl Fn(&serde_json::Value) -> serde_json::Value,
@@ -259,6 +267,10 @@ pub(crate) fn answer_each(
 }
 
 /// The `$translate` `Parameters` of no match, with `message`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn no_match(message: &str) -> serde_json::Value {
     terminology::parameters_resource(&[
         serde_json::json!({"name": "result", "valueBoolean": false}),

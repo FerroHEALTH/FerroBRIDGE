@@ -15,6 +15,11 @@
 //! holds (R4 `datatypes.html#id`), so a read needs no identity map entry. No
 //! specification governs the id or the operations: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 pub mod fhir;
 pub mod ihe;
 
@@ -599,6 +604,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn no_access_directive_id_is_a_mapped_id_and_no_mapped_id_an_access_directive_id() {
         let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398").expect("an id");
         let container = "8849182c-82ad-4088-a07f-48ead4180515";
@@ -634,6 +643,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn a_logical_id_is_64_hex_digits_and_reads_back() {
         let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398").expect("an id");
         let key = uuid::Uuid::new_v4();

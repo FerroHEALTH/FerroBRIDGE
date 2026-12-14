@@ -10,6 +10,11 @@
 //! and Security shows the SMART discovery document (SMART App Launch
 //! 2.2.0, conformance). A facade that is off keeps only Overview.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use ferrobridge_operator_api::capability::Capability;
 use ferrobridge_operator_api::configuration::Configuration;
 use ferrobridge_operator_api::health::Info;

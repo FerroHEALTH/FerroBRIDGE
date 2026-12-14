@@ -12,6 +12,11 @@
 //! answer; a create answers `303` to the new source and a delete to the
 //! list. No specification governs the console: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrobridge_operator_api::sources::{Kind, Source, SourceVersion, Sources, Versions, Write};
 use ferrohealth_ui::highlight::Language;

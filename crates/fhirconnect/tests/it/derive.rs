@@ -61,6 +61,10 @@ fn top<'program>(program: &'program Program, name: &str) -> Result<&'program Map
 }
 
 /// Returns a synthetic `Condition` carrying the problem name and `extra`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(extra: &serde_json::Value) -> Value {
     let mut resource = serde_json::json!({
         "resourceType": "Condition",
@@ -102,6 +106,10 @@ fn inbound(
 }
 
 /// Maps `composition` back into FHIR as plain JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn outbound(
     program: &Program,
     index: &WebTemplateIndex,
@@ -121,6 +129,10 @@ fn outbound(
 }
 
 /// Returns the FLAT value whose key ends with `suffix`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flat_value(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -139,6 +151,10 @@ fn defaults() -> Defaults {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_untyped_date_time_element_converts_through_the_date_time_pair() -> Result<(), Box<dyn Error>>
 {
     // DV_DATE_TIME.adoc §DateTime pairs dateTime with DV_DATE_TIME.
@@ -172,6 +188,10 @@ fn an_untyped_date_time_element_converts_through_the_date_time_pair() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_untyped_structural_node_with_children_anchors_them() -> Result<(), Box<dyn Error>> {
     // FollowedBy.adoc writes `type: NONE` on a mapping that only anchors its
     // children; with no `type` the node's class says the same.
@@ -194,6 +214,10 @@ fn an_untyped_structural_node_with_children_anchors_them() -> Result<(), Box<dyn
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_choice_with_no_type_filter_reads_the_alternative_the_document_carries()
 -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_derived")?;
@@ -220,6 +244,10 @@ fn a_choice_with_no_type_filter_reads_the_alternative_the_document_carries()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_choice_with_no_type_filter_is_written_as_the_first_pair_of_the_node_class()
 -> Result<(), Box<dyn Error>> {
     let program = compiled("ferrobridge_derived")?;
@@ -249,6 +277,10 @@ fn a_choice_with_no_type_filter_is_written_as_the_first_pair_of_the_node_class()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_against_a_data_value_converts_through_its_value() -> Result<(), Box<dyn Error>> {
     // An extension carries its data in `value[x]`
     // (<https://hl7.org/fhir/R4/extensibility.html>).
@@ -277,6 +309,10 @@ fn an_extension_against_a_data_value_converts_through_its_value() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_entry_provider_travels_as_its_flat_family() -> Result<(), Box<dyn Error>> {
     // ENTRY.provider is a PARTY_PROXY, and PARTY_IDENTIFIED.adoc pairs it with
     // a Reference.
@@ -301,6 +337,10 @@ fn the_entry_provider_travels_as_its_flat_family() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_event_context_setting_is_a_declared_default() -> Result<(), Box<dyn Error>> {
     // engine/defaults-for-fields.adoc: the setting "can be defaulted to one of
     // the valid values".
@@ -335,6 +375,10 @@ fn the_event_context_setting_is_a_declared_default() -> Result<(), Box<dyn Error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_setting_whose_code_and_value_are_two_concepts_is_refused() -> Result<(), Box<dyn Error>> {
     // engine/defaults-for-fields.adoc links the openEHR `setting` group, in
     // which 229 is "primary nursing care"; the FLAT builder takes the rubric
@@ -494,6 +538,10 @@ fn kds_run(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn one_resource_maps_into_one_instance_of_the_start_archetype() -> Result<(), Box<dyn Error>> {
     // basics/Variables.adoc: `$archetype` is the root of the archetype as
     // `$resource` is the root of the resource, and KDS_Diagnose lets the
@@ -516,6 +564,10 @@ fn one_resource_maps_into_one_instance_of_the_start_archetype() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_manual_entry_writes_fhir_only_where_its_openehr_condition_holds() -> Result<(), Box<dyn Error>>
 {
     // basics/Conditions.adoc: "conditions are always applied on the input
@@ -549,6 +601,10 @@ fn a_manual_entry_writes_fhir_only_where_its_openehr_condition_holds() -> Result
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_structural_child_is_provided_by_a_value_below_it() -> Result<(), Box<dyn Error>> {
     let ran = kds_run(&kds_required(""), &condition(&serde_json::json!({})))?;
     assert!(
@@ -560,6 +616,10 @@ fn a_required_structural_child_is_provided_by_a_value_below_it() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_structural_child_with_nothing_below_it_refuses() -> Result<(), Box<dyn Error>> {
     // engine/Fail.adoc: "the mapping should fail if the child is not
     // provided".
@@ -573,6 +633,10 @@ fn a_required_structural_child_with_nothing_below_it_refuses() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_child_its_own_condition_closes_is_skipped() -> Result<(), Box<dyn Error>> {
     // Conditions.adoc: a condition filters the input it is given, so an input
     // the condition turns away was provided and is none this mapping maps.

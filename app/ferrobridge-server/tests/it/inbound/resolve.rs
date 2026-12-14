@@ -31,6 +31,10 @@ const FIXTURES: &str = concat!(
 const MAP: &str = "http://ferrobridge.example/StructureMap/client-patient";
 
 /// The webhook source document whose tenant `t1` lies below `base`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document(base: &str, answer_limit: usize) -> serde_json::Value {
     json!({
         "verify": {"kind": "mtls", "subjects": ["CN=ons"]},
@@ -89,6 +93,10 @@ fn running() -> Result<Arc<Sources>, Box<dyn Error>> {
 }
 
 /// Mounts the client `4711` and its BSN on `server` below `/t1`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_client(server: &MockServer) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/t1/v0/clients/4711"))
@@ -112,6 +120,10 @@ async fn mount_client(server: &MockServer) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_calls_below_the_tenant_base_render_a_patient() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount_client(&server).await;
@@ -251,6 +263,10 @@ fn a_write_naming_a_map_the_revision_does_not_run_is_refused() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_header_naming_the_tenant_carries_the_items_tenant() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount_client(&server).await;
@@ -285,6 +301,10 @@ async fn a_header_naming_the_tenant_carries_the_items_tenant() -> Result<(), Box
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_header_naming_another_placeholder_is_refused() -> Result<(), Box<dyn Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread().build()?;
     let _entered = runtime.enter();

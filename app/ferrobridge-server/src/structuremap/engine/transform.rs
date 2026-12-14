@@ -117,6 +117,10 @@ fn object(pairs: &[(&str, Option<Value>)]) -> Value {
 }
 
 /// Returns the value the named transform `invocation` makes.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the FHIR Mapping Language uuid() transform answers a random UUID"
+)]
 pub(super) fn invoke(
     run: &Run<'_>,
     invocation: &Invocation,

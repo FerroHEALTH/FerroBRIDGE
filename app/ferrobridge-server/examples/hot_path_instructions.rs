@@ -117,6 +117,10 @@ fn loaded() -> Result<programs::Loaded, Box<dyn Error>> {
         .ok_or("the facade context compiles")?)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the example reads the profiler's JSON report"
+)]
 fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args()
         .nth(1)

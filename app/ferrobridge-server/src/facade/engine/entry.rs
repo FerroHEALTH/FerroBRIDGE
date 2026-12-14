@@ -16,6 +16,11 @@
 //! IDs). The identity map keys each entry by [`Entry::identity_path`], and
 //! [`entry_named`] reads a recorded path back to its entry.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::occurrences;
@@ -315,6 +320,10 @@ mod tests {
     const SECTION: &str = "openEHR-EHR-SECTION.adhoc.v1";
 
     /// Returns a composition carrying `items` under `content`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn composition(items: &serde_json::Value) -> CanonicalComposition {
         CanonicalComposition::new(
             serde_json::json!({ "_type": "COMPOSITION", "content": items }),
@@ -339,6 +348,10 @@ mod tests {
     }
 
     /// Two diagnoses inside one section, beside a third outside it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn nested() -> CanonicalComposition {
         composition(&serde_json::json!([
             {
@@ -379,6 +392,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_isolated_entry_is_the_only_entry_left_at_any_depth() {
         let held = nested();
         let paths = nested_paths();
@@ -400,6 +417,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_replaced_entry_leaves_every_other_item_as_it_stood() {
         let held = nested();
         let paths = nested_paths();
@@ -415,6 +436,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_node_held_by_an_entry_is_found_in_that_entry_alone() {
         let held = nested();
         let paths = nested_paths();
@@ -443,6 +468,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_sweep_removes_only_the_marker() {
         let mut value = serde_json::json!({"a": [REMOVED, {"b": [REMOVED, 1]}, 2]});
         sweep(&mut value);
@@ -452,6 +481,10 @@ mod tests {
     /// A context whose start is a composition model maps the composition
     /// itself, so its one entry is the root, named `/`.
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_composition_rooted_entry_is_the_composition_itself() {
         let held = nested();
         let root = Entry {

@@ -42,6 +42,10 @@ fn answering(valid: bool) -> Terminology {
 }
 
 /// A synthetic composition composed by `composer`, at `facility`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition(composer: &serde_json::Value, facility: &serde_json::Value) -> serde_json::Value {
     json!({
         "language": {"code_string": "en"},
@@ -100,6 +104,10 @@ fn the_language_joins_the_record_s_language_and_territory() -> Result<(), Box<dy
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_bare_or_malformed_code_is_refused() {
     assert!(matches!(
         DocumentLanguage::new("eng", "GB"),
@@ -188,6 +196,10 @@ async fn a_bound_form_takes_only_a_language_its_value_set_holds() -> Result<(), 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_record_s_author_is_its_identified_composer_or_else_its_facility()
 -> Result<(), Box<dyn Error>> {
     let composer = json!({
@@ -227,6 +239,10 @@ fn the_record_s_author_is_its_identified_composer_or_else_its_facility()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_device_author_is_refused_and_the_record_s_author_is_taken() -> Result<(), Box<dyn Error>>
 {
     let held = DocumentLanguage::new("en", "GB")?

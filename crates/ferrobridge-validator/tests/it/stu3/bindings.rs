@@ -52,6 +52,10 @@ fn client(server: &MockServer) -> TestResult<Client> {
 
 /// Validates a Patient whose marital status is the code `code` of
 /// [`SYSTEM`] against a profile binding it with `binding`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report(binding: &serde_json::Value, code: &str) -> TestResult<Report> {
     let definition = stu3_profile(
         "stu3-bound",
@@ -80,6 +84,10 @@ fn listings(report: &Report) -> Vec<(Constraint, Reason)> {
 }
 
 /// A required binding to [`STATUSES`] as a `valueSetReference`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn by_reference() -> serde_json::Value {
     json!({"strength": "required", "valueSetReference": {"reference": STATUSES}})
 }
@@ -107,6 +115,10 @@ fn a_value_set_the_set_lacks_is_listed_and_pending_without_a_server() -> TestRes
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_value_set_uri_binding_reads_as_its_url() -> TestResult {
     let binding = json!({"strength": "extensible", "valueSetUri": STATUSES});
     let report = report(&binding, "m")?;
@@ -162,6 +174,10 @@ async fn a_code_in_the_value_set_lifts_the_listing() -> TestResult {
 
 /// A complete STU3 code system of [`SYSTEM`] with an is-a hierarchy:
 /// `married` with the child `remarried`, and `single`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn statuses_system() -> serde_json::Value {
     json!({
         "resourceType": "CodeSystem", "id": "statuses", "url": SYSTEM, "status": "active",
@@ -175,6 +191,10 @@ fn statuses_system() -> serde_json::Value {
 }
 
 /// An STU3 value set `id` with the compose `compose`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn value_set(id: &str, compose: &serde_json::Value) -> serde_json::Value {
     json!({
         "resourceType": "ValueSet", "id": id,
@@ -185,6 +205,10 @@ fn value_set(id: &str, compose: &serde_json::Value) -> serde_json::Value {
 
 /// Validates a Patient whose marital status is the coding `coding` against a
 /// required binding to [`STATUSES`], with `resources` in the package set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn local(resources: &[serde_json::Value], coding: &serde_json::Value) -> TestResult<Report> {
     let mut definitions = vec![stu3_profile(
         "stu3-bound",
@@ -202,11 +226,19 @@ fn local(resources: &[serde_json::Value], coding: &serde_json::Value) -> TestRes
 }
 
 /// A coding of [`SYSTEM`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn status(code: &str) -> serde_json::Value {
     json!({"system": SYSTEM, "code": code})
 }
 
 /// The value set [`STATUSES`] listing the code `married`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn listed() -> serde_json::Value {
     value_set(
         "statuses",
@@ -235,6 +267,10 @@ fn a_code_an_stu3_value_set_does_not_list_is_an_error_of_the_required_binding() 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_code_outside_a_whole_stu3_code_system_is_refused() -> TestResult {
     let every = value_set("statuses", &json!({"include": [{"system": SYSTEM}]}));
     let report = local(&[every.clone(), statuses_system()], &status("remarried"))?;
@@ -248,6 +284,10 @@ fn a_code_outside_a_whole_stu3_code_system_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_uri_import_is_followed() -> TestResult {
     // STU3 ValueSet.compose.include.valueSet is a uri.
     let importing = value_set(
@@ -269,6 +309,10 @@ fn an_stu3_uri_import_is_followed() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_is_a_filter_follows_the_nested_concepts() -> TestResult {
     let filtered = value_set(
         "statuses",
@@ -286,6 +330,10 @@ fn an_stu3_is_a_filter_follows_the_nested_concepts() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_display_the_stu3_code_system_does_not_give_is_a_warning() -> TestResult {
     let every = value_set("statuses", &json!({"include": [{"system": SYSTEM}]}));
     let coding = json!({"system": SYSTEM, "code": "married", "display": "Wed"});

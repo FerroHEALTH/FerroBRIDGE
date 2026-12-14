@@ -4,6 +4,11 @@
 //! The `link` and `participationsFunction` mappings over the reference-model
 //! families of a node.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::RmPosition;
 use openehr_rm::v1_2::paths::EhrUri;

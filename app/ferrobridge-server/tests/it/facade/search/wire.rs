@@ -30,6 +30,10 @@ use super::row;
 use super::searching;
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_search_answers_one_entry_per_composition_in_a_well_formed_searchset()
 -> Result<(), Box<dyn Error>> {
     // R4 bundle.html bdl-7 (unique fullUrl), search.html §3.1.1.5.2 (total
@@ -128,6 +132,10 @@ async fn a_search_answers_one_entry_per_composition_in_a_well_formed_searchset()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_unknown_patient_is_an_empty_searchset_and_never_a_404() -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.3: an unknown subject is a logical condition, so
     // the search answers an empty set; the identity map decides, never the CDR.
@@ -145,6 +153,10 @@ async fn an_unknown_patient_is_an_empty_searchset_and_never_a_404() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_empty_store_answers_two_hundred_with_the_fhir_media_type() -> Result<(), Box<dyn Error>>
 {
     let harness = searching().await;
@@ -291,6 +303,10 @@ async fn the_capability_statement_names_exactly_the_declared_parameters()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cdr_failure_maps_through_the_status_table_and_never_to_an_empty_bundle()
 -> Result<(), Box<dyn Error>> {
     // docs/architecture.md §4.6: any CDR 5xx is a 502 carrying the upstream
@@ -359,6 +375,10 @@ async fn a_row_the_outbound_mapping_refuses_is_a_500_naming_no_clinical_value()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_row_the_bridge_cannot_read_is_a_502_naming_the_column_alone()
 -> Result<(), Box<dyn Error>> {
     let harness = searching().await;

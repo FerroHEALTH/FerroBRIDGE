@@ -36,6 +36,10 @@ static DEMOGRAPHICS: LazyLock<IssuerDemographics> =
 const LINKED: &str = "ehr://ferrobridge.example/3a2f1c4e-0000-4000-8000-0000000000ab/compositions/d2b3c1a0-0000-4000-8000-000000000001::ferrobridge.example::1";
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_link_is_written_and_read_back() -> Result<(), Box<dyn Error>> {
     // concept-mappings.adoc §Linked mappings: the fields of the LINK are the
     // ones the `link` block sets; RM 1.1.0 common.html §LINK.
@@ -95,6 +99,10 @@ fn a_link_is_written_and_read_back() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_link_to_what_no_ehr_uri_names_refuses() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 data_types.html §DV_EHR_URI: the target "has the scheme name
     // 'ehr'", and a relative FHIR reference has none.
@@ -120,6 +128,10 @@ fn a_link_to_what_no_ehr_uri_names_refuses() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_participation_on_the_event_context_is_written_and_read_back() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 ehr.html §EVENT_CONTEXT: `participations` is the same
     // List<PARTICIPATION> as ENTRY.other_participations, and Simplified
@@ -177,6 +189,10 @@ fn a_participation_on_the_event_context_is_written_and_read_back() -> Result<(),
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_participation_is_written_and_read_back() -> Result<(), Box<dyn Error>> {
     // concept-mappings.adoc §Participation mappings: the function is the
     // method's, the participant the Reference; RM 1.1.0 common.html

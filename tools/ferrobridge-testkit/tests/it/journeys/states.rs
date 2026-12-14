@@ -46,6 +46,10 @@ fn file(state: &str, theme: &str) -> PathBuf {
 /// Lays the page out `width` by `height` CSS pixels, reporting `theme` as
 /// the system's scheme and asking for reduced motion, so a state is drawn at
 /// rest.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn layout(
     browser: &Browser,
     width: u32,
@@ -198,6 +202,10 @@ async fn long_name(browser: &Browser, stack: &Stack, theme: &str) -> Result<(), 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 async fn every_console_state_is_captured_in_light_and_dark() -> Result<(), Box<dyn Error>> {
     if !std::env::var(SCREENSHOTS_GATE).is_ok_and(|value| value == "1") {
         return Ok(());

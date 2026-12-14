@@ -195,6 +195,10 @@ fn r6_writes_its_repeating_display_language() -> Result<(), Error> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_inline_value_set_travels_as_the_value_set_resource_in_every_release() -> Result<(), Error> {
     let mut expansion = Expansion::of(ValueSetSource::Inline(InlineValueSet {
         include: vec![Include {

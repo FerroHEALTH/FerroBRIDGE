@@ -42,6 +42,10 @@ fn grant(server: &MockServer) -> Result<ClientCredentials, Box<dyn Error>> {
 }
 
 /// Returns an access token response for `token` living `expires_in` seconds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn issued(token: &str, expires_in: u64) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "access_token": token,
@@ -100,6 +104,10 @@ impl Clock for ManualClock {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_token_endpoint_is_discovered_from_rfc_8414_metadata() -> Result<(), Box<dyn Error>> {
     // NOTE: RFC 8414 §3.1 inserts the well-known suffix before the issuer's
     // path, and §3.3 requires the document's issuer to be the configured one.
@@ -133,6 +141,10 @@ async fn the_token_endpoint_is_discovered_from_rfc_8414_metadata() -> Result<(),
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn discovery_falls_back_to_the_openid_connect_location() -> Result<(), Box<dyn Error>> {
     // NOTE: OpenID Connect Discovery 1.0 §4 appends the suffix to the issuer;
     // it is read only after the RFC 8414 location answers 404.
@@ -164,6 +176,10 @@ async fn discovery_falls_back_to_the_openid_connect_location() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn metadata_naming_another_issuer_is_refused() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -304,7 +320,7 @@ async fn a_token_is_renewed_the_margin_before_it_expires() -> Result<(), Box<dyn
         .await;
 
     let clock = Arc::new(ManualClock(Mutex::new(Instant::now())));
-    let source = TokenSource::with_clock(grant(&server)?, clock.clone())?;
+    let source = TokenSource::with_clock(grant(&server)?, Arc::<ManualClock>::clone(&clock))?;
     let header = |token: Arc<ferrohealth_smart::client::cache::Token>| {
         token.header().to_str().map(str::to_owned)
     };
@@ -350,6 +366,10 @@ async fn concurrent_callers_share_one_fetch() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_grant_is_a_typed_error_with_the_oauth_error() -> Result<(), Box<dyn Error>> {
     // NOTE: RFC 6749 §5.2, a refused client answers `invalid_client`.
     let server = MockServer::start().await;
@@ -433,6 +453,10 @@ async fn a_failed_fetch_is_not_cached() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_malformed_token_response_is_a_typed_error() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -455,6 +479,10 @@ async fn a_malformed_token_response_is_a_typed_error() -> Result<(), Box<dyn Err
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_token_that_is_not_a_bearer_token_is_refused() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -478,6 +506,10 @@ async fn a_token_that_is_not_a_bearer_token_is_refused() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_token_type_is_compared_case_insensitively() -> Result<(), Box<dyn Error>> {
     // NOTE: RFC 6749 §5.1, the `token_type` value is case insensitive.
     let server = MockServer::start().await;
@@ -608,6 +640,10 @@ async fn a_second_refusal_reaches_the_caller() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_renewal_that_fails_after_a_refusal_carries_the_token_error() -> Result<(), Box<dyn Error>>
 {
     let server = MockServer::start().await;
@@ -658,6 +694,10 @@ async fn a_renewal_that_fails_after_a_refusal_carries_the_token_error() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_renewal_is_not_retried() -> Result<(), Box<dyn Error>> {
     // NOTE: RFC 6749 §5.2, `invalid_grant` is final for the grant, so the call
     // ends after one renewal and the token endpoint is never asked again.
@@ -712,6 +752,10 @@ async fn a_refused_renewal_is_not_retried() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_token_that_cannot_be_obtained_makes_the_probe_fail() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

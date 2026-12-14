@@ -7,6 +7,14 @@
 //! where it sets one (a `location` lives at most one hour); the rest is our
 //! own design.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use ferrohealth_config::units::Duration;
 use serde::{Deserialize, Serialize};
 

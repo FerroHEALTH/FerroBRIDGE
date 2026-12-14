@@ -10,6 +10,11 @@
 //! empty value. A call speaks TLS 1.3 alone unless `[bridge] min_version`
 //! lowers the floor. No specification governs the console: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use std::fmt;
 
 use http::header::{ACCEPT, AUTHORIZATION};

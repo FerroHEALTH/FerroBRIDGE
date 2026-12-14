@@ -26,6 +26,10 @@ const SYSTEM: &str = "http://example.org/fhir/sid/northhosp-mrn";
 const LEASE: Duration = Duration::from_secs(30);
 
 /// The MLLP source of the cases.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn mllp() -> Write {
     Write {
         name: String::from("northhosp-adt"),
@@ -50,6 +54,10 @@ fn event(entity: &str, control: &str, stamp: &str) -> Event {
 }
 
 /// The body naming `family`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn body(family: &str) -> Body {
     Body::new(
         json!({"resourceType": "Patient", "name": [{"family": family}]})
@@ -79,6 +87,10 @@ fn key(source: Uuid, entity: &str) -> WorkKey {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn the_body_of_the_applied_generation_is_read_and_cleared_once_applied()
 -> Result<(), Box<dyn Error>> {
     let Some((_held, source, inbox)) = inbox().await? else {
@@ -121,6 +133,10 @@ async fn the_body_of_the_applied_generation_is_read_and_cleared_once_applied()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_repeated_control_id_changes_nothing_and_an_older_stamp_is_superseded()
 -> Result<(), Box<dyn Error>> {
     let Some((_held, source, inbox)) = inbox().await? else {
@@ -159,6 +175,10 @@ async fn a_repeated_control_id_changes_nothing_and_an_older_stamp_is_superseded(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
     let Some((_held, source, inbox)) = inbox().await? else {
         return Ok(());
@@ -193,6 +213,10 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_body_parked_past_its_retention_is_cleared() -> Result<(), Box<dyn Error>> {
     let Some((_held, source, inbox)) = inbox().await? else {
         return Ok(());

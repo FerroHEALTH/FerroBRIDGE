@@ -106,6 +106,10 @@ async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Er
 }
 
 /// Returns the synthetic Observation, claiming [`PROFILE`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation() -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_OBSERVATION)
@@ -116,6 +120,10 @@ fn observation() -> serde_json::Value {
 
 /// Returns a Bundle of a Patient, a Practitioner and `observation`, in that
 /// order, the shape a message face builds beside the resources it commits.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
     let document = serde_json::json!({
         "resourceType": "Bundle",
@@ -216,6 +224,10 @@ async fn skip_and_count_commits_the_mapped_entry_and_types_every_skip() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_message_origin_names_the_control_id_in_the_feeder_audit() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = facade().await?;
     let provenance = message();
@@ -297,6 +309,10 @@ async fn refuse_names_every_unmapped_entry_and_commits_nothing() -> Result<(), B
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn skip_and_count_types_a_profile_no_program_claims() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = facade().await?;
     let mut unclaimed = observation();
@@ -331,6 +347,10 @@ async fn skip_and_count_types_a_profile_no_program_claims() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bundle_whose_every_entry_is_skipped_commits_nothing_and_is_refused()
 -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = facade().await?;
@@ -454,6 +474,10 @@ async fn a_message_with_another_control_id_commits_again() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_entries_of_one_message_bind_by_content_whatever_the_version_order()
 -> Result<(), Box<dyn Error>> {
     // Every entry of one message names the same item in its FEEDER_AUDIT, so
@@ -500,6 +524,10 @@ async fn the_entries_of_one_message_bind_by_content_whatever_the_version_order()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_entries_of_one_message_bind_on_retry_from_the_contribution_read_back()
 -> Result<(), Box<dyn Error>> {
     // The retry maps each entry again at a later instant, so the content that
@@ -563,6 +591,10 @@ async fn the_entries_of_one_message_bind_on_retry_from_the_contribution_read_bac
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_entry_the_program_refuses_is_counted_as_a_mapping_failure() -> Result<(), Box<dyn Error>>
 {
     let (cdr, facade) = facade().await?;

@@ -12,6 +12,11 @@
 //! `_total` parameter" (§3.1.1.5.2). No specification governs how the count
 //! is made: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use std::collections::BTreeSet;
 
 use crate::cdr::CdrClient;

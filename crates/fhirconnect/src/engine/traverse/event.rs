@@ -13,6 +13,11 @@
 //! structures, the `EVENT` and `INTERVAL_EVENT` classes). The width is the
 //! definite difference of BASE `Iso8601_date_time`.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
 use openehr_mapping_core::composition::CanonicalComposition;
