@@ -194,8 +194,7 @@ impl<'a> Run<'a> {
         Ok(self
             .resources
             .get(resource)
-            .map(|built| built.full_url.clone())
-            .unwrap_or_default())
+            .map_or_default(|built| built.full_url.clone()))
     }
 }
 

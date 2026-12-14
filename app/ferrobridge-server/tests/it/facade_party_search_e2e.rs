@@ -216,26 +216,23 @@ async fn searchset(facade: &Arc<Facade>, path: &str) -> Result<serde_json::Value
 
 /// Returns the `(type, id)` of every entry of `searchset`.
 fn found(searchset: &serde_json::Value) -> BTreeSet<(String, String)> {
-    searchset["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|entry| {
-                    (
-                        entry["resource"]["resourceType"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                        entry["resource"]["id"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    searchset["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry["resource"]["resourceType"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    entry["resource"]["id"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+            })
+            .collect()
+    })
 }
 
 /// Returns the set holding `id` of `resource_type` for each of `ids`.

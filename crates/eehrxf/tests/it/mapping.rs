@@ -167,16 +167,12 @@ fn a_composition_maps_to_its_resource_with_one_provenance() -> Result<(), Box<dy
         "the substance became the code"
     );
     // FHIR R4 Resource.meta.profile: the mapped resource claims the profile its context maps to.
-    let profiles: Vec<Option<&str>> = allergy
-        .meta
-        .as_ref()
-        .map(|meta| {
-            meta.profile
-                .iter()
-                .map(|url| url.value.as_deref())
-                .collect()
-        })
-        .unwrap_or_default();
+    let profiles: Vec<Option<&str>> = allergy.meta.as_ref().map_or_default(|meta| {
+        meta.profile
+            .iter()
+            .map(|url| url.value.as_deref())
+            .collect()
+    });
     assert_eq!(
         profiles,
         [Some(

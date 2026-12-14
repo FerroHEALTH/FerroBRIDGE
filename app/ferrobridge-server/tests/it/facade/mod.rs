@@ -609,15 +609,12 @@ fn condition_source_at(
 
 /// Returns the `diagnostics` of every issue of an `OperationOutcome`.
 fn diagnostics_of(body: &serde_json::Value) -> Vec<&str> {
-    body["issue"]
-        .as_array()
-        .map(|issues| {
-            issues
-                .iter()
-                .filter_map(|issue| issue["diagnostics"].as_str())
-                .collect()
-        })
-        .unwrap_or_default()
+    body["issue"].as_array().map_or_default(|issues| {
+        issues
+            .iter()
+            .filter_map(|issue| issue["diagnostics"].as_str())
+            .collect()
+    })
 }
 
 /// Asserts that the stub CDR received no write of any kind.

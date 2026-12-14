@@ -60,8 +60,7 @@ fn without_offset(text: &str) -> String {
     };
     let fraction = value
         .fraction_digits()
-        .map(|digits| format!(".{digits}"))
-        .unwrap_or_default();
+        .map_or_default(|digits| format!(".{digits}"));
     format!("{date}T{hour:02}{clock}{fraction}")
 }
 

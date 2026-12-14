@@ -80,7 +80,7 @@ pub(super) fn write(document: &Document) -> Result<Object, Refused> {
         ));
     }
     let consent = Consent {
-        scope: document.scope.as_ref().map(concept_out).unwrap_or_default(),
+        scope: document.scope.as_ref().map_or_default(concept_out),
         patient: document.subject.as_ref().map(ref_out),
         date_time: prim!(DateTime, document.stated.clone()),
         performer: document.instructed_by.iter().map(ref_out).collect(),
@@ -104,8 +104,8 @@ fn actor_parts_in(actor: &ConsentProvisionActor) -> (Option<Concept>, Option<Ref
 }
 
 fn actor_parts_out(actor: &Actor, written: &mut ConsentProvisionActor) {
-    written.role = actor.role.as_ref().map(concept_out).unwrap_or_default();
-    written.reference = actor.reference.as_ref().map(ref_out).unwrap_or_default();
+    written.role = actor.role.as_ref().map_or_default(concept_out);
+    written.reference = actor.reference.as_ref().map_or_default(ref_out);
 }
 
 fn rule_extra_in(provision: &ConsentProvision, rule: &mut Rule) {

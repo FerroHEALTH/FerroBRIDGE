@@ -249,8 +249,7 @@ impl Walker<'_> {
         let mut members: Vec<(&String, &Value)> = node
             .get("properties")
             .and_then(Value::as_object)
-            .map(|members| members.iter().collect())
-            .unwrap_or_default();
+            .map_or_default(|members| members.iter().collect());
         members.sort_by(|left, right| left.0.cmp(right.0));
         let mut keys = Vec::new();
         let mut children = Vec::new();

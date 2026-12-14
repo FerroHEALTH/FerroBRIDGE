@@ -24,7 +24,6 @@ pub const HEALTHCHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 /// command-line parser reports usage under the right name. The family's run
 /// path parses it, answers help, the version and a usage error with clap's
 /// exit code, and runs the job on its multi-threaded runtime.
-#[must_use]
 pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = String>,

@@ -143,15 +143,12 @@ fn put(
 
 /// Returns the diagnosis entries of `composition`, in `content` order.
 fn diagnoses(composition: &serde_json::Value) -> Vec<&serde_json::Value> {
-    composition["content"]
-        .as_array()
-        .map(|content| {
-            content
-                .iter()
-                .filter(|item| item["archetype_node_id"].as_str() == Some(DIAGNOSIS))
-                .collect()
-        })
-        .unwrap_or_default()
+    composition["content"].as_array().map_or_default(|content| {
+        content
+            .iter()
+            .filter(|item| item["archetype_node_id"].as_str() == Some(DIAGNOSIS))
+            .collect()
+    })
 }
 
 /// Whether `item` carries the code `code` anywhere.

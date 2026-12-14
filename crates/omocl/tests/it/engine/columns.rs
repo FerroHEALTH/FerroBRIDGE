@@ -31,11 +31,7 @@ async fn the_first_present_alternative_wins() -> Result<(), Box<dyn Error>> {
     let (graph, _) = laboratory(&stub).await?;
     let dates: Vec<String> = measurements(&graph)
         .iter()
-        .map(|row| {
-            row.cell("measurement_datetime")
-                .map(cell)
-                .unwrap_or_default()
-        })
+        .map(|row| row.cell("measurement_datetime").map_or_default(cell))
         .collect();
     // The first analyte carries its own result time; the second falls back to
     // the event's time through `../../`.

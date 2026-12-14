@@ -167,7 +167,7 @@ pub(crate) struct Begun {
 impl Begun {
     /// The query pair `name`, or an empty string.
     pub(crate) fn pair(&self, name: &str) -> &str {
-        self.query.get(name).map(String::as_str).unwrap_or_default()
+        self.query.get(name).map_or_default(String::as_str)
     }
 }
 

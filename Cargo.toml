@@ -11,7 +11,7 @@ exclude = ["fuzz"]
 [workspace.package]
 version = "0.0.36"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.99"
 license = "BUSL-1.1"
 repository = "https://github.com/FerroHEALTH/FerroBRIDGE"
 homepage = "https://ferrobridge.eu"
@@ -109,7 +109,7 @@ ferrobridge-hl7v2 = { path = "crates/ferrobridge-hl7v2", version = "=0.53.2" }
 # published ferrobridge-hl7v2 consume it, so the requirement carries both a
 # path and a version. Its `mapping` feature is off here: each consumer of the
 # language names it, and ferrobridge-hl7v2 takes the FHIR path model alone.
-fhirconnect = { path = "crates/fhirconnect", version = "=0.25.1", default-features = false }
+fhirconnect = { path = "crates/fhirconnect", version = "=0.25.2", default-features = false }
 # The European interoperability component: the server's `Patient/$summary`
 # is its one in-process consumer, so the requirement is path-only.
 eehrxf = { path = "crates/eehrxf" }
@@ -234,7 +234,6 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 # The server's HTTP stack and the middleware the binary shape needs.
 axum = "0.8.9"
 tower = "0.5.3"
-tower-http = { version = "0.7.1", default-features = false, features = ["trace", "catch-panic", "request-id", "timeout", "limit"] }
 # The configuration file format, parsed into the server's Config tree.
 toml = { version = "1.1.6", default-features = false, features = ["std", "parse", "display", "serde"] }
 # The minted request id when a client sends none or sends an illegal one.

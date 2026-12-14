@@ -231,7 +231,7 @@ fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
         .value()
         .pointer("/content/0/data/items")
         .and_then(serde_json::Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter(|item| {
@@ -247,7 +247,6 @@ fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[test]

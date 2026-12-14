@@ -429,8 +429,7 @@ mod tests {
                 })
                 .expect("an id is present")
                 .assigner
-                .map(|assigner| *assigner)
-                .unwrap_or_default()
+                .map_or_default(|assigner| *assigner)
         };
         let text = |value: Option<&primitives::String>| value.and_then(|value| value.value.clone());
         let free = assigner("Synthetic assigner");

@@ -332,9 +332,9 @@ fn detail(
         }
         None if found.is_none() => list_empty(tr(l, Msg::UpstreamNotConfigured), None),
         None => Container::PanelSections.wrap(Html::join([
-            warning
-                .map(|warning| ferrohealth_ui::view::surface::panel_section(l, None, warning))
-                .unwrap_or_default(),
+            warning.map_or_default(|warning| {
+                ferrohealth_ui::view::surface::panel_section(l, None, warning)
+            }),
             section(l, tr(l, Msg::State), None, states),
             section(l, tr(l, Msg::ColUsedBy), None, used),
         ])),

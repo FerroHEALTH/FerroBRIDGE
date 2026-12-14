@@ -316,7 +316,7 @@ pub fn reply(file: &File, acks: &[Vec<Vec<u8>>], stamp: Stamp<'_>) -> Vec<u8> {
         push_segment(&mut out, &answer_header(header, stamp));
     }
     for (offset, batch) in file.batches.iter().enumerate() {
-        let answers = acks.get(offset).map(Vec::as_slice).unwrap_or_default();
+        let answers = acks.get(offset).map_or_default(Vec::as_slice);
         let separator = batch
             .header
             .as_deref()

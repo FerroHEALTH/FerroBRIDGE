@@ -438,8 +438,7 @@ fn dock(
     });
     let kept = post
         .filter(|(_, answer)| !matches!(answer, Some(ApplyAnswer::Answered(Ok(Outcome::Shown(_))))))
-        .map(|(post, _)| post.reason.clone())
-        .unwrap_or_default();
+        .map_or_default(|(post, _)| post.reason.clone());
     let form = h(format!(
         r#"<form method="post" action="{action}" id="{FORM}"><input type="hidden" name="running" value="{running}"></form>"#,
         action = t(revision_href(id)),

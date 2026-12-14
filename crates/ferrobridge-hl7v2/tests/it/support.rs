@@ -183,8 +183,7 @@ impl Tables {
                         .find(|parameter| parameter["name"] == name)
                         .and_then(|parameter| parameter[kind].as_str())
                 })
-                .map(String::from)
-                .unwrap_or_default()
+                .map_or_default(String::from)
         };
         let key = (parameter("url", "valueUri"), parameter("code", "valueCode"));
         self.asked

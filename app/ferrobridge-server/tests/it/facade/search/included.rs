@@ -68,15 +68,12 @@ fn with_evidence(harness: &Harness) -> serde_json::Value {
 
 /// Returns the entries of `body` whose `search.mode` is `include`.
 fn included(body: &serde_json::Value) -> Vec<&serde_json::Value> {
-    body["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["search"]["mode"].as_str() == Some("include"))
-                .collect()
-        })
-        .unwrap_or_default()
+    body["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["search"]["mode"].as_str() == Some("include"))
+            .collect()
+    })
 }
 
 #[tokio::test]

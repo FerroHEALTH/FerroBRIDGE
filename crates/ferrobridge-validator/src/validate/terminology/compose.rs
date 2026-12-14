@@ -396,8 +396,7 @@ fn filtered(
             let held = concept
                 .properties
                 .get(property)
-                .map(Vec::as_slice)
-                .unwrap_or_default();
+                .map_or_default(Vec::as_slice);
             let listed: Vec<&str> = value.split(',').map(str::trim).collect();
             match op {
                 "=" => answer(held.iter().any(|found| found == value)),

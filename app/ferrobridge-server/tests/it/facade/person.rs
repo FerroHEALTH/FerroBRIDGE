@@ -267,8 +267,7 @@ async fn post_patient_with(
         .unwrap_or_default()
         .into_iter()
         .find(|request| request.method.as_str() == "GET" && request.url.path() == "/ehr")
-        .map(|lookup| lookup.url.query_pairs().into_owned().collect())
-        .unwrap_or_default();
+        .map_or_default(|lookup| lookup.url.query_pairs().into_owned().collect());
     Ok((harness, status, body, query))
 }
 

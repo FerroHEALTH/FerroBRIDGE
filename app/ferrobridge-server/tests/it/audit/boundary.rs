@@ -90,7 +90,7 @@ fn linked(metadata: &Value, id: &str) -> Vec<String> {
         .iter()
         .find(|node| node["id"] == id)
         .and_then(|node| node["deps"].as_array())
-        .map(|deps| {
+        .map_or_default(|deps| {
             deps.iter()
                 .filter(|dep| {
                     dep["dep_kinds"]
@@ -100,7 +100,6 @@ fn linked(metadata: &Value, id: &str) -> Vec<String> {
                 .filter_map(|dep| dep["pkg"].as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Every package name the member `root` reaches through normal and build

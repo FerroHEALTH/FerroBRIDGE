@@ -134,11 +134,7 @@ impl Run<'_> {
         let mut slots = base.slots.clone();
         let mut placed_repetition = false;
         for (step, repeats) in steps.iter().zip(flags.iter().skip(base.slots.len())) {
-            let mut key = step
-                .label
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default();
+            let mut key = step.label.as_ref().map_or_default(ToString::to_string);
             if *repeats && !placed_repetition {
                 placed_repetition = true;
                 key.push('#');

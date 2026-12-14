@@ -31,21 +31,18 @@ async fn audits(running: &Running) -> Result<Vec<serde_json::Value>, Box<dyn Err
 
 /// Returns the `(type, id, issuer)` of every entry of `list` in `audit`.
 fn items(audit: &serde_json::Value, list: &str) -> Vec<(String, String, Option<String>)> {
-    audit[list]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|entry| {
-                    (
-                        entry["type"].as_str().unwrap_or_default().to_owned(),
-                        entry["id"].as_str().unwrap_or_default().to_owned(),
-                        entry["issuer"].as_str().map(str::to_owned),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    audit[list].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry["type"].as_str().unwrap_or_default().to_owned(),
+                    entry["id"].as_str().unwrap_or_default().to_owned(),
+                    entry["issuer"].as_str().map(str::to_owned),
+                )
+            })
+            .collect()
+    })
 }
 
 #[tokio::test]

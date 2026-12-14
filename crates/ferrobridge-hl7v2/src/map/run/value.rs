@@ -85,18 +85,14 @@ impl<'a> Run<'a> {
                     return Ok(());
                 }
                 let target = steps.last().and_then(|step| step.reference.clone());
-                let inner = target
-                    .as_ref()
-                    .map(|target| target.path.clone())
-                    .unwrap_or_default();
+                let inner = target.as_ref().map_or_default(|target| target.path.clone());
                 if inner.is_empty() && row.assignment.is_none() && row.mapped_via.is_none() {
                     // NOTE: no specification governs this: our own design; a resource no data
                     // type map can fill is never created, so no empty resource enters the Bundle.
                     let source_type = row.source_type.clone().unwrap_or_default();
                     let resource = target
                         .as_ref()
-                        .map(|target| target.resource.clone())
-                        .unwrap_or_default();
+                        .map_or_default(|target| target.resource.clone());
                     if self
                         .corpus
                         .find("datatype", &source_type, &resource)
@@ -120,8 +116,7 @@ impl<'a> Run<'a> {
                 }
                 let resource = target
                     .as_ref()
-                    .map(|target| target.resource.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|target| target.resource.clone());
                 if let Some(map) = self.reference_root(row, &resource, &inner) {
                     let source_type = row.source_type.clone().unwrap_or_default();
                     self.datatype(scope, map, &source_type, datum, &created, &BTreeSet::new())?;

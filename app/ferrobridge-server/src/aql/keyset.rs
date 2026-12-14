@@ -104,13 +104,11 @@ fn written(path: &IdentifiedPath) -> String {
     let predicate = path
         .predicate
         .as_ref()
-        .map(|predicate| format!("[{predicate}]"))
-        .unwrap_or_default();
+        .map_or_default(|predicate| format!("[{predicate}]"));
     let object = path
         .path
         .as_ref()
-        .map(|object| format!("/{object}"))
-        .unwrap_or_default();
+        .map_or_default(|object| format!("/{object}"));
     format!("{}{predicate}{object}", path.root)
 }
 

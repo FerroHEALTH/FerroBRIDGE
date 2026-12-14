@@ -216,13 +216,12 @@ fn link_targets(composition: &serde_json::Value) -> Vec<String> {
     composition
         .pointer("/content/0/links")
         .and_then(serde_json::Value::as_array)
-        .map(|links| {
+        .map_or_default(|links| {
             links
                 .iter()
                 .filter_map(|link| link.pointer("/target/value")?.as_str().map(String::from))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[tokio::test]

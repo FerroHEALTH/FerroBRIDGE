@@ -245,13 +245,12 @@ fn the_published_encounter_link_targets_the_case_composition() -> Result<(), Box
     let targets: Vec<&str> = written
         .get("links")
         .and_then(serde_json::Value::as_array)
-        .map(|links| {
+        .map_or_default(|links| {
             links
                 .iter()
                 .filter_map(|link| link.pointer("/target/value")?.as_str())
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     assert_eq!(targets, [CASE]);
     let outbound = to_fhir(
         &program,

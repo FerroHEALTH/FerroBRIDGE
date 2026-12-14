@@ -111,7 +111,7 @@ pub fn read_set(directory: &Path) -> Result<MappingSet, MapperError> {
 pub fn read_tree(tree: &Tree, directory: Option<&Path>) -> Result<MappingSet, MapperError> {
     if tree.is_empty() {
         return Err(MapperError::Empty {
-            path: directory.map(Path::to_path_buf).unwrap_or_default(),
+            path: directory.map_or_default(Path::to_path_buf),
         });
     }
     tracing::info!(files = tree.len(), "the OMOCL mapping set is read");

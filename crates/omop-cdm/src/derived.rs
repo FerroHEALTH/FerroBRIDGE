@@ -431,8 +431,7 @@ fn scoped_schema(cdm: &SchemaName, pass: &SchemaName, persons: &[i32]) -> String
 fn replace_sql(cdm: &SchemaName, pass: &SchemaName, table: &'static str) -> String {
     let key = format!("{table}_id");
     let columns: Vec<&str> = crate::meta::table(table)
-        .map(|meta| meta.columns.iter().map(|column| column.name).collect())
-        .unwrap_or_default();
+        .map_or_default(|meta| meta.columns.iter().map(|column| column.name).collect());
     let rest: Vec<&str> = columns
         .iter()
         .copied()

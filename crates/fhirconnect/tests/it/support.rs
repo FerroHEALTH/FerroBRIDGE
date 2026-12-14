@@ -132,8 +132,7 @@ pub(crate) fn rows(diagnostics: &[Diagnostic]) -> Vec<String> {
             let file = diagnostic
                 .file()
                 .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|name| name.to_string_lossy().into_owned());
             let line = diagnostic
                 .position()
                 .map_or(0, openehr_mapping_core::position::Position::line);

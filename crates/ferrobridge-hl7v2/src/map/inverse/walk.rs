@@ -299,8 +299,7 @@ impl<'c> Inverse<'c> {
         path: &str,
     ) -> Result<Grid, InverseError> {
         let components = hl7v2_types::data_type::find(source_type)
-            .map(|data_type| data_type.components)
-            .unwrap_or_default();
+            .map_or_default(|data_type| data_type.components);
         let lines = lines(map, &|position| {
             components.get(position.checked_sub(1)?).map(|component| {
                 (

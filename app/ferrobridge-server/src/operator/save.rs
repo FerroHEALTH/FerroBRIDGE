@@ -464,8 +464,7 @@ pub(crate) fn reason(headers: &HeaderMap) -> Option<String> {
     let reason = headers
         .get(REASON)
         .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .unwrap_or_default();
+        .map_or_default(str::trim);
     if reason.is_empty()
         || reason.chars().count() > MAX_REASON
         || reason.chars().any(char::is_control)

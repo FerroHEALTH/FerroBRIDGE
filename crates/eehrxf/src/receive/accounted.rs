@@ -122,10 +122,7 @@ impl<'d> Resolved<'d> {
     /// reached.
     fn new(document: &'d Value, reads: &'d [Location]) -> Self {
         Self {
-            entries: document
-                .as_object()
-                .map(reference::entries)
-                .unwrap_or_default(),
+            entries: document.as_object().map_or_default(reference::entries),
             read: reads.iter().filter_map(Location::resource).collect(),
         }
     }

@@ -42,13 +42,12 @@ fn body_sites(condition: &Value) -> Vec<&str> {
     condition
         .get("bodySite")
         .and_then(Value::as_array)
-        .map(|sites| {
+        .map_or_default(|sites| {
             sites
                 .iter()
                 .filter_map(|site| site.get("text").and_then(Value::as_str))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Returns the body-site names the anatomical-location clusters of a
@@ -58,7 +57,7 @@ fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
         .value()
         .pointer("/content/0/data/items")
         .and_then(serde_json::Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter(|item| {
@@ -74,7 +73,6 @@ fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Returns a Condition with one `bodySite` per text.

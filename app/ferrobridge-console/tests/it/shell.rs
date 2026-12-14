@@ -20,8 +20,7 @@ use crate::support::{OPERATOR_NAME, console, drawn, get, get_with, header, send,
 fn root_attribute<'a>(page: &'a str, name: &str) -> &'a str {
     page.split_once(&format!("{name}=\""))
         .and_then(|(_, rest)| rest.split_once('"'))
-        .map(|(value, _)| value)
-        .unwrap_or_default()
+        .map_or_default(|(value, _)| value)
 }
 
 #[tokio::test]

@@ -116,10 +116,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
             self.counters = counters;
             let mut created = core::mem::replace(&mut self.fhir, outer);
             ran?;
-            let occurrence = members
-                .first()
-                .map(|positions| positions.iter().map(|position| position.get()).collect())
-                .unwrap_or_default();
+            let occurrence = members.first().map_or_default(|positions| {
+                positions.iter().map(|position| position.get()).collect()
+            });
             let request = self
                 .identity_request(self.program.resource().as_str(), model)
                 .with_occurrence(occurrence)
@@ -302,12 +301,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let text = read
                 .as_ref()
                 .and_then(|value| attribute_at(value, target, &[]))
-                .map(|value| {
+                .map_or_default(|value| {
                     scalar(value)
                         .or_else(|| value.get("value").and_then(scalar))
                         .unwrap_or_else(|| value.to_string())
-                })
-                .unwrap_or_default();
+                });
             tuple.push(text);
         }
         Ok(tuple)

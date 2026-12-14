@@ -126,8 +126,7 @@ fn specializations(module: &VersionModule, name: &str) -> Vec<String> {
         let mut chars = rust.chars();
         chars
             .next()
-            .map(|c| c.to_ascii_lowercase().to_string() + chars.as_str())
-            .unwrap_or_default()
+            .map_or_default(|c| c.to_ascii_lowercase().to_string() + chars.as_str())
     };
     let scalar = crate::lower::scalar_for(&code(&base.name));
     module
@@ -174,8 +173,7 @@ fn generalizations(module: &VersionModule, name: &str) -> Vec<String> {
         let mut chars = rust.chars();
         chars
             .next()
-            .map(|c| c.to_ascii_lowercase().to_string() + chars.as_str())
-            .unwrap_or_default()
+            .map_or_default(|c| c.to_ascii_lowercase().to_string() + chars.as_str())
     };
     let scalar = crate::lower::scalar_for(&code(&declared.name));
     let mut out = Vec::new();
