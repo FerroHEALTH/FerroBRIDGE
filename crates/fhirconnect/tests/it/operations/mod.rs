@@ -69,6 +69,10 @@ fn example(name: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// Reads JSON text as a `Parameters` resource.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn parameters(text: &str) -> Result<Parameters, Box<dyn Error>> {
     let parsed: serde_json::Value = serde_json::from_str(text)?;
     let fhir_types::codec::Value::Object(object) =
@@ -83,6 +87,10 @@ fn parameters(text: &str) -> Result<Parameters, Box<dyn Error>> {
 }
 
 /// Renders a `Parameters` resource as plain JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn rendered(parameters: &Parameters) -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(fhir_types::codec::Value::Object(Json::to_json(parameters)?)
         .to_serde_json(&mut Path::root("Parameters"))?)
@@ -93,6 +101,10 @@ fn rendered(parameters: &Parameters) -> Result<serde_json::Value, Box<dyn Error>
 /// The composition travels as an opaque JSON string, so comparing two
 /// renderings byte for byte would compare their whitespace and key order too.
 /// Parsing the string first is what "modulo whitespace and key order" means.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn normalized(mut document: serde_json::Value) -> serde_json::Value {
     let Some(list) = document
         .get_mut("parameter")
@@ -144,6 +156,10 @@ fn settings() -> Settings {
 }
 
 /// Returns the synthetic `Condition` of the testkit, claiming `profile`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(profile: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -157,6 +173,10 @@ fn condition(profile: &str) -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 /// Returns a `collection` Bundle carrying `resources`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle(resources: Vec<serde_json::Value>) -> Result<Bundle, Box<dyn Error>> {
     let mut entry = Vec::new();
     for resource in resources {
@@ -195,6 +215,10 @@ fn reference(text: &str) -> Reference {
 /// A composition a CDR served always carries its `OBJECT_VERSION_ID`; the
 /// engine's builder stamps none, so the test stamps the one a commit would
 /// have written.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn committed_composition() -> Result<serde_json::Value, Box<dyn Error>> {
     let set = program_set(&[SUBJECT_CONTEXT])?;
     let request = ToOpenehrRequest::new(bundle(vec![condition(SUBJECT_PROFILE)?])?);

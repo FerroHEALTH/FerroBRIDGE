@@ -83,6 +83,10 @@ impl Case {
     }
 
     /// Sends `request` under `token` and returns the status and the body.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send(
         &self,
         request: Request<Body>,
@@ -125,6 +129,10 @@ impl Case {
 }
 
 /// Returns a transaction Bundle posting `resources`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn transaction(resources: &[(&str, serde_json::Value)]) -> Request<Body> {
     Request::post("/fhir")
         .header(header::CONTENT_TYPE, "application/fhir+json")
@@ -233,6 +241,10 @@ async fn a_transaction_entry_of_a_type_the_token_does_not_cover_fails_whole()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_covered_transaction_passes_to_the_mapping() -> Result<(), Box<dyn Error>> {
     let case = Case::new().await;
     let token = case.token("system/Condition.c", None);

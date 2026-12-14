@@ -39,6 +39,10 @@ const FEED: &str = "/ext/admin/outbox/ferrobridge-test";
 const ACK: &str = "/ext/admin/outbox/ferrobridge-test/ack";
 
 /// Returns a synthetic envelope at `seq` with two changed versions.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn envelope(seq: u64) -> serde_json::Value {
     json!({
         "seq": seq,
@@ -67,6 +71,10 @@ fn envelope(seq: u64) -> serde_json::Value {
 }
 
 /// Mounts the clinical outbox serving `events` and an empty party outbox.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn outbox(server: &MockServer, events: &[serde_json::Value]) {
     for (domain, served) in [("clinical", events), ("party", &[][..])] {
         Mock::given(method("GET"))
@@ -102,6 +110,10 @@ fn limit() -> PageSize {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn each_version_is_one_message_in_seq_order_under_its_routing_key()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
@@ -148,6 +160,10 @@ async fn each_version_is_one_message_in_seq_order_under_its_routing_key()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_broker_refusal_leaves_the_cursor_after_the_last_event_it_confirmed_whole()
 -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;

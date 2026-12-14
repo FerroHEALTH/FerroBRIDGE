@@ -51,6 +51,10 @@ async fn the_same_composition_read_twice_yields_the_same_id() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_read_names_the_subject_the_identity_map_binds_to_the_ehr() -> Result<(), Box<dyn Error>>
 {
     // R4 condition.html: Condition.subject is 1..1, and the fixture mapping
@@ -181,6 +185,10 @@ async fn a_composition_the_cdr_reports_deleted_is_four_hundred_and_ten()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_stored_container_the_uid_grammar_refuses_answers_a_typed_500_naming_the_key()
 -> Result<(), Box<dyn Error>> {
     // A stored binding may hold a version container the openEHR BASE

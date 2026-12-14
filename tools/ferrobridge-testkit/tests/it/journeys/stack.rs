@@ -590,6 +590,10 @@ pub(crate) const PARKED_ID: u64 = 1;
 /// one changed composition, so a retry publishes a message and meets the
 /// closed broker, a transient failure that keeps the retry pending on every
 /// pass.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn park(state: &str) -> Result<(), Box<dyn Error>> {
     let event = Event {
         position: Position::Outbox {
@@ -650,6 +654,10 @@ async fn park(state: &str) -> Result<(), Box<dyn Error>> {
 /// the clinical outbox, parks one more in the state store at `state`, and
 /// returns the `[change_feed]` and `[events]` sections that follow it to a
 /// broker nothing listens on.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn events_lane(cdr: &MockServer, state: &str) -> Result<String, Box<dyn Error>> {
     park(state).await?;
     let feed = format!("/ext/admin/outbox/{EVENTS_READER}");

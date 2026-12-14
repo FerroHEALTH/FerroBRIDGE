@@ -46,6 +46,10 @@ fn sources(store: &Store, secrets: &std::path::Path) -> Result<Sources, Box<dyn 
 
 /// An MLLP source named `name` routing `application` at `facility` from the
 /// loopback network.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn mllp(name: &str, application: &str, facility: &str) -> Write {
     Write {
         name: name.to_owned(),
@@ -146,6 +150,10 @@ async fn a_replica_whose_listener_is_down_reads_the_row_on_every_lookup()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_secret_gone_at_runtime_fails_closed_naming_no_value() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

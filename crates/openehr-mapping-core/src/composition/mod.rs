@@ -15,6 +15,11 @@
 //! BASE Release 1.2.0 §Paths and Locators) and a FLAT instance index is
 //! 0-based (Simplified Formats, §Instance Indexing).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the composition seam holds the canonical JSON both mapping engines write and read"
+)]
+
 use openehr_sdt::flat::path::Segment;
 use openehr_sdt::flat::path::Suffix;
 use serde_json::Value;

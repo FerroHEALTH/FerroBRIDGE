@@ -41,6 +41,11 @@
 //! where Table 1 allows many, so a second value is refused with
 //! [`DocumentError::TooMany`] rather than dropped.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+)]
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use fhir_types::r4::attachment::Attachment;

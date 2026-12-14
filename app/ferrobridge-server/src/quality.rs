@@ -13,6 +13,11 @@
 //! (`R/executeDqChecks.R`). No specification governs the command surface:
 //! our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use std::collections::BTreeSet;
 use std::time::Instant;
 

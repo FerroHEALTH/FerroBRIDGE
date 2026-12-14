@@ -46,6 +46,10 @@ const OBSERVATION_PROFILE: &str =
     "http://example.org/fhir/StructureDefinition/ferrobridge-bundle-observation";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_entry_answers_a_reference_to_it_by_full_url_and_by_type_and_id()
 -> Result<(), Box<dyn Error>> {
     // engine/references.adoc: a reference is fetched only when it is "not
@@ -163,6 +167,10 @@ fn allowing(base: &str, max_depth: u32) -> Policy {
 }
 
 /// Returns the Condition of the reference profile with `members` added.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_with(members: serde_json::Value) -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -176,6 +184,10 @@ fn condition_with(members: serde_json::Value) -> serde_json::Value {
 }
 
 /// Returns the Condition whose evidence names `reference`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn citing(references: &[&str]) -> serde_json::Value {
     let details: Vec<serde_json::Value> = references
         .iter()
@@ -187,6 +199,10 @@ fn citing(references: &[&str]) -> serde_json::Value {
 }
 
 /// Returns a synthetic Observation with `id` and the code text `text`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(id: &str, text: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Observation",
@@ -198,6 +214,10 @@ fn observation(id: &str, text: &str) -> serde_json::Value {
 
 /// Returns the canonical composition `resource` maps to under the reference
 /// context, with no reference resolved beyond what it contains.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition_of(harness: &Harness, resource: &serde_json::Value) -> serde_json::Value {
     let programs = harness.facade.programs();
     let loaded = programs
@@ -222,6 +242,10 @@ fn composition_of(harness: &Harness, resource: &serde_json::Value) -> serde_json
 
 /// Posts `resource` as a create over a CDR that answers with `stored`, and
 /// returns the status and the composition the CDR was sent.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn post(
     harness: &Harness,
     resource: &serde_json::Value,
@@ -247,6 +271,10 @@ async fn post(
 }
 
 /// Returns the problem-diagnosis comment text a sent composition carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn comment(composition: &serde_json::Value) -> Option<String> {
     let text = composition.to_string();
     ["Synthetic evidence one", "Remote evidence one"]
@@ -261,6 +289,10 @@ async fn received(server: &MockServer) -> usize {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_relative_reference_to_a_committed_resource_is_read_from_this_server()
 -> Result<(), Box<dyn Error>> {
     // R4 references.html §2.3.0.2: a relative reference is relative to the
@@ -289,6 +321,10 @@ async fn a_relative_reference_to_a_committed_resource_is_read_from_this_server()
 
 /// Returns the id of the Observation the outbound mapping of `stored`
 /// creates, as the read of its parent names it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn created_observation(
     harness: &Harness,
     stored: &serde_json::Value,
@@ -377,6 +413,10 @@ async fn a_depth_of_zero_fetches_nothing() -> Result<(), Box<dyn Error>> {
 
 /// Returns whether one issue of `outcome` has `severity` and `code` and
 /// names every word of `words` in its diagnostics.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn names(outcome: &serde_json::Value, severity: &str, code: &str, words: &[&str]) -> bool {
     outcome["issue"].as_array().is_some_and(|issues| {
         issues.iter().any(|issue| {
@@ -390,10 +430,18 @@ fn names(outcome: &serde_json::Value, severity: &str, code: &str, words: &[&str]
 }
 
 /// The status and body of one answer.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 type Answer = (StatusCode, serde_json::Value);
 
 /// Posts `resource` as a create and as a `$validate`, and returns both
 /// answers.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_and_validate(
     harness: &Harness,
     resource: &serde_json::Value,
@@ -520,6 +568,10 @@ async fn a_resource_the_sending_site_does_not_hold_is_a_skip_that_names_the_stat
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_whose_reference_fetch_fails_is_refused_whole_with_502()
 -> Result<(), Box<dyn Error>> {
     let sender = MockServer::start().await;
@@ -567,6 +619,10 @@ async fn a_transaction_whose_reference_fetch_fails_is_refused_whole_with_502()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_reference_cycle_fetches_each_literal_once() -> Result<(), Box<dyn Error>> {
     // engine/references.adoc: the engine "should either stop at a given level
     // of references or keep track of which ones are already resolved"; both

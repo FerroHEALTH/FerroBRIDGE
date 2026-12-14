@@ -79,6 +79,10 @@ fn ours(report: &Report) -> BTreeSet<Finding> {
 }
 
 /// The findings the reference recorded in `outcome`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reference(outcome: &serde_json::Value) -> BTreeSet<Finding> {
     outcome["issues"]
         .as_array()
@@ -101,6 +105,10 @@ fn reference(outcome: &serde_json::Value) -> BTreeSet<Finding> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn conformance_the_validator_agrees_with_the_hl7_validator_on_its_corpus() -> TestResult {
     let Some(set) = eu_set()? else { return Ok(()) };
     let validator = Validator::new(&set);

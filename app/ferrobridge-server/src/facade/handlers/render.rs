@@ -708,6 +708,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_object_output_passes_through() {
         let Value::Object(object) = Value::from_serde_json(serde_json::json!({
             "resourceType": "Condition"

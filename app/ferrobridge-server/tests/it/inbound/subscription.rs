@@ -5,6 +5,11 @@
 //! STU 1.1.0 examples (`docs/specs/subscriptions-backport/`), and the rules
 //! of the R4 status profile a Bundle may break.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use ferrobridge_server::inbound::subscription::{
@@ -19,6 +24,10 @@ const EXAMPLES: &str = concat!(
 );
 
 /// The example `Bundle-r4-notification-<name>.json`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn example(name: &str) -> Result<Value, Box<dyn Error>> {
     let text = std::fs::read_to_string(format!("{EXAMPLES}/Bundle-r4-notification-{name}.json"))?;
     Ok(serde_json::from_str(&text)?)
@@ -85,6 +94,10 @@ fn an_empty_event_has_a_number_and_no_focus() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_patient_is_the_focus_or_the_carried_subject() -> Result<(), Box<dyn Error>> {
     let patient = NotificationEvent {
         number: 1,
@@ -110,6 +123,10 @@ fn the_patient_is_the_focus_or_the_carried_subject() -> Result<(), Box<dyn Error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_bundle_breaking_the_status_profile_is_refused() -> Result<(), Box<dyn Error>> {
     let mut no_history = example("heartbeat")?;
     no_history["type"] = json!("transaction");

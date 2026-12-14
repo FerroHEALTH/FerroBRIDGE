@@ -14,6 +14,11 @@
 //! ETL, nothing is collected. No specification governs the collection: our
 //! own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the CDR answers openEHR canonical JSON"
+)]
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::Mutex;

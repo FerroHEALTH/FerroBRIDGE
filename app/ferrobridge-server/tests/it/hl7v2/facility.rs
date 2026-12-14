@@ -57,6 +57,10 @@ async fn listing_facilities() -> Result<Running, Box<dyn Error>> {
 }
 
 /// Returns every composition of the one contribution the CDR received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn compositions(running: &Running) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     let committed = running
         .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
@@ -72,6 +76,10 @@ async fn compositions(running: &Running) -> Result<Vec<serde_json::Value>, Box<d
 }
 
 /// Returns the facility name of every composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn facilities(running: &Running) -> Result<Vec<Option<String>>, Box<dyn Error>> {
     Ok(compositions(running)
         .await?
@@ -191,6 +199,10 @@ async fn a_facility_no_route_of_the_source_names_is_answered_ae_naming_it()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_performing_organisation_is_the_provider_and_never_the_facility()
 -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
@@ -256,6 +268,10 @@ fn without_context() -> Result<String, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_composition_without_context_names_the_facility_as_the_originating_location()
 -> Result<(), Box<dyn Error>> {
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
@@ -303,6 +319,10 @@ async fn issuing(universal: Option<Sender>) -> Result<Running, Box<dyn Error>> {
 }
 
 /// Returns the facility identifiers of every composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn identifiers(running: &Running) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     Ok(compositions(running)
         .await?
@@ -312,6 +332,10 @@ async fn identifiers(running: &Running) -> Result<Vec<serde_json::Value>, Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_facility_namespace_id_is_issued_by_the_configured_issuer() -> Result<(), Box<dyn Error>>
 {
     let running = issuing(None).await?;
@@ -358,6 +382,10 @@ async fn a_facility_universal_id_is_issued_by_its_type() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_ordering_facility_identifier_is_issued_by_its_assigning_authority()
 -> Result<(), Box<dyn Error>> {
     let running = issuing(None).await?;

@@ -9,6 +9,11 @@
 //! The contract is `FerroPULSE` `docs/report-v2.md` at the commit
 //! `docs/VERSIONS.md` pins; no other specification governs the report.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -42,6 +47,10 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ferropulse/schemas")
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn read_json(path: &Path) -> Value {
     let text = std::fs::read_to_string(path).expect("the vendored file reads");
     serde_json::from_str(&text).expect("the vendored file is JSON")
@@ -54,6 +63,10 @@ fn validator() -> jsonschema::Validator {
 }
 
 /// The examples of one validity, by file name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn examples(validity: &str) -> Vec<(String, Value)> {
     let dir = fixtures()
         .join("examples/report-envelope.v2")
@@ -75,6 +88,10 @@ fn examples(validity: &str) -> Vec<(String, Value)> {
 }
 
 /// Fails unless `report` is valid against the vendored schema.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_valid(report: &Value) {
     let errors: Vec<String> = validator()
         .iter_errors(report)
@@ -85,6 +102,10 @@ fn assert_valid(report: &Value) {
 
 /// `report` with the members that depend on the host or the build replaced
 /// by `*`, after checking it against the schema.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn stable(mut report: Value) -> Value {
     assert_valid(&report);
     let object = report.as_object_mut().expect("an object");
@@ -208,6 +229,10 @@ fn the_validator_admits_every_valid_example_and_refuses_every_invalid_one() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_start_report_is_exactly_the_v2_envelope() {
     let dir = tempfile::tempdir().expect("tempdir");
     let config = config(dir.path(), "https://report.ferropulse.eu/v1/report");
@@ -241,6 +266,10 @@ async fn the_start_report_is_exactly_the_v2_envelope() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_server_with_no_lane_reports_an_empty_status_and_an_empty_window() {
     let dir = tempfile::tempdir().expect("tempdir");
     let config = config(dir.path(), "https://report.ferropulse.eu/v1/report");
@@ -262,6 +291,10 @@ async fn a_server_with_no_lane_reports_an_empty_status_and_an_empty_window() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_daily_report_counts_hl7v2_messages_and_mapping_failures() {
     let state = state();
     let window = state.usage_window();
@@ -315,6 +348,10 @@ async fn send(app: &Router, request: Request<Body>) -> StatusCode {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_daily_report_counts_requests_by_route_group_and_never_by_path() {
     let state = state();
     let routes = Router::new()
@@ -389,6 +426,10 @@ async fn the_daily_report_counts_requests_by_route_group_and_never_by_path() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_start_report_reaches_the_collector_once_per_ten_minutes() {
     let collector = MockServer::start().await;
     Mock::given(method("POST"))
@@ -423,6 +464,10 @@ async fn the_start_report_reaches_the_collector_once_per_ten_minutes() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_daily_report_the_collector_answers_ends_its_window_even_when_refused() {
     let collector = MockServer::start().await;
     Mock::given(method("POST"))

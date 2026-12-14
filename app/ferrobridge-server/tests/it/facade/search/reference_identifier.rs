@@ -63,6 +63,10 @@ async fn an_identifier_names_the_subject_keyed_by_it() -> Result<(), Box<dyn Err
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_identifier_no_subject_is_keyed_by_matches_nothing() -> Result<(), Box<dyn Error>> {
     let harness = keyed_by_identifier().await;
     for query in [
@@ -78,6 +82,10 @@ async fn an_identifier_no_subject_is_keyed_by_matches_nothing() -> Result<(), Bo
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_subject_rendered_as_a_literal_reference_carries_no_identifier()
 -> Result<(), Box<dyn Error>> {
     // The suite's subject `Patient/p-1` is keyed in the link's own namespace,
@@ -95,6 +103,10 @@ async fn a_subject_rendered_as_a_literal_reference_carries_no_identifier()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_identifier_without_a_system_or_a_value_is_refused() -> Result<(), Box<dyn Error>> {
     let harness = keyed_by_identifier().await;
     for query in [

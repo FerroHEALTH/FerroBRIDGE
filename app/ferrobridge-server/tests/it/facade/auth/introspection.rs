@@ -80,6 +80,10 @@ fn settings(issuer: &Issuer) -> SmartSettings {
 }
 
 /// Returns an active response of `issuer` granting `scope`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn active(issuer: &Issuer, scope: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "active": true,
@@ -125,6 +129,10 @@ async fn an_active_token_without_the_scope_is_forbidden() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_inactive_token_is_refused_as_invalid() -> Result<(), Box<dyn Error>> {
     let issuer = issuer().await;
     answer(

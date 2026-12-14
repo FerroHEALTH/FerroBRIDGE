@@ -13,6 +13,11 @@
 //! with no version holds its default. No specification governs the register
 //! mechanics: our own design on family precedent.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this module handles JSON documents whose members take any JSON type at its wire"
+)]
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -273,7 +278,10 @@ impl Registers {
         let copy = Arc::new(Copy::default());
         Self {
             pool: store.pool().clone(),
-            listened: Arc::new(Listened::with_subscriber(SETTINGS.name(), copy.clone())),
+            listened: Arc::new(Listened::with_subscriber(
+                SETTINGS.name(),
+                Arc::<Copy>::clone(&copy),
+            )),
             copy,
         }
     }
@@ -437,6 +445,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_category_naming_no_art_14_category_is_refused() {
         let refused = Register::AuditCategories.check(&serde_json::json!({
             "templates": {"Synthetic.v1": ["No-Such-Category"]},
@@ -461,6 +473,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_category_map_of_another_shape_is_refused() {
         let refused = Register::AuditCategories.check(&serde_json::json!({"shipped": true}));
         assert!(

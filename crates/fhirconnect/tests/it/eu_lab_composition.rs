@@ -93,6 +93,10 @@ fn the_composition_context_compiles_against_its_template() -> Result<(), Box<dyn
 /// constrains: the required status, type, date, author, title and one
 /// section, whose entry is the report, which references one result and one
 /// specimen.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
     let composition = serde_json::json!({
         "resourceType": "Composition",
@@ -161,6 +165,10 @@ fn document() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
 
 /// Runs the synthetic document into openEHR and back, returning the
 /// Composition and the resources the run out of openEHR created.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn Error>> {
     let (program, index) = program()?;
     let (composition, referenced) = document();
@@ -200,6 +208,10 @@ fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn E
 }
 
 /// The resources of `kind` among `created`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn of_kind<'a>(created: &'a [serde_json::Value], kind: &str) -> Vec<&'a serde_json::Value> {
     created
         .iter()
@@ -213,6 +225,10 @@ fn of_kind<'a>(created: &'a [serde_json::Value], kind: &str) -> Vec<&'a serde_js
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_document_composition_survive_the_round_trip()
 -> Result<(), Box<dyn Error>> {
     let (input, _) = document();
@@ -260,6 +276,10 @@ fn the_profile_elements_of_the_document_composition_survive_the_round_trip()
 /// The report the section references reads its identifier and status out of
 /// openEHR from the nodes the document's Composition writes going in.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_report_of_the_document_carries_the_report_status_and_identifier()
 -> Result<(), Box<dyn Error>> {
     let (_, referenced) = document();

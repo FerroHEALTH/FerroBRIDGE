@@ -6,6 +6,10 @@
 //! it, the shape MyHealth@EU DocumentReference-minimal constrains.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -54,6 +58,10 @@ fn priority(code: &str) -> Option<Category> {
 }
 
 /// The metadata of a synthetic composition in the category `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn metadata(code: &str) -> Result<DocumentMetadata, DocumentError> {
     let composition = json!({
         "uid": {"value": "8849182c-82ad-4088-a07f-48ead4180515::synthetic.example.org::2"},
@@ -77,6 +85,10 @@ fn metadata(code: &str) -> Result<DocumentMetadata, DocumentError> {
 
 /// Holds `bundle`, written with [`metadata`], and the `DocumentReference`
 /// describing it to every mandatory element of Annex III Table 1.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn holds_table_1(metadata: &DocumentMetadata, bundle: &Bundle) -> Result<(), Box<dyn Error>> {
     let reference = serde_json::to_value(metadata.describe(bundle, "description")?)?;
     let bundle = serde_json::to_value(bundle)?;
@@ -159,6 +171,10 @@ fn holds_table_1(metadata: &DocumentMetadata, bundle: &Bundle) -> Result<(), Box
 }
 
 /// The `valueString` of the extension `url` of `resource`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn extension<'a>(resource: &'a Value, url: &str) -> Option<&'a str> {
     resource["extension"]
         .as_array()?
@@ -254,6 +270,10 @@ fn the_discharge_report_carries_the_annex_iii_document_metadata() -> Result<(), 
 
 #[test]
 #[cfg(feature = "laboratory")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_header_describes_the_document_before_it_is_written() -> Result<(), Box<dyn Error>> {
     let (bundle, metadata) = written(super::lab_document::document()?, "11502-2")?;
     let described = serde_json::to_value(metadata.describe(&bundle, "description")?)?;
@@ -282,6 +302,10 @@ fn a_header_describes_the_document_before_it_is_written() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_composition_without_a_version_is_refused() {
     let composition = json!({"language": {"code_string": "en"}});
     assert!(matches!(

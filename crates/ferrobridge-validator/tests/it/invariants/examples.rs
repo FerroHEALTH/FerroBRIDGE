@@ -53,6 +53,10 @@ const FRAGMENT_URLS: [&str; 4] = [
 
 /// Whether the R4 examples package is fetched; under CI (`CI=true`) an
 /// absent package is an error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn fetched() -> TestResult<bool> {
     if Package::R4.fetched() {
         return Ok(true);

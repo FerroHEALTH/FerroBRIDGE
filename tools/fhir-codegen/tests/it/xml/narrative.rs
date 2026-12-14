@@ -77,6 +77,10 @@ fn a_start_tag_with_malformed_attributes_is_refused_on_reading() {
 
 /// The JSON object of a synthetic Basic resource with the narrative `div`
 /// given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn basic_with_div(div: &str) -> fhir_types::codec::Object {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Basic",

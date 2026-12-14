@@ -11,6 +11,11 @@
 //! and the logical deletion of openEHR RM Common 1.1.0, never from what the
 //! reference server answers.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use ferrobridge_server::aql::{CheckedQuery, Query};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::Prefer;
@@ -193,6 +198,10 @@ impl Harness {
 
 /// Returns the canonical JSON of `laboratory`, built from the fixture's FLAT
 /// keys with one analyte per event, and the context's end time and facility.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn canonical(index: &WebTemplateIndex, laboratory: &Laboratory) -> Result<Value, Box<dyn Error>> {
     let mut flat: Map<String, Value> = serde_json::from_str(LABORATORY_REPORT_FLAT)?;
     flat.retain(|key, _| !key.contains("/any_event:"));
@@ -331,6 +340,10 @@ impl Harness {
 
     /// Returns every row of `query`, one row per page, as the runner pages a
     /// query (`etl::run` over `CdrClient::query_aql_keyset_rows`).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn rows(&self, query: &CheckedQuery) -> Result<Vec<Vec<Value>>, Box<dyn Error>> {
         let request = AdhocQueryExecute {
             q: query.text().to_owned(),
@@ -352,6 +365,10 @@ impl Harness {
 }
 
 /// Returns the cell `projection` of `row`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn cell<'r>(query: &CheckedQuery, row: &'r [Value], projection: &str) -> &'r Value {
     query
         .column(projection)
@@ -360,6 +377,10 @@ fn cell<'r>(query: &CheckedQuery, row: &'r [Value], projection: &str) -> &'r Val
 }
 
 /// Calls `visit` on every object below `value`, in document order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_object(value: &Value, visit: &mut dyn FnMut(&Value)) {
     match value {
         Value::Object(object) => {
@@ -379,6 +400,10 @@ fn each_object(value: &Value, visit: &mut dyn FnMut(&Value)) {
 
 /// Returns, for every event of `composition`, its time and the analyte codes
 /// and magnitudes found below it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn events(composition: &Value) -> Vec<(String, Vec<String>, Vec<String>)> {
     let mut found = Vec::new();
     each_object(composition, &mut |object| {
@@ -495,6 +520,10 @@ async fn the_visit_query_reads_the_three_context_leaves_of_one_composition_in_on
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_composition_query_answers_the_latest_version_and_leaves_out_a_deleted_composition()
 -> Result<(), Box<dyn Error>> {
     // NOTE: openEHR RM Common 1.1.0 §6.2.5 records a deletion as a version whose data is
@@ -524,6 +553,10 @@ async fn the_composition_query_answers_the_latest_version_and_leaves_out_a_delet
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_visit_query_answers_the_latest_context_and_leaves_out_a_deleted_composition()
 -> Result<(), Box<dyn Error>> {
     // NOTE: openEHR RM Common 1.1.0 §6.2.5 (deletion leaves Void data); a superseded or
@@ -593,6 +626,10 @@ fn by_start(direction: &str) -> String {
 }
 
 /// Returns the version uid of every row.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn versions(query: &CheckedQuery, rows: &[Vec<Value>]) -> Vec<String> {
     rows.iter()
         .map(|row| {
@@ -696,6 +733,10 @@ async fn rows_that_tie_on_the_leading_key_are_each_read_once() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_existence_query_answers_the_kept_composition_and_not_the_deleted_one()
 -> Result<(), Box<dyn Error>> {
     // NOTE: QUERY AQL 1.1.0 §3.8.1.2 `matches` over a value list of parameters (§6

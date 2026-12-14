@@ -14,6 +14,11 @@
 //! call order (FHIR R4 §7.7, mapping-language.html). No specification
 //! governs an inbound resolution: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an inbound FHIR resource or notification is JSON at the wire"
+)]
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;

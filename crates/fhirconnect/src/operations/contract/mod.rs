@@ -14,6 +14,11 @@
 //! declare, one given twice, one carrying the wrong value type and a flat
 //! composition with no `templateId` are each a typed refusal.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 pub mod parameters;
 
 use fhir_types::operation::ParametersError;

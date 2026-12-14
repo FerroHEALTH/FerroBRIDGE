@@ -12,6 +12,11 @@
 //! a normal or a build edge. The injected edge shows the check refuses what
 //! it exists to refuse.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
@@ -27,6 +32,14 @@ const INTEROPERABILITY: [&str; 3] = ["eehrxf", "fhirconnect", "openehr-mapping-c
 const SERVER: &str = "ferrobridge-server";
 
 /// The resolved graph `cargo metadata` answers with every feature on.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn metadata() -> Value {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
@@ -51,6 +64,10 @@ fn metadata() -> Value {
 }
 
 /// The package names by id, and the workspace members' ids.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn names(metadata: &Value) -> (BTreeMap<String, String>, BTreeSet<String>) {
     let names = metadata["packages"]
         .as_array()
@@ -74,6 +91,10 @@ fn names(metadata: &Value) -> (BTreeMap<String, String>, BTreeSet<String>) {
 }
 
 /// The id of the workspace member `name`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn member(metadata: &Value, name: &str) -> String {
     let (names, members) = names(metadata);
     members
@@ -83,6 +104,10 @@ fn member(metadata: &Value, name: &str) -> String {
 }
 
 /// The ids `id` links through a normal or a build edge.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn linked(metadata: &Value, id: &str) -> Vec<String> {
     metadata["resolve"]["nodes"]
         .as_array()
@@ -105,6 +130,10 @@ fn linked(metadata: &Value, id: &str) -> Vec<String> {
 
 /// Every package name the member `root` reaches through normal and build
 /// edges.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn closure(metadata: &Value, root: &str) -> BTreeSet<String> {
     let (names, _) = names(metadata);
     let root = member(metadata, root);
@@ -122,6 +151,10 @@ fn closure(metadata: &Value, root: &str) -> BTreeSet<String> {
 }
 
 /// The workspace members that link an audit crate directly.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn linking_members(metadata: &Value) -> BTreeSet<String> {
     let (names, members) = names(metadata);
     members
@@ -136,6 +169,10 @@ fn linking_members(metadata: &Value) -> BTreeSet<String> {
 }
 
 /// The audit crates `root` reaches.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reached_audit(metadata: &Value, root: &str) -> BTreeSet<String> {
     closure(metadata, root)
         .into_iter()
@@ -165,6 +202,10 @@ fn only_the_server_links_the_audit_crates() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_edge_from_an_interoperability_crate_to_an_audit_crate_is_refused() {
     let mut metadata = metadata();
     let (names, _) = names(&metadata);

@@ -18,6 +18,11 @@
 //! time, and every sweep is fenced by the lease generation it holds. No
 //! specification governs the storage: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a SMART Health Link payload is JSON whose members take any JSON type"
+)]
+
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};

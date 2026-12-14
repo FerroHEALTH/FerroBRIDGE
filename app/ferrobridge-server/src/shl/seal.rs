@@ -12,6 +12,11 @@
 //! empty encrypted key (RFC 7518 §4.5) and the protected header as the
 //! additional authenticated data (RFC 7516 §5.1 step 14).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a SMART Health Link payload is JSON whose members take any JSON type"
+)]
+
 use aws_lc_rs::aead::AES_256_GCM;
 use aws_lc_rs::aead::Aad;
 use aws_lc_rs::aead::RandomizedNonceKey;

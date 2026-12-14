@@ -135,6 +135,10 @@ impl Case {
     }
 
     /// Sends `request` and returns the status and the JSON body.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn send(
         &self,
         request: Request<Body>,
@@ -143,6 +147,10 @@ impl Case {
     }
 
     /// Creates a link as the synthetic patient with `body`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn create(
         &self,
         body: &serde_json::Value,
@@ -164,6 +172,10 @@ impl Case {
 
     /// Sends a manifest request for `payload` naming `recipient`, with
     /// `passcode` when given.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn manifest(
         &self,
         payload: &serde_json::Value,
@@ -209,6 +221,10 @@ fn path_of(url: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// Decodes a `shlink:/` URI into its payload.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn decode(shlink: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let encoded = shlink
         .strip_prefix("shlink:/")
@@ -218,6 +234,10 @@ pub(crate) fn decode(shlink: &str) -> Result<serde_json::Value, Box<dyn Error>> 
 
 /// Opens the compact JWE `jwe` under the payload's `key`, returning its
 /// protected header and its plaintext.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn open(
     key: &str,
     jwe: &str,
@@ -242,6 +262,10 @@ pub(crate) fn open(
 }
 
 /// The resource types of `bundle`'s entries, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn kinds(bundle: &serde_json::Value) -> Vec<String> {
     bundle["entry"]
         .as_array()
@@ -253,6 +277,10 @@ pub(crate) fn kinds(bundle: &serde_json::Value) -> Vec<String> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_link_with_a_passcode_opens_once_in_a_receiver_and_yields_the_summary()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
@@ -317,6 +345,10 @@ async fn a_link_with_a_passcode_opens_once_in_a_receiver_and_yields_the_summary(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn wrong_passcodes_count_down_and_the_fifth_disables_the_link() -> Result<(), Box<dyn Error>>
 {
     let Some(case) = case(None).await? else {
@@ -348,6 +380,10 @@ async fn wrong_passcodes_count_down_and_the_fifth_disables_the_link() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn parallel_guesses_take_exactly_the_lifetime_attempts() -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
         return Ok(());
@@ -377,6 +413,10 @@ async fn parallel_guesses_take_exactly_the_lifetime_attempts() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_link_without_a_passcode_is_u_and_answers_one_direct_request()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
@@ -414,6 +454,10 @@ async fn a_link_without_a_passcode_is_u_and_answers_one_direct_request()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_link_gives_the_answers_it_was_created_with() -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
         return Ok(());
@@ -436,6 +480,10 @@ async fn a_link_gives_the_answers_it_was_created_with() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_small_enough_file_is_embedded() -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
         return Ok(());
@@ -466,6 +514,10 @@ async fn a_small_enough_file_is_embedded() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_person_lists_and_revokes_only_their_own_links() -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
         return Ok(());
@@ -513,6 +565,10 @@ async fn the_person_lists_and_revokes_only_their_own_links() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_create_outside_the_limits_or_without_a_person_is_refused() -> Result<(), Box<dyn Error>>
 {
     let Some(case) = case(None).await? else {
@@ -544,6 +600,10 @@ async fn a_create_outside_the_limits_or_without_a_person_is_refused() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn neither_the_store_nor_the_log_holds_the_key_the_document_or_the_passcode()
 -> Result<(), Box<dyn Error>> {
     let logs = crate::support::Logs::default();
@@ -592,6 +652,10 @@ async fn neither_the_store_nor_the_log_holds_the_key_the_document_or_the_passcod
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn each_event_of_a_link_is_recorded_with_its_recipient() -> Result<(), Box<dyn Error>> {
     let Some((_postgres, store)) = crate::audit::state().await? else {
         return Ok(());
@@ -636,6 +700,10 @@ async fn each_event_of_a_link_is_recorded_with_its_recipient() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_capability_statement_names_where_links_are_created() -> Result<(), Box<dyn Error>> {
     let Some(case) = case(None).await? else {
         return Ok(());

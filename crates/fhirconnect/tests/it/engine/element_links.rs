@@ -61,6 +61,10 @@ fn files(body: &str) -> [(&'static str, String); 2] {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_link_below_a_compacted_element_is_written_and_read_back() -> Result<(), Box<dyn Error>> {
     let files = files(BODY);
     let set = set_of(&borrow(&files))?;

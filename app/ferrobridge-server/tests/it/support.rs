@@ -20,6 +20,10 @@ use wiremock::MockServer;
 
 /// Returns a synthetic secret drawn at random for this run, so no credential
 /// literal sits in the tree.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 pub(crate) fn random_secret() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
@@ -106,6 +110,10 @@ pub(crate) const PIX_PATH: &str = "/pix/Patient/$ihe-pix";
 
 /// Returns the ITI-83 answer naming `pseudonym` in `domain`
 /// (`PIXm` 3.1.0 §2:3.83.4.2.2.1).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn pseudonym_answer(domain: &str, pseudonym: &str) -> wiremock::ResponseTemplate {
     wiremock::ResponseTemplate::new(200)
         .insert_header("Content-Type", "application/fhir+json")
@@ -199,6 +207,10 @@ struct PerIdentifier {
 }
 
 impl wiremock::Respond for PerIdentifier {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn respond(&self, request: &wiremock::Request) -> wiremock::ResponseTemplate {
         let token = serde_json::from_slice::<serde_json::Value>(&request.body)
             .ok()

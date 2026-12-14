@@ -5,6 +5,14 @@
 //! asked of (`PIXm` 3.1.0 ITI-83), which the facade and the inbound engine
 //! both read.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use ferrohealth_config::units::Duration;
 use ferrohealth_smart::config::endpoint::EndpointSection;
 use serde::{Deserialize, Serialize};

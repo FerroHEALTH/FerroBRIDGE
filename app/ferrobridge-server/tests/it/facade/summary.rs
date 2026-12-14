@@ -85,6 +85,10 @@ fn packages() -> Result<Option<PackageSet>, Box<dyn Error>> {
 
 /// The paths of the profile packages the documents are validated over;
 /// `None` when they are not fetched outside CI.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn package_paths() -> Result<Option<Vec<PathBuf>>, Box<dyn Error>> {
     static FOUND: OnceLock<Option<Vec<PathBuf>>> = OnceLock::new();
     let found = FOUND.get_or_init(|| {
@@ -254,6 +258,10 @@ pub(super) async fn harness(term: &MockServer) -> Result<Option<Harness>, Box<dy
 
 /// Returns the synthetic patient as the CDR holds it, its sex the local code
 /// `sex`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn person(sex: &str) -> serde_json::Value {
     let text = |value: &str| serde_json::json!({"_type": "DV_TEXT", "value": value});
     let element = |node: &str, name: &str, value: serde_json::Value| serde_json::json!({"_type": "ELEMENT", "name": text(name), "archetype_node_id": node, "value": value});
@@ -298,6 +306,10 @@ pub(crate) fn person(sex: &str) -> serde_json::Value {
 
 /// Mounts the synthetic patient, its EHR and `compositions` as the patient
 /// summary compositions the EHR holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::Value]) {
     mount_patient(cdr, &person("at11")).await;
     Mock::given(matchers::method("GET"))
@@ -333,6 +345,10 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
 }
 
 /// Mounts `person` as the synthetic patient's `PERSON`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_patient(cdr: &MockServer, person: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!("/demographic/person/{UID}")))
@@ -348,6 +364,10 @@ async fn mount_patient(cdr: &MockServer, person: &serde_json::Value) {
 
 /// Mounts the terminology server: the synthetic medicine to [`ATC_CODE`],
 /// and no match for any other question.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn mount_terminology(term: &MockServer) {
     let matched = |system: &str, code: &str| {
         ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -381,6 +401,14 @@ pub(crate) async fn mount_terminology(term: &MockServer) {
 
 /// Writes `body`, a document the bridge served, as `name` under the
 /// directory `EEHRXF_EMIT_DIR` names, for a run of HL7's FHIR Validator.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn emit(name: &str, body: &serde_json::Value) -> Result<(), Box<dyn Error>> {
     let Some(dir) = std::env::var_os("EEHRXF_EMIT_DIR") else {
         return Ok(());
@@ -395,6 +423,10 @@ pub(crate) fn emit(name: &str, body: &serde_json::Value) -> Result<(), Box<dyn E
 }
 
 /// The synthetic patient summary composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn composition() -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(serde_json::from_str(
         FERROBRIDGE_PATIENT_SUMMARY_COMPOSITION,
@@ -407,6 +439,10 @@ fn get(path: &str) -> Result<Request<Body>, Box<dyn Error>> {
 }
 
 /// The entries of `bundle` whose resource is of `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
     bundle["entry"]
         .as_array()
@@ -418,6 +454,10 @@ fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json:
 }
 
 /// The section of `bundle`'s composition coded `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn section<'a>(bundle: &'a serde_json::Value, code: &str) -> Option<&'a serde_json::Value> {
     bundle["entry"][0]["resource"]["section"]
         .as_array()?
@@ -426,6 +466,10 @@ fn section<'a>(bundle: &'a serde_json::Value, code: &str) -> Option<&'a serde_js
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_s_summary_is_an_ips_document_with_coded_entries() -> Result<(), Box<dyn Error>> {
     let term = MockServer::start().await;
     let Some(harness) = harness(&term).await? else {
@@ -571,6 +615,10 @@ const ICD_10: &str = "http://hl7.org/fhir/sid/icd-10";
 /// Mounts the terminology server's ICD-10 mapping of the synthetic
 /// hypertension, SNOMED CT 38341003, to I10, and a `$validate-code` that
 /// answers no concept a member.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_icd_10(term: &MockServer) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/r4/ConceptMap/$translate"))
@@ -602,6 +650,10 @@ async fn mount_icd_10(term: &MockServer) {
 }
 
 /// The codings of the summary's `Condition` coded SNOMED CT 38341003.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn hypertension(bundle: &serde_json::Value) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     let conditions = of_kind(bundle, "Condition");
     let condition = conditions
@@ -860,6 +912,10 @@ async fn guarded(
 }
 
 /// The claims of a patient's token launched for `patient`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn patient_claims(issuer: &Issuer, patient: &str) -> serde_json::Value {
     let mut claims = issuer.claims("patient/*.rs");
     claims["patient"] = serde_json::json!(patient);
@@ -899,6 +955,10 @@ async fn a_patient_token_for_another_patient_answers_404() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_s_own_summary_writes_one_access_record_naming_the_person()
 -> Result<(), Box<dyn Error>> {
     let term = MockServer::start().await;

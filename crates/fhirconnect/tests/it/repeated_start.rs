@@ -53,6 +53,10 @@ use crate::support::FIXTURES;
 use crate::support::render;
 
 /// A synthetic Condition with `code` and, when given, a note.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn diagnosis(
     code: &str,
     display: &str,
@@ -78,6 +82,10 @@ fn diagnosis(
 
 /// Returns one `KDS_Diagnose` composition holding two diagnoses: a
 /// hypertension with a note and an asthma without one, in that order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_diagnoses(
     program: &Program,
     index: &WebTemplateIndex,
@@ -120,6 +128,10 @@ fn two_diagnoses(
 }
 
 /// The SNOMED CT code a Condition carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn code_of(resource: &Value) -> Result<String, Box<dyn Error>> {
     let json = resource.to_serde_json(&mut fhir_types::codec::Path::root("Condition"))?;
     Ok(json
@@ -130,6 +142,10 @@ fn code_of(resource: &Value) -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_occurrence_of_the_start_archetype_is_its_own_resource() -> Result<(), Box<dyn Error>> {
     let (program, index) = eu_condition_program()?;
     let composition = two_diagnoses(&program, &index)?;
@@ -280,6 +296,10 @@ fn gated(index: &WebTemplateIndex) -> Result<std::sync::Arc<Program>, Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_contexts_condition_is_evaluated_per_occurrence() -> Result<(), Box<dyn Error>> {
     let (builder, index) = eu_condition_program()?;
     let composition = two_diagnoses(&builder, &kds_template()?)?;
@@ -359,6 +379,10 @@ impl ResourceIdentity for Recorder {
 
 /// Runs `$tofhir` with `program` over the two-diagnosis composition, its
 /// `uid` stamped.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn tofhir(
     program: std::sync::Arc<Program>,
     index: WebTemplateIndex,

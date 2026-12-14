@@ -16,6 +16,11 @@
 //! governs a bridge's source registry: our own design, on the family's
 //! register and listener precedent.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a source document is kept as the JSON it arrived as"
+)]
+
 pub mod document;
 pub mod store;
 
@@ -61,6 +66,10 @@ impl Source {
     ///
     /// # Errors
     /// Returns [`Invalid`] when the document is no document of its kind.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+    )]
     pub fn fixed(write: &ferrobridge_operator_api::sources::Write) -> Result<Self, Invalid> {
         Ok(Self {
             id: Uuid::new_v4(),

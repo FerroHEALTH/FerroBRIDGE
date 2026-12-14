@@ -94,6 +94,10 @@ async fn run(onward: Onward) -> Result<(), Box<dyn Error>> {
 }
 
 /// One HTTP answer: the status and the JSON body, `Null` when it is none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 type Answer = (StatusCode, serde_json::Value);
 
 /// Sends `request` and returns its answer.
@@ -131,6 +135,10 @@ async fn ready(client: &reqwest::Client, origin: &str) -> Result<(), Box<dyn Err
 /// Commits the `audit-categories` register through the operator API, as an
 /// operator does, filing the patient summary template under the Patient
 /// Summaries category (Regulation (EU) 2025/327 Annex II 3.2(c)).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn classify_summaries(client: &reqwest::Client, stack: &Stack) -> Result<(), Box<dyn Error>> {
     let (user, password) = &stack.operator;
     let register = format!("{}/operator/registers/audit-categories", stack.origin);
@@ -187,6 +195,10 @@ struct Walk {
 }
 
 /// Walks the journey over `stack`, whose bridge is starting.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn journey(stack: &Stack) -> Result<(), Box<dyn Error>> {
     let client = reqwest::Client::new();
     ready(&client, &stack.origin).await?;
@@ -248,6 +260,10 @@ async fn journey(stack: &Stack) -> Result<(), Box<dyn Error>> {
 impl Walk {
     /// Downloads the summary in both forms, sees another patient's token
     /// refused, and returns the IPS document.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn download(&self) -> Result<serde_json::Value, Box<dyn Error>> {
         let client = &self.client;
         let (status, served) = send(client.get(&self.summary).bearer_auth(&self.bearer)).await?;
@@ -277,6 +293,10 @@ impl Walk {
     /// Shares the summary as a link with a passcode, opens it once as a
     /// receiver, checks the file is the document `served`, sees a second use
     /// refused, and returns the link's handle.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn share(&self, served: &serde_json::Value) -> Result<String, Box<dyn Error>> {
         let client = &self.client;
         let (status, created) = send(
@@ -314,6 +334,10 @@ impl Walk {
 
     /// Creates a second link, sees another patient's revoke refused, revokes
     /// it, sees its manifest answer `404`, and returns its handle.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn revoke(&self) -> Result<String, Box<dyn Error>> {
         let client = &self.client;
         let (status, second) = send(
@@ -352,6 +376,10 @@ impl Walk {
 /// Checks the BALP records of the journey at the repository: the summary's
 /// read naming the patient, their EHR and the category, the link's create, the
 /// receiver's answer naming the recipient, and the revoke.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn audited(stack: &Stack, shared: &str, revoked: &str) -> Result<(), Box<dyn Error>> {
     let patient = stack.patients.patient.as_str();
     let ehr_id = stack.patients.ehr_id.as_str();

@@ -43,6 +43,10 @@ fn expanded(outcome: ExpandOutcome) -> Result<Expanded, Box<dyn std::error::Erro
 }
 
 /// The member entry of the fixture value set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn member() -> serde_json::Value {
     terminology::expansion_contains(
         fixtures::TERM_SOURCE_SYSTEM,
@@ -53,6 +57,10 @@ fn member() -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_nested_expansion_keeps_its_hierarchy_in_both_releases()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
@@ -106,6 +114,10 @@ async fn a_nested_expansion_keeps_its_hierarchy_in_both_releases()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_request_carries_every_input_it_sets_under_its_declared_name()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
@@ -219,6 +231,10 @@ async fn a_page_answers_its_offset_and_the_total_of_the_whole_expansion()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_count_of_zero_answers_the_size_alone() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     mount(
@@ -244,6 +260,10 @@ async fn a_count_of_zero_answers_the_size_alone() -> Result<(), Box<dyn std::err
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_filter_is_sent_and_the_filtered_codes_come_back()
 -> Result<(), Box<dyn std::error::Error>> {
     for &version in RELEASES {
@@ -278,6 +298,10 @@ async fn the_filter_is_sent_and_the_filtered_codes_come_back()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn included_designations_are_read_from_each_entry() -> Result<(), Box<dyn std::error::Error>>
 {
     for &version in RELEASES {
@@ -435,6 +459,10 @@ async fn an_invalid_code_issue_is_a_refusal_and_not_an_unknown_value_set()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_parameters_answer_is_a_decode_error() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     let wrapped = serde_json::json!({
@@ -462,6 +490,10 @@ async fn a_parameters_answer_is_a_decode_error() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_value_set_with_no_expansion_is_a_decode_error() -> Result<(), Box<dyn std::error::Error>>
 {
     let server = MockServer::start().await;
@@ -508,6 +540,10 @@ async fn a_page_beyond_a_fhir_integer_is_refused_and_nothing_is_sent()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_stu3_expansion_sends_its_inputs_and_reads_the_value_set()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;

@@ -38,6 +38,10 @@ async fn harness() -> Harness {
 
 /// The synthetic Condition claiming the root profile, its evidence naming
 /// the Observation entry when `evidence` is set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(evidence: bool) -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -50,6 +54,10 @@ fn condition(evidence: bool) -> serde_json::Value {
 }
 
 /// The synthetic evidence Observation.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Observation",
@@ -63,6 +71,10 @@ fn observation() -> serde_json::Value {
 }
 
 /// A transaction of the Condition and the Observation, in that order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle(evidence: bool) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Bundle",

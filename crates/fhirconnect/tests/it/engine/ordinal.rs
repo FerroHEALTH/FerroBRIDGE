@@ -86,6 +86,10 @@ fn ordinal_template() -> Result<WebTemplateIndex, Box<dyn Error>> {
 
 /// Returns a synthetic `Observation` whose value is a `CodeableConcept` with
 /// the `local` code `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation(code: &str, display: &str) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_OBSERVATION)?;

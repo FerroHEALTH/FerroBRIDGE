@@ -124,6 +124,10 @@ async fn a_patient_search_pages_the_committed_conditions_back_from_a_real_cdr()
 const KDS_SEARCH: &str = "context: ferrobridge_kds_diagnose.context\nparameters:\n  code:\n    type: token\n    node: { class: EVALUATION, archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1 }\n    path: \"data[at0001]/items[at0002,'Kodierte Diagnose']/value\"\n";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_crossed_code_and_system_pair_matches_no_composition_on_a_real_cdr()
 -> Result<(), Box<dyn Error>> {
     // #526 and R4 search.html#token: `[system]|[code]` matches one Coding, so a
@@ -143,7 +147,7 @@ async fn a_crossed_code_and_system_pair_matches_no_composition_on_a_real_cdr()
     let compiled = programs::compile_set(&set, &templates)?;
     let catalog = search::load(directory.path(), &compiled)?;
     let memory = Arc::new(MemoryStore::default());
-    let store: Arc<dyn Store> = memory.clone();
+    let store: Arc<dyn Store> = Arc::<MemoryStore>::clone(&memory);
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(
         Facade::new(
@@ -238,6 +242,10 @@ async fn a_crossed_code_and_system_pair_matches_no_composition_on_a_real_cdr()
 /// Reads the composition `versioned_object_uid` holds, commits a copy that
 /// adds a second diagnosis coded `SYNTHETIC-B|SYN-B2`, and returns the first
 /// diagnosis's terminology id and code.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn commit_two_diagnoses(
     client: &CdrClient,
     ehr_id: &ferrobridge_server::cdr::ids::EhrId,
@@ -313,6 +321,10 @@ async fn commit_two_diagnoses(
 }
 
 /// Returns the item of a diagnosis entry that carries the coded diagnosis.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn diagnosis(entry: &serde_json::Value) -> Option<&serde_json::Value> {
     entry["data"]["items"]
         .as_array()?
@@ -321,6 +333,10 @@ fn diagnosis(entry: &serde_json::Value) -> Option<&serde_json::Value> {
 }
 
 /// Returns the terminology id and the code of a diagnosis entry.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded(entry: &serde_json::Value) -> Option<(String, String)> {
     let code = &diagnosis(entry)?["value"]["defining_code"];
     Some((
@@ -330,6 +346,10 @@ fn coded(entry: &serde_json::Value) -> Option<(String, String)> {
 }
 
 /// Recodes a diagnosis entry to `system` and `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn recode(entry: &mut serde_json::Value, system: &str, code: &str) -> Option<()> {
     let items = entry["data"]["items"].as_array_mut()?;
     let item = items
@@ -343,6 +363,10 @@ fn recode(entry: &mut serde_json::Value, system: &str, code: &str) -> Option<()>
 
 /// Returns a create of the synthetic `Condition` under the sender id
 /// `sender`, coded `code`, its subject a literal reference.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn post_condition(sender: &str, code: &str) -> Result<Request<Body>, Box<dyn Error>> {
     let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION)
         .map_err(|error| format!("the synthetic Condition fixture is not JSON: {error}"))?;
@@ -356,6 +380,10 @@ fn post_condition(sender: &str, code: &str) -> Result<Request<Body>, Box<dyn Err
 }
 
 /// Returns the logical id of every match of a searchset.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn matched(body: &serde_json::Value) -> Vec<Option<&str>> {
     body["entry"]
         .as_array()
@@ -370,6 +398,10 @@ fn matched(body: &serde_json::Value) -> Vec<Option<&str>> {
 }
 
 /// Returns the `url` of the link whose relation is `relation`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn link<'a>(body: &'a serde_json::Value, relation: &str) -> Option<&'a str> {
     body["link"]
         .as_array()?
@@ -379,6 +411,10 @@ fn link<'a>(body: &'a serde_json::Value, relation: &str) -> Option<&'a str> {
 }
 
 /// Sends `GET /fhir/{path_and_query}`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     facade: &Arc<Facade>,
     path_and_query: &str,
@@ -412,6 +448,10 @@ fn app(facade: &Arc<Facade>) -> Router {
 /// A body that is not JSON is an error naming the call, the status, the
 /// `Content-Type` and the start of the body, so a failure says which answer
 /// it met.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn call(
     app: Router,
     request: Request<Body>,

@@ -46,6 +46,10 @@ const ENTRIES: [(&str, &str, &str); 10] = [
 ];
 
 /// Refuses the browser every script module.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn withhold_the_modules(browser: &Browser) -> Result<(), Box<dyn Error>> {
     let cdp = browser.driver().cdp();
     cdp.send_raw("Network.enable", json!({})).await?;

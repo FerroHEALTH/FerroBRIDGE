@@ -69,12 +69,20 @@ async fn searching_with(limits: Limits) -> Harness {
 }
 
 /// Returns one result row: the EHR, the version and the composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn row(version: &str, composition: &serde_json::Value) -> serde_json::Value {
     serde_json::json!([EHR_ID, version, composition])
 }
 
 /// Returns one result row of a query binding one node: the EHR, the
 /// version, the composition and the node that matched.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn node_row(
     version: &str,
     composition: &serde_json::Value,
@@ -87,6 +95,10 @@ fn node_row(
 const DIAGNOSIS: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
 
 /// Returns the first diagnosis entry of `composition`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn diagnosis(composition: &serde_json::Value) -> serde_json::Value {
     composition["content"]
         .as_array()
@@ -100,6 +112,10 @@ fn diagnosis(composition: &serde_json::Value) -> serde_json::Value {
 }
 
 /// Returns the ITS-REST result set carrying `rows`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn result_set(rows: &[serde_json::Value]) -> serde_json::Value {
     serde_json::json!({
         "q": "synthetic",
@@ -113,6 +129,10 @@ fn result_set(rows: &[serde_json::Value]) -> serde_json::Value {
 }
 
 /// Whether a request body is a count query.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn is_count(request: &wiremock::Request) -> bool {
     serde_json::from_slice::<serde_json::Value>(&request.body)
         .ok()
@@ -121,6 +141,10 @@ fn is_count(request: &wiremock::Request) -> bool {
 }
 
 /// Answers every row query with `rows`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(AQL))
@@ -136,6 +160,10 @@ pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
 /// archetype each composition contains, at any depth, as AQL `CONTAINS` finds
 /// it (QUERY AQL §3.13.2.2); any other count counts the compositions. The
 /// stub evaluates no `WHERE`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_count(cdr: &MockServer, compositions: &[serde_json::Value]) {
     let compositions = compositions.to_vec();
     Mock::given(matchers::method("POST"))
@@ -168,6 +196,10 @@ async fn mount_count(cdr: &MockServer, compositions: &[serde_json::Value]) {
 }
 
 /// Returns how many nodes of `archetype` `value` is or holds, at any depth.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn contained(value: &serde_json::Value, archetype: &str) -> usize {
     // NOTE: an ADL 2 template's data names the archetype with its full version,
     // `<id>.v2.0.0`, which the major version `<id>.v2` a query names identifies.
@@ -191,6 +223,10 @@ fn contained(value: &serde_json::Value, archetype: &str) -> usize {
 }
 
 /// Returns the AQL text of every count query among `sent`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn counts(sent: &[serde_json::Value]) -> Vec<&str> {
     sent.iter()
         .filter_map(|query| query["q"].as_str())
@@ -199,6 +235,10 @@ fn counts(sent: &[serde_json::Value]) -> Vec<&str> {
 }
 
 /// Returns the body of every AQL request the CDR received, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
     harness
         .cdr
@@ -212,6 +252,10 @@ async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
 }
 
 /// Sends `GET /fhir/{path_and_query}` and returns the status and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     harness: &Harness,
     path_and_query: &str,
@@ -224,6 +268,10 @@ async fn get(
 }
 
 /// Returns the values the query of `body` binds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bound(body: &serde_json::Value) -> Vec<String> {
     body["query_parameters"]
         .as_object()
@@ -251,6 +299,10 @@ fn assert_canonical(text: &str) -> Result<(), Box<dyn Error>> {
 }
 
 /// Returns the `url` of the link of `body` whose relation is `relation`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn link<'a>(body: &'a serde_json::Value, relation: &str) -> Option<&'a str> {
     body["link"]
         .as_array()?
@@ -260,6 +312,10 @@ fn link<'a>(body: &'a serde_json::Value, relation: &str) -> Option<&'a str> {
 }
 
 /// Returns the entries of `body` whose `search.mode` is `match`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn matches(body: &serde_json::Value) -> Vec<&serde_json::Value> {
     body["entry"]
         .as_array()

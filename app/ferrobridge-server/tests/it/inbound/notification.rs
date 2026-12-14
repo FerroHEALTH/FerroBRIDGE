@@ -8,6 +8,11 @@
 //! answers `401` unstored. The cases run only when `FERROBRIDGE_E2E=1`
 //! admits the harness.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +34,10 @@ use super::store::{create, replica, sources};
 
 /// The vendored Backport IG example `Bundle-r4-notification-<name>.json`,
 /// its subscription reference moved to `subscription`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn example(name: &str, subscription: &str) -> Result<Value, Box<dyn Error>> {
     let text = std::fs::read_to_string(format!(
         "{}/../../docs/specs/subscriptions-backport/Bundle-r4-notification-{name}.json",
@@ -43,6 +52,10 @@ fn example(name: &str, subscription: &str) -> Result<Value, Box<dyn Error>> {
 /// A FHIR Subscription source authenticated by `Authorization`, and by the
 /// client certificate name `mtls` when given, whose `subscription` serves
 /// tenant `t1`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn subscribed(subscription: &str, mtls: Option<&str>) -> Write {
     let mut document = json!({
         "header": {"name": "Authorization", "keys": [{"secret": "webhook-key"}]},
@@ -61,6 +74,10 @@ fn subscribed(subscription: &str, mtls: Option<&str>) -> Write {
 }
 
 /// `bundle` posted to the source `ehr` with the shared header value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn post(bundle: &Value) -> Result<Request<axum::body::Body>, http::Error> {
     Request::post("/inbound/ehr")
         .header(http::header::CONTENT_TYPE, "application/fhir+json")
@@ -71,6 +88,14 @@ fn post(bundle: &Value) -> Result<Request<axum::body::Body>, http::Error> {
 const SUBSCRIPTION: &str = "https://ehr.example/fhir/Subscription/admission";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn the_backport_examples_are_recorded_one_work_item_per_patient() -> Result<(), Box<dyn Error>>
 {
     if !containers::e2e_enabled() {
@@ -129,6 +154,10 @@ async fn the_backport_examples_are_recorded_one_work_item_per_patient() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_gap_a_heartbeat_reveals_is_recovered_through_events() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

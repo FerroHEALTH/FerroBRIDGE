@@ -397,6 +397,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn the_committer_is_the_party_the_cdr_authenticates() {
         assert_eq!(Committer::Bridge, Committer::of(&client(&base())));
         let granted = base().with_oauth(ferrohealth_smart::client::ClientCredentials::new(
@@ -430,6 +434,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_placeholder_committer_is_one_identifier_of_the_issuer_and_subject() {
         let placeholder = Committer::Placeholder {
             issuer: String::from("https://as.example.org"),

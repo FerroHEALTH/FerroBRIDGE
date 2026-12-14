@@ -26,11 +26,19 @@ use crate::support::core;
 use crate::support::instance;
 
 /// A narrative, so `dom-6` holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn text() -> serde_json::Value {
     json!({"status": "generated", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">synthetic</div>"})
 }
 
 /// A synthetic `AllergyIntolerance`, with a clinical status when `status`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn allergy(status: bool) -> serde_json::Value {
     let mut resource = json!({
         "resourceType": "AllergyIntolerance",
@@ -71,6 +79,10 @@ fn ait_1_reports_an_allergy_without_a_clinical_status() -> TestResult {
 }
 
 /// A synthetic Composition with the sections `sections`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition(sections: &serde_json::Value) -> serde_json::Value {
     json!({
         "resourceType": "Composition",
@@ -85,6 +97,10 @@ fn composition(sections: &serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn cmp_1_reports_an_empty_section_below_the_root_and_in_a_nested_section() -> TestResult {
     let report = against_core(&composition(&json!([
         {"title": "empty"},
@@ -101,6 +117,10 @@ fn cmp_1_reports_an_empty_section_below_the_root_and_in_a_nested_section() -> Te
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn cmp_2_reports_a_section_with_entries_and_an_empty_reason() -> TestResult {
     let report = against_core(&composition(&json!([{
         "title": "both",
@@ -113,6 +133,10 @@ fn cmp_2_reports_a_section_with_entries_and_an_empty_reason() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ele_1_reports_an_element_with_only_an_id_once() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient", "text": text(), "name": [{"id": "n1"}]
@@ -122,6 +146,10 @@ fn ele_1_reports_an_element_with_only_an_id_once() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ele_1_reports_a_primitive_with_only_an_id() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient", "text": text(), "_birthDate": {"id": "b1"}
@@ -131,6 +159,10 @@ fn ele_1_reports_a_primitive_with_only_an_id() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ext_1_reports_an_extension_with_a_value_and_extensions() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient",
@@ -146,6 +178,10 @@ fn ext_1_reports_an_extension_with_a_value_and_extensions() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn dom_3_is_listed_with_its_evaluation_error_and_the_upstream_report() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient",
@@ -172,6 +208,10 @@ fn dom_3_is_listed_with_its_evaluation_error_and_the_upstream_report() -> TestRe
 }
 
 /// A Patient whose name is valid over the period `start` to `end`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn named_over(start: &str, end: &str) -> serde_json::Value {
     json!({
         "resourceType": "Patient",
@@ -212,6 +252,10 @@ fn per_1_is_listed_when_mixed_precisions_leave_the_comparison_empty() -> TestRes
 }
 
 /// An Observation whose value is the range `low` mg to `high` `unit`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ranged(low: &str, high: &str, unit: &str) -> serde_json::Value {
     let ucum = |value: &str, code: &str| {
         json!({"value": value.parse::<f64>().unwrap_or_default(), "unit": code,
@@ -256,6 +300,10 @@ fn rng_2_is_listed_when_incommensurable_units_leave_the_comparison_empty() -> Te
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn dom_6_is_a_best_practice_warning_and_an_error_when_asked() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let patient = instance(&json!({"resourceType": "Patient", "name": [{"family": "Doe"}]}))?;
@@ -275,6 +323,10 @@ fn dom_6_is_a_best_practice_warning_and_an_error_when_asked() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn txt_1_reads_the_narrative_through_html_checks() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient",
@@ -288,6 +340,10 @@ fn txt_1_reads_the_narrative_through_html_checks() -> TestResult {
 /// R4 Narrative.div `txt-2`: "The narrative SHALL have some non-whitespace
 /// content", evaluated through `htmlChecks()` as the package states it.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn txt_2_refuses_a_narrative_of_whitespace_alone() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient",
@@ -299,6 +355,10 @@ fn txt_2_refuses_a_narrative_of_whitespace_alone() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_valid_patient_raises_no_invariant_and_lists_none() -> TestResult {
     let report = against_core(&json!({
         "resourceType": "Patient",
@@ -329,6 +389,10 @@ fn a_valid_patient_raises_no_invariant_and_lists_none() -> TestResult {
 
 /// A synthetic `RiskAssessment` with one prediction whose probability is
 /// `probability` under the JSON member `member`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assessment(member: &str, probability: &serde_json::Value) -> serde_json::Value {
     let mut prediction = json!({"outcome": {"text": "synthetic"}});
     prediction[member] = probability.clone();
@@ -342,6 +406,10 @@ fn assessment(member: &str, probability: &serde_json::Value) -> serde_json::Valu
 }
 
 /// A `Range` from 10 to 20 in the UCUM unit `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn range(code: &str) -> serde_json::Value {
     let bound =
         |value: u8| json!({"value": value, "system": "http://unitsofmeasure.org", "code": code});
@@ -390,6 +458,10 @@ fn ras_1_reads_the_units_of_a_range_probability() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_invariant_past_the_fhirpath_bounds_is_listed_as_refused() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let patient = instance(&json!({"resourceType": "Patient", "name": [{"family": "Doe"}]}))?;

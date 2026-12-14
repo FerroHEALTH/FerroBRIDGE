@@ -4,6 +4,11 @@
 //! The event map picks the action, the tenant, the entity and the
 //! de-duplication key from a verified event.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use ferrobridge_server::inbound::event::{Answered, Change, EventMap, Part, Reading, Unreadable};
 use http::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};
@@ -11,6 +16,10 @@ use serde_json::{Value, json};
 // A map of the shape a webhook source with no event id declares: the action
 // from the model and event type, the key over the fields that tell two
 // notifications apart.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn webhook_map() -> EventMap {
     serde_json::from_value(json!({
         "tenant": "/customerCode",
@@ -27,6 +36,10 @@ fn webhook_map() -> EventMap {
     .expect("an event map")
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn notification(event_type: &str, timestamp: &str) -> Value {
     json!({"customerCode": "t1", "modelType": "client", "eventType": event_type, "id": 42, "timestamp": timestamp})
 }
@@ -65,6 +78,10 @@ fn a_rule_picks_the_change_and_the_parts_are_read() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_probe_and_an_unmatched_event_are_answered_unstored() {
     let map = webhook_map();
     assert_eq!(
@@ -83,6 +100,10 @@ fn a_probe_and_an_unmatched_event_are_answered_unstored() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_same_event_keys_alike_and_another_keys_apart() {
     let map = webhook_map();
     let read = |body: &Value| stored(map.read(&HeaderMap::new(), body).expect("a reading"));
@@ -96,6 +117,10 @@ fn the_same_event_keys_alike_and_another_keys_apart() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_event_id_header_keys_the_event() {
     let map: EventMap = serde_json::from_value(json!({
         "entity": "/data/patient",
@@ -123,6 +148,10 @@ fn an_event_id_header_keys_the_event() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_stored_event_without_its_parts_is_unreadable() {
     let map = webhook_map();
     assert_eq!(
@@ -149,6 +178,10 @@ fn a_stored_event_without_its_parts_is_unreadable() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_unknown_key_or_action_is_refused() {
     for refused in [
         json!({"entity": "/id", "extra": 1}),

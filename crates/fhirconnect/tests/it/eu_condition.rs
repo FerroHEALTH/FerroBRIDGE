@@ -92,6 +92,10 @@ pub(crate) fn eu_condition_program() -> Result<(Arc<Program>, WebTemplateIndex),
 
 /// A synthetic `Condition` carrying the elements `condition-eu-core`
 /// constrains.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn condition() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Condition",
@@ -122,6 +126,10 @@ pub(crate) fn condition() -> serde_json::Value {
 
 /// Runs the condition into openEHR and back, returning the FHIR resource the
 /// second leg writes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(
     program: &Program,
     index: &WebTemplateIndex,
@@ -160,6 +168,10 @@ fn the_eu_condition_context_compiles_against_the_published_template() -> Result<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_condition_eu_core_survive_the_round_trip() -> Result<(), Box<dyn Error>>
 {
     let (program, index) = eu_condition_program()?;

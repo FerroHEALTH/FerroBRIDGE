@@ -225,6 +225,10 @@ mod tests {
     use fhir_search::token::Token;
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_page_binds_the_identifier_and_pages_the_query() {
         let query = IdentifierSearch::new(
             "SELECT p/uid/value FROM PERSON p WHERE x = $identifier",

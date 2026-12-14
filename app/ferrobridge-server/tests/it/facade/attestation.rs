@@ -25,6 +25,10 @@ use super::stub::mount_ehr;
 
 /// Returns a `Provenance` of `target` signed by a synthetic practitioner
 /// (<https://hl7.org/fhir/R4/provenance.html>, `Provenance.signature`).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn signed_provenance(target: &str) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Provenance",
@@ -46,6 +50,10 @@ fn signed_provenance(target: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_signed_provenance_in_a_transaction_is_refused_and_never_attests()
 -> Result<(), Box<dyn Error>> {
     let harness = harness().await;

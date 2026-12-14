@@ -311,11 +311,19 @@ mod tests {
     }
 
     /// Returns the bytes of `value`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn body(value: &serde_json::Value) -> Vec<u8> {
         value.to_string().into_bytes()
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_resource_yields_its_type_id_version_and_profiles() {
         let read = Inbound::read(
             &body(&serde_json::json!({
@@ -345,6 +353,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_body_declaring_another_type_than_the_path_is_refused() {
         let error = Inbound::read(
             &body(&serde_json::json!({ "resourceType": "Observation" })),
@@ -371,6 +383,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_subject_reads_from_an_identifier_and_falls_back_to_a_reference() {
         let named = Inbound::read(
             &body(&serde_json::json!({
@@ -402,6 +418,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_identifier_outside_the_accepted_domains_names_no_subject() {
         let named = Inbound::read(
             &body(&serde_json::json!({
@@ -429,6 +449,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_reference_to_another_type_names_no_subject() {
         let referenced = Inbound::read(
             &body(&serde_json::json!({
@@ -447,6 +471,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_patient_is_its_own_subject_by_the_first_accepted_domain_it_carries() {
         let patient = Inbound::read(
             &body(&serde_json::json!({
@@ -470,6 +498,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_patient_identifier_without_a_system_is_refused() {
         let unsystemed = Inbound::read(
             &body(&serde_json::json!({
@@ -488,6 +520,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_patient_with_no_identifier_names_no_subject() {
         let patient = Inbound::read(
             &body(&serde_json::json!({ "resourceType": "Patient", "gender": "female" })),
@@ -503,6 +539,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_patient_logical_id_plays_no_part_in_its_subject() {
         let patient = Inbound::read(
             &body(&serde_json::json!({
@@ -521,6 +561,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_resource_whose_subject_is_optional_and_absent_is_refused_at_the_subject() {
         // R4 makes `Observation.subject` 0..1 and `Condition.subject` 1..1
         // (<https://hl7.org/fhir/R4/observation.html>), so this is the shape
@@ -541,6 +585,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_required_element_the_body_omits_is_a_structural_refusal() {
         // `Condition.subject` is 1..1 (<https://hl7.org/fhir/R4/condition.html>).
         let error = Inbound::read(
@@ -555,6 +603,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_property_the_resource_does_not_define_is_a_structural_refusal() {
         let error = Inbound::read(
             &body(&serde_json::json!({

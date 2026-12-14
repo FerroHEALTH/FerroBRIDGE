@@ -25,6 +25,10 @@ use crate::support::validate;
 /// A collection Bundle profile whose entries are sliced by the type of
 /// their resource, the slice `patient` holding a Patient of the synthetic
 /// Patient profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle_profile() -> serde_json::Value {
     profile(
         "bundle-test",
@@ -43,6 +47,10 @@ fn bundle_profile() -> serde_json::Value {
 
 /// A synthetic Patient breaking the synthetic Patient profile: its family
 /// name is longer than five characters.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn long_named() -> serde_json::Value {
     let mut resource = patient();
     resource["name"] = json!([{"family": "Doe-Smith"}]);
@@ -70,6 +78,10 @@ fn an_entry_is_held_to_the_profile_its_slice_names() -> TestResult {
 }
 
 /// A collection Bundle holding `resource`, claiming `claims`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn claiming(mut resource: serde_json::Value, claims: &[String]) -> serde_json::Value {
     resource["meta"] = json!({"profile": claims});
     bundle(

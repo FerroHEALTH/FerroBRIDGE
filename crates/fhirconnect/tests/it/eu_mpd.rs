@@ -154,6 +154,10 @@ fn the_two_contexts_compile_against_the_medication_template() -> Result<(), Box<
 
 /// A synthetic medicinal product in the shape `Medication-eu-mpd`
 /// constrains: its code, its form and its batch.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn medication() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Medication",
@@ -181,6 +185,10 @@ fn medication() -> serde_json::Value {
 /// product, the reason, a note, one dosage, the validity period, the repeats
 /// and their interval, the remaining dispensations and the amount and
 /// duration of one fill.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn request() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationRequest",
@@ -244,6 +252,10 @@ fn request() -> serde_json::Value {
 }
 
 /// The request and the resources a run out of openEHR writes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Outbound {
     /// The resource the context names.
     resource: serde_json::Value,
@@ -253,6 +265,10 @@ struct Outbound {
 
 /// Runs `input` through `program` into openEHR and back, with the
 /// synthetic product resolvable.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(
     program: &Program,
     index: &WebTemplateIndex,
@@ -297,6 +313,10 @@ fn round_trip(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_prescription_survive_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (program, index) = program(REQUEST)?;
     let input = request();
@@ -349,6 +369,10 @@ fn the_profile_elements_of_the_prescription_survive_the_round_trip() -> Result<(
 /// The `Dosage-eu-mpd` elements of the one dosage: its sequence, text, route
 /// and dose quantity.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_dosage_of_the_prescription_survives_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (program, index) = program(REQUEST)?;
     let input = request();
@@ -377,6 +401,10 @@ fn the_dosage_of_the_prescription_survives_the_round_trip() -> Result<(), Box<dy
 /// The `Medication-eu-mpd` elements of the referenced product: its profile,
 /// code, form and batch.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_product_of_the_prescription_survives_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (program, index) = program(REQUEST)?;
     let Outbound { created, .. } = round_trip(&program, &index, request(), "MedicationRequest")?;
@@ -405,6 +433,10 @@ fn the_product_of_the_prescription_survives_the_round_trip() -> Result<(), Box<d
 }
 
 /// The one Medication a run out of openEHR created.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_one_product(created: &[serde_json::Value]) -> Result<&serde_json::Value, Box<dyn Error>> {
     let products: Vec<&serde_json::Value> = created
         .iter()
@@ -424,6 +456,10 @@ fn the_one_product(created: &[serde_json::Value]) -> Result<&serde_json::Value, 
 /// A synthetic dispense in the shape `MedicationDispense-eu-mpd` constrains:
 /// the required `recorded` extension and quantity, the referenced product,
 /// the hand-over time and the dispenser.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn dispense() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationDispense",
@@ -448,6 +484,10 @@ fn dispense() -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_dispense_survive_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (program, index) = program(DISPENSE)?;
     let input = dispense();
@@ -530,6 +570,10 @@ fn the_dispense_is_recorded_at_the_dispensed_careflow_step() -> Result<(), Box<d
 // rest-api.adoc §$tofhir answers "one or more FHIR resources", so a composition holding an order
 // and no dispense action maps no dispense: the run refuses as not applicable.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_composition_without_the_start_archetype_maps_no_resource() -> Result<(), Box<dyn Error>> {
     let (request_program, index) = program(REQUEST)?;
     let bundle = BundleReferences::new(

@@ -56,6 +56,10 @@ fn latest(uid: &str) -> String {
 
 /// Mounts the composition read of `uid` answering `status`, with the
 /// synthetic composition as the body of a `200`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn answer(server: &MockServer, uid: &str, status: u16) {
     let mut response = ResponseTemplate::new(status);
     if status == 200 {
@@ -130,6 +134,10 @@ const MAP_ALL: Laboratory = Laboratory {
 
 /// Remounts the stub so the composition query answers `rows` and the
 /// existence query answers none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn query_answers(cdr: &MockServer, rows: Vec<serde_json::Value>) {
     cdr.reset().await;
     Mock::given(method("POST"))
@@ -159,6 +167,10 @@ async fn query_answers(cdr: &MockServer, rows: Vec<serde_json::Value>) {
 
 /// Mounts the existence query answering `uids`, over the default that
 /// answers none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn exists(cdr: &MockServer, uids: &[&str]) {
     let rows: Vec<serde_json::Value> = uids.iter().map(|uid| json!([uid])).collect();
     Mock::given(method("POST"))
@@ -339,6 +351,10 @@ async fn a_cdr_that_fails_the_check_ends_the_run_and_removes_nothing() -> Result
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn deleting_every_composition_of_a_visit_removes_the_visit_and_its_observation_period()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

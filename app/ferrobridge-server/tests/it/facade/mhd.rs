@@ -58,6 +58,10 @@ async fn responder() -> Result<Harness, Box<dyn Error>> {
 
 /// Returns the [`responder`] harness over the Composition context `context`
 /// under `fixtures`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn responder_over(fixtures: &str, context: &str) -> Result<Harness, Box<dyn Error>> {
     let store = Arc::new(MemoryStore::default());
     let (cdr, facade) = facade_over(
@@ -107,6 +111,10 @@ async fn responder_over(fixtures: &str, context: &str) -> Result<Harness, Box<dy
 
 /// Returns the canonical composition the synthetic Composition maps to under
 /// `context`, at [`VERSION_ONE`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition(harness: &Harness, context: &str) -> serde_json::Value {
     let mut composition = harness.composition_under(
         context,
@@ -131,6 +139,10 @@ fn composition(harness: &Harness, context: &str) -> serde_json::Value {
 }
 
 /// Answers `GET` on `path` against the harness.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     harness: &Harness,
     path: &str,
@@ -139,6 +151,10 @@ async fn get(
 }
 
 /// Returns the resources a searchset matched.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn matched(bundle: &serde_json::Value) -> Vec<&serde_json::Value> {
     bundle["entry"]
         .as_array()
@@ -153,6 +169,10 @@ fn matched(bundle: &serde_json::Value) -> Vec<&serde_json::Value> {
 }
 
 /// Returns the URL of the searchset's link `relation`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn link<'a>(bundle: &'a serde_json::Value, relation: &str) -> Option<&'a str> {
     bundle["link"].as_array().and_then(|links| {
         links

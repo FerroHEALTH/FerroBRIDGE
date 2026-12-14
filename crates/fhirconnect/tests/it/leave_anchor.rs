@@ -47,6 +47,10 @@ pub(crate) fn protocol_template() -> Result<WebTemplateIndex, Box<dyn Error>> {
 
 /// A synthetic `Observation` carrying a method, a body site and a contained
 /// specimen, each of which one of the mappings writes outside the event.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Observation",
@@ -204,6 +208,10 @@ fn a_reference_below_a_repeating_anchor_reads_outside_it() -> Result<(), Box<dyn
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_event_keeps_its_own_instance_beside_the_protocol() -> Result<(), Box<dyn Error>> {
     // The event's own values stay at the instance the anchor bound.
     let index = protocol_template()?;

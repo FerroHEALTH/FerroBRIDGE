@@ -3,6 +3,14 @@
 
 //! The `[facade]` section and the tables under it.
 
+#![cfg_attr(
+    feature = "schema",
+    expect(
+        clippy::disallowed_types,
+        reason = "the `schema` feature's schemars derive expands to serde_json::Map"
+    )
+)]
+
 use ferrohealth_config::units::Duration;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

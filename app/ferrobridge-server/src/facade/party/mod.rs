@@ -28,6 +28,11 @@
 //! This module owns what every party interaction shares: the `Call` it
 //! serves, its admission, the party it opens and the read of one version.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 pub(crate) mod ehds;
 pub(crate) mod provision;
 pub(crate) mod read;

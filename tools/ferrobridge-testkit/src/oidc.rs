@@ -17,6 +17,11 @@
 //! browser there and a test reads the redirect. No specification governs
 //! the harness: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: the test OpenID Provider writes its claim sets and metadata as JSON"
+)]
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};

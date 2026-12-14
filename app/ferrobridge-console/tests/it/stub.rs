@@ -36,6 +36,10 @@ pub(crate) const CONTEXT_TEXT: &str =
 pub(crate) const DIGEST: &str = "5712e3f7aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaf2e0e3fa";
 
 /// The synthetic `GET /health/info` document.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn info() -> serde_json::Value {
     json!({
         "product": "FerroBRIDGE",
@@ -54,6 +58,10 @@ pub(crate) fn info() -> serde_json::Value {
 
 /// The synthetic `GET /health/readiness` document: every indicator up but
 /// the terminology server, with no detail, as the open route answers.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn readiness() -> serde_json::Value {
     json!({
         "state": "down",
@@ -70,6 +78,10 @@ pub(crate) fn readiness() -> serde_json::Value {
 
 /// The synthetic `GET /operator/readiness` document: [`readiness`] with why
 /// the terminology server is down.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn detailed_readiness() -> serde_json::Value {
     let mut document = readiness();
     if let Some(terminology) = document["indicators"]
@@ -87,6 +99,10 @@ pub(crate) fn detailed_readiness() -> serde_json::Value {
 
 /// The synthetic `GET /operator/state` document: one context, two
 /// templates, one OMOCL file and one error.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn state() -> serde_json::Value {
     json!({
         "contexts": [{
@@ -120,6 +136,10 @@ pub(crate) fn state() -> serde_json::Value {
 }
 
 /// The synthetic `GET /operator/mappings` listing.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn listing() -> serde_json::Value {
     json!([
         {"path": CONTEXT, "language": "fhirconnect", "kind": "context", "sha256": DIGEST, "owner": "console", "read_only": false, "diagnostics": []},
@@ -133,6 +153,10 @@ pub(crate) fn listing() -> serde_json::Value {
 }
 
 /// A synthetic R4 `CapabilityStatement` with one resource.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn statement() -> serde_json::Value {
     json!({
         "resourceType": "CapabilityStatement",
@@ -156,12 +180,20 @@ pub(crate) fn statement() -> serde_json::Value {
 }
 
 /// One entry of the synthetic running configuration.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn entry(key: &str, value: &serde_json::Value, source: &str) -> serde_json::Value {
     json!({"key": key, "value": value, "source": source})
 }
 
 /// The synthetic `GET /operator/configuration` document: each lane's keys,
 /// each secret by reference alone.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn running_configuration() -> serde_json::Value {
     let text = |text: &str| json!({"kind": "string", "value": text});
     let number = |number: i64| json!({"kind": "integer", "value": number});
@@ -227,6 +259,10 @@ pub(crate) fn running_configuration() -> serde_json::Value {
 }
 
 /// The synthetic SMART discovery document.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn smart() -> serde_json::Value {
     json!({
         "issuer": "https://idp.example.org/realms/bridge",
@@ -236,6 +272,10 @@ pub(crate) fn smart() -> serde_json::Value {
 
 /// Mounts `body` with `status` at `GET route` on `bridge`, for the
 /// operator's token alone.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn answer(
     bridge: &MockServer,
     route: &str,

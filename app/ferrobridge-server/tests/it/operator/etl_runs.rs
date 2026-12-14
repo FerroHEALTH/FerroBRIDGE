@@ -111,6 +111,10 @@ async fn a_bridge_with_no_cdm_answers_not_found() -> Result<(), Box<dyn Error>> 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_cdm_database_that_does_not_answer_is_a_problem() -> Result<(), Box<dyn Error>> {
     let closed = std::net::TcpListener::bind("127.0.0.1:0")?
         .local_addr()?

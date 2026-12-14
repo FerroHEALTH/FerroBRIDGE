@@ -672,6 +672,10 @@ fn a_listed_extension_whose_model_is_never_reached_is_a_warning() -> Result<(), 
 /// processing). The problem name the model maps from `code.text` is written
 /// by the `add` from `note.text` instead.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_add_to_the_path_of_a_model_method_overwrites_it() -> Result<(), Box<dyn Error>> {
     let model_body = "mappings:\n  - name: \"problem\"\n    with:\n      fhir: \"$resource.code.text\"\n      openehr: \"$archetype/data[at0001]/items[at0002]\"\n";
     let added = "mappings:\n  - name: \"problemFromNote\"\n    extension: \"add\"\n    with:\n      fhir: \"$resource.note.text\"\n      openehr: \"$archetype/data[at0001]/items[at0002]\"\n";

@@ -16,6 +16,10 @@ use crate::{R4, R4B, STU3, packages};
 /// The concrete resource types `dir` defines, read straight from the package
 /// JSON: a `StructureDefinition` of kind `resource` that is neither abstract
 /// nor a profile (<https://hl7.org/fhir/R4B/structuredefinition.html>).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn concrete_resources(dir: &Path) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for entry in fs::read_dir(dir.join("package")).expect("the package directory lists") {

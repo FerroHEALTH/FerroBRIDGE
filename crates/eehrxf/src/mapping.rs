@@ -15,6 +15,11 @@
 //! authors no mapping language and no per-category mapping code: the mapping
 //! files are the input.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+)]
+
 use std::fmt;
 use std::path::Path;
 

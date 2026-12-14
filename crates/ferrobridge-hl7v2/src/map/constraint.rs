@@ -189,6 +189,10 @@ mod tests {
     use fhir_types::r4::resource::Resource;
     use fhir_types::r4::schema::SCHEMAS;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn object(json: &serde_json::Value) -> Object {
         match Value::from_serde_json(json.clone()) {
             Value::Object(object) => object,
@@ -197,6 +201,10 @@ mod tests {
     }
 
     /// Prunes `json` as a resource and returns what it holds afterwards.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn pruned(json: &serde_json::Value) -> (Object, Vec<Dropped>, Option<&'static str>) {
         let mut document = object(json);
         let resource_type = document
@@ -238,6 +246,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_destination_without_its_endpoint_is_dropped() {
         let (document, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "MessageHeader",
@@ -264,6 +276,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_address_extension_without_its_url_is_dropped() {
         let (document, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "Patient",
@@ -282,6 +298,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_provenance_agent_without_who_is_dropped_and_leaves_the_provenance_incomplete() {
         let (_, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "Provenance",
@@ -300,6 +320,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_message_header_without_its_source_is_incomplete() {
         let (_, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "MessageHeader",
@@ -319,6 +343,10 @@ mod tests {
     // NOTE: HL7 R4 JSON §Primitive Types: a primitive with extensions and no value is the
     // `_name` property alone, so `_endpoint` holding a data-absent-reason is the endpoint.
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_endpoint_carried_only_by_its_extension_is_present() {
         let (document, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "MessageHeader",
@@ -341,6 +369,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_endpoint_sibling_with_no_extension_is_missing() {
         let (_, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "MessageHeader",
@@ -358,6 +390,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_dropped_primitive_extension_keeps_the_sibling_array_aligned() {
         let (document, dropped, incomplete) = pruned(&serde_json::json!({
             "resourceType": "Patient",

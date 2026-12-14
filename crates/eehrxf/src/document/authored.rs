@@ -14,6 +14,11 @@
 //! claim their MyHealth@EU Core profile, whose HL7 Europe base requires the
 //! name (`practitioner-eu-core`, `organization-eu-core` `name` 1..).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+)]
+
 use fhir_types::r4::human_name::HumanName;
 use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::organization::Organization;

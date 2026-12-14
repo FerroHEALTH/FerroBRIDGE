@@ -16,6 +16,10 @@ pub(super) struct Stamped {
 
 impl Stamped {
     /// Returns the stamp of an acknowledgment written now.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+    )]
     pub(super) fn now() -> Self {
         let uuid = uuid::Uuid::new_v4().simple().to_string();
         // NOTE: no specification governs this: our own design; twenty characters

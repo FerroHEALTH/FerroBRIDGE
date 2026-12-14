@@ -137,6 +137,10 @@ async fn a_found_code_carries_every_warning_the_server_sent()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_warning_with_no_text_is_carried_as_an_untexted_warning()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut parameters = terminology::lookup_body(
@@ -194,6 +198,10 @@ async fn a_warning_with_no_text_is_carried_as_an_untexted_warning()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_request_carries_the_declared_parameter_names() -> Result<(), Box<dyn std::error::Error>>
 {
     for &version in RELEASES {

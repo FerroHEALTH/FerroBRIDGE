@@ -29,6 +29,10 @@ fn running(case: &Case) -> Vec<String> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_saved_map_swaps_in_and_lists_as_a_map() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());
@@ -60,6 +64,10 @@ async fn a_saved_map_swaps_in_and_lists_as_a_map() -> Result<(), Box<dyn Error>>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_map_outside_the_grammar_is_refused_and_writes_nothing() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
         return Ok(());

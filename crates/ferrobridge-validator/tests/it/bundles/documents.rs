@@ -29,6 +29,10 @@ const PERFORMER: &str = "urn:uuid:4a1e8f9e-0000-4000-8000-000000000034";
 
 /// A synthetic Composition about [`PATIENT`] by [`AUTHOR`], its one section
 /// holding [`OBSERVATION`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition() -> serde_json::Value {
     json!({
         "resourceType": "Composition",
@@ -43,6 +47,10 @@ fn composition() -> serde_json::Value {
 }
 
 /// A synthetic Observation about [`PATIENT`], performed by [`PERFORMER`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation() -> serde_json::Value {
     json!({
         "resourceType": "Observation", "status": "final", "code": {"text": "synthetic"},
@@ -51,12 +59,20 @@ fn observation() -> serde_json::Value {
 }
 
 /// A synthetic Practitioner.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn practitioner() -> serde_json::Value {
     json!({"resourceType": "Practitioner", "name": [{"family": "Smith"}]})
 }
 
 /// The entries of a complete document: the Composition, what it references,
 /// and the performer the Observation references.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn complete() -> Vec<(&'static str, serde_json::Value)> {
     vec![
         (COMPOSITION, composition()),
@@ -71,6 +87,10 @@ fn complete() -> Vec<(&'static str, serde_json::Value)> {
 ///
 /// The Bundle carries the identifier and the timestamp R4 `bdl-9` and
 /// `bdl-10` require of a document.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document(entries: &[(&str, serde_json::Value)]) -> TestResult<Report> {
     let set = PackageSet::<R4>::load([core()])?;
     let mut document = bundle("document", entries);
@@ -114,6 +134,10 @@ fn a_document_carrying_an_unreferenced_resource_is_refused() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_stylesheet_binary_and_the_provenance_of_the_document_may_ride_along() -> TestResult {
     let mut entries = complete();
     entries.push((
@@ -140,12 +164,20 @@ fn a_stylesheet_binary_and_the_provenance_of_the_document_may_ride_along() -> Te
 }
 
 /// A synthetic PDF Binary.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn pdf(id: &str) -> serde_json::Value {
     json!({"resourceType": "Binary", "id": id, "contentType": "application/pdf", "data": "JVBERg=="})
 }
 
 /// The complete document with its performer's photo at `url` and the PDF
 /// Binary `binary` at the fullUrl `at`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn with_photo(
     url: &str,
     at: &'static str,
@@ -170,6 +202,10 @@ fn an_entry_named_by_an_attachment_url_is_referenced() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_attachment_url_relative_to_the_holders_base_names_an_entry() -> TestResult {
     let mut entries = with_photo(
         "Binary/synthetic-pdf",
@@ -220,6 +256,10 @@ const EPS_BUNDLE: &str = "http://hl7.eu/fhir/eps/StructureDefinition/bundle-eu-e
 const EPS_PATIENT: &str = "http://hl7.eu/fhir/eps/StructureDefinition/patient-eu-eps";
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_eps_document_whose_patient_breaks_its_slice_profile_is_reported_at_that_entry() -> TestResult
 {
     let Some(set) = eu_set()? else { return Ok(()) };

@@ -162,6 +162,10 @@ fn diagnosis_use() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
 
 /// Returns the synthetic `Encounter` whose contact type the contact type
 /// cluster maps.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn contact_type_encounter() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Encounter",
@@ -180,6 +184,10 @@ fn contact_type_encounter() -> serde_json::Value {
 
 /// Returns the synthetic `Observation` whose category and identifier the
 /// entry clusters map.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation_entry() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Observation",
@@ -195,6 +203,10 @@ fn observation_entry() -> serde_json::Value {
 
 /// Returns the synthetic `Encounter` whose diagnosis use the diagnosis type
 /// cluster maps.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn diagnosis_encounter() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Encounter",
@@ -215,6 +227,10 @@ fn diagnosis_encounter() -> serde_json::Value {
 /// Returns `program` with the published `files` it reaches when `PutGet`
 /// over `resource` changes no value it carries back, and nothing when it
 /// does: a run that rewrites a value is no pass.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn counted(
     files: &'static [&'static str],
     (program, index): (Arc<Program>, WebTemplateIndex),

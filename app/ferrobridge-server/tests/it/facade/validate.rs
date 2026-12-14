@@ -51,6 +51,10 @@ async fn validate_answers_two_hundred_and_commits_nothing() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn validate_reports_the_verdict_of_a_resource_that_would_not_commit()
 -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
@@ -73,6 +77,10 @@ async fn validate_reports_the_verdict_of_a_resource_that_would_not_commit()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn validate_mirrors_the_create_paths_operation_level_statuses() -> Result<(), Box<dyn Error>>
 {
     let harness = harness().await;
@@ -113,6 +121,10 @@ fn chain_of(error: &dyn Error) -> String {
 
 /// Returns the synthetic Condition with no diagnosis name, which the
 /// synthetic template requires.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_without_code() -> serde_json::Value {
     let mut resource = condition();
     if let Some(object) = resource.as_object_mut() {
@@ -122,6 +134,10 @@ fn condition_without_code() -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn validate_names_the_template_and_the_ehr_disposition() -> Result<(), Box<dyn Error>> {
     // The carry-over case of #115: `information` issues naming what would be
     // committed and where.
@@ -225,6 +241,10 @@ async fn validate_carries_the_validators_message_verbatim_and_writes_nothing()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn validate_refuses_at_the_operation_level_as_create_does() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let mut unknown_member = condition();
@@ -267,6 +287,10 @@ async fn validate_refuses_at_the_operation_level_as_create_does() -> Result<(), 
 
 /// Returns the issues of a dry-run outcome whose `details.text` contains
 /// `text`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn issues_naming<'a>(body: &'a serde_json::Value, text: &str) -> Vec<&'a serde_json::Value> {
     body["issue"]
         .as_array()

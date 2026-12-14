@@ -48,6 +48,10 @@ const CERTAINTY: &str =
 
 /// Returns the synthetic `Condition` with a certainty coding the template's
 /// local code list admits.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_with_local_certainty() -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -64,6 +68,10 @@ fn condition_with_local_certainty() -> Result<Value, Box<dyn Error>> {
 }
 
 /// Returns the certainty value a composition holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn certainty_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -75,6 +83,10 @@ fn certainty_of(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_tail_below_a_node_is_written_and_read_in_both_directions() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 data_types.html §DV_CODED_TEXT: defining_code is a CODE_PHRASE
     // whose code_string and terminology_id.value are attributes below the
@@ -135,6 +147,10 @@ const PROBLEM: &str =
     "/content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[at0002]/value";
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_coding_travels_as_system_and_code_in_a_string_attribute() -> Result<(), Box<dyn Error>> {
     // String.adoc §Coding: the coding is parsed into the String "and back as
     // `system::code`".
@@ -191,6 +207,10 @@ fn a_coding_travels_as_system_and_code_in_a_string_attribute() -> Result<(), Box
 }
 
 /// Returns the value the node at `path` holds in `composition`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn value_at(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -203,6 +223,10 @@ fn value_at(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_attribute_the_model_gives_a_value_survives_into_openehr() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 data_types.html §DV_TEXT gives the text a `language` and a
     // `hyperlink`, and §DV_ORDERED gives a date and time a `normal_range`;
@@ -284,6 +308,10 @@ fn every_attribute_the_model_gives_a_value_survives_into_openehr() -> Result<(),
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_tails_leaf_class_selects_the_cell() -> Result<(), Box<dyn Error>> {
     // The Coding lands on DV_CODED_TEXT.defining_code, a CODE_PHRASE, so the
     // CODE_PHRASE row of the data-type chapter runs, not the DV_CODED_TEXT

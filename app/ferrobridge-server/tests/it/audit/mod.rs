@@ -66,6 +66,10 @@ pub(crate) async fn state() -> Result<Option<(containers::Postgres, Store)>, Box
 /// `store`, classifying by the `audit-categories` document `categories`
 /// committed as the register's first version (its default for `None`), for a
 /// facade over the CDR at `cdr`, and starts its delivery.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn access_log(
     arr: &MockServer,
     store: &Store,
@@ -110,6 +114,10 @@ pub(crate) async fn access_log(
 }
 
 /// Returns the `AuditEvent`s `arr` received, waiting until it holds `count`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn records(
     arr: &MockServer,
     count: usize,

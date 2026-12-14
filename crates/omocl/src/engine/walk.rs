@@ -13,6 +13,11 @@
 //! `base_path`, one row per instance, and a column path that matches several
 //! nodes below one instance refuses the record.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the OMOCL engine reads openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use core::str::FromStr;
 use std::collections::BTreeSet;
 

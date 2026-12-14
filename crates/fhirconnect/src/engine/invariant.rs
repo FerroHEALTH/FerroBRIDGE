@@ -126,11 +126,19 @@ mod tests {
     use super::check;
     use fhir_types::codec::Value;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn document(json: &serde_json::Value) -> Value {
         Value::from_serde_json(json.clone())
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_extension_with_a_url_and_no_value_breaks_ext_1() {
         let condition = document(&serde_json::json!({
             "resourceType": "Condition",
@@ -143,6 +151,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_extension_with_a_value_and_extensions_breaks_ext_1() {
         let patient = document(&serde_json::json!({
             "resourceType": "Patient",
@@ -154,6 +166,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_primitive_sibling_extension_and_a_modifier_extension_are_held_too() {
         let patient = document(&serde_json::json!({
             "resourceType": "Patient",
@@ -171,6 +187,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn valued_and_nested_extensions_hold_ext_1() {
         let patient = document(&serde_json::json!({
             "resourceType": "Patient",

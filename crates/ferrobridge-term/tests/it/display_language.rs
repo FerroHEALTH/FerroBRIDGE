@@ -31,6 +31,10 @@ async fn mount(server: &MockServer, version: WireVersion) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_lookup_in_a_language_sends_it_as_the_display_language() -> Result<(), Box<dyn Error>> {
     for version in [WireVersion::Stu3, WireVersion::R4, WireVersion::R4B] {
         let server = MockServer::start().await;

@@ -13,6 +13,11 @@
 //! `[base]/Composition/[id]/$document`, which Retrieve Document [ITI-68]
 //! reads (ITI TF-2: 3.67.4.2.2.1).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::codec::Json;

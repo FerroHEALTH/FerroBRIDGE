@@ -40,11 +40,19 @@ pub(crate) fn eu_set() -> TestResult<Option<PackageSet>> {
 /// The emptyReason of a patient summary section with nothing to hold, which
 /// `ips-comp-1` of `composition-eu-eps` asks of a required section without
 /// entries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn empty_reason() -> serde_json::Value {
     json!({"coding": [{"system": "http://terminology.hl7.org/CodeSystem/list-empty-reason", "code": "unavailable"}]})
 }
 
 /// A synthetic Patient for `patient-eu-core`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> serde_json::Value {
     json!({
         "resourceType": "Patient",

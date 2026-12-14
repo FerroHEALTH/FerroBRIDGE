@@ -28,6 +28,10 @@ use super::stub::mount_ehr;
 use super::transaction_of;
 
 /// Returns a transaction Bundle of `entries`, each a `(request, resource)`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle_of(entries: &[(serde_json::Value, Option<serde_json::Value>)]) -> serde_json::Value {
     let entries: Vec<serde_json::Value> = entries
         .iter()
@@ -77,6 +81,10 @@ async fn created() -> Result<(Harness, String), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_entry_without_a_request_refuses_the_bundle() -> Result<(), Box<dyn Error>> {
     // R4 Bundle invariant bdl-3: "entry.request mandatory for
     // batch/transaction/history"; failed basic validation is a 400
@@ -100,6 +108,10 @@ async fn an_entry_without_a_request_refuses_the_bundle() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_delete_entry_refuses_the_bundle_with_four_hundred_and_five() -> Result<(), Box<dyn Error>>
 {
     // "If the server refuses to delete resources of that type as a blanket
@@ -132,6 +144,10 @@ async fn a_delete_entry_refuses_the_bundle_with_four_hundred_and_five() -> Resul
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patch_entry_refuses_the_bundle_with_four_hundred_and_five() -> Result<(), Box<dyn Error>>
 {
     // This server implements no patch, and its CapabilityStatement names none.
@@ -146,6 +162,10 @@ async fn a_patch_entry_refuses_the_bundle_with_four_hundred_and_five() -> Result
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_put_entry_updates_the_resource_its_url_names_in_one_contribution()
 -> Result<(), Box<dyn Error>> {
     // A PUT entry is the update of the id its request.url names (http.html#update,
@@ -187,6 +207,10 @@ async fn a_put_entry_updates_the_resource_its_url_names_in_one_contribution()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_put_entry_of_an_id_no_mapping_knows_refuses_the_bundle() -> Result<(), Box<dyn Error>> {
     // `updateCreate` is false, so the update of an unknown id is a 404, as the
     // single update answers it (http.html#update, §3.1.0.4).
@@ -203,6 +227,10 @@ async fn a_put_entry_of_an_id_no_mapping_knows_refuses_the_bundle() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_put_entry_whose_resource_names_another_id_refuses_the_bundle()
 -> Result<(), Box<dyn Error>> {
     // "If no id element is provided, or the id disagrees with the id in the
@@ -223,6 +251,10 @@ async fn a_put_entry_whose_resource_names_another_id_refuses_the_bundle()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn two_put_entries_of_one_resource_refuse_the_bundle() -> Result<(), Box<dyn Error>> {
     // "If any resource identities ... overlap in steps 1-3, then the
     // transaction SHALL fail" (http.html#transaction, §3.1.0.11.2).
@@ -242,6 +274,10 @@ async fn two_put_entries_of_one_resource_refuse_the_bundle() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_conditional_put_entry_that_finds_one_resource_updates_it() -> Result<(), Box<dyn Error>>
 {
     // "One Match, no resource id provided ... The server performs the update
@@ -266,6 +302,10 @@ async fn a_conditional_put_entry_that_finds_one_resource_updates_it() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_conditional_put_entry_that_finds_nothing_and_names_no_id_creates()
 -> Result<(), Box<dyn Error>> {
     // "No matches, no id provided: The server creates the resource" (§3.1.0.4.3).
@@ -291,6 +331,10 @@ async fn a_conditional_put_entry_that_finds_nothing_and_names_no_id_creates()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_conditional_put_entry_that_finds_nothing_and_names_an_id_refuses_the_bundle()
 -> Result<(), Box<dyn Error>> {
     // "No matches, id provided: ... (or rejects it, if it does not support
@@ -308,6 +352,10 @@ async fn a_conditional_put_entry_that_finds_nothing_and_names_an_id_refuses_the_
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_get_entry_is_answered_after_the_writes_in_its_place() -> Result<(), Box<dyn Error>> {
     // GET interactions are processed after the POST and PUT ones
     // (http.html#transaction, §3.1.0.11.2), and the response keeps the
@@ -344,6 +392,10 @@ async fn a_get_entry_is_answered_after_the_writes_in_its_place() -> Result<(), B
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_empty_transaction_answers_an_empty_response() -> Result<(), Box<dyn Error>> {
     // "It is not an error if the submitted bundle has no resources in it"
     // (http.html#transaction, §3.1.0.11.2).
@@ -357,6 +409,10 @@ async fn an_empty_transaction_answers_an_empty_response() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_head_entry_refuses_the_bundle_with_four_hundred_and_five() -> Result<(), Box<dyn Error>>
 {
     // A server that does not support HEAD answers "405 ("method not allowed")"
@@ -372,6 +428,10 @@ async fn a_head_entry_refuses_the_bundle_with_four_hundred_and_five() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_entry_with_a_method_outside_the_http_verbs_refuses_the_bundle()
 -> Result<(), Box<dyn Error>> {
     // `Bundle.entry.request.method` is bound to the R4 `http-verb` value set

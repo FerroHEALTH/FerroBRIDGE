@@ -22,6 +22,10 @@ use crate::support::{OPERATOR_TOKEN, get_with, send};
 const ID: &str = "01900000-0000-7000-8000-000000000001";
 
 /// The synthetic source at version 2.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn source() -> serde_json::Value {
     json!({
         "id": ID,
@@ -36,6 +40,10 @@ fn source() -> serde_json::Value {
 }
 
 /// Mounts the source and its versions on `bridge`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_source(bridge: &MockServer) {
     Mock::given(method("GET"))
         .and(path(format!("/operator/sources/{ID}")))
@@ -64,6 +72,10 @@ async fn mount_source(bridge: &MockServer) {
 const SAVE: &str = "name=device-a&kind=mllp&enabled=on&etag=%222%22&decision=save&document=%7B%22routes%22%3A%5B%5D%7D";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_list_names_every_source_with_its_state_and_version() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(
@@ -90,6 +102,10 @@ async fn the_list_names_every_source_with_its_state_and_version() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bridge_without_a_state_store_says_so() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(
@@ -128,6 +144,10 @@ async fn a_source_shows_its_facts_versions_and_edit_form() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_create_answers_303_to_the_new_source() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("POST"))
@@ -197,6 +217,10 @@ async fn a_document_that_is_no_json_never_asks_the_bridge() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_change_is_sent_under_if_match_and_a_stale_one_is_drawn_refused()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;

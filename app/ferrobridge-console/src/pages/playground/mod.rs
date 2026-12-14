@@ -12,6 +12,11 @@
 //! input, and nowhere else: no URL, no history, no store holds it
 //! (FerroBRIDGE's console rule, §0).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use axum::response::Response;
 use ferrobridge_operator_api::health::Info;
 use ferrobridge_operator_api::operator::EngineState;

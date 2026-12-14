@@ -29,7 +29,7 @@ impl Archive {
     ///
     /// A tar stream is read front to back, so the files are held in memory
     /// before the manifest and the index are consulted.
-    pub(super) fn read(path: &Path) -> Result<Self, PackageError> {
+    pub(super) fn open(path: &Path) -> Result<Self, PackageError> {
         let io = |source| PackageError::Io {
             path: path.to_owned(),
             source,

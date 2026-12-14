@@ -21,12 +21,20 @@ use crate::support::set_with;
 use crate::support::validate;
 
 /// A synthetic rule `key` over `expression`, declared by `structure`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn rule(structure: &str, key: &str, expression: &str) -> serde_json::Value {
     json!({"key": key, "severity": "error", "human": format!("the synthetic rule {key}"),
            "expression": expression, "source": format!("{BASE}{structure}")})
 }
 
 /// An Observation profile whose subject resolves to a Patient.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation_profile() -> serde_json::Value {
     profile(
         "observation-subject",
@@ -39,6 +47,10 @@ fn observation_profile() -> serde_json::Value {
 
 /// A Bundle profile whose Observation's subject resolves to a Patient, read
 /// from the Bundle element.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle_profile() -> serde_json::Value {
     profile(
         "bundle-subject",
@@ -52,6 +64,10 @@ fn bundle_profile() -> serde_json::Value {
 
 /// A collection Bundle holding an Observation claiming
 /// `observation-subject` and an entry of type `subject_type` it references.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle(subject_type: &str) -> serde_json::Value {
     let subject = "urn:uuid:4a1e8f9e-0000-4000-8000-000000000060";
     json!({"resourceType": "Bundle", "type": "collection", "entry": [
@@ -64,6 +80,10 @@ fn bundle(subject_type: &str) -> serde_json::Value {
 }
 
 /// Validates `resource` against `profile` in the set of the seam profiles.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn checked(resource: &serde_json::Value, profile: Option<&str>) -> TestResult<Report> {
     let (_synthetic, set) = set_with(&[
         observation_profile(),
@@ -116,6 +136,10 @@ fn resolve_from_the_bundle_element_reaches_its_entries() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn resolve_outside_the_resources_held_is_listed() -> TestResult {
     let observation = json!({"resourceType": "Observation", "status": "final",
         "code": {"text": "synthetic"}, "subject": {"reference": "Patient/p1"}});
@@ -133,6 +157,10 @@ fn resolve_outside_the_resources_held_is_listed() -> TestResult {
 }
 
 /// A value set holding the administrative gender `female` alone.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn female_only() -> serde_json::Value {
     json!({
         "resourceType": "ValueSet", "id": "female-only",
@@ -143,6 +171,10 @@ fn female_only() -> serde_json::Value {
 }
 
 /// A Patient profile with a name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn named_profile() -> serde_json::Value {
     profile(
         "patient-named",
@@ -157,6 +189,10 @@ fn named_profile() -> serde_json::Value {
 /// A Patient profile whose rules ask for a gender from `female-only`, from a
 /// value set the set lacks, conformance to `patient-named` and conformance
 /// to a profile the set lacks.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient_profile() -> serde_json::Value {
     profile(
         "patient-seams",
@@ -175,6 +211,10 @@ fn patient_profile() -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn member_of_reads_a_value_set_the_package_set_carries() -> TestResult {
     let female =
         json!({"resourceType": "Patient", "gender": "female", "name": [{"family": "Doe"}]});
@@ -196,6 +236,10 @@ fn member_of_reads_a_value_set_the_package_set_carries() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn member_of_a_value_set_the_package_set_lacks_is_listed() -> TestResult {
     let female = json!({"resourceType": "Patient", "gender": "female"});
     let report = checked(&female, Some("patient-seams"))?;
@@ -212,6 +256,10 @@ fn member_of_a_value_set_the_package_set_lacks_is_listed() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn conforms_to_validates_against_a_profile_of_the_package_set() -> TestResult {
     let named = json!({"resourceType": "Patient", "name": [{"family": "Doe"}]});
     assert_eq!(

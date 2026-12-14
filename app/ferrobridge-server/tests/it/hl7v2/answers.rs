@@ -262,6 +262,10 @@ async fn a_message_in_flight_when_the_stop_arrives_is_committed_and_answered()
 // the subject's EHR under `[hl7v2] ehr_policy` as the facade does (no specification governs
 // the policy: our own design).
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_adt_a01_admits_its_patient_creating_the_ehr_under_the_face_policy()
 -> Result<(), Box<dyn Error>> {
     let mut lane = face_settings(true);
@@ -395,6 +399,10 @@ async fn each_map_a_message_ran_through_counts_it_once() -> Result<(), Box<dyn E
 
 /// Starts the face over a CDR that answers every contribution with `status`
 /// and an openEHR error body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn refusing_contributions(status: u16) -> Result<Running, Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
     Mock::given(matchers::method("POST"))

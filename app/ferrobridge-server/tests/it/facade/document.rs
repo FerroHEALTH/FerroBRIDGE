@@ -31,6 +31,10 @@ const PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobridge-d
 
 /// Returns the synthetic Composition whose section names one contained
 /// Condition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Composition",
@@ -58,6 +62,10 @@ fn composition() -> serde_json::Value {
 }
 
 /// Returns the canonical composition the synthetic Composition maps to.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn canonical(harness: &Harness) -> serde_json::Value {
     let loaded = harness
         .facade
@@ -104,6 +112,10 @@ async fn created(harness: &Harness) -> Result<String, Box<dyn Error>> {
 }
 
 /// Answers `GET` on `path` against the harness.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get(
     harness: &Harness,
     path: &str,
@@ -112,6 +124,10 @@ async fn get(
 }
 
 /// Asserts `bundle` is the document of the Composition `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_document(bundle: &serde_json::Value, id: &str) {
     assert_eq!(Some("Bundle"), bundle["resourceType"].as_str(), "{bundle}");
     assert_eq!(Some("document"), bundle["type"].as_str(), "{bundle}");

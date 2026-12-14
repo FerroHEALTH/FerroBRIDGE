@@ -11,6 +11,11 @@
 //! composition attribute is written. No specification governs a party build:
 //! our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a canonical PARTY is built as openEHR canonical JSON before it is decoded as its class"
+)]
+
 use openehr_its::json::JsonParseError;
 use openehr_rm::v1_2::demographic::organisation::Organisation;
 use openehr_rm::v1_2::demographic::person::Person;

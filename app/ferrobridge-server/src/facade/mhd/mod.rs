@@ -23,6 +23,11 @@
 //! SHALL process is matched against the element the description fills; an
 //! element the description leaves empty matches no value.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 mod list;
 mod listing;
 mod params;

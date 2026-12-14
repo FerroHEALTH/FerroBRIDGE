@@ -27,6 +27,10 @@ use crate::operations::settings;
 
 /// Maps the synthetic `Condition` stating `language` under `settings` and
 /// returns the composition's language code.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn mapped_language(
     language: Option<&str>,
     settings: &Settings,

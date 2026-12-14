@@ -70,6 +70,10 @@ impl Resolve for Gone {
 struct Merged;
 
 impl Resolve for Merged {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, entity: &'a str) -> Step<'a, Resolved> {
         let mut patient = serde_json::to_value(held(entity)).expect("a JSON Patient");
         patient["link"] = serde_json::json!([{
@@ -83,6 +87,10 @@ impl Resolve for Merged {
 }
 
 /// Returns the synthetic patient the source holds for `entity`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn held(entity: &str) -> Value {
     let patient = serde_json::json!({
         "resourceType": "Patient",
@@ -177,6 +185,10 @@ impl Upstreams {
 
     /// Returns the bodies of the ITI-104 updates the identity source took,
     /// with the condition each named.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
         self.cdr
             .received_requests()
@@ -206,6 +218,10 @@ impl Upstreams {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_upsert_feeds_the_minimised_patient_and_ensures_its_one_ehr()
 -> Result<(), Box<dyn Error>> {
     let upstreams = Upstreams::start().await;
@@ -334,6 +350,10 @@ async fn two_workers_ensuring_one_patient_at_once_end_with_one_ehr() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_remove_deactivates_the_patient_and_never_touches_an_ehr() -> Result<(), Box<dyn Error>> {
     let upstreams = Upstreams::start().await;
     let handler = upstreams.handler(Arc::new(Holding));
@@ -429,6 +449,10 @@ async fn an_unavailable_identity_source_runs_the_feed_again() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_source_merge_reaches_the_identity_source_as_resolve_duplicate()
 -> Result<(), Box<dyn Error>> {
     // PIXm 3.1.0 §2:3.104.4.2.2: the subsumed patient, with a replaced-by link to
@@ -473,6 +497,10 @@ async fn an_item_of_a_tenant_the_source_does_not_serve_parks() -> Result<(), Box
 type Kind = (String, Vec<String>);
 
 /// Returns the event type code and the subtype codes of each record.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kinds(records: &[serde_json::Value]) -> Vec<Kind> {
     records
         .iter()
@@ -555,6 +583,14 @@ async fn each_feed_and_ehr_create_is_recorded_in_the_outbox() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_hl7v2_merge_carried_in_its_event_reaches_the_identity_source_as_resolve_duplicate()
 -> Result<(), Box<dyn Error>> {
     // PIXm 3.1.0 §2:3.104.4.2.2: an A40's MRG-1 replaced by its PID-3, read from the

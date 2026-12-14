@@ -88,6 +88,10 @@ async fn recorded(harness: Harness) -> Result<Option<Recorded>, Box<dyn Error>> 
 
 /// Returns a case over `harness`, its resource server reading the issuer as
 /// `settings` describe it; `None` unless `FERROBRIDGE_E2E=1`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn recorded_under(
     harness: Harness,
     settings: fn(&Issuer) -> Result<SmartSettings, Box<dyn Error>>,
@@ -144,12 +148,20 @@ impl Recorded {
 
     /// Returns the `AuditEvent`s the repository received, waiting until it
     /// holds `count` of them.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn records(&self, count: usize) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
         crate::audit::records(&self.arr, count).await
     }
 }
 
 /// Returns the `subtype` codes of `record`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn subtypes(record: &serde_json::Value) -> Vec<String> {
     record["subtype"]
         .as_array()
@@ -164,6 +176,10 @@ fn subtypes(record: &serde_json::Value) -> Vec<String> {
 
 /// Asserts what every record of a facade access names: the caller, the
 /// category of the fixture template, the EHR and the CDR as the origin.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_access(record: &serde_json::Value, cdr: &str) {
     assert_eq!(
         Some("AuditEvent"),
@@ -214,6 +230,10 @@ async fn a_create_is_recorded_as_a_create() -> Result<(), Box<dyn Error>> {
 
 /// Creates the fixture Condition on the open facade, which records nothing,
 /// and returns its id.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn created(case: &Recorded) -> Result<String, Box<dyn Error>> {
     mount_ehr(&case.harness.cdr).await;
     mount_create(&case.harness.cdr, VERSION_ONE, &case.harness.composition()).await;
@@ -292,6 +312,10 @@ async fn an_update_is_recorded_as_an_update() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_of_creates_is_recorded_as_a_create() -> Result<(), Box<dyn Error>> {
     let Some(case) = recorded(harness().await).await? else {
         return Ok(());
@@ -319,6 +343,10 @@ async fn a_transaction_of_creates_is_recorded_as_a_create() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_search_is_recorded_as_a_query() -> Result<(), Box<dyn Error>> {
     let harness =
         crate::facade::search_harness(ferrobridge_server::facade::search::Limits::default()).await;
@@ -447,6 +475,10 @@ fn behind_ferrosmart(issuer: &Issuer) -> Result<SmartSettings, Box<dyn Error>> {
 
 /// Returns the `valueString` of every `entity.detail` of `record` whose
 /// `type` is `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn details(record: &serde_json::Value, kind: &str) -> Vec<String> {
     record["entity"]
         .as_array()
@@ -462,6 +494,10 @@ fn details(record: &serde_json::Value, kind: &str) -> Vec<String> {
 /// Creates the Condition of `p-1` behind `FerroSMART` under a `patient/`
 /// token naming `fhir_user`, and returns the one record of the access;
 /// `None` unless `FERROBRIDGE_E2E=1`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn created_behind_ferrosmart(
     fhir_user: &str,
 ) -> Result<Option<serde_json::Value>, Box<dyn Error>> {
@@ -515,6 +551,10 @@ async fn a_professional_with_patient_scopes_is_not_the_person_s_own() -> Result<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_record_classified_while_the_register_is_unreadable_names_the_revision_it_used()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = recorded(harness().await).await? else {

@@ -21,6 +21,10 @@ use super::mapping_tree;
 const TEMPLATE: &str = "ferrobridge.diagnose.v1";
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn toopenehr_answers_a_parameters_with_the_composition() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let (status, media, body) = call(
@@ -45,6 +49,10 @@ async fn toopenehr_answers_a_parameters_with_the_composition() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn tofhir_answers_a_bundle_with_a_provenance() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let built = composition(app(&root)?).await?;
@@ -83,6 +91,10 @@ async fn tofhir_answers_a_bundle_with_a_provenance() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_direct_form_reads_an_openehr_json_body() -> Result<(), Box<dyn Error>> {
     // "POST [base]/tofhir, Content-Type: application/openehr+json" is the
     // chapter's direct payload invocation, which it keeps outside the FHIR
@@ -104,6 +116,10 @@ async fn the_direct_form_reads_an_openehr_json_body() -> Result<(), Box<dyn Erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_direct_form_answers_the_composition_itself() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let (status, media, body) = call(
@@ -121,6 +137,10 @@ async fn the_direct_form_answers_the_composition_itself() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_direct_form_answers_the_requested_format() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let (status, media, body) = call(
@@ -147,6 +167,10 @@ async fn the_direct_form_answers_the_requested_format() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_body_takes_precedence_over_the_query() -> Result<(), Box<dyn Error>> {
     // "Where the same field is supplied both in the body and as a query
     // parameter, the body takes precedence" (rest-api.adoc, section
@@ -176,6 +200,10 @@ async fn the_body_takes_precedence_over_the_query() -> Result<(), Box<dyn Error>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_query_pins_the_template_when_the_body_does_not() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let built = composition(app(&root)?).await?;
@@ -212,6 +240,10 @@ async fn the_query_pins_the_template_when_the_body_does_not() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_enveloped_toopenehr_reads_a_parameters_body() -> Result<(), Box<dyn Error>> {
     // ToOpenEhr.fsh declares `bundle` as an `in` parameter while the chapter's
     // prose puts the Bundle in the body directly; both forms are read.

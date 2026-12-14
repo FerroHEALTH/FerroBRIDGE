@@ -31,11 +31,19 @@ fn post(
 const MARKER: &str = "synthetic-payload-marker";
 
 /// A synthetic canonical composition carrying [`MARKER`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition() -> String {
     json!({"_type": "COMPOSITION", "name": {"value": MARKER}}).to_string()
 }
 
 /// A synthetic `Bundle` carrying [`MARKER`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bundle() -> String {
     json!({"resourceType": "Bundle", "type": "collection", "entry": [{"resource": {"resourceType": "Observation", "id": "obs-1", "status": "final", "code": {"text": MARKER}}}]}).to_string()
 }
@@ -107,6 +115,10 @@ async fn tofhir_sends_the_payload_in_the_body_and_draws_the_bundle() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refusal_draws_its_status_and_diagnostics() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("POST"))
@@ -131,6 +143,10 @@ async fn a_refusal_draws_its_status_and_diagnostics() -> Result<(), Box<dyn Erro
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_lane_that_is_off_disables_run_and_says_why() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     let mut off = info();
@@ -147,6 +163,10 @@ async fn a_lane_that_is_off_disables_run_and_says_why() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn toopenehr_draws_the_composition_it_answered() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("POST"))
@@ -227,6 +247,10 @@ async fn input_the_console_does_not_send_is_named_and_the_bridge_never_asked()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn validate_offers_the_declared_types_and_draws_the_outcome() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("POST"))
@@ -260,6 +284,10 @@ async fn validate_offers_the_declared_types_and_draws_the_outcome() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn no_payload_or_patient_reaches_a_log_line() -> Result<(), Box<dyn Error>> {
     let captured = Captured::default();
     let _guard = captured.logging();
@@ -308,6 +336,10 @@ async fn every_tab_is_a_post_form_carrying_its_own_address() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn toopenehr_draws_the_composition_decoded_and_the_issues_of_its_outcome()
 -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
@@ -376,6 +408,10 @@ async fn the_example_menu_offers_one_composition_per_template() -> Result<(), Bo
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_example_fills_the_composition_and_its_template() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(
@@ -401,6 +437,10 @@ async fn an_example_fills_the_composition_and_its_template() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_template_with_no_example_draws_the_refusal() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     answer(

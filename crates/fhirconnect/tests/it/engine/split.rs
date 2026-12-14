@@ -53,6 +53,10 @@ fn body_sites(condition: &Value) -> Vec<&str> {
 
 /// Returns the body-site names the anatomical-location clusters of a
 /// composition carry, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
     composition
         .value()
@@ -78,6 +82,10 @@ fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
 }
 
 /// Returns a Condition with one `bodySite` per text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_with_sites(texts: &[&str]) -> Result<Value, Box<dyn Error>> {
     let sites: Vec<serde_json::Value> = texts
         .iter()

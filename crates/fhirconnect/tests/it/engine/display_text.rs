@@ -129,6 +129,10 @@ impl Terminology for Stub {
 }
 
 /// Returns a `Condition` whose code carries `coding` and no text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(coding: &serde_json::Value) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Condition",
@@ -138,6 +142,10 @@ fn condition(coding: &serde_json::Value) -> Value {
 
 /// Returns the undisplayed coding of the synthetic code, at `version` when
 /// one is given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn undisplayed(version: Option<&str>) -> serde_json::Value {
     let mut coding = serde_json::json!({"system": SYSTEM, "code": "P-17"});
     if let (Some(version), Some(object)) = (version, coding.as_object_mut()) {
@@ -264,6 +272,10 @@ fn with_no_server_the_code_stands_as_the_text() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_concept_that_carries_a_display_or_a_text_asks_the_server_nothing() -> Result<(), Box<dyn Error>>
 {
     let stub = Stub::new(Answer::Failed, false);

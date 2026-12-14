@@ -33,11 +33,19 @@ const NON_DAILY: &str = "timingNonDaily";
 const NON_DAILY_PERIOD: &str = "items[at0002]";
 
 /// Returns a FHIR element from its JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn element(json: serde_json::Value) -> Value {
     Value::from_serde_json(json)
 }
 
 /// Returns the ports holding one `DV_DURATION` at `port`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn duration_at(port: &str, iso: &str) -> Ports {
     Ports::new().with(
         port,
@@ -49,6 +57,10 @@ fn duration_at(port: &str, iso: &str) -> Ports {
 }
 
 /// Returns the ISO value of the `DV_DURATION` at `port`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn iso_at<'ports>(ports: &'ports Ports, port: &str) -> Option<&'ports str> {
     ports
         .get(port)
@@ -58,6 +70,10 @@ fn iso_at<'ports>(ports: &'ports Ports, port: &str) -> Option<&'ports str> {
 }
 
 /// Returns the FHIR element a function wrote, as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn written(produced: Option<Value>) -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(produced
         .ok_or("the function wrote an element")?
@@ -65,11 +81,19 @@ fn written(produced: Option<Value>) -> Result<serde_json::Value, Box<dyn Error>>
 }
 
 /// Returns the ports holding one value of `class` at `port`, as its JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn holding(port: &str, class: &str, json: serde_json::Value) -> Ports {
     Ports::new().with(port, Datum::new(class, json))
 }
 
 /// Returns the canonical JSON of the value of `class` at `port`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn held<'ports>(
     ports: &'ports Ports,
     port: &str,
@@ -130,6 +154,10 @@ fn a_function_the_library_does_not_hold_is_refused_by_name() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_administration_duration_is_written_as_its_iso_duration() -> Result<(), Box<dyn Error>> {
     // DV_DURATION.adoc: `min` is `T00H00M`, so thirty minutes is `PT30M`.
     let ports = Library.to_openehr(
@@ -141,6 +169,10 @@ fn the_administration_duration_is_written_as_its_iso_duration() -> Result<(), Bo
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_administration_duration_reads_back_as_its_amount_and_unit() -> Result<(), Box<dyn Error>> {
     let produced = Library.to_fhir(DURATION, &duration_at(SELF_PORT, "P3D"))?;
     assert_eq!(
@@ -151,6 +183,10 @@ fn the_administration_duration_reads_back_as_its_amount_and_unit() -> Result<(),
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_timing_with_no_duration_writes_no_administration_duration() -> Result<(), Box<dyn Error>> {
     let ports = Library.to_openehr(DURATION, &element(serde_json::json!({"count": 2})))?;
     assert!(ports.is_empty());
@@ -159,6 +195,10 @@ fn a_timing_with_no_duration_writes_no_administration_duration() -> Result<(), B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_administration_duration_with_no_place_in_openehr_is_refused() {
     for repeat in [
         serde_json::json!({"duration": 30, "durationMax": 40, "durationUnit": "min"}),
@@ -177,6 +217,10 @@ fn an_administration_duration_with_no_place_in_openehr_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_that_is_no_timing_repeat_is_refused_as_a_decode() {
     let error = Library
         .to_openehr(DURATION, &element(serde_json::json!({"unknown": 1})))
@@ -194,6 +238,10 @@ fn an_element_that_is_no_timing_repeat_is_refused_as_a_decode() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_administration_duration_of_two_components_reads_in_the_smallest() -> Result<(), Box<dyn Error>>
 {
     // As the DV_DURATION cell reads it: one hour and thirty minutes is ninety minutes.
@@ -217,6 +265,10 @@ fn an_administration_duration_with_no_single_unit_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_port_value_that_is_no_duration_is_refused_as_a_decode() {
     let ports = Ports::new().with(
         SELF_PORT,
@@ -232,6 +284,10 @@ fn a_port_value_that_is_no_duration_is_refused_as_a_decode() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_non_daily_timing_is_written_as_its_interval() -> Result<(), Box<dyn Error>> {
     for repeat in [
         serde_json::json!({"frequency": 1, "period": 2, "periodUnit": "wk"}),
@@ -244,6 +300,10 @@ fn a_non_daily_timing_is_written_as_its_interval() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_non_daily_interval_reads_back_as_once_per_period() -> Result<(), Box<dyn Error>> {
     // R4 Timing.repeat.frequency: with no frequency "the event occurs once per
     // period, but systems SHOULD always be specific about this".
@@ -258,6 +318,10 @@ fn a_non_daily_interval_reads_back_as_once_per_period() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_timing_that_is_not_once_per_period_or_is_daily_is_refused() {
     for repeat in [
         serde_json::json!({"frequency": 3, "period": 1, "periodUnit": "wk"}),
@@ -295,6 +359,7 @@ const UNITS: [(&str, &str); 7] = [
 
 proptest! {
     #[test]
+    #[expect(clippy::disallowed_types, reason = "the test's fixtures and wire assertions are JSON")]
     fn the_administration_duration_satisfies_both_lens_laws(
         amount in 0u32..100_000,
         unit in 0usize..UNITS.len(),
@@ -321,6 +386,7 @@ proptest! {
     }
 
     #[test]
+    #[expect(clippy::disallowed_types, reason = "the test's fixtures and wire assertions are JSON")]
     fn the_non_daily_interval_satisfies_both_lens_laws(
         amount in 1u32..1_000,
         unit in 4usize..UNITS.len(),

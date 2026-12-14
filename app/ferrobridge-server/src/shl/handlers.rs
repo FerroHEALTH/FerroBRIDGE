@@ -244,6 +244,10 @@ pub(super) async fn create(
 }
 
 /// The work of [`create`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a SMART Health Link handle must be unguessable, a random version 4 UUID"
+)]
 async fn created(
     links: &Links,
     access: &Access,

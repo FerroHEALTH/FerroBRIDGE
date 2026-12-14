@@ -10,6 +10,11 @@
 //! The operator's payload travels in the request body alone, never in a
 //! query, and no line here logs it.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use fhir_types::codec::{Json as _, Path, Value};
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::parameters::Parameters;

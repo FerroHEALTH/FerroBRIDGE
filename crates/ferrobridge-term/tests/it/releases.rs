@@ -8,6 +8,11 @@
 //! `tools/fhir-codegen/vendor/hl7.fhir.r5.core` 5.0.0 and
 //! `hl7.fhir.r6.core` 6.0.0-snapshot1.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use ferrobridge_term::concept::Relationship;
 use ferrobridge_term::config::{Form, WireVersion};
 use ferrobridge_term::error::Error;
@@ -18,6 +23,10 @@ use http::StatusCode;
 use serde_json::Value;
 
 /// Returns the names of the top-level parameters of a `Parameters` body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn names(body: &str) -> Vec<String> {
     let parsed: Value = serde_json::from_str(body).expect("a JSON body");
     parsed

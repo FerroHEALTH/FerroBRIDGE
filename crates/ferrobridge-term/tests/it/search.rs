@@ -52,6 +52,10 @@ async fn an_unserved_code_system_counts_zero() -> Result<(), Box<dyn std::error:
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_answer_that_is_not_a_searchset_is_a_decode_error()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
@@ -73,6 +77,10 @@ async fn an_answer_that_is_not_a_searchset_is_a_decode_error()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_searchset_with_no_total_is_a_decode_error() -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     let bundle = serde_json::json!({"resourceType": "Bundle", "type": "searchset"});

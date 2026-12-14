@@ -34,6 +34,10 @@ pub(super) const PATIENT_UID: &str = "a1b2c3d4-0000-4000-8000-0000000000e1";
 
 /// Returns the synthetic patient `PERSON` the CDR holds, its nodes named by
 /// the reference CDR's patient definition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn patient_person() -> serde_json::Value {
     let sex = serde_json::json!({
         "_type": "DV_CODED_TEXT",
@@ -103,6 +107,10 @@ pub(super) fn patient_person() -> serde_json::Value {
 
 /// One Annex X group served from a party context: the `PARTY` the CDR holds
 /// and the resource it reads back as.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) struct Party {
     /// The resource type.
     resource_type: &'static str,
@@ -120,6 +128,10 @@ pub(super) struct Party {
 
 /// Returns a `PARTY` of `class` and `archetype` with the `template` and
 /// object id `uid`, and the members `body` adds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn party_of(
     class: &str,
     archetype: &str,
@@ -146,6 +158,10 @@ pub(super) fn party_of(
 }
 
 /// Returns an `ELEMENT` named `name` at `id` holding `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn element(id: &str, name: &str, value: serde_json::Value) -> serde_json::Value {
     let mut node = serde_json::json!({
         "_type": "ELEMENT",
@@ -157,11 +173,19 @@ pub(super) fn element(id: &str, name: &str, value: serde_json::Value) -> serde_j
 }
 
 /// Returns a `DV_TEXT` of `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn text(value: &str) -> serde_json::Value {
     serde_json::json!({"_type": "DV_TEXT", "value": value})
 }
 
 /// Returns an `ITEM_TREE` named `name` at `id` holding `items`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn tree(id: &str, name: &str, items: serde_json::Value) -> serde_json::Value {
     let mut node = serde_json::json!({
         "_type": "ITEM_TREE",
@@ -173,6 +197,10 @@ pub(super) fn tree(id: &str, name: &str, items: serde_json::Value) -> serde_json
 }
 
 /// Returns a `DV_IDENTIFIER` of `id` issued under `issuer`, typed `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn identifier(issuer: &str, id: &str, kind: &str) -> serde_json::Value {
     serde_json::json!({
         "_type": "DV_IDENTIFIER",
@@ -184,6 +212,10 @@ pub(super) fn identifier(issuer: &str, id: &str, kind: &str) -> serde_json::Valu
 }
 
 /// Returns the `EHDSHealthProfessional` party.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn health_professional() -> Party {
     let uid = "a1b2c3d4-0000-4000-8000-0000000000e2";
     Party {
@@ -220,6 +252,10 @@ pub(super) fn health_professional() -> Party {
 }
 
 /// Returns the `EHDSOrganisation` party.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn organisation() -> Party {
     let uid = "a1b2c3d4-0000-4000-8000-0000000000e3";
     Party {
@@ -270,6 +306,10 @@ pub(super) fn patient() -> Party {
 const RELATED_UID: &str = "a1b2c3d4-0000-4000-8000-0000000000e4";
 
 /// Returns the `PARTY_REF` of the party `uid` names, of `class`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn party_ref(uid: &str, class: &str) -> serde_json::Value {
     serde_json::json!({
         "_type": "PARTY_REF",
@@ -280,6 +320,10 @@ fn party_ref(uid: &str, class: &str) -> serde_json::Value {
 }
 
 /// Returns the coded kind of relationship `mother`, HL7 v3 `RoleCode` `MTH`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn mother() -> serde_json::Value {
     serde_json::json!({
         "_type": "DV_CODED_TEXT",
@@ -294,6 +338,10 @@ fn mother() -> serde_json::Value {
 
 /// Returns the `EHDSRelatedPerson` party: a `PERSON` whose relationship
 /// names the patient as its target and the person itself as its source.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn related_person() -> Party {
     Party {
         resource_type: "RelatedPerson",
@@ -332,6 +380,10 @@ pub(super) fn related_person() -> Party {
 
 /// Holds the read of `party` to its profile and its pointer, and returns the
 /// resource.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn serve_party(party: &Party) -> Result<serde_json::Value, Box<dyn Error>> {
     let harness = annex_x().await?;
     Mock::given(matchers::method("GET"))
@@ -398,6 +450,10 @@ async fn each_patient_identifier_reads_with_its_annex_x_type() -> Result<(), Box
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_patient_identifier_without_a_type_is_refused() -> Result<(), Box<dyn Error>> {
     // Draft Annex X EHDSPatient.identifier.type 1..1.
     let harness = annex_x().await?;
@@ -436,6 +492,10 @@ async fn a_patient_identifier_without_a_type_is_refused() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_telecom_writes_its_system_as_the_coded_name_of_its_address() -> Result<(), Box<dyn Error>>
 {
     // R4 cpt-2: a ContactPoint with a value carries its system, which the
@@ -520,6 +580,10 @@ async fn a_related_person_reads_its_patient_and_relationship() -> Result<(), Box
 }
 
 /// A synthetic `RelatedPerson`: the patient's mother.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn related_resource() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "RelatedPerson",
@@ -544,6 +608,10 @@ async fn mount_created(harness: &super::super::super::Harness) {
 }
 
 /// Returns the bodies the CDR received under `method`, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sent(
     harness: &super::super::super::Harness,
     method: &str,
@@ -598,6 +666,10 @@ async fn a_related_person_create_sources_its_relationship_in_a_second_version()
 }
 
 /// Mounts the CDR's refusal of the second version of the created `PERSON`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_refused_relationships(harness: &super::super::super::Harness) {
     Mock::given(matchers::method("PUT"))
         .and(matchers::path(format!("/demographic/person/{RELATED_UID}")))
@@ -625,6 +697,10 @@ async fn mount_withdrawal(harness: &super::super::super::Harness, status: u16) {
 }
 
 /// Posts the synthetic `RelatedPerson` to the facade.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_related(
     harness: &super::super::super::Harness,
 ) -> Result<(StatusCode, serde_json::Value), Box<dyn Error>> {
@@ -677,6 +753,10 @@ async fn a_refused_deletion_after_a_refused_second_version_names_both_refusals()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_related_person_update_sources_its_relationship_in_its_one_version()
 -> Result<(), Box<dyn Error>> {
     let harness = annex_x().await?;

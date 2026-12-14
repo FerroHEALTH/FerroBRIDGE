@@ -11,16 +11,28 @@ use super::failed_at;
 use crate::support::TestResult;
 
 /// A narrative, so `dom-6` holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn text() -> serde_json::Value {
     json!({"status": "generated", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">synthetic</div>"})
 }
 
 /// A synthetic Patient.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> serde_json::Value {
     json!({"resourceType": "Patient", "text": text(), "name": [{"family": "Doe"}]})
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bdl_7_reports_a_repeated_full_url() -> TestResult {
     let entry = |id: &str| json!({"fullUrl": format!("urn:uuid:4a1e8f9e-0000-4000-8000-00000000004{id}"), "resource": patient()});
     let distinct =
@@ -43,6 +55,10 @@ const PATIENT: &str = "urn:uuid:4a1e8f9e-0000-4000-8000-000000000051";
 
 /// A synthetic document Bundle: the Composition first unless `patient_first`,
 /// with an identifier when `identifier` and a timestamp when `timestamp`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn document(identifier: bool, timestamp: bool, patient_first: bool) -> serde_json::Value {
     let composition = json!({
         "resourceType": "Composition",
@@ -107,6 +123,10 @@ fn bdl_11_reports_a_document_whose_first_entry_is_no_composition() -> TestResult
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn bdl_3_reads_the_bundle_through_percent_resource() -> TestResult {
     // bundle.html bdl-3: an entry of a transaction carries a request; %resource is the Bundle.
     let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [

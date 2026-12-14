@@ -168,6 +168,10 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn a_basic_password_is_not_in_the_debug_rendering() {
         let password = uuid::Uuid::new_v4().simple().to_string();
         let config = CdrConfig::new("http://cdr.invalid/v1".parse().expect("a valid URL"))

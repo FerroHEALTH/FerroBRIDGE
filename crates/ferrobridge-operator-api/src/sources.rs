@@ -8,6 +8,11 @@
 //! validates on every write; it names its secrets (`{"secret": "<name>"}`)
 //! and never holds a secret's value.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "an operator document carries the source documents as the bridge read them, JSON of any shape"
+)]
+
 use serde::{Deserialize, Serialize};
 
 /// The kind of an inbound source.

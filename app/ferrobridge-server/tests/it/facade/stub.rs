@@ -28,6 +28,10 @@ pub(super) async fn mount_ehr(cdr: &MockServer) {
 }
 
 /// Mounts the composition create that answers `201` with `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn mount_create(cdr: &MockServer, version: &str, body: &serde_json::Value) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(format!("/ehr/{EHR_ID}/composition")))
@@ -49,6 +53,10 @@ pub(super) const LAST_MODIFIED: &str = "Fri, 25 Sep 2026 09:00:00 GMT";
 
 /// Mounts the composition read that answers `200` with `body`, and the
 /// revision history that lists every version up to `version`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn mount_read(cdr: &MockServer, version: &str, body: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
@@ -103,6 +111,10 @@ pub(super) fn history_mock(versions: &[&str], committed: &str) -> Mock {
 
 /// Mounts the read of the composition version `version` names, answering
 /// `200` with `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn mount_version_read(cdr: &MockServer, version: &str, body: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
@@ -166,6 +178,10 @@ pub(super) const ASSIGNED_ENTRY_UID: &str = "6f1c0a52-0000-4000-8000-00000000000
 
 /// The compositions a stub CDR committed, by version and by container.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) struct Committed {
     /// Every committed composition, in commit order.
     versions: Vec<(String, serde_json::Value)>,
@@ -209,6 +225,10 @@ impl wiremock::Respond for TakeContribution {
 
 impl TakeContribution {
     /// Takes the contribution `request` carries and answers it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn answer(&self, request: &wiremock::Request) -> ResponseTemplate {
         let Ok(body) = serde_json::from_slice::<serde_json::Value>(&request.body) else {
             return ResponseTemplate::new(400);

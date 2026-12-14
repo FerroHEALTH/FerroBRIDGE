@@ -209,6 +209,10 @@ fn refused(refusals: &[RecordRefusal], kind: RefusalKind) -> usize {
 
 /// Returns the fixture composition with a normal range and a status on the
 /// first analyte's quantity.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ranged(
     index: &WebTemplateIndex,
     status: &str,

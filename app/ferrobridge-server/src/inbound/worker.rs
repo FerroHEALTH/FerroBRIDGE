@@ -76,6 +76,10 @@ pub struct Pool {
 impl Pool {
     /// Returns the workers that apply the items of `store` with `handler`.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+    )]
     pub fn new(
         store: InboxStore,
         sources: Arc<Sources>,

@@ -20,6 +20,11 @@
 //! clocks differ; and a deletion is seen only when the CDR answers the
 //! deleted version under `CONTAINS COMPOSITION`.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a change feed event carries canonical JSON from the CDR"
+)]
+
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 

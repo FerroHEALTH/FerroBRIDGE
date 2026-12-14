@@ -43,6 +43,10 @@ use super::stub::mount_version_two;
 use super::writes;
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_create_answers_two_hundred_and_one_with_location_and_etag() -> Result<(), Box<dyn Error>>
 {
     let harness = harness().await;
@@ -581,6 +585,10 @@ async fn a_source_resource_with_no_id_is_audited_as_unknown() -> Result<(), Box<
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_ehr_created_on_first_sight_names_the_subject_in_the_namespace()
 -> Result<(), Box<dyn Error>> {
     // The subject shape is a PARTY_SELF over a PARTY_REF whose GENERIC_ID

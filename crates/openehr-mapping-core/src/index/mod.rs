@@ -16,6 +16,11 @@
 //! id, which the Simplified Formats specification carries in its interface
 //! form for an archetype root.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the index validates a value as canonical JSON at its node"
+)]
+
 mod alternative;
 mod amend;
 mod facts;

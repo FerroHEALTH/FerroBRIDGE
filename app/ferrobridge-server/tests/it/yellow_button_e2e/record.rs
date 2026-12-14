@@ -40,6 +40,10 @@ pub(super) struct Patients {
 /// Uploads the definitions, then writes the two patients and the first
 /// one's EHR and patient summary into the CDR at `base`, whose extension
 /// routes answer at `extensions`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn seed(base: &str, extensions: &str) -> Result<Patients, Box<dyn Error>> {
     let client = reqwest::Client::new();
     for (file, source) in CKM_MEDICATION_ARCHETYPES
@@ -195,6 +199,10 @@ async fn create_patient(
 
 /// Creates the EHR of `patient`, linked by its object id in [`NAMESPACE`],
 /// and returns its id.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_ehr(
     client: &reqwest::Client,
     base: &str,

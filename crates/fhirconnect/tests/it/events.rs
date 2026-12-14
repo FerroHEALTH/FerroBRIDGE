@@ -93,6 +93,10 @@ pub(crate) fn events_program(index: &WebTemplateIndex) -> Result<Arc<Program>, B
 }
 
 /// Returns a synthetic `Observation` of one reading taken `at`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn reading(at: &str, amount: u32) -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Observation",
@@ -110,6 +114,10 @@ pub(crate) fn reading(at: &str, amount: u32) -> serde_json::Value {
 
 /// Builds a composition of the events template: the origin and one event
 /// per `(time, amount)` pair, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn readings(
     index: &WebTemplateIndex,
     events: &[(&str, u32)],
@@ -159,6 +167,10 @@ pub(crate) fn readings(
 
 /// Returns the FLAT entries of the observation, leaving out the composition
 /// fields the engine defaults.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation_keys(
     flat: serde_json::Map<String, serde_json::Value>,
 ) -> serde_json::Map<String, serde_json::Value> {

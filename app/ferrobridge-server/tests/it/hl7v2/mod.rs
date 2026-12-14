@@ -164,6 +164,10 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 struct Tables;
 
 impl Respond for Tables {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn respond(&self, request: &Request) -> ResponseTemplate {
         terminology::each_parameters(request, |body| {
             let parameter = |name: &str, kind: &str| {
@@ -263,6 +267,10 @@ pub(crate) async fn connect(
 
 /// The face's listeners and the documents of its MLLP sources, one source
 /// each.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) struct Lane {
     /// The listeners.
     pub(crate) listeners: Hl7v2Settings,
@@ -275,6 +283,10 @@ pub(crate) struct Lane {
 
 impl Lane {
     /// Returns the document of the first source.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) fn source(&mut self) -> &mut serde_json::Value {
         &mut self.sources[0]
     }
@@ -300,6 +312,10 @@ impl Lane {
 
 /// Returns the route of `application` at `facility`, bound to the client
 /// certificate `subject` or to `networks`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn route(
     application: &str,
     facility: &str,
@@ -341,6 +357,10 @@ pub(crate) fn listeners() -> Hl7v2Settings {
 /// Returns the face's listeners and one source routing NORTHLAB's
 /// laboratory and admission systems over its client certificate, claiming
 /// [`PROFILE`] for an Observation when `claim` is set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn face_settings(claim: bool) -> Lane {
     let profiles = if claim {
         serde_json::json!({ "Observation": PROFILE })

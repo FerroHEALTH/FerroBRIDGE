@@ -45,6 +45,10 @@ fn feed(server: &MockServer) -> Result<FerroEhrFeed, Box<dyn Error>> {
 }
 
 /// Returns a synthetic envelope at `seq`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn envelope(seq: u64) -> serde_json::Value {
     json!({
         "seq": seq,
@@ -62,6 +66,10 @@ fn envelope(seq: u64) -> serde_json::Value {
 }
 
 /// Returns the `200` page of `events`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn page(events: &[serde_json::Value]) -> ResponseTemplate {
     ResponseTemplate::new(200)
         .set_body_json(json!({ "reader": "ferrobridge-test", "events": events }))
@@ -91,6 +99,10 @@ async fn no_party_events(server: &MockServer) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_page_reads_both_outboxes_each_in_its_own_stream() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -145,6 +157,10 @@ async fn a_page_reads_both_outboxes_each_in_its_own_stream() -> Result<(), Box<d
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_erasure_tombstone_is_an_event_of_its_own() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -215,6 +231,10 @@ async fn a_page_reads_each_envelope_in_seq_order() -> Result<(), Box<dyn Error>>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_acknowledgement_posts_the_last_seq_and_reads_the_204() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -353,6 +373,10 @@ async fn the_cursor_never_moves_on_a_failed_read() -> Result<(), Box<dyn Error>>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_pass_acknowledges_only_the_prefix_the_consumer_finished() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

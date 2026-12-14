@@ -98,6 +98,10 @@ fn mapping<'program>(program: &'program Program, name: &str) -> Option<&'program
 }
 
 /// Returns the synthetic FHIR `Condition` of the testkit as a lexical tree.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_document() -> Result<Value, Box<dyn Error>> {
     let parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -129,6 +133,10 @@ fn defaults() -> Defaults {
 }
 
 /// Returns the synthetic FHIR `Condition` with `onset` set to `onset`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_with_onset(onset: &str) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;

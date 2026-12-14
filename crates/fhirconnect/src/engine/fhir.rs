@@ -449,6 +449,10 @@ mod tests {
     use fhir_types::codec::Value;
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_coding_reads_and_writes_through_the_generated_codec() {
         let document = Value::from_serde_json(serde_json::json!({
             "system": "http://example.org/fhir/CodeSystem/synthetic-problems",

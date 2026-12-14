@@ -137,6 +137,10 @@ mod tests {
         object
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn document(source: &Url) -> serde_json::Value {
         let base = Url::parse("https://bridge.example/fhir/").expect("a URL");
         let bundle = assemble(Parts {

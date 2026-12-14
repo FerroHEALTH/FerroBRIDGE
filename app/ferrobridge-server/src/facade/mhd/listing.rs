@@ -5,6 +5,11 @@
 //! version of every composition of a template a Composition context maps,
 //! each bound to its Composition's logical id.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use std::collections::BTreeMap;
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;

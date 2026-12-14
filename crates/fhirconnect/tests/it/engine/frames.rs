@@ -54,6 +54,10 @@ impl MappingFunctions for CaretUse {
         Ok(None)
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn to_openehr(&self, _code: &str, element: &Value) -> Result<Ports, MappingCodeError> {
         let Some(code) = element
             .get("coding")
@@ -83,6 +87,10 @@ impl MappingFunctions for CaretUse {
 
 /// Returns a synthetic `Encounter` whose one diagnosis references the
 /// synthetic `Condition` and carries `use_code` as its use.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn encounter_using(use_code: &str) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Encounter",
@@ -100,6 +108,10 @@ fn encounter_using(use_code: &str) -> Value {
 }
 
 /// Returns the referenced `Condition` of [`encounter_using`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn referenced_condition() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Condition",
@@ -226,6 +238,10 @@ fn a_manual_mapping_writes_the_element_a_caret_climbs_to() -> Result<(), Box<dyn
 
 /// Returns the body-site names the anatomical-location clusters of a
 /// composition carry, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
     composition
         .value()
@@ -251,6 +267,10 @@ fn cluster_sites(composition: &CanonicalComposition) -> Vec<String> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_split_inside_a_reference_iterates_the_element_a_caret_climbs_to() -> Result<(), Box<dyn Error>>
 {
     // HierarchyMappings.adoc §split: "for each occurrence" of the `with` path

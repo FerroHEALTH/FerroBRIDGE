@@ -34,6 +34,10 @@ fn counted_template() -> Result<WebTemplateIndex, Box<dyn Error>> {
 }
 
 /// A synthetic `MedicationRequest` that allows `repeats` refills.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn request(repeats: u32) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "MedicationRequest",
@@ -46,6 +50,10 @@ fn request(repeats: u32) -> Value {
 }
 
 /// A synthetic `Immunization` whose one protocol gives the dose `dose`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn immunization(dose: u32) -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Immunization",
@@ -59,6 +67,10 @@ fn immunization(dose: u32) -> Value {
 
 /// Runs `document` into openEHR through `fixture`, returning the count the
 /// run wrote and the composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn into_openehr(
     fixture: &str,
     document: &Value,
@@ -86,6 +98,10 @@ fn into_openehr(
 }
 
 /// Runs `composition` out of openEHR through `fixture` as `root`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn out_of_openehr(
     fixture: &str,
     composition: &CanonicalComposition,
@@ -109,6 +125,10 @@ fn out_of_openehr(
 /// Returns `composition` with the magnitude of every `DV_COUNT` it holds set
 /// to `magnitude`.
 fn recounted(composition: &CanonicalComposition, magnitude: i64) -> CanonicalComposition {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn walk(value: &mut serde_json::Value, magnitude: i64) {
         match value {
             serde_json::Value::Object(object) => {

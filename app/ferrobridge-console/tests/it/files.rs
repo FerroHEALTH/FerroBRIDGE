@@ -134,6 +134,10 @@ async fn a_file_that_is_not_utf8_is_refused_never_shown_altered() -> Result<(), 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_file_the_bridge_does_not_serve_is_a_404_page() -> Result<(), Box<dyn Error>> {
     let bridge = bridge().await;
     Mock::given(method("GET"))

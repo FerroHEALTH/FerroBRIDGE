@@ -13,6 +13,11 @@
 //! Architecture Overview, §Paths and Locators), so a path over an id-coded
 //! template names its id-codes.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::error::Error;
 
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2;
@@ -52,6 +57,10 @@ fn professional() -> Result<WebTemplateIndex, Box<dyn Error>> {
 
 /// Returns a whole value at the node of `path`, at the first instance of
 /// each repeating node on the way.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw(index: &WebTemplateIndex, path: &str, value: Value) -> Result<NodeValue, Box<dyn Error>> {
     let node = index.node(&AqlPath::new(path))?;
     let repeating = index
@@ -96,6 +105,10 @@ fn an_at_coded_path_names_no_node_of_an_id_coded_template() -> Result<(), Box<dy
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_person_builds_over_the_id_codes() -> Result<(), Box<dyn Error>> {
     let index = professional()?;
     let values = vec![

@@ -12,6 +12,11 @@
 //! resolves every port against the template at load, so the engine reads and
 //! writes a port as it does any other node and never parses a path.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use core::fmt;
 use std::collections::BTreeMap;
 

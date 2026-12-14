@@ -105,6 +105,10 @@ fn eu_patient_program() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Erro
 }
 
 /// A synthetic `Patient` carrying the elements `patient-eu-core` requires.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Patient",
@@ -129,6 +133,10 @@ fn the_eu_patient_context_compiles_against_the_published_template() -> Result<()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_patient_eu_core_survive_the_round_trip() -> Result<(), Box<dyn Error>> {
     let (program, index) = eu_patient_program()?;
     let input = patient();

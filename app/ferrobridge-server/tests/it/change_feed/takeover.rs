@@ -60,6 +60,10 @@ const COLUMNS: [(&str, &str); 6] = [
 
 /// Returns the synthetic row of the version `object`, committed at its own
 /// second.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn row(object: u32) -> Vec<serde_json::Value> {
     vec![
         json!("7d44b88c-4199-4bad-97dc-d78268e01398"),
@@ -75,6 +79,10 @@ fn row(object: u32) -> Vec<serde_json::Value> {
 
 /// Answers a query with the rows committed at or after its `since`, as a CDR
 /// does.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn answer(request: &Request) -> ResponseTemplate {
     let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap_or_default();
     let since = body["query_parameters"]["since"]

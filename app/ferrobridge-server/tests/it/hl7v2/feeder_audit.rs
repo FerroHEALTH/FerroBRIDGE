@@ -15,6 +15,10 @@ use crate::facade::EHR_ID;
 
 /// Returns the `FEEDER_AUDIT` of every version of the one contribution the
 /// CDR received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn audits(running: &Running) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     let committed = running
         .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
@@ -30,6 +34,10 @@ async fn audits(running: &Running) -> Result<Vec<serde_json::Value>, Box<dyn Err
 }
 
 /// Returns the `(type, id, issuer)` of every entry of `list` in `audit`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn items(audit: &serde_json::Value, list: &str) -> Vec<(String, String, Option<String>)> {
     audit[list]
         .as_array()

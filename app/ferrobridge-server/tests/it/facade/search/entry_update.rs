@@ -47,6 +47,10 @@ fn container_path() -> String {
 }
 
 /// Returns the composition one synthetic `Condition` coded `code` maps to.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded(harness: &Harness, code: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["code"]["coding"][0]["code"] = serde_json::json!(code);
@@ -55,6 +59,10 @@ fn coded(harness: &Harness, code: &str) -> serde_json::Value {
 
 /// Returns a composition holding two diagnoses, `SYN-001` then `SYN-002`,
 /// with each diagnosis entry.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_diagnoses(harness: &Harness) -> (serde_json::Value, serde_json::Value, serde_json::Value) {
     let mut composition = coded(harness, "SYN-001");
     let first = diagnosis(&composition);
@@ -68,6 +76,10 @@ fn two_diagnoses(harness: &Harness) -> (serde_json::Value, serde_json::Value, se
 
 /// Binds both entries of `composition` through a search each, and returns
 /// the id of the first entry and of the second.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn entry_ids(
     harness: &Harness,
     composition: &serde_json::Value,
@@ -119,6 +131,10 @@ impl wiremock::Respond for EchoUpdate {
 }
 
 /// Returns the synthetic `Condition` with the id `id`, coded `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn revised(id: &str, code: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["id"] = serde_json::json!(id);
@@ -128,6 +144,10 @@ fn revised(id: &str, code: &str) -> serde_json::Value {
 
 /// Returns `PUT /fhir/Condition/{id}` carrying `body`, with `If-Match` when
 /// one is given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn put(
     id: &str,
     body: &serde_json::Value,
@@ -142,6 +162,10 @@ fn put(
 }
 
 /// Returns the diagnosis entries of `composition`, in `content` order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn diagnoses(composition: &serde_json::Value) -> Vec<&serde_json::Value> {
     composition["content"]
         .as_array()
@@ -155,11 +179,19 @@ fn diagnoses(composition: &serde_json::Value) -> Vec<&serde_json::Value> {
 }
 
 /// Whether `item` carries the code `code` anywhere.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn carries(item: &serde_json::Value, code: &str) -> bool {
     item.to_string().contains(&format!("\"{code}\""))
 }
 
 /// Returns the composition the stub CDR was sent by the one update it took.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn updated(harness: &Harness) -> Result<serde_json::Value, Box<dyn Error>> {
     let requests = harness.cdr.received_requests().await.unwrap_or_default();
     let puts: Vec<&wiremock::Request> = requests
@@ -178,6 +210,10 @@ async fn updated(harness: &Harness) -> Result<serde_json::Value, Box<dyn Error>>
 
 /// Serves `composition` as the latest version two, ahead of any read mounted
 /// before.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn mount_version_two_read(harness: &Harness, composition: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(container_path()))
@@ -207,6 +243,10 @@ async fn code_read(harness: &Harness, id: &str) -> Result<Option<String>, Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_update_of_the_second_entry_keeps_the_first_and_replaces_the_second()
 -> Result<(), Box<dyn Error>> {
     let harness = searching().await;
@@ -355,6 +395,10 @@ async fn an_update_of_one_entry_naming_a_stale_composition_version_is_four_hundr
 
 /// Posts `body` as a create on a CDR that answers it with a composition of
 /// its own, and returns the status and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn create_of(
     harness: &Harness,
     composition: &serde_json::Value,

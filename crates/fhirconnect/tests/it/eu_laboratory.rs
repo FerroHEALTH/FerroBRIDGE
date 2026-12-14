@@ -254,6 +254,10 @@ fn a_tail_several_value_alternatives_carry_stays_ambiguous() {
 /// A synthetic serum specimen in the shape `Specimen-eu-lab` constrains: the
 /// required `type`, the collection time and method, the accession
 /// identifier and the received time.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn specimen() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Specimen",
@@ -284,6 +288,10 @@ fn specimen() -> serde_json::Value {
 /// the two profiles constrain: the report's code, status, effective time and
 /// conclusion, and the result's code, status, value, interpretation and
 /// method.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn report() -> (serde_json::Value, serde_json::Value) {
     let report = serde_json::json!({
         "resourceType": "DiagnosticReport",
@@ -341,6 +349,10 @@ fn report() -> (serde_json::Value, serde_json::Value) {
 }
 
 /// The report and the resources a run out of openEHR writes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Outbound {
     /// The report.
     report: serde_json::Value,
@@ -351,6 +363,10 @@ struct Outbound {
 }
 
 /// Runs the synthetic report into openEHR and back.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(program: &Program, index: &WebTemplateIndex) -> Result<Outbound, Box<dyn Error>> {
     let (report, result) = report();
     let bundle = BundleReferences::new(
@@ -410,6 +426,10 @@ fn round_trip(program: &Program, index: &WebTemplateIndex) -> Result<Outbound, B
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_laboratory_report_survive_the_round_trip()
 -> Result<(), Box<dyn Error>> {
     let (program, index) = eu_laboratory_program()?;
@@ -459,6 +479,10 @@ fn the_profile_elements_of_the_laboratory_report_survive_the_round_trip()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_laboratory_result_survive_the_round_trip()
 -> Result<(), Box<dyn Error>> {
     let (program, index) = eu_laboratory_program()?;
@@ -493,6 +517,10 @@ fn the_profile_elements_of_the_laboratory_result_survive_the_round_trip()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_profile_elements_of_the_laboratory_specimen_survive_the_round_trip()
 -> Result<(), Box<dyn Error>> {
     let (program, index) = eu_laboratory_program()?;

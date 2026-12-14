@@ -9,6 +9,11 @@
 //! BASE Release 1.2.0 §Paths and Locators, positional predicates). That path
 //! is what a record key names, and what a parent step walks back up.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the OMOCL engine reads openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_sdt::flat::navigate::Navigator;
 use serde_json::Value;
 

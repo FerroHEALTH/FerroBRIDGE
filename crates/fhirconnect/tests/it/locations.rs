@@ -44,6 +44,10 @@ fn defaults() -> Defaults {
 }
 
 /// Returns the synthetic `Condition` with one `bodySite` per text of [`SITES`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_with_sites() -> Result<serde_json::Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -94,6 +98,10 @@ fn in_resource(warning: &Warning, reference: &str) -> Warning {
 
 /// Returns every text and number a JSON document carries, except its
 /// `resourceType`, which a FHIRPath names as its root.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn carried(value: &serde_json::Value, found: &mut Vec<String>) {
     match *value {
         serde_json::Value::String(ref text) => found.push(text.clone()),
@@ -116,6 +124,10 @@ fn carried(value: &serde_json::Value, found: &mut Vec<String>) {
 
 /// Asserts that no location, issue expression or issue coding repeats a
 /// value of `input`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_no_value(input: &serde_json::Value, warnings: &[Warning]) {
     let mut values = Vec::new();
     carried(input, &mut values);
@@ -377,6 +389,10 @@ fn an_uncarried_term_mapping_names_the_element_and_the_mappings() -> Result<(), 
 // An uncarried defining code arises coming out to FHIR only: going in, the
 // chapter has no string row for DV_CODED_TEXT and the cell refuses the pair.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_uncarried_defining_code_names_the_element_and_the_code() -> Result<(), Box<dyn Error>> {
     // DV_CODED_TEXT.adoc §STRING: the pairing is not possible, so the value
     // converts as DV_TEXT, whose table has no defining_code row.
@@ -506,6 +522,10 @@ fn rows(warnings: &[Warning]) -> Vec<String> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_kds_round_trip_locates_its_one_way_rows_and_its_skips() -> Result<(), Box<dyn Error>> {
     let (program, index) = crate::roundtrip::kds_program()?;
     let input = crate::roundtrip::kds_condition()?;
@@ -566,6 +586,10 @@ fn every_read_going_into_openehr_names_its_resource() -> Result<(), Box<dyn Erro
 
 /// Returns the FHIR paths the run of the manual-read fixture into openEHR
 /// read, over the synthetic `Condition` with its verification status `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn manual_reads(code: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let mut input: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;

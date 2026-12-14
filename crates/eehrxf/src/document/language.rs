@@ -14,6 +14,11 @@
 //! the bound value set holds the tag: `ValueSet/$validate-code`, with no value
 //! set copied into the crate.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+)]
+
 use fhir_types::r4::coding::Coding;
 
 use crate::terminology::{Candidate, Terminology, TerminologyError};

@@ -75,6 +75,10 @@ fn template_with(date_time_first: bool) -> Result<WebTemplateIndex, Box<dyn Erro
 }
 
 /// Returns a synthetic `Condition` carrying `value` under its onset key.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition(key: &str, value: &str) -> Result<Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -88,6 +92,10 @@ fn condition(key: &str, value: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Returns the problem name value of `class` the composition holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn problem_value(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -103,6 +111,10 @@ fn problem_value(
 }
 
 /// Runs `document` into openEHR and back out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn round_trip(
     document: &Value,
 ) -> Result<(WebTemplateIndex, CanonicalComposition, serde_json::Value), Box<dyn Error>> {
@@ -144,6 +156,10 @@ fn the_choice_derives_a_pair_per_value_alternative() -> Result<(), Box<dyn Error
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_date_time_goes_into_the_date_time_alternative_and_back() -> Result<(), Box<dyn Error>> {
     // DV_DATE_TIME.adoc pairs dateTime with DV_DATE_TIME.
     let (index, composition, resource) =
@@ -168,6 +184,10 @@ fn a_date_time_goes_into_the_date_time_alternative_and_back() -> Result<(), Box<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_string_goes_into_the_text_alternative_and_back() -> Result<(), Box<dyn Error>> {
     // DV_TEXT.adoc §String pairs string with DV_TEXT.
     let (index, composition, resource) =
@@ -190,6 +210,10 @@ fn a_string_goes_into_the_text_alternative_and_back() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_alternative_no_value_node_pairs_with_refuses() -> Result<(), Box<dyn Error>> {
     let index = polymorphic_template()?;
     let program = compiled_against("ferrobridge_onset_choice", &index)?;
@@ -308,6 +332,10 @@ fn inbound(
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_untyped_date_time_goes_into_the_date_time_alternative_in_either_template_order()
 -> Result<(), Box<dyn Error>> {
     // DV_DATE_TIME.adoc §DateTime pairs dateTime with DV_DATE_TIME directly,

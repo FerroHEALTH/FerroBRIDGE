@@ -29,6 +29,10 @@ use crate::support::validate;
 
 /// The boolean extension `where` admitted by `contexts`, each a
 /// `(type, expression)` pair, under the context invariants `invariants`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn placed(contexts: &[(&str, &str)], invariants: &[&str]) -> serde_json::Value {
     let mut definition = extension("where", "boolean", false);
     definition["context"] = contexts
@@ -42,12 +46,20 @@ fn placed(contexts: &[(&str, &str)], invariants: &[&str]) -> serde_json::Value {
 }
 
 /// The extension `where` as an instance.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn used() -> serde_json::Value {
     json!({"url": format!("{BASE}where"), "valueBoolean": true})
 }
 
 /// Validates `resource` with `definitions` beside the patient profile,
 /// against `profile` or the core definition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn check(
     definitions: &[serde_json::Value],
     resource: &serde_json::Value,
@@ -111,6 +123,10 @@ fn an_element_context_naming_a_datatype_admits_every_element_of_it() -> TestResu
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_context_naming_a_type_admits_its_specializations() -> TestResult {
     // R4 code: its StructureDefinition's baseDefinition is string.
     let mut resource = patient();
@@ -125,6 +141,10 @@ fn an_element_context_naming_a_type_admits_its_specializations() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_element_context_element_admits_a_primitive_and_a_resource() -> TestResult {
     let mut resource = patient();
     resource["_gender"] = json!({"extension": [used()]});
@@ -135,6 +155,10 @@ fn the_element_context_element_admits_a_primitive_and_a_resource() -> TestResult
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_context_inside_a_datatype_names_the_datatype_path() -> TestResult {
     let definitions = [placed(&[("element", "Address.line")], &[])];
     let mut resource = patient();
@@ -149,6 +173,10 @@ fn an_element_context_inside_a_datatype_names_the_datatype_path() -> TestResult 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_context_of_a_profile_admits_the_slice_it_names() -> TestResult {
     let context = format!("{}#Patient.identifier:local", patient_url());
     let mut resource = patient();
@@ -173,6 +201,10 @@ fn an_element_context_of_a_profile_admits_the_slice_it_names() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_context_naming_a_slice_the_item_may_not_be_placed_in_is_listed() -> TestResult {
     // The patient profile's slice `local` sets no system, so its discriminator places nothing.
     let context = format!("{}#Patient.identifier:local", patient_url());
@@ -207,6 +239,10 @@ fn an_element_context_of_a_profile_refuses_another_element_of_it() -> TestResult
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_context_of_a_profile_the_element_is_not_held_to_is_listed() -> TestResult {
     let context = format!("{}#Patient.identifier:local", patient_url());
     let mut resource = patient();
@@ -251,6 +287,10 @@ fn a_context_admitting_the_element_wins_over_one_that_is_not_decided() -> TestRe
 }
 
 /// A complex extension `outer` whose children are free.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn outer() -> serde_json::Value {
     profile(
         "outer",
@@ -267,6 +307,10 @@ fn outer() -> serde_json::Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_context_admits_the_extension_it_names() -> TestResult {
     let definitions = [
         outer(),
@@ -294,6 +338,10 @@ fn an_extension_context_refuses_an_element_that_is_no_such_extension() -> TestRe
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_extension_context_with_a_code_admits_that_child_of_the_complex_extension() -> TestResult {
     let context = format!("{BASE}outer#part");
     let definitions = [outer(), placed(&[("extension", &context)], &[])];
@@ -316,6 +364,10 @@ fn an_extension_context_with_a_code_admits_that_child_of_the_complex_extension()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_fhirpath_context_admits_an_element_its_query_selects() -> TestResult {
     let definitions = [placed(
         &[("fhirpath", "Patient.name | Patient.gender")],
@@ -331,6 +383,10 @@ fn a_fhirpath_context_admits_an_element_its_query_selects() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_fhirpath_context_refuses_an_element_its_query_does_not_select() -> TestResult {
     let mut resource = patient();
     resource["address"] = json!([{"city": "Utrecht", "extension": [used()]}]);
@@ -395,6 +451,10 @@ fn a_context_invariant_the_holder_breaks_is_an_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_context_invariant_reads_the_extension_as_percent_extension() -> TestResult {
     let definitions = [placed(
         &[("element", "Patient")],
@@ -421,6 +481,10 @@ fn a_context_invariant_reads_the_extension_as_percent_extension() -> TestResult 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_context_invariant_on_a_primitive_holder_has_the_primitive_as_focus() -> TestResult {
     let definitions = [placed(&[("element", "code")], &["$this = 'female'"])];
     let mut resource = patient();

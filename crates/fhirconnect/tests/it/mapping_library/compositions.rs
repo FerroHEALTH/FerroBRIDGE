@@ -228,6 +228,10 @@ fn the_health_summary_compiles_its_section_evaluations() -> Result<(), Box<dyn E
 /// `PARTY_PROXY`, two methods of one name, FHIR elements the resource does
 /// not define, and a `participations` list walked as a tail.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_defective_composition_models_refuse_as_pinned() -> Result<(), Box<dyn Error>> {
     let mut refused = serde_json::Map::new();
     for (slug, context, file) in REFUSED {

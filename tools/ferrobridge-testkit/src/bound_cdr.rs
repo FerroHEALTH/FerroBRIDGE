@@ -16,6 +16,11 @@
 //! the bound party. No specification governs the harness: our own design,
 //! after the reference CDR's quickstart.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: the bound CDR answers JSON bodies"
+)]
+
 use crate::containers::{CDR_POSTGRES, Cdr, HarnessError, cdr_request};
 use crate::facility_cdr::{database, grant, grant_readers, serve};
 use crate::oidc::{Provider, ProviderError};

@@ -37,6 +37,10 @@ pub(crate) fn bound_url() -> String {
 
 /// A complete code system with an is-a hierarchy: `red`, `blue` with the
 /// child `navy`, and `green`; each with the property `hue`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn colors() -> serde_json::Value {
     json!({
         "resourceType": "CodeSystem", "id": "colors", "url": COLORS, "version": "1.0.0",
@@ -53,6 +57,10 @@ pub(crate) fn colors() -> serde_json::Value {
 }
 
 /// A value set `id` with the compose `compose`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn value_set(id: &str, compose: &serde_json::Value) -> serde_json::Value {
     json!({
         "resourceType": "ValueSet", "id": id, "url": format!("{VS}{id}"),
@@ -61,6 +69,10 @@ pub(crate) fn value_set(id: &str, compose: &serde_json::Value) -> serde_json::Va
 }
 
 /// The value set of the listed codes `red` and `blue`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn listed() -> serde_json::Value {
     value_set(
         "listed",
@@ -69,12 +81,20 @@ pub(crate) fn listed() -> serde_json::Value {
 }
 
 /// The value set of every code of [`colors`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn every_color() -> serde_json::Value {
     value_set("every-color", &json!({"include": [{"system": COLORS}]}))
 }
 
 /// A Patient profile whose element `path`, of the type `kind` and at most
 /// `max` occurrences, carries `binding`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn bound(
     path: &str,
     kind: &str,
@@ -98,12 +118,20 @@ pub(crate) fn bound(
 }
 
 /// A binding of `strength` to the synthetic value set `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn binding(strength: &str, id: &str) -> serde_json::Value {
     json!({"strength": strength, "valueSet": format!("{VS}{id}")})
 }
 
 /// The package set of `resources`, [`colors`], [`listed`] and
 /// [`every_color`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn terminology_set(
     resources: &[serde_json::Value],
 ) -> TestResult<(Synthetic, ferrobridge_validator::set::PackageSet)> {
@@ -114,6 +142,10 @@ pub(crate) fn terminology_set(
 
 /// Validates `resource` against the profile `definition`, with the
 /// terminology set and `extra` resources beside it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn check(
     definition: &serde_json::Value,
     extra: &[serde_json::Value],

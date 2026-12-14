@@ -137,6 +137,10 @@ pub(crate) fn kds_person_chain() -> Result<crate::support::Chain, Box<dyn Error>
 }
 
 /// Returns the synthetic MII Person `Patient` of the testkit.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn kds_patient() -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(serde_json::from_str(
         ferrobridge_testkit::fixtures::KDS_PERSON_PATIENT,
@@ -144,6 +148,10 @@ pub(crate) fn kds_patient() -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 /// Builds the synthetic `KDS_Person` composition from its FLAT fixture.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn kds_person_composition(
     index: &WebTemplateIndex,
 ) -> Result<CanonicalComposition, Box<dyn Error>> {
@@ -197,6 +205,10 @@ fn getput_holds_on_the_kds_person_composition() -> Result<(), Box<dyn Error>> {
 /// the parent "has been executed", so the parent converts its value into the
 /// `DV_IDENTIFIER` alternative, the class `Identifier` pairs with.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_statutory_insurance_identifier_round_trips() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_person_program()?;
     let composition = inbound(&program, &index, kds_patient()?)?;
@@ -466,6 +478,10 @@ fn the_published_address_model_is_refused_for_its_type_paths() -> Result<(), Box
 }
 
 /// Maps `patient` into a `KDS_Person` composition through `program`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn inbound(
     program: &Program,
     index: &WebTemplateIndex,
@@ -524,6 +540,10 @@ fn the_published_gender_model_refuses_a_gender_at_load() -> Result<(), Box<dyn E
 /// convert, so a Patient with an address builds no composition the template
 /// admits.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_patient_address_builds_no_kds_person_composition() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_person_program()?;
     let mut patient = kds_patient()?;

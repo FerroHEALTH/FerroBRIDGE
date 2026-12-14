@@ -49,6 +49,10 @@ async fn including() -> Harness {
 }
 
 /// Returns the composition of a Condition whose evidence is an Observation.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn with_evidence(harness: &Harness) -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -67,6 +71,10 @@ fn with_evidence(harness: &Harness) -> serde_json::Value {
 }
 
 /// Returns the entries of `body` whose `search.mode` is `include`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn included(body: &serde_json::Value) -> Vec<&serde_json::Value> {
     body["entry"]
         .as_array()

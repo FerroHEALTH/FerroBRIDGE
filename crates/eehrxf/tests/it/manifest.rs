@@ -7,6 +7,10 @@
 //! profiles, and every part the caller must supply refused when it is absent.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -150,6 +154,10 @@ fn manifest(series: Vec<DicomSeries>) -> Manifest {
 }
 
 /// The one entry resource of type `kind` in `bundle`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> {
     let found: Vec<&Value> = bundle["entry"]
         .as_array()

@@ -27,6 +27,10 @@ const URL: &str = "http://example.org/StructureMap/translate";
 
 /// A logical model named `name` with the elements `elements`, each a path
 /// below the type and its type code.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn model(name: &str, elements: &[(&str, &str)]) -> Value {
     let mut listed = vec![json!({"path": name})];
     listed.extend(elements.iter().map(|(path, code)| {
@@ -99,6 +103,10 @@ fn engine(rules: &str, server: &MockServer) -> Result<Arc<Engine>, Box<dyn Error
 }
 
 /// Runs `engine` over `source` into a `TTarget`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn run(
     engine: Arc<Engine>,
     source: serde_json::Value,
@@ -114,11 +122,19 @@ async fn run(
 }
 
 /// A source coding the map translates.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn source() -> serde_json::Value {
     json!({"coding": {"system": "http://example.org/gender", "code": "M"}})
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn every_output_kind_writes_its_part_of_the_match() -> Result<(), Box<dyn Error>> {
     let server = server(terminology::translate(
         "equivalent",
@@ -157,6 +173,10 @@ async fn every_output_kind_writes_its_part_of_the_match() -> Result<(), Box<dyn 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_codeable_concept_answers_with_its_first_translated_coding() -> Result<(), Box<dyn Error>>
 {
     let server = MockServer::start().await;
@@ -280,6 +300,10 @@ async fn matches_naming_two_concepts_are_refused() -> Result<(), Box<dyn Error>>
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bare_code_and_an_unknown_output_are_refused_unsent() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(matchers::any())

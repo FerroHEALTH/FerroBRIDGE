@@ -52,6 +52,10 @@ fn a_party_template_indexes_with_its_party_root() {
 /// `PARTY` class), no `COMPOSITION` attribute reaches the root, and the
 /// result decodes strictly as a `PERSON`.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn openehr_sdt_builds_a_canonical_person_from_a_party_web_template() {
     let index = person_index();
     let name = index.node(&AqlPath::new(NAME)).expect("the name node");
@@ -86,6 +90,10 @@ fn openehr_sdt_builds_a_canonical_person_from_a_party_web_template() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_composition_build_refuses_a_party_template() {
     let index = person_index();
     let name = index.node(&AqlPath::new(NAME)).expect("the name node");

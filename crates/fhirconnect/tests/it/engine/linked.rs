@@ -84,6 +84,10 @@ impl LinkedCompositions for Answering {
 }
 
 /// Returns the synthetic Encounter the Condition links.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn encounter() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Encounter",
@@ -98,6 +102,10 @@ type Ran = Result<Outcome<CanonicalComposition>, EngineError>;
 
 /// Maps the linking Condition with `references` holding the linked
 /// resources and `linked` answering where they stand.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn run(
     references: &MapReferences,
     linked: &dyn LinkedCompositions,
@@ -126,6 +134,10 @@ fn holding_encounter() -> MapReferences {
 }
 
 /// Returns the `LINK.target` values the problem-diagnosis entry carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn link_targets(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
@@ -234,6 +246,10 @@ fn a_linked_composition_the_caller_cannot_commit_refuses_the_run() -> Result<(),
 
 /// Returns the synthetic Encounter the resource-side link enters, typed so
 /// the mapping inside the reference writes from it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn typed_encounter() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Encounter",
@@ -246,6 +262,10 @@ fn typed_encounter() -> Value {
 
 /// Maps the Condition whose `encounter` reference enters the Encounter and
 /// links the entry through `$fhirRoot`, with `seams` as the run's seams.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn run_resource_side(seams: &Seams<'_>) -> Result<(Ran, WebTemplateIndex), Box<dyn Error>> {
     let program = compiled("ferrobridge_link_resource")?;
     let index = template()?;

@@ -21,6 +21,10 @@ use super::composition_text;
 use super::mapping_tree;
 
 /// Returns the one `Condition` a `$tofhir` Bundle carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn mapped_condition(answer: &serde_json::Value) -> Result<&serde_json::Value, Box<dyn Error>> {
     answer["entry"]
         .as_array()
@@ -36,6 +40,10 @@ fn mapped_condition(answer: &serde_json::Value) -> Result<&serde_json::Value, Bo
 ///
 /// `patient` is the `context.patient` reference the second leg carries, for
 /// a program that maps no subject of its own.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn both_legs(
     root: &tempfile::TempDir,
     condition: &serde_json::Value,
@@ -95,6 +103,10 @@ async fn both_legs(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_two_operations_round_trip_a_condition_modulo_what_the_program_maps()
 -> Result<(), Box<dyn Error>> {
     // The synthetic program maps the diagnosis name both ways and writes the
@@ -151,6 +163,10 @@ async fn the_two_operations_round_trip_a_condition_modulo_what_the_program_maps(
 /// is then the engine's with exactly two rows moved: the subject is not lost,
 /// and the id is the one `$tofhir` derives from the composition's version.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_two_operations_round_trip_the_kds_condition_as_the_engine_does()
 -> Result<(), Box<dyn Error>> {
     let root = tempfile::tempdir()?;

@@ -27,6 +27,11 @@
 //! well, in the `other_context` a clinician reading the record sees (EHR IM,
 //! `EVENT_CONTEXT.other_context`).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+)]
+
 use std::fmt;
 
 use fhir_types::codec::Value;

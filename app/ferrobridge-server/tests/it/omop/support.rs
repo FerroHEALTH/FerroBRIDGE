@@ -7,6 +7,11 @@
 //! from `docs/specs/omocl`, the CDM built from the vendored DDL with the
 //! synthetic vocabulary loaded, the configuration and the `etl run` call.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::Prefer;
 use ferrobridge_server::cdr::commit::CommitContext;
@@ -186,6 +191,10 @@ pub(super) const LABORATORIES: [Laboratory; 3] = [
 ];
 
 /// Returns the FLAT form of `laboratory`, from the fixture's FLAT keys.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flat(laboratory: &Laboratory) -> Result<Map<String, Value>, Box<dyn Error>> {
     let mut flat: Map<String, Value> = serde_json::from_str(LABORATORY_REPORT_FLAT)?;
     flat.retain(|key, _| {
@@ -217,6 +226,10 @@ fn flat(laboratory: &Laboratory) -> Result<Map<String, Value>, Box<dyn Error>> {
 }
 
 /// Calls `edit` on every `DV_QUANTITY` below `value`, in document order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_quantity(value: &mut Value, edit: &mut dyn FnMut(&mut Map<String, Value>)) {
     match value {
         Value::Object(object) => {
@@ -239,6 +252,10 @@ fn each_quantity(value: &mut Value, edit: &mut dyn FnMut(&mut Map<String, Value>
 
 /// Returns the canonical JSON of `laboratory`: the FLAT build, with the
 /// context's end time and facility, and each analyte's range and status.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn canonical(
     index: &WebTemplateIndex,
     laboratory: &Laboratory,
@@ -285,6 +302,10 @@ pub(super) fn canonical(
 }
 
 /// Returns `value` as the RM composition the client commits.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition(value: &Value) -> Result<Composition, Box<dyn Error>> {
     Ok(openehr_its::json::from_canonical_json::<Composition>(
         &value.to_string(),
@@ -334,6 +355,10 @@ pub(super) async fn create_ehr(client: &CdrClient) -> Result<EhrId, Box<dyn Erro
 }
 
 /// Commits the first version of `value` into `ehr`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn create(
     client: &CdrClient,
     ehr: &EhrId,
@@ -363,6 +388,10 @@ pub(super) async fn create(
 }
 
 /// Commits `value` as the next version after `preceding`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn update(
     client: &CdrClient,
     ehr: &EhrId,

@@ -111,6 +111,10 @@ pub(crate) fn profile_set()
         feature = "imaging"
     )
 ))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn load_profile_set() -> Result<Option<ferrobridge_validator::set::PackageSet>, Box<dyn Error>> {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = workspace.join("docs/specs/fhir-packages");
@@ -284,6 +288,10 @@ const EMIT_DIR_VARIABLE: &str = "EEHRXF_EMIT_DIR";
         )
     )
 ))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn emit(name: &str, text: &str) -> Result<(), Box<dyn Error>> {
     let Some(dir) = std::env::var_os(EMIT_DIR_VARIABLE) else {
         return Ok(());

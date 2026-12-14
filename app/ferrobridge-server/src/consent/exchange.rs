@@ -191,6 +191,10 @@ pub fn catalogue(policy: Option<&AccessPolicy>) -> &[AccessDirective] {
 /// # Errors
 /// Returns [`ExchangeError::Access`] for a commit the CDR refused, and
 /// [`ExchangeError::Scheme`] when the settings do not encode.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
 pub async fn append(
     client: &CdrClient,
     ehr_id: &EhrId,
@@ -329,6 +333,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn a_uuid_uid_is_the_key_and_any_other_directive_keys_by_its_content() {
         let mut named = directive(DirectiveKind::Consent, Effect::Permit);
         let uuid = uuid::Uuid::new_v4();

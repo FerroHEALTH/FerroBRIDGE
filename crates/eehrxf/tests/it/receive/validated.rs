@@ -32,6 +32,10 @@ use crate::support::profile_set;
 /// Returns every document `Bundle` example of the vendored guide `tarball`
 /// under `package/example/` or `package/examples/`, the directory the guide's
 /// publisher names, by member path, with its text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn examples(tarball: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/specs")
@@ -110,6 +114,10 @@ async fn every_example_passes(
 
 /// Returns the document example `member` of `tarball` with the JSON pointer
 /// `pointer` removed, failing when the example has no such member.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn planted(tarball: &str, member: &str, pointer: &str) -> Result<String, Box<dyn Error>> {
     let (_, text) = examples(tarball)?
         .into_iter()

@@ -261,6 +261,10 @@ async fn the_search_page_lists_contexts_files_and_templates_in_the_page()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_search_answers_the_panel_as_json_and_only_with_a_session() -> Result<(), Box<dyn Error>>
 {
     let bridge = bridge().await;

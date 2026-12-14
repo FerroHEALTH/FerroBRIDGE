@@ -15,6 +15,11 @@
 //! (<https://hl7.org/fhir/R4/endpoint.html>). No specification governs which
 //! endpoints a bridge publishes: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;

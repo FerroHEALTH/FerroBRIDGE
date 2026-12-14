@@ -37,6 +37,10 @@ const ONSET: &str = "n0/data[at0001]/items[at0077]/value/value";
 const NAME: &str = "n0/data[at0001]/items[at0002]/value/value";
 
 /// Runs `query` against an empty CDR and returns the one row query it sent.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn query_of(query: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let harness = searching().await;
     mount_rows(&harness.cdr, &[]).await;
@@ -161,6 +165,10 @@ async fn sort_orders_by_the_declared_paths_before_the_total_order() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sort_on_a_parameter_read_under_a_repeated_node_is_refused() -> Result<(), Box<dyn Error>> {
     // A parameter read under a bound node has one value per node, so it
     // gives a composition no single place in an order.
@@ -227,6 +235,10 @@ async fn an_unknown_parameter_is_refused_unless_the_client_asks_for_lenient()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_unsupported_modifier_is_refused_even_under_lenient_handling()
 -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.4.4: "Server SHALL reject any search request that

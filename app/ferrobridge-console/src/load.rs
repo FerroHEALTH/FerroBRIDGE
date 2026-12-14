@@ -11,6 +11,11 @@
 //! the operator's own access token; nothing outlives the request. No
 //! specification governs the console: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the console draws the bridge's JSON answers, whose members take any JSON type"
+)]
+
 use std::sync::Arc;
 
 use ferrobridge_operator_api::configuration::Configuration;

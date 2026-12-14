@@ -17,6 +17,11 @@
 //! tombstone (`"event": "erase"`) names what was erased and carries no
 //! contribution and no commit instant.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a change feed event carries canonical JSON from the CDR"
+)]
+
 use http::Method;
 use http::StatusCode;
 use openehr_its::rest::client::Request;

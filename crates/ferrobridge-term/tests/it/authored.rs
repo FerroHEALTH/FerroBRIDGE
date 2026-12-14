@@ -6,6 +6,11 @@
 //! request" (<https://hl7.org/fhir/R4/valueset-operation-expand.html>), and
 //! an expansion read without the request that asked for it.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use ferrobridge_term::config::{Form, WireVersion};
 use ferrobridge_term::error::Error;
 use ferrobridge_term::invocation::{Invocation, expand_answer};
@@ -24,6 +29,10 @@ const ALL: [WireVersion; 5] = [
 
 /// A draft written over a stored value set: enumerated concepts with their
 /// displays, an imported value set, an exclude and `compose.inactive`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn draft() -> Value {
     json!({
         "resourceType": "ValueSet",
@@ -52,6 +61,10 @@ fn draft() -> Value {
 }
 
 /// Returns the `valueSet` resource the body of `invocation` carries.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn sent_value_set(invocation: &Invocation) -> Value {
     let body: Value = serde_json::from_str(invocation.body().expect("a body")).expect("JSON");
     body.get("parameter")
@@ -65,6 +78,10 @@ fn sent_value_set(invocation: &Invocation) -> Value {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_authored_value_set_travels_whole_in_every_release() -> Result<(), Error> {
     let mut expansion = Expansion::of(ValueSetSource::Authored(AuthoredValueSet::from_json(
         draft().to_string(),
@@ -94,6 +111,10 @@ fn an_authored_value_set_travels_whole_in_every_release() -> Result<(), Error> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_resource_that_is_no_value_set_is_refused_before_sending() {
     for json in [
         json!({"resourceType": "CodeSystem", "status": "draft", "content": "complete"}).to_string(),

@@ -16,6 +16,11 @@
 //!
 //! No specification governs the instrument: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: the conformance result the gate reads is a JSON document"
+)]
+
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -388,6 +393,10 @@ pub fn record_counted(
 }
 
 /// Records the verdicts, the set-aside inputs and the counts of one corpus.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn record_with(
     corpus: Corpus,
     cases: &[Case],
@@ -439,6 +448,10 @@ fn compare(verdicts: &BTreeMap<&str, &Case>, listed: &BTreeSet<String>) -> Outco
 }
 
 /// Returns the directory the results go to.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn out_directory() -> PathBuf {
     std::env::var_os(OUT_VARIABLE).map_or_else(
         || Path::new(ROOT).join("target").join("conformance"),

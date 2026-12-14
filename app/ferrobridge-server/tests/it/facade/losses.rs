@@ -32,6 +32,10 @@ use super::transaction_of;
 const OPENEHR_PATH: &str = fhirconnect::operations::issues::OPENEHR_PATH_SYSTEM;
 
 /// Returns the issues of `outcome` that report a field the engine filled.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn defaulted(outcome: &serde_json::Value) -> Vec<&serde_json::Value> {
     outcome["issue"]
         .as_array()

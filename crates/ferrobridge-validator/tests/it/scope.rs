@@ -36,6 +36,10 @@ fn base(version: &str, value_type: &str) -> TestResult<Synthetic> {
 
 /// A Patient profile slicing `extension` by url, with a slice taking its
 /// definition from the version-less canonical of `flag`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flagged_patient() -> serde_json::Value {
     profile(
         "scoped-patient",
@@ -71,6 +75,10 @@ fn set_depending_on(dependencies: &[(&str, &str)]) -> TestResult<(Vec<Synthetic>
 }
 
 /// A Patient carrying the extension `flag` with a boolean value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn flagged() -> serde_json::Value {
     json!({"resourceType": "Patient",
            "extension": [{"url": format!("{BASE}flag"), "valueBoolean": true}]})

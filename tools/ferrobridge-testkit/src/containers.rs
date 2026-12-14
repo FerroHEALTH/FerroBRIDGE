@@ -114,6 +114,10 @@ pub(crate) static NETWORK_SEQUENCE: AtomicU32 = AtomicU32::new(0);
 /// offline, and the end-to-end lane of `.github/workflows/ci.yml` is the run
 /// where these tests have to do their work.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub fn e2e_enabled() -> bool {
     std::env::var(E2E_GATE).is_ok_and(|value| value == E2E_GATE_VALUE)
 }

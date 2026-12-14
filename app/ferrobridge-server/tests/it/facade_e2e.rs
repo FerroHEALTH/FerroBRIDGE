@@ -222,6 +222,10 @@ async fn an_update_following_the_read_etag_commits_the_next_version_on_a_real_cd
 ///
 /// The body names `id`, as an update must
 /// (<https://hl7.org/fhir/R4/http.html#update>).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn put_condition(
     id: &str,
     resource: &serde_json::Value,
@@ -236,6 +240,10 @@ fn put_condition(
 }
 
 /// The status, the `ETag`, the `Location` and the body of one answer.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Answered {
     status: StatusCode,
     etag: Option<String>,
@@ -304,12 +312,20 @@ pub(crate) async fn upload_template(base_url: &str) -> Result<(), Box<dyn Error>
 
 /// Returns the `subject` a read names the case's subject by: a reference to
 /// its pseudonym from the stub identity source.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn read_subject() -> serde_json::Value {
     let pseudonym = crate::support::pseudonym_of(SUBJECT_NAMESPACE, SUBJECT_ID);
     serde_json::json!({ "reference": format!("Patient/{pseudonym}") })
 }
 
 /// Returns the create request the case sends.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn post_condition() -> Result<Request<Body>, Box<dyn Error>> {
     let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION)?;
     resource["meta"] = serde_json::json!({ "profile": [PROFILE] });
@@ -354,6 +370,10 @@ fn entity_tag(response: &reqwest::Response) -> Result<String, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_kds_template_admits_the_synthetic_composition_on_a_real_cdr()
 -> Result<(), Box<dyn Error>> {
     // The composition is committed over ITS-REST as canonical JSON and read
@@ -417,6 +437,10 @@ async fn the_kds_template_admits_the_synthetic_composition_on_a_real_cdr()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_facade_round_trips_the_kds_condition_through_a_real_cdr() -> Result<(), Box<dyn Error>>
 {
     if !containers::e2e_enabled() {
@@ -523,6 +547,10 @@ async fn the_facade_round_trips_the_kds_condition_through_a_real_cdr() -> Result
 }
 
 /// Removes what the facade writes of its own from `document`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn strip_facade_owned(document: &mut serde_json::Value) {
     // NOTE: no specification governs this: our own design, the identity, the
     // version and the subject are the facade's, so they leave the comparison.
@@ -535,6 +563,10 @@ fn strip_facade_owned(document: &mut serde_json::Value) {
 
 /// Returns the synthetic `Condition` with `id`, coded `code`, for the case's
 /// subject.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn condition_coded(id: &str, code: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION)?;
     resource["id"] = serde_json::json!(id);
@@ -567,6 +599,10 @@ async fn compositions(client: &CdrClient) -> Result<usize, Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_reads_each_entry_back_and_if_none_exist_guards_its_re_send_on_a_real_cdr()
 -> Result<(), Box<dyn Error>> {
     // A committed transaction answers a `transaction-response` Bundle
@@ -673,6 +709,10 @@ async fn a_transaction_reads_each_entry_back_and_if_none_exist_guards_its_re_sen
 
 /// Returns `bundle` with each entry's `request.ifNoneExist` naming, by
 /// `_id`, the resource the matching location of `locations` created.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn guarded(
     bundle: &serde_json::Value,
     locations: &[String],
@@ -691,6 +731,10 @@ fn guarded(
 
 /// Asserts that each entry of the `transaction-response` `body` answers
 /// `200 OK` naming the resource the matching location of `locations` created.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn assert_found(body: &serde_json::Value, locations: &[String]) -> Result<(), Box<dyn Error>> {
     for (index, location) in locations.iter().enumerate() {
         let response = &body["entry"][index]["response"];
@@ -707,6 +751,10 @@ fn assert_found(body: &serde_json::Value, locations: &[String]) -> Result<(), Bo
 }
 
 /// Sends `request` through `app` and reads the status and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn call(
     app: Router,
     request: Request<Body>,

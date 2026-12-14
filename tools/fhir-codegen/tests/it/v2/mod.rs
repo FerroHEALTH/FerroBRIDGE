@@ -6,6 +6,10 @@
 //! The agreement tests read each definition file as plain JSON, apart from
 //! the generator's own projection, and compare it with the emitted statics
 //! element by element.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
 #![allow(
     clippy::indexing_slicing,
     clippy::panic,
@@ -56,11 +60,19 @@ pub(crate) static MODEL: LazyLock<Model> = LazyLock::new(|| {
     Model::lower(&CORPUS, &roots).expect("the definitions lower")
 });
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw(file: &str) -> Value {
     let text = fs::read_to_string(tree_dir().join(file)).expect("definition readable");
     serde_json::from_str(&text).expect("definition is JSON")
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn elements(value: &Value) -> Vec<Value> {
     value["differential"]["element"]
         .as_array()
@@ -85,6 +97,10 @@ fn json_files(dir: &str) -> Vec<String> {
     files
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw_integer(value: &Value) -> Option<u64> {
     match value {
         Value::Number(number) => number.as_u64(),
@@ -93,6 +109,10 @@ fn raw_integer(value: &Value) -> Option<u64> {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn raw_cardinality(element: &Value) -> Cardinality {
     let min = u32::try_from(element["min"].as_u64().expect("min")).expect("min fits");
     let max = match &element["max"] {
@@ -102,12 +122,20 @@ fn raw_cardinality(element: &Value) -> Cardinality {
     Cardinality { min, max }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn extension<'a>(element: &'a Value, url: &str) -> Option<&'a Value> {
     element["extension"]
         .as_array()
         .and_then(|extensions| extensions.iter().find(|extension| extension["url"] == url))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn nested<'a>(extension: &'a Value, url: &str) -> Option<&'a Value> {
     extension["extension"]
         .as_array()

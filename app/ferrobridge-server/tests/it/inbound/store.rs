@@ -5,6 +5,11 @@
 //! container, with two replicas' stores on one database. The cases run only
 //! when `FERROBRIDGE_E2E=1` admits the harness.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::sync::{Arc, Mutex};
@@ -39,6 +44,10 @@ pub(crate) async fn replica(url: &str) -> Result<Store, Box<dyn Error>> {
 /// A webhook source whose events name their tenant, entity and stamp, each
 /// tenant of `tenants` served, verified by HMAC under the secret
 /// `webhook-key` and keyed over the whole event.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn webhook(name: &str, tenants: &[&str], concurrency: u32) -> Write {
     Write {
         name: name.to_owned(),
@@ -58,6 +67,10 @@ pub(crate) fn webhook(name: &str, tenants: &[&str], concurrency: u32) -> Write {
 }
 
 /// The event map of [`webhook`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn map_document() -> Value {
     json!({
         "tenant": "/customerCode",
@@ -95,6 +108,10 @@ pub(crate) async fn create(sources: &Sources, write: &Write) -> Result<Source, B
 }
 
 /// The event of tenant `tenant` about entity `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event(
     tenant: &str,
     event_type: &str,
@@ -114,6 +131,10 @@ fn event(
 const LEASE: Duration = Duration::from_secs(30);
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn an_event_is_stored_once_and_coalesces_per_entity() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -152,6 +173,10 @@ async fn an_event_is_stored_once_and_coalesces_per_entity() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn an_event_during_the_work_runs_the_item_again() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -193,6 +218,10 @@ async fn an_event_during_the_work_runs_the_item_again() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_lost_lease_refuses_the_former_holder() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -228,6 +257,10 @@ async fn a_lost_lease_refuses_the_former_holder() -> Result<(), Box<dyn Error>> 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn the_slot_pool_holds_its_limit_across_two_replicas() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -365,13 +398,13 @@ async fn two_replicas_workers_never_hold_one_entity_at_once() -> Result<(), Box<
         Arc::new(Pool::new(
             InboxStore::new(one.pool().clone()),
             first_sources,
-            handler.clone(),
+            Arc::<Recording>::clone(&handler),
             settings(3),
         )),
         Arc::new(Pool::new(
             InboxStore::new(two.pool().clone()),
             second_sources,
-            handler.clone(),
+            Arc::<Recording>::clone(&handler),
             settings(3),
         )),
     ];
@@ -516,6 +549,10 @@ async fn a_refusal_parks_at_once() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_replay_runs_an_entity_or_a_range_again() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -562,6 +599,10 @@ async fn a_replay_runs_an_entity_or_a_range_again() -> Result<(), Box<dyn Error>
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_claim_takes_no_more_than_its_limit() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());

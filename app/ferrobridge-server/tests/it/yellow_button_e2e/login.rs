@@ -115,6 +115,10 @@ fn redirected(
 /// Logs the patient `patient` in at FerroSMART `issuer` for the FHIR base
 /// `aud`, signed in upstream as `subject`, approves the scope, and returns
 /// the token response.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) async fn launch(
     issuer: &str,
     upstream: &Provider,
@@ -202,6 +206,10 @@ pub(super) async fn launch(
 /// Makes the provider answer the next code exchange with an ID Token for the
 /// person `subject` whose `fhir_user` is the patient `patient`, signed in at
 /// [`UPSTREAM_ACR`] for the login that sent `nonce`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn answer_login(
     upstream: &Provider,
     nonce: &str,

@@ -36,6 +36,10 @@ use super::stub::mount_ehr;
 use super::transaction_of;
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_with_one_failing_entry_commits_nothing_and_names_it()
 -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
@@ -72,6 +76,10 @@ async fn a_transaction_with_one_failing_entry_commits_nothing_and_names_it()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_that_maps_in_full_commits_one_contribution() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
@@ -100,6 +108,10 @@ async fn a_transaction_that_maps_in_full_commits_one_contribution() -> Result<()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_transaction_entry_claiming_two_profiles_is_mapped_by_the_one_a_context_names()
 -> Result<(), Box<dyn Error>> {
     // FHIRconnect engine/bundles.adoc splits a Bundle by the context profile
@@ -184,6 +196,10 @@ async fn contributions(harness: &super::Harness) -> usize {
 }
 
 /// Returns the `response.status` of every entry of a `transaction-response`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn statuses(body: &serde_json::Value) -> Vec<&str> {
     body["entry"]
         .as_array()

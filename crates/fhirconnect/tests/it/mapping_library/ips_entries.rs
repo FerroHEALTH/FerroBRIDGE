@@ -112,6 +112,10 @@ fn the_clinical_evidence_cluster_compiles_under_the_condition() -> Result<(), Bo
 
 /// Returns a synthetic IPS allergy: a confirmed, active food allergy with one
 /// reaction event.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn allergy_intolerance() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "AllergyIntolerance",
@@ -155,6 +159,10 @@ fn allergy_intolerance() -> serde_json::Value {
 }
 
 /// Returns a synthetic condition with one piece of clinical evidence.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn evidenced_condition() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Condition",
@@ -234,6 +242,10 @@ fn free_text_at_a_closed_coded_node_is_refused_at_load() -> Result<(), Box<dyn E
 /// under `|other`, and a coded row beside it as a `DV_CODED_TEXT` (Simplified
 /// Formats §Open Value-Sets and the `|other` Suffix).
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn free_text_at_an_open_coded_node_is_held_as_a_dv_text() -> Result<(), Box<dyn Error>> {
     let (program, index) = allergy()?;
     let inbound = fhirconnect::engine::traverse::to_openehr(
@@ -272,6 +284,10 @@ fn free_text_at_an_open_coded_node_is_held_as_a_dv_text() -> Result<(), Box<dyn 
 /// (`basics/Conditions.adoc` §openehrCondition, #1864): an `onsetDateTime`
 /// goes into openEHR as a `DV_DATE_TIME` and comes back out unchanged.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_onset_date_time_comes_back_through_its_type_condition() -> Result<(), Box<dyn Error>> {
     let (program, index) = allergy()?;
     let allergy = serde_json::json!({

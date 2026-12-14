@@ -115,6 +115,10 @@ fn msa(ack: &str) -> Option<&str> {
 
 /// Signs the bridge's client credentials token: an RFC 9068 access token
 /// whose subject is the client, which marks it app-only.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn token(provider: &Provider) -> Result<String, Box<dyn Error>> {
     let now = jiff::Timestamp::now().as_second();
     let mut header = Provider::header();
@@ -135,6 +139,10 @@ fn token(provider: &Provider) -> Result<String, Box<dyn Error>> {
 }
 
 /// Returns the facility name of every composition the CDR holds, sorted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn stored_facilities(base_url: &str, token: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let answer: serde_json::Value = reqwest::Client::new()
         .post(format!("{base_url}/query/aql"))
@@ -196,6 +204,10 @@ async fn node(provider: &Provider, origins: &[&str]) -> Result<Cdr, Box<dyn Erro
 /// `provider`, accepting NORTHLAB and SOUTHLAB on their own certificates,
 /// each sender of `devices` a device source issuing in the namespace it maps
 /// to, with the stub identity source it asks, held while the face runs.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn face(
     cdr: &Cdr,
     provider: &Provider,
@@ -339,6 +351,10 @@ async fn two_senders_commit_each_its_facility_under_the_one_bridge_client()
 
 /// Returns the composer's first identifier and the originating system of
 /// every composition the CDR holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn device_acts(base_url: &str, token: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let answer: serde_json::Value = reqwest::Client::new()
         .post(format!("{base_url}/query/aql"))

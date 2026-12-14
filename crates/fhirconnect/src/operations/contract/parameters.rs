@@ -3,6 +3,11 @@
 
 //! The reads of a `Parameters` resource the four contracts share.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use fhir_types::codec::Json;
 use fhir_types::codec::Object;
 use fhir_types::codec::Path;

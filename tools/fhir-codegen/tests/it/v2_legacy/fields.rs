@@ -3,6 +3,11 @@
 
 //! The lowered legacy fields and the data types they name.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_codegen::v2::legacy::lower::{LegacyDefect, Owner};
@@ -14,6 +19,10 @@ use crate::v2_legacy::links::references;
 use crate::v2_legacy::raw;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn lowered_legacy_fields_agree_with_the_field_and_data_element_tables() {
     for version in &LEGACY.versions {
         let fields = raw(&version.version, "fields");

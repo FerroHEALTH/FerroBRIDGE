@@ -13,6 +13,11 @@
 //! does not name, so a shape the generator has not been taught is loud; a
 //! member the generator does not read is named and discarded.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the generator reads the vendored FHIR packages as JSON"
+)]
+
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 

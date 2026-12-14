@@ -50,6 +50,10 @@ impl Case {
 
     /// Returns the search parameter names the `CapabilityStatement` gives
     /// `Observation`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn observation_parameters(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let response = self
             .app
@@ -77,6 +81,10 @@ impl Case {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_console_declaration_checks_against_its_context_and_serves_search()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -141,6 +149,10 @@ async fn a_console_declaration_checks_against_its_context_and_serves_search()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_declaration_that_does_not_bind_is_refused_and_changes_nothing()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {
@@ -171,6 +183,10 @@ async fn a_declaration_that_does_not_bind_is_refused_and_changes_nothing()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_draft_declaration_check_answers_its_diagnostics_and_writes_nothing()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::new().await? else {

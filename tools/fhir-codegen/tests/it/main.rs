@@ -50,6 +50,10 @@ mod xml;
 /// `FERROBRIDGE_CODEGEN_EMIT` is exactly `1`, which the `codegen-emit-tests`
 /// job sets over the optimised `emit` profile. Elsewhere they return early and
 /// pass, as the `FERROBRIDGE_E2E` gate of the testkit does.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn full_emit() -> bool {
     std::env::var("FERROBRIDGE_CODEGEN_EMIT").as_deref() == Ok("1")
 }

@@ -123,6 +123,10 @@ mod tests {
     use super::{Configuration, Entry, SecretState, Source, Value};
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_secret_is_written_as_its_state_and_reads_back_the_same() {
         let document = Configuration {
             file: None,
@@ -157,6 +161,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn an_unknown_field_is_refused() {
         let json = serde_json::json!({
             "file": null,

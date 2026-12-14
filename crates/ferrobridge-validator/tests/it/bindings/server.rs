@@ -62,6 +62,10 @@ async fn mount(server: &MockServer, response: ResponseTemplate) {
 
 /// Validates a Patient whose marital status is the coding `coding`
 /// against a required binding to [`REMOTE`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn remote_report(coding: &serde_json::Value) -> TestResult<Report> {
     let definition = bound(
         "Patient.maritalStatus",
@@ -74,6 +78,10 @@ fn remote_report(coding: &serde_json::Value) -> TestResult<Report> {
 }
 
 /// A coding of [`REMOTE_SYSTEM`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn remote(code: &str) -> serde_json::Value {
     json!({"system": REMOTE_SYSTEM, "code": code})
 }
@@ -98,6 +106,10 @@ fn without_a_server_the_binding_is_named_with_its_local_reason() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_code_system_the_set_does_not_carry_is_named() -> TestResult {
     let loinc = value_set(
         "loinc",
@@ -124,6 +136,10 @@ fn a_code_system_the_set_does_not_carry_is_named() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_bare_code_with_no_system_to_send_is_named() -> TestResult {
     let definition = bound(
         "Patient.gender",
@@ -233,6 +249,10 @@ async fn a_refusal_leaves_the_binding_named_and_never_valid() -> TestResult {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn several_checks_go_as_one_batch() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -281,6 +301,10 @@ async fn several_checks_go_as_one_batch() -> TestResult {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_display_the_server_does_not_give_is_a_warning() -> TestResult {
     let server = MockServer::start().await;
     mount(
@@ -308,6 +332,10 @@ async fn a_display_the_server_does_not_give_is_a_warning() -> TestResult {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_bare_code_goes_with_the_one_system_its_value_set_names() -> TestResult {
     let server = MockServer::start().await;
     mount(&server, terminology::validate_code(true, None, None)).await;

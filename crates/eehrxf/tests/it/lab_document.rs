@@ -7,6 +7,10 @@
 //! constrain, its report and its composition held to one another.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -42,6 +46,10 @@ const BASE: &str = "https://gateway.example.org/fhir";
 const IDENTIFIER: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-00000000a001";
 
 /// Reads the JSON member `path` of the vendored Laboratory Report package.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn package_member(path: &str) -> Result<Value, Box<dyn Error>> {
     let mut archive = tar::Archive::new(GzDecoder::new(std::fs::File::open(lab_package())?));
     for entry in archive.entries()? {
@@ -177,6 +185,10 @@ pub(crate) fn document() -> Result<Document, Box<dyn Error>> {
 }
 
 /// The resources of `bundle` of type `kind`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
     bundle["entry"]
         .as_array()
@@ -188,6 +200,10 @@ fn of_type<'a>(bundle: &'a Value, kind: &str) -> Vec<&'a Value> {
 }
 
 /// The `valueReference` of the extension `url` of `resource`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn extension_reference<'a>(resource: &'a Value, url: &str) -> Option<&'a str> {
     resource["extension"]
         .as_array()?
@@ -348,6 +364,10 @@ fn twin() -> DiagnosticReport {
 }
 
 /// The `fullUrl` of every entry of `bundle`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn full_urls(bundle: &Value) -> Vec<String> {
     bundle["entry"]
         .as_array()
@@ -404,6 +424,10 @@ fn a_document_report_under_an_entry_s_url_is_refused() -> Result<(), Box<dyn Err
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_laboratory_composition_profile_adds_no_section_invariant() -> Result<(), Box<dyn Error>> {
     let composition = package_member("package/StructureDefinition-Composition-eu-lab.json")?;
     let constrained: Vec<&Value> = composition["differential"]["element"]
@@ -471,6 +495,10 @@ fn organization(id: &str, name: &str) -> Organization {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_custodian_a_document_names_is_its_composition_s() -> Result<(), Box<dyn Error>> {
     let profile = package_member("package/StructureDefinition-Composition-eu-lab.json")?;
     let custodian = profile["snapshot"]["element"]

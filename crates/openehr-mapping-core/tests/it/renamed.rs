@@ -12,6 +12,11 @@
 //! template is the testkit's synthetic note with its entry's path naming it
 //! "Note", and the composition names it "Renamed".
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
 use core::error::Error;
 
 use ferrobridge_testkit::fixtures::MINIMAL_EVALUATION_OPT;
@@ -34,9 +39,17 @@ const TEXT: &str = "/data[at0001]/items[at0002]/value";
 
 /// A canonical document of the note template, written by hand.
 #[derive(Debug)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 struct Document(Value);
 
 impl CanonicalDocument for Document {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn document(&self) -> &Value {
         &self.0
     }
@@ -64,6 +77,10 @@ fn index() -> Result<WebTemplateIndex, Box<dyn Error>> {
 }
 
 /// A note whose entry is named `name` and holds `text`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn note(name: &str, text: &str) -> Document {
     Document(json!({
         "_type": "COMPOSITION",
@@ -86,6 +103,10 @@ fn note(name: &str, text: &str) -> Document {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_renamed_instance_is_read_and_named_through_its_node_id() -> Result<(), Box<dyn Error>> {
     let index = index()?;
     let text = format!("{NAMED}{TEXT}");

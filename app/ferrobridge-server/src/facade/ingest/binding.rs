@@ -4,6 +4,11 @@
 //! The engine run over one resource, the strict re-read of what it built,
 //! and the identity record of one committed composition.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
+)]
+
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;

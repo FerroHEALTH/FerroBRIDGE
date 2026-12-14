@@ -50,6 +50,10 @@ fn client(
 }
 
 /// Returns an access token response for `token` living five minutes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn issued(token: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "access_token": token,
@@ -209,6 +213,10 @@ async fn a_renewed_token_refused_again_is_not_renewed_twice()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_renewal_the_authorization_server_refuses_carries_its_error()
 -> Result<(), Box<dyn std::error::Error>> {
     let authorization = MockServer::start().await;

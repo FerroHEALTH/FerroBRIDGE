@@ -114,6 +114,10 @@ impl Unprovisioned {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn console_files_are_compiled_and_a_broken_draft_is_refused_without_a_provisioned_tree()
 -> Result<(), Box<dyn Error>> {
     let Some(case) = Unprovisioned::new().await? else {

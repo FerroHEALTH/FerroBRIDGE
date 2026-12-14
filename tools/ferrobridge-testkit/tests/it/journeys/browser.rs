@@ -126,6 +126,10 @@ enum Start {
 impl Chromedriver {
     /// Starts a chromedriver on a port the system picks, waits until it
     /// says it listens, and returns it with its endpoint.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+    )]
     async fn start() -> Result<(Self, String), Box<dyn Error>> {
         let binary = std::env::var_os(CHROMEDRIVER_ENV)
             .map(PathBuf::from)
@@ -245,6 +249,10 @@ pub(crate) struct Browser {
 impl Browser {
     /// Starts a headless Chrome session through a chromedriver of its own,
     /// or at the endpoint [`WEBDRIVER_ENV`] names.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+    )]
     pub(crate) async fn open() -> Result<Self, Box<dyn Error>> {
         let mut capabilities = DesiredCapabilities::chrome();
         capabilities.set_headless()?;

@@ -4,6 +4,10 @@
 //! A discharge report composition mapped out of openEHR: the composition, its encounter and the entry of each section.
 
 #![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+#![expect(
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
@@ -134,6 +138,10 @@ fn two_diagnoses_are_two_entries_of_the_diagnostic_summary() -> Result<(), Box<d
 
 /// A `Bundle` of `resources`, each FHIR JSON.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_report_maps_its_procedure_and_discharge_medication() -> Result<(), Box<dyn Error>> {
     let run = mapping()?.to_fhir_with(
         &full_report(),

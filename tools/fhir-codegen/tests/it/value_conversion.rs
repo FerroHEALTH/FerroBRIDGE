@@ -12,6 +12,10 @@ fn number(lexical: &str) -> Value {
 }
 
 /// Converts `value` under a path rooted at `root`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn convert(value: Value, root: &str) -> Result<serde_json::Value, ValueConversionError> {
     value.into_serde_json(&mut Path::root(root))
 }
@@ -122,6 +126,10 @@ fn a_nested_document_round_trips_through_serde_json() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_serde_json_number_arrives_in_the_text_serde_json_holds() {
     let value = Value::from_serde_json(serde_json::json!({"value": 1.5}));
     assert_eq!(value.get("value"), Some(&number("1.5")));
@@ -130,6 +138,10 @@ fn a_serde_json_number_arrives_in_the_text_serde_json_holds() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_strict_codec_still_refuses_a_document_from_serde_json() {
     // The conversion is a transport, so the codec's refusals hold on a
     // document that arrives as a serde_json::Value

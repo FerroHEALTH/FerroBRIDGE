@@ -13,6 +13,11 @@
 //! event's identifiers and provenance as the feed served them, never
 //! clinical content. No specification governs this: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a change feed event carries canonical JSON from the CDR"
+)]
+
 use std::collections::BTreeSet;
 
 use crate::retry::{Decided, Decision};

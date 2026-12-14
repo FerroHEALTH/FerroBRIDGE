@@ -23,6 +23,11 @@
 //! and every other watermark would look missing. No specification governs
 //! the sweep or the removal: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
+)]
+
 use crate::cdr::CdrClient;
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::{EhrId, IdError};

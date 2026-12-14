@@ -20,6 +20,10 @@ use ferrobridge_server::events::PublishError;
 /// A broker that records each confirmed message, and refuses every publish
 /// from a chosen count on.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) struct Recording {
     /// The routing keys and bodies confirmed, in order.
     confirmed: Mutex<Vec<(String, serde_json::Value)>>,
@@ -38,6 +42,10 @@ impl Recording {
     }
 
     /// Returns the messages confirmed.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) fn confirmed(&self) -> Vec<(String, serde_json::Value)> {
         self.confirmed
             .lock()

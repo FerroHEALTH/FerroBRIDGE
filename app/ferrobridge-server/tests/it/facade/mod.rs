@@ -147,6 +147,10 @@ impl Harness {
     }
 
     /// Returns the canonical composition the synthetic Condition maps to.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn composition(&self) -> serde_json::Value {
         self.composition_of(&condition())
     }
@@ -154,6 +158,10 @@ impl Harness {
     /// Returns that composition with its diagnosis valued as a `DV_QUANTITY`
     /// in [`REFUSED_UNITS`], which the outbound mapping cannot carry and so
     /// refuses.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn refused_composition(&self) -> serde_json::Value {
         let mut composition = self.composition();
         replace_value(
@@ -165,11 +173,19 @@ impl Harness {
     }
 
     /// Returns the canonical composition `resource` maps to.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn composition_of(&self, resource: &serde_json::Value) -> serde_json::Value {
         self.composition_under("ferrobridge_facade.context", resource)
     }
 
     /// Returns the composition the program of `context` maps `resource` to.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn composition_under(&self, context: &str, resource: &serde_json::Value) -> serde_json::Value {
         let loaded = self
             .facade
@@ -194,6 +210,10 @@ impl Harness {
     }
 
     /// Returns the body of the last request the CDR received on `path`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     async fn sent(&self, method: &str, path_prefix: &str) -> Option<serde_json::Value> {
         self.cdr
             .received_requests()
@@ -387,6 +407,10 @@ fn app_over(facade: &Arc<Facade>) -> Router {
 }
 
 /// Returns the canonical JSON of an EHR whose `ehr_id` is [`EHR_ID`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn ehr_body() -> String {
     serde_json::json!({
         "_type": "EHR",
@@ -410,6 +434,10 @@ pub(crate) fn ehr_body() -> String {
 }
 
 /// Sends `request` through `app` and reads the status and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn call(
     app: Router,
     request: Request<Body>,
@@ -435,6 +463,10 @@ async fn raw(app: Router, request: Request<Body>) -> Result<Response<Body>, Box<
 }
 
 /// Returns the synthetic Condition, with [`PROFILE`] claimed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition() -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
@@ -444,6 +476,10 @@ fn condition() -> serde_json::Value {
 }
 
 /// Returns a `POST [base]/Condition` carrying `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn post_condition(body: &serde_json::Value) -> Request<Body> {
     Request::post("/fhir/Condition")
         .header(header::CONTENT_TYPE, "application/fhir+json")
@@ -452,6 +488,10 @@ fn post_condition(body: &serde_json::Value) -> Request<Body> {
 }
 
 /// Returns the first issue of an `OperationOutcome` body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn first_issue(body: &serde_json::Value) -> &serde_json::Value {
     assert_eq!(
         Some("OperationOutcome"),
@@ -474,6 +514,10 @@ async fn create_one(harness: &Harness) -> Result<String, Box<dyn Error>> {
 }
 
 /// Sends a `GET` of `path` and returns the status, the `ETag` and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn get_tagged(
     harness: &Harness,
     path: &str,
@@ -492,6 +536,10 @@ async fn get_tagged(
 
 /// Returns the synthetic Condition with its code text changed, content the
 /// fixture program maps.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn revised_condition() -> serde_json::Value {
     let mut resource = condition();
     resource["code"]["text"] = serde_json::json!("Synthetic problem one, revised");
@@ -500,6 +548,10 @@ fn revised_condition() -> serde_json::Value {
 
 /// Returns `resource` naming the logical id `id`, as the body of an update of
 /// `id` must (<https://hl7.org/fhir/R4/http.html#update>).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn named(mut resource: serde_json::Value, id: &str) -> serde_json::Value {
     resource["id"] = serde_json::json!(id);
     resource
@@ -507,6 +559,10 @@ fn named(mut resource: serde_json::Value, id: &str) -> serde_json::Value {
 
 /// Returns the synthetic Condition at the sender's `meta.versionId`
 /// `version`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn condition_at(version: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["meta"]["versionId"] = serde_json::json!(version);
@@ -515,6 +571,10 @@ fn condition_at(version: &str) -> serde_json::Value {
 
 /// Posts `body` as a create and returns the status, the `Location` header and
 /// the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn post_located(
     harness: &Harness,
     body: &serde_json::Value,
@@ -568,6 +628,10 @@ fn conditional_create_as(
 }
 
 /// Returns a transaction Bundle carrying one `POST` entry per resource.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn transaction_of(resources: &[(&str, serde_json::Value)]) -> serde_json::Value {
     let entries: Vec<serde_json::Value> = resources
         .iter()
@@ -583,6 +647,10 @@ fn transaction_of(resources: &[(&str, serde_json::Value)]) -> serde_json::Value 
 }
 
 /// Posts `bundle` to the system endpoint and returns the answer.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn post_transaction(
     harness: &Harness,
     bundle: &serde_json::Value,
@@ -608,6 +676,10 @@ fn condition_source_at(
 }
 
 /// Returns the `diagnostics` of every issue of an `OperationOutcome`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn diagnostics_of(body: &serde_json::Value) -> Vec<&str> {
     body["issue"]
         .as_array()
@@ -645,6 +717,10 @@ const REFUSED_UNITS: &str = "synthetic-refused-unit";
 
 /// Replaces the `value` of every element whose `archetype_node_id` is
 /// `node` inside `composition` with `value`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn replace_value(composition: &mut serde_json::Value, node: &str, value: &serde_json::Value) {
     match composition {
         serde_json::Value::Object(object) => {

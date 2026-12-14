@@ -23,6 +23,10 @@ use crate::support::patient_url;
 use crate::support::validate;
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_slice_without_a_value_at_its_discriminator_is_named_unevaluated() -> TestResult {
     let mut resource = patient();
     resource["identifier"] = json!([{"system": "urn:example:local", "value": "1"}]);
@@ -62,6 +66,10 @@ fn the_core_invariants_of_a_datatype_reached_are_evaluated_and_not_listed() -> T
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_required_binding_the_core_package_enumerates_is_checked_and_not_listed() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let set_report = validate(
@@ -84,6 +92,10 @@ fn a_required_binding_the_core_package_enumerates_is_checked_and_not_listed() ->
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_claimed_profile_not_validated_against_is_named_unevaluated() -> TestResult {
     let mut resource = patient();
     resource["meta"] =
@@ -105,6 +117,10 @@ fn a_claimed_profile_not_validated_against_is_named_unevaluated() -> TestResult 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_issue_and_unevaluated_constraint_converts_into_the_outcome() -> TestResult {
     let mut resource = patient();
     resource["gender"] = json!("male");
@@ -184,6 +200,10 @@ fn the_outcome_encodes_as_r4_json() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_target_profiles_of_a_reference_outside_the_resource_are_named_unevaluated() -> TestResult {
     let set = PackageSet::<R4>::load([core()])?;
     let mut resource = patient();
@@ -206,6 +226,10 @@ fn the_target_profiles_of_a_reference_outside_the_resource_are_named_unevaluated
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_context_of_a_resolved_extension_is_evaluated_and_not_listed() -> TestResult {
     let mut resource = patient();
     resource["extension"] = json!([{"url": format!("{BASE}flag"), "valueBoolean": true}]);

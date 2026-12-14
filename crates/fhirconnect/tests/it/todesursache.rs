@@ -136,6 +136,10 @@ pub(crate) fn kds_todesursache_chain() -> Result<crate::support::Chain, Box<dyn 
 }
 
 /// Returns a synthetic MII cause of death `Condition`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_cause_of_death() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Condition",
@@ -191,6 +195,10 @@ impl LinkedCompositions for CaseLinker {
 }
 
 /// Returns the synthetic case `Encounter` the cause of death names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_case() -> Value {
     Value::from_serde_json(serde_json::json!({
         "resourceType": "Encounter",
@@ -213,6 +221,10 @@ fn kds_case() -> Value {
 /// (`concept-mappings.adoc` §Linked mappings), and going out the encounter
 /// reference names that composition, with no copy of the Encounter created.
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_published_encounter_link_targets_the_case_composition() -> Result<(), Box<dyn Error>> {
     let (program, index) = kds_todesursache_program()?;
     let mut condition = kds_cause_of_death();

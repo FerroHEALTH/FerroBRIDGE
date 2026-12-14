@@ -341,6 +341,10 @@ fn the_kds_chain_as_published_is_refused_exactly() -> Result<(), Box<dyn Error>>
 }
 
 /// Returns the synthetic Condition of the testkit with a date of onset.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn synthetic_condition() -> Result<serde_json::Value, Box<dyn Error>> {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
@@ -441,6 +445,10 @@ fn a_value_flipped_between_the_getput_legs_breaks_the_law() -> Result<(), Box<dy
 }
 
 /// Returns the synthetic Condition shaped like the MII Diagnose profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn kds_condition() -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(serde_json::from_str(
         ferrobridge_testkit::fixtures::KDS_DIAGNOSE_CONDITION,
@@ -448,6 +456,10 @@ pub(crate) fn kds_condition() -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 /// Returns the FLAT fixture of the synthetic `KDS_Diagnose` composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn kds_flat() -> Result<serde_json::Map<String, serde_json::Value>, Box<dyn Error>> {
     let text = std::fs::read_to_string(Path::new(&project("kds_diagnose.flat.json")))?;
     Ok(serde_json::from_str(&text)?)
@@ -488,6 +500,10 @@ fn getput_holds_on_the_kds_composition() -> Result<(), Box<dyn Error>> {
 }
 
 /// Returns the declared set a reviewed snapshot pins, named `<module>__<snapshot>`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reviewed(name: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let text = std::fs::read_to_string(format!(
         "{}/tests/it/snapshots/it__{name}.snap",
@@ -502,6 +518,10 @@ fn reviewed(name: &str) -> Result<serde_json::Value, Box<dyn Error>> {
 
 /// Returns the verdict on one law run: it holds when the run completes and
 /// its declared set is the reviewed one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn holds(
     law: &str,
     snapshot: &str,

@@ -122,6 +122,10 @@ async fn lane(harness: Harness, status: u16) -> Result<Option<Lane>, Box<dyn Err
 
 /// Returns the event that changed [`CONTAINER`] in [`EHR_ID`], an erasure
 /// when `erasure` is set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Error>> {
     Ok(Event {
         position: Position::Outbox {
@@ -145,6 +149,10 @@ fn event(seq: u64, change_type: &str, erasure: bool) -> Result<Event, Box<dyn Er
 }
 
 /// Returns the Bundles the endpoint received.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
     endpoint
         .received_requests()
@@ -157,6 +165,10 @@ async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
 
 /// Returns the `request.method` and `request.url` of every entry of
 /// `bundle`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn requests(bundle: &serde_json::Value) -> Vec<(String, String)> {
     bundle["entry"]
         .as_array()
@@ -399,6 +411,10 @@ fn chain(error: &dyn Error) -> String {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_delivery_keeps_the_codes_and_places_of_the_endpoints_outcome()
 -> Result<(), Box<dyn Error>> {
     let endpoint = MockServer::start().await;

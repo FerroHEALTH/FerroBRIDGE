@@ -36,6 +36,10 @@ use crate::facade::stub::mount_read;
 use crate::facade::writes;
 
 /// Sends `bundle` to `app` under `token` and returns the status and the body.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn send(
     app: axum::Router,
     bundle: &serde_json::Value,
@@ -51,6 +55,10 @@ async fn send(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_entry_outside_the_token_scope_is_refused_inside_and_the_others_proceed()
 -> Result<(), Box<dyn Error>> {
     let key = ec_key("k1", Algorithm::ES256);

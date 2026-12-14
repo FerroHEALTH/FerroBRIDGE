@@ -52,6 +52,10 @@ async fn sectioned() -> Harness {
 }
 
 /// Returns the composition one synthetic `Condition` coded `code` maps to.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded(harness: &Harness, code: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["code"]["coding"][0]["code"] = serde_json::json!(code);
@@ -62,6 +66,10 @@ fn coded(harness: &Harness, code: &str) -> serde_json::Value {
 }
 
 /// Returns the items of the one section of `composition`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn items(composition: &serde_json::Value) -> &Vec<serde_json::Value> {
     composition["content"][0]["items"]
         .as_array()
@@ -70,6 +78,10 @@ fn items(composition: &serde_json::Value) -> &Vec<serde_json::Value> {
 
 /// Returns a composition whose section holds two diagnoses, `SYN-001` then
 /// `SYN-002`, with each diagnosis.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn two_in_a_section(
     harness: &Harness,
 ) -> (serde_json::Value, serde_json::Value, serde_json::Value) {
@@ -89,6 +101,10 @@ fn two_in_a_section(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn each_diagnosis_inside_a_section_searches_reads_and_binds_as_its_own_resource()
 -> Result<(), Box<dyn Error>> {
     let harness = sectioned().await;

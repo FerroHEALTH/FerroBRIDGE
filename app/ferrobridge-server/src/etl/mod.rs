@@ -21,6 +21,11 @@
 //! specification governs the run: our own design, over openEHR ITS-REST
 //! 1.1.0 `POST /query/aql` with `offset` and `fetch` paging.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
+)]
+
 pub mod deletions;
 pub mod fhir;
 pub mod history;
@@ -768,6 +773,10 @@ mod tests {
     const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferrobridge.test::2";
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_versioned_object_is_read_from_the_version_when_the_query_selects_none() {
         let query = CheckedQuery::new(Query::Compositions,
             "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, c AS composition \
@@ -783,6 +792,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_selected_versioned_object_of_another_version_is_refused() {
         let query = CheckedQuery::new(Query::Compositions,
             "SELECT e/ehr_id/value AS ehr_id, vo/uid/value AS versioned_object_uid, \

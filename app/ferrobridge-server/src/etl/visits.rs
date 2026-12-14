@@ -13,6 +13,11 @@
 //! design (the CDM leaves visits to the ETL,
 //! <https://ohdsi.github.io/CommonDataModel/cdm54.html#visit_occurrence>).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
+)]
+
 use crate::aql::CheckedQuery;
 use omop_cdm::graph::{
     key::MappingName, key::Visit, key::VisitKey, key::VisitSource, report::Refusal,

@@ -29,6 +29,10 @@ fn bare() -> Router {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_operations_answer_unavailable_with_no_mapping_set() -> Result<(), Box<dyn Error>> {
     let (status, media, body) = call(
         bare(),
@@ -51,6 +55,10 @@ async fn the_operations_answer_unavailable_with_no_mapping_set() -> Result<(), B
 
 /// Returns the reason the application `text` configures answers a
 /// `$toopenehr` with, which must be a `503`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn reason_of(text: &str) -> Result<String, Box<dyn Error>> {
     let settings = Config::from_sources(Some(text), &BTreeMap::new())?.resolve(Process::Server)?;
     let state = AppState::build(&settings).await?;
@@ -101,6 +109,10 @@ fn toml_path(path: &std::path::Path) -> String {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_compiler_warning_reaches_the_log_once_as_the_lane_loads() -> Result<(), Box<dyn Error>> {
     // The KDS project context lists an extension of a model no mapping of it
     // reaches, which the compiler accepts with `fc-unreached-extension`.

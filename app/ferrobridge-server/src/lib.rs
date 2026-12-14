@@ -608,8 +608,11 @@ pub fn with_middleware(product: Router, state: Arc<AppState>, server: &ServerSec
     let policy = StackPolicy {
         panic_body: panic::body(),
         refusal_body: facade::edge::body(server.body_limit_bytes(), server.request_timeout.get()),
-        request_log: RequestLog::new(state.logged_query_parameters())
-            .with_recorder(state.usage_window().clone()),
+        request_log: RequestLog::new(state.logged_query_parameters()).with_recorder(Arc::<
+            ferrohealth_usage_report::window::Window,
+        >::clone(
+            state.usage_window(),
+        )),
         meter: None,
     };
     stack::app(product, health(state), server, policy)
@@ -617,6 +620,10 @@ pub fn with_middleware(product: Router, state: Arc<AppState>, server: &ServerSec
 
 /// Returns the health routes' view of `state`: its indicators, its lifecycle
 /// and the build facts with the pins and the lanes for `/health/info`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the info document's facts are the product's own JSON members"
+)]
 fn health(state: Arc<AppState>) -> Health {
     Health::new(state.health().clone(), state.lifecycle().clone()).with_info(
         build_info::BUILD,
@@ -644,6 +651,10 @@ async fn correlate(mut request: Request, next: Next) -> Response {
 }
 
 /// `GET /`: the product and the version, as JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the root document is a small JSON index of the routes"
+)]
 pub(crate) async fn root() -> Response {
     axum::Json(serde_json::json!({
         "product": build_info::PRODUCT,

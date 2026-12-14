@@ -155,6 +155,10 @@ async fn the_connections_table_names_each_host_and_how_it_signs_in() -> Result<(
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_configuration_is_drawn_where_the_settings_would_be() -> Result<(), Box<dyn Error>>
 {
     let server = MockServer::start().await;

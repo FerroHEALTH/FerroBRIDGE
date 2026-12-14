@@ -11,6 +11,11 @@
 //! release whose model admits everything a composition holds, which is the
 //! release it was created to.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the RM release is written into a composition's canonical JSON"
+)]
+
 use openehr_rm::Generation;
 use openehr_rm::release::NoGenerationDecodes;
 use serde_json::Value;

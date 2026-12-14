@@ -12,6 +12,11 @@
 //! derives each flag the value lacks from the bound it holds once every
 //! mapping has written.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
 use openehr_rm::v1_2::model::Container;
 use openehr_rm::v1_2::typing::RmType;
 use openehr_rm::v1_2::typing::narrowed;

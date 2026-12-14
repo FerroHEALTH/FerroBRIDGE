@@ -28,6 +28,10 @@ use super::stub::mount_read;
 use super::stub::mount_version_two;
 
 /// Returns `resource` with no `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn without_id(mut resource: serde_json::Value) -> serde_json::Value {
     if let Some(members) = resource.as_object_mut() {
         members.remove("id");
@@ -36,6 +40,10 @@ fn without_id(mut resource: serde_json::Value) -> serde_json::Value {
 }
 
 /// Returns the conditional update of `query` carrying `body`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn put(query: &str, body: &serde_json::Value) -> Result<Request<Body>, Box<dyn Error>> {
     Ok(Request::put(format!("/fhir/Condition{query}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
@@ -183,6 +191,10 @@ async fn a_put_of_the_type_with_no_search_parameters_is_four_hundred() -> Result
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_batch_entry_runs_the_conditional_update() -> Result<(), Box<dyn Error>> {
     // A batch entry is "treated as if an individual interaction"
     // (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).

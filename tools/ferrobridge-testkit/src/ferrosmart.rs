@@ -11,6 +11,11 @@
 //! first with a one-shot `ferrosmart client apply`, which migrates the
 //! database itself. No specification governs the harness: our own design.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "test support: the authorization server stand-in answers JSON bodies"
+)]
+
 use std::time::Duration;
 
 use aws_lc_rs::encoding::AsDer as _;

@@ -31,6 +31,10 @@ const RATE: &str = "items[at0134]";
 const DURATION: &str = "items[at0102]";
 
 /// Returns a UCUM quantity of `value` in `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ucum(value: u64, code: &str) -> serde_json::Value {
     serde_json::json!({
         "value": value,
@@ -41,12 +45,20 @@ fn ucum(value: u64, code: &str) -> serde_json::Value {
 }
 
 /// Returns the ratio of `amount` `units` over `time` `time_units`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn ratio(amount: u64, units: &str, time: u64, time_units: &str) -> serde_json::Value {
     serde_json::json!({"numerator": ucum(amount, units), "denominator": ucum(time, time_units)})
 }
 
 /// Returns the ports holding a rate of `magnitude` `units` and the duration
 /// `iso`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn rate_and_duration(magnitude: f64, units: &str, iso: &str) -> Ports {
     holding(
         RATE,
@@ -63,6 +75,10 @@ fn rate_and_duration(magnitude: f64, units: &str, iso: &str) -> Ports {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_amount_over_a_time_is_the_rate_and_the_duration() -> Result<(), Box<dyn Error>> {
     // R4 Dosage.doseAndRate.rate[x]: "500ml over 2 hours" is a rateRatio.
     let rate = ratio(500, "mL", 2, "h");
@@ -90,6 +106,10 @@ fn an_amount_over_a_time_is_the_rate_and_the_duration() -> Result<(), Box<dyn Er
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_ratio_with_no_exact_rate_or_no_time_is_refused() {
     for rate in [
         ratio(100, "mL", 3, "h"),
@@ -106,6 +126,10 @@ fn a_ratio_with_no_exact_rate_or_no_time_is_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_rate_and_duration_with_no_ratio_form_are_refused() {
     let text = holding(
         RATE,
@@ -133,6 +157,10 @@ fn a_rate_and_duration_with_no_ratio_form_are_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_rate_with_no_duration_writes_no_ratio() -> Result<(), Box<dyn Error>> {
     let ports = holding(
         RATE,

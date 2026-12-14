@@ -26,6 +26,10 @@ fn audited(source: SourceItem) -> Defaults {
 }
 
 /// Returns the `id` of every entry of one `FEEDER_AUDIT` identifier list.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn audit_ids<'value>(audit: &'value serde_json::Value, list: &str) -> Vec<&'value str> {
     audit
         .get(list)
@@ -40,6 +44,10 @@ fn audit_ids<'value>(audit: &'value serde_json::Value, list: &str) -> Vec<&'valu
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_run_with_an_origin_records_it_in_the_feeder_audit() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 common.html §FEEDER_AUDIT: the audit "describes the origin of
     // data that have been transformed into openEHR form", and
@@ -98,6 +106,10 @@ fn a_run_with_an_origin_records_it_in_the_feeder_audit() -> Result<(), Box<dyn E
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_defaulted_warnings_and_the_feeder_audit_agree() -> Result<(), Box<dyn Error>> {
     // defaults-for-fields.adoc names the fields the engine fills; each one is
     // a declared Loss::Defaulted and one feeder_system_item_ids entry, in
@@ -202,6 +214,10 @@ fn a_run_without_an_origin_writes_no_feeder_audit() -> Result<(), Box<dyn Error>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_originating_system_is_named_apart_from_the_feeder() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 common.html §FEEDER_AUDIT: `originating_system_audit` is "Any
     // audit information for the information item from the originating system",
@@ -243,6 +259,10 @@ fn an_originating_system_is_named_apart_from_the_feeder() -> Result<(), Box<dyn 
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn named_item_ids_replace_the_source_item_and_lead_the_feeder_ids() -> Result<(), Box<dyn Error>> {
     // RM 1.1.0 common.html §FEEDER_AUDIT: `originating_system_item_ids` are
     // "Identifiers used for the item in the originating system, e.g. filler
@@ -308,6 +328,10 @@ fn north_ward() -> fhirconnect::engine::origin::Party {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_default_facility_is_the_context_s_health_care_facility() -> Result<(), Box<dyn Error>> {
     // RM EHR IM, EVENT_CONTEXT.health_care_facility: "The health care facility
     // under whose care the event took place".
@@ -346,6 +370,10 @@ fn a_default_facility_is_the_context_s_health_care_facility() -> Result<(), Box<
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_origin_provider_is_the_originating_system_s_provider() -> Result<(), Box<dyn Error>> {
     // RM Common IM, FEEDER_AUDIT_DETAILS.provider: "provider(s) who created,
     // committed, forwarded or otherwise handled the item".
@@ -381,6 +409,10 @@ fn an_origin_provider_is_the_originating_system_s_provider() -> Result<(), Box<d
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_default_composer_carries_its_identifier() -> Result<(), Box<dyn Error>> {
     // Simplified Formats master06 §Composer: `ctx/composer_name` is the
     // PARTY_IDENTIFIED name and `ctx/composer_id` its `external_ref`.
@@ -425,6 +457,10 @@ fn a_default_composer_carries_its_identifier() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_default_composer_carries_its_identifiers_beside_its_reference() -> Result<(), Box<dyn Error>> {
     // RM Common IM, `PARTY_IDENTIFIED.identifiers`: "One or more formal
     // identifiers"; the composer's `ctx/` keys carry none (master06

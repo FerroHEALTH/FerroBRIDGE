@@ -730,6 +730,10 @@ mod tests {
     // returns early without them, and fails under CI as tests/it/support.rs
     // `profile_packages` does, since a unit test cannot reach that module.
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+    )]
     fn a_canonical_eps_names_resolves_to_the_eu_base_version_eps_depends_on() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/fhir-packages");
         if !root

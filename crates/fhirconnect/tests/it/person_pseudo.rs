@@ -143,6 +143,10 @@ pub(crate) fn kds_person_pseudo_chain() -> Result<crate::support::Chain, Box<dyn
 /// administrative gender and a birth date, with no address, since no
 /// mapping of the library fills the coded country `KDS_Person_Pseudonymisiert`
 /// requires of one (#545).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn kds_pseudonymised_patient() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "Patient",

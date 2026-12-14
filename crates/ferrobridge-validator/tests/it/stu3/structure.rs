@@ -19,6 +19,10 @@ use crate::support::locations;
 /// An STU3 Patient profile: one or two names; `deceased[x]` restricted to
 /// `boolean`; each name held to the `HumanName` profile `stu3-name`, named
 /// by the single STU3 `type.profile`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient_profile() -> serde_json::Value {
     stu3_profile(
         "stu3-patient",
@@ -34,6 +38,10 @@ fn patient_profile() -> serde_json::Value {
 }
 
 /// A `HumanName` profile whose `family` is required.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn name_profile() -> serde_json::Value {
     stu3_profile(
         "stu3-name",
@@ -47,12 +55,20 @@ fn name_profile() -> serde_json::Value {
 }
 
 /// Validates `resource` against the STU3 Patient profile.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn against_patient(resource: &serde_json::Value) -> TestResult<Report> {
     let (_synthetic, set) = stu3_set(&[patient_profile(), name_profile()])?;
     validate_stu3(&set, resource, Some(&format!("{BASE}stu3-patient")))
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_patient_conforming_to_its_profile_raises_no_error() -> TestResult {
     let report = against_patient(&json!({
         "resourceType": "Patient",
@@ -65,6 +81,10 @@ fn an_stu3_patient_conforming_to_its_profile_raises_no_error() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_element_r4_added_is_unknown_to_an_stu3_observation() -> TestResult {
     // STU3 Observation carries `related`, which R4 replaced by `hasMember` and `derivedFrom`.
     let (_synthetic, set) = stu3_set(&[])?;
@@ -87,6 +107,10 @@ fn an_element_r4_added_is_unknown_to_an_stu3_observation() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_resource_type_r4_added_is_no_stu3_resource() -> TestResult {
     let (_synthetic, set) = stu3_set(&[])?;
     let report = validate_stu3(&set, &json!({"resourceType": "ServiceRequest"}), None)?;
@@ -99,6 +123,10 @@ fn a_resource_type_r4_added_is_no_stu3_resource() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_profile_holds_the_minimum_cardinality() -> TestResult {
     let report = against_patient(&json!({"resourceType": "Patient"}))?;
     assert_eq!(locations(&report, MessageId::MinCardinality), ["Patient"]);
@@ -106,6 +134,10 @@ fn an_stu3_profile_holds_the_minimum_cardinality() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_profile_holds_the_maximum_cardinality() -> TestResult {
     let report = against_patient(&json!({
         "resourceType": "Patient",
@@ -119,6 +151,10 @@ fn an_stu3_profile_holds_the_maximum_cardinality() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_profile_limits_the_types_of_a_choice() -> TestResult {
     let report = against_patient(&json!({
         "resourceType": "Patient",
@@ -133,6 +169,10 @@ fn an_stu3_profile_limits_the_types_of_a_choice() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_single_stu3_type_profile_holds_the_content() -> TestResult {
     let report = against_patient(&json!({
         "resourceType": "Patient",
@@ -146,6 +186,10 @@ fn the_single_stu3_type_profile_holds_the_content() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_stu3_primitive_is_held_to_the_form_its_package_states() -> TestResult {
     // STU3 states the form of date.value in structuredefinition-regex (STU3 datatypes.html).
     let (_synthetic, set) = stu3_set(&[])?;
@@ -164,6 +208,10 @@ fn an_stu3_primitive_is_held_to_the_form_its_package_states() -> TestResult {
 /// Validates an Observation containing `patient` as `#p`, its subject,
 /// against a profile holding the subject to the single STU3
 /// `targetProfile` `stu3-patient`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn with_subject(patient: serde_json::Value) -> TestResult<Report> {
     let observation = stu3_profile(
         "stu3-observation",
@@ -188,6 +236,10 @@ fn with_subject(patient: serde_json::Value) -> TestResult<Report> {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_target_meeting_the_single_stu3_target_profile_passes() -> TestResult {
     let report = with_subject(json!({"resourceType": "Patient", "name": [{"family": "Doe"}]}))?;
     assert!(errors(&report).is_empty(), "{:#?}", errors(&report));
@@ -195,6 +247,10 @@ fn a_target_meeting_the_single_stu3_target_profile_passes() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_target_breaking_the_single_stu3_target_profile_is_refused() -> TestResult {
     let report = with_subject(json!({"resourceType": "Patient", "active": true}))?;
     assert_eq!(

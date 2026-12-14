@@ -151,6 +151,10 @@ mod tests {
     use ferrohealth_smart::client::onward::Rejected;
     use http::StatusCode;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn oauth(error: &str) -> OAuthError {
         serde_json::from_value(serde_json::json!({ "error": error })).expect("an OAuth error")
     }

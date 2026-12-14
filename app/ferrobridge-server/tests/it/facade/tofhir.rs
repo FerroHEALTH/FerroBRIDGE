@@ -18,6 +18,10 @@ use tower::ServiceExt as _;
 /// Returns the Bundle `$tofhir` answers for `composition`, run by the
 /// operations lane over the mapping set under `fixtures` and the operational
 /// template `template`, with the suite's subject as `context.patient`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn tofhir(
     fixtures: &str,
     template: &str,
@@ -29,6 +33,10 @@ pub(crate) async fn tofhir(
 /// Returns the Bundle `$tofhir` answers for `composition` over the files
 /// `files` of the mapping set under `fixtures` alone, so one context of a set
 /// that holds several over one template answers it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn tofhir_with(
     fixtures: &str,
     files: &[&str],
@@ -47,6 +55,10 @@ pub(crate) async fn tofhir_with(
 
 /// Returns the Bundle `$tofhir` answers for `composition` over the mapping
 /// set under `directory`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn tofhir_over(
     directory: std::path::PathBuf,
     template: &str,
@@ -98,6 +110,10 @@ async fn tofhir_over(
 
 /// Returns the ids of the resources of `resource_type` a Bundle carries, in
 /// entry order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn ids_of_type(bundle: &serde_json::Value, resource_type: &str) -> Vec<String> {
     bundle["entry"]
         .as_array()

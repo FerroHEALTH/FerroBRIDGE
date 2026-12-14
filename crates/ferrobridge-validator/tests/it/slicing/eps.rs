@@ -24,6 +24,10 @@ const BUNDLE: &str = "http://hl7.eu/fhir/eps/StructureDefinition/bundle-eu-eps";
 
 /// A section coded with the LOINC code `code`, its entries referring to
 /// `entries`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn section(code: &str, entries: &[&str]) -> serde_json::Value {
     let entry: Vec<_> = entries
         .iter()
@@ -44,6 +48,10 @@ fn section(code: &str, entries: &[&str]) -> serde_json::Value {
 }
 
 /// A synthetic EPS-shaped Composition with the sections coded `codes`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn composition(sections: &[serde_json::Value]) -> serde_json::Value {
     json!({
         "resourceType": "Composition",
@@ -114,6 +122,10 @@ fn an_eps_section_entry_outside_the_composition_is_named_unevaluated() -> TestRe
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_eps_bundle_without_its_patient_entry_is_refused() -> TestResult {
     let Some(set) = eu_set()? else { return Ok(()) };
     let resource = json!({
@@ -135,6 +147,10 @@ fn an_eps_bundle_without_its_patient_entry_is_refused() -> TestResult {
 
 /// A complete EPS document Bundle: the Composition, its subject Patient and
 /// its author Practitioner.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn eps_bundle() -> serde_json::Value {
     let sections =
         ["11450-4", "48765-2", "10160-0", "47519-4", "46264-8"].map(|code| section(code, &[]));

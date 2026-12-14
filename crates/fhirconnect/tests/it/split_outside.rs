@@ -38,6 +38,10 @@ const CONTEXT: &str = "ferrobridge_split_outside";
 
 /// A synthetic `Observation` of two readings, the first naming one lot and
 /// the second another.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn observation() -> Value {
     let component = |at: &str, note: &str, lot: &str| {
         serde_json::json!({
@@ -115,6 +119,10 @@ fn a_split_outside_a_repeating_anchor_creates_its_elements_in_the_one_batch()
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_lots_outside_the_anchor_come_back_out_of_openehr() -> Result<(), Box<dyn Error>> {
     let index = protocol_template()?;
     let program = compiled_models(

@@ -13,6 +13,11 @@
 //! and `target`. Everything else is left to the crate that reads the
 //! statics, so the conditions and notations are parsed in one place.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the generator reads the vendored FHIR packages as JSON"
+)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -291,6 +296,10 @@ mod tests {
     use super::{Kind, concept_map};
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_structure_map_reads_one_row_per_target_with_its_type_info() {
         let map = concept_map(&json!({
             "resourceType": "ConceptMap",
@@ -325,6 +334,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_map_of_no_known_kind_is_refused() {
         let refused = concept_map(&json!({
             "resourceType": "ConceptMap", "id": "other-a-to-b", "url": "http://example.org/a"
@@ -333,6 +346,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_type_info_member_of_another_type_is_refused() {
         let refused = concept_map(&json!({
             "resourceType": "ConceptMap", "id": "segment-a-to-b", "url": "http://example.org/a",

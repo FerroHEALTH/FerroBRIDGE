@@ -17,6 +17,10 @@ use ferrobridge_validator::report::Report;
 use serde_json::json;
 
 /// A Bundle of type `kind` holding `entries`, each a fullUrl and a resource.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn bundle(kind: &str, entries: &[(&str, serde_json::Value)]) -> serde_json::Value {
     let entry: Vec<serde_json::Value> = entries
         .iter()
@@ -26,6 +30,10 @@ pub(crate) fn bundle(kind: &str, entries: &[(&str, serde_json::Value)]) -> serde
 }
 
 /// A synthetic Observation whose subject is `reference`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn observation(reference: &str) -> serde_json::Value {
     json!({
         "resourceType": "Observation",
@@ -36,11 +44,19 @@ pub(crate) fn observation(reference: &str) -> serde_json::Value {
 }
 
 /// A synthetic Patient.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn patient() -> serde_json::Value {
     json!({"resourceType": "Patient", "name": [{"family": "Doe"}]})
 }
 
 /// A synthetic Organization.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn organization() -> serde_json::Value {
     json!({"resourceType": "Organization", "name": "Clinic"})
 }
