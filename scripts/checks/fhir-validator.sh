@@ -476,7 +476,7 @@ run_lane() {
     validate "$out" xshare-yb "${summaries[@]}" -- "$XSHARE_IG" "$EPS_IG" "$name" \
       "profile=$XSHARE_PROFILE" > "$out/xshare-yb.bundle.json" || return 1
     for doc in "${summaries[@]}"; do
-      if ! outcome_files "$out/xshare-yb.bundle.json" | grep -qxF "${doc##*/}"; then
+      if ! grep -qxF "${doc##*/}" < <(outcome_files "$out/xshare-yb.bundle.json"); then
         echo "::error::the xShare Yellow Button run names no outcome for ${doc##*/}" >&2
         return 1
       fi

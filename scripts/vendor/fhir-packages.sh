@@ -167,7 +167,7 @@ vendor_one() {
   [[ -f "$tmp/x/package/package.json" ]] || die "$pkg $ver has no package/package.json"
   # A FHIR package never carries SNOMED CT release files; refuse anything that
   # looks like RF2 before it can reach the tree (.claude/rules/vendored-inputs.md).
-  if find "$tmp/x" -type f \( -name 'sct2_*' -o -name 'der2_*' -o -name '*.rf2' \) | grep -q .; then
+  if grep -q . < <(find "$tmp/x" -type f \( -name 'sct2_*' -o -name 'der2_*' -o -name '*.rf2' \)); then
     die "$pkg $ver contains RF2-shaped files; SNOMED CT content is never vendored"
   fi
   license="$(jq -r '.license // "unstated"' "$tmp/x/package/package.json")"
@@ -291,7 +291,7 @@ fetch_example() {
   tar -xzf "$tmp/pkg.tgz" -C "$tmp/x"
   rm -f "$tmp/pkg.tgz"
   [[ -f "$tmp/x/package/package.json" ]] || die "$pkg $ver has no package/package.json"
-  if find "$tmp/x" -type f \( -name 'sct2_*' -o -name 'der2_*' -o -name '*.rf2' \) | grep -q .; then
+  if grep -q . < <(find "$tmp/x" -type f \( -name 'sct2_*' -o -name 'der2_*' -o -name '*.rf2' \)); then
     die "$pkg $ver contains RF2-shaped files; SNOMED CT content is never vendored"
   fi
   license="$(jq -r '.license // "unstated"' "$tmp/x/package/package.json")"

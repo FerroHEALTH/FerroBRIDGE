@@ -45,7 +45,7 @@ fn standard(schemes: Vec<Scheme>, endpoint_id: Option<&str>) -> Verifier {
     })
 }
 
-// The test vector of the Standard Webhooks reference library, tag v1.3.0
+// The test vector of the Standard Webhooks reference library, tag v1.4.2
 // (`libraries/rust/src/lib.rs`, `test_sign`).
 const V1_SECRET: &str = "whsec_C2FVsBQIhrscChlQIMV+b5sSYspob7oD";
 const V1_ID: &str = "msg_27UH4WbU6Z5A5EzD8u03UvzRbpk";
@@ -146,7 +146,7 @@ fn standard_webhooks_refuses_a_missing_or_repeated_header() {
     );
 }
 
-// The asymmetric example of Standard Webhooks at main 3d65b1824,
+// The asymmetric example of Standard Webhooks, tag v1.4.2,
 // §Asymmetric signatures.
 const V2A_PUBLIC: &str = "whpk_uWKK13PfwqyOgrqT0OrWKcS2uVD7e89+oUKnkoPjx7w=";
 const V2A_ENDPOINT: &str = "ep_2fVZdC8Kx9TR4ZoCqHWt3NnLgRb";

@@ -23,7 +23,7 @@
 # the baseline must reach it (#2675).
 #
 # Each crate is judged on more than one feature set, because the
-# cargo-semver-checks README (v0.51.0) says it does not catch "breaking
+# cargo-semver-checks README (v0.52.0) says it does not catch "breaking
 # changes that exist when only a subset of all crate features are activated":
 # the judge's own default (every feature but the unstable-named ones), and,
 # for a crate with features, --only-explicit-features, what a dependant built

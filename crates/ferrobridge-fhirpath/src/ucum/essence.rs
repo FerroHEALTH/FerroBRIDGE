@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The prefixes and unit atoms of the vendored UCUM essence
-//! (`ucum-essence.xml` of UCUM 2.2), read once and resolved to canonical
+//! (`ucum-essence.xml` of UCUM 2.3), read once and resolved to canonical
 //! form.
 
 use std::collections::BTreeMap;
@@ -300,7 +300,7 @@ mod tests {
     fn the_embedded_essence_loads_and_every_atom_resolves() {
         let essence = Essence::parse(TEXT).expect("the essence loads");
         assert_eq!(essence.prefixes.len(), 24);
-        assert_eq!(essence.atoms.len(), 312);
+        assert_eq!(essence.atoms.len(), 320);
         assert!(essence.atoms.values().all(|atom| atom.meaning.is_some()));
         let special = essence
             .atoms

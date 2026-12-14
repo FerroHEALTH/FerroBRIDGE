@@ -26,8 +26,7 @@ records why the value is what it is. The guard compares the first token of each
 | OMOP CDM | v5.4 | `docs/architecture.md`, `tools/omop-cdm-codegen` and the `omop-cdm` crate constant, and its embedded DDL |
 | openEHR ITS-REST | 1.1.0 | `docs/architecture.md`, the `ferrobridge-server` CDR module constant |
 | openEHR RM | 1.1.0 (compiled as `openehr_rm::v1_2`) | `docs/architecture.md`, every hand-written `openehr_rm::v1_N` path under `app/`, `crates/` and `tools/`, which names the generation this row records |
-| Standard Webhooks | v1.3.0 (the `v1` and `v1a` signature schemes) | `docs/architecture.md` §2, `app/ferrobridge-server/src/inbound/verify.rs` |
-| Standard Webhooks v2a | `standard-webhooks/standard-webhooks` commit `4a8ee40c5bcb6157f856905cc8871040d41a78ce` (the unreleased `v2a` scheme, whose text has not changed since `3d65b1824` introduced it) | `docs/architecture.md` §2, `app/ferrobridge-server/src/inbound/verify.rs` |
+| Standard Webhooks | 1.4.2 (the `v1`, `v1a` and `v2a` signature schemes; `v2a`, released in 1.4.0, deprecates `v1a`) | `docs/architecture.md` §2, `app/ferrobridge-server/src/inbound/verify.rs` |
 
 ## Corpora and machine-readable inputs
 
@@ -93,7 +92,7 @@ fails when it names a different commit, tag or pin-set digest.
 | HL7 v2 samples: NIST LOI (build time, never committed) | `usnistgov/hit-mu-tools-resource-bundles` commit `2c5e502787cd5e0fe0f347a7c00d5507a9f8035a` (branch `loi-r1`) files `65` digest `712d023d5a7ceb21ba520f513490fe1a29603436ed4756f48646d5922702f549` | `scripts/vendor/hl7v2-samples.sh --build-time`, `crates/ferrobridge-hl7v2/vendor/nist/PROVENANCE.md`, the same cache key |
 | HL7 v2 samples: NIST syndromic surveillance (build time, never committed) | `usnistgov/hit-mu-tools-resource-bundles` commit `0d7a2c7b714188878b030068a94b94d1db6cb30a` (branch `ss-r2`) files `24` digest `aca07c08f2718139456f712ce8e45fc42cadba9c9fed665fd7ef5465c30af4c6` | `scripts/vendor/hl7v2-samples.sh --build-time`, `crates/ferrobridge-hl7v2/vendor/nist/PROVENANCE.md`, the same cache key |
 | HL7 v2 samples: AIRA MQE (build time, never committed) | `immregistries/mqe` commit `8b8a4274e1830cdb78ff5c8627763e1625caeac7` path `examples` files `9` digest `1fbda5ede288bdaf9ea53b16ded2149f11627cf4b0b39d2837299ab5803972b7` | `scripts/vendor/hl7v2-samples.sh --build-time`, `crates/ferrobridge-hl7v2/vendor/aira-mqe/PROVENANCE.md`, the same cache key |
-| FHIRPath test suite (R4) | `FHIR/fhir-test-cases` commit `feda18337454adfeddc510d5e1afb6c3b9cb0dd9` path `r4/fhirpath/tests-fhir-r4.xml` and the inputs it names files `20` digest `3f858eacf1df32668041ade679b4f464a35fd0b8fe26ce7c6ef13805ba0bba8e` | `scripts/vendor/fhirpath-tests.sh`, `docs/specs/fhirpath-tests/PROVENANCE.md`, `conformance/fhirpath-r4/PROVENANCE.md` |
+| FHIRPath test suite (R4) | `FHIR/fhir-test-cases` commit `7872e11b347d9662703c3c2944ea2d53d9b387e4` path `r4/fhirpath/tests-fhir-r4.xml` and the inputs it names files `20` digest `9e381a21082dc7cdcca365fedfa490986aeeed0ba60c99f16b5c72b54368a035` | `scripts/vendor/fhirpath-tests.sh`, `docs/specs/fhirpath-tests/PROVENANCE.md`, `conformance/fhirpath-r4/PROVENANCE.md` |
 | HL7 v2+ licence page | `HL7/v2plus` commit `1a8fbb7e198047d71b9b13ceb582aaded4fa19f3` path `license.html` sha256 `48e2d1108ab38faafb9993342a9626b52d673ce2e683ef123716950564d76efd` | `scripts/vendor/v2ig.sh` and `scripts/vendor/v2-legacy.sh` (quoted verbatim in `tools/fhir-codegen/vendor/hl7-v2ig/PROVENANCE.md` and `tools/fhir-codegen/vendor/hl7-v2-legacy/PROVENANCE.md`) |
 | Xt-EHR EHDS Logical Information Models | package `xtehr.eu.ehds.models` 1.0.0, pin-set digest `796cc0974133058ba0b34d9b678baf272eb89b1ceeddc6930e6d66936a38c953`, tarball sha256 `a4853e58a869468464847e2eafa50fb07349e6da1e99456a0d93aae27848e1f8` | `scripts/vendor/eehrxf.sh`, `docs/specs/eu-xtehr-models/PROVENANCE.md` |
 | HL7 Europe Base and Core | package `hl7.fhir.eu.base` 2.0.1, pin-set digest `b84f7ba0799903e6bf4d2bf0ecaeeaefd0f71510238c7e30d63244ff6c603c67`, tarball sha256 `3fb23b64d70656ea809e1ad66d84d5d008400e18424266debf176cb46fba0b4a` | `scripts/vendor/eehrxf.sh`, `docs/specs/eu-hl7-base/PROVENANCE.md` |
@@ -105,14 +104,14 @@ fails when it names a different commit, tag or pin-set digest.
 | HL7 Europe EU Health Data API | package `hl7.fhir.eu.health-data-api` 1.0.0-ballot, pin-set digest `253ebbce321fc294ae582c3c3abb67274ad53de6578c3eb3360e1566697691ac`, tarball sha256 `5204af60bf7f74f301a627e641a34683d392014f53d5df8ba3651c964e92977b` | `scripts/vendor/eehrxf.sh`, `docs/specs/eu-hl7-health-data-api/PROVENANCE.md` |
 | MyHealth@EU Master Value Sets Catalogue | package `myhealth.eu.fhir.mvc-package` 9.1.0, pin-set digest `06f68a58f7382db396f029b1c0a420fcac6cbf53d8a948df47594937b0886749`, tarball sha256 `3f99350f36a2a1ea17b7fde37c39ff766bd5c3bc9a29c6183af1acfd07b78ce1` | `scripts/vendor/eehrxf.sh`, `docs/specs/ehdsi-mvc/PROVENANCE.md` |
 | MyHealth@EU Vaccination | package `myhealth.eu.fhir.euvac` 10.0.0-preview, a preview and not a release, pin-set digest `c4ad39ad2bdbcd4f4061ca49be293dee7a5064403758d031d7d075d5f2d605e5`, tarball sha256 `96bf16bc13cf01b1c9a7642aef20704cb210c4900d83ae4ec6511081535fe3f6` | `scripts/vendor/eehrxf.sh`, `docs/specs/ehdsi-euvac/PROVENANCE.md` |
-| MyHealth@EU Imaging | package `myhealth.eu.fhir.imaging` 9.1.1, a CI build of 2026-12-04 from build-fhir.ehdsi.eu, not a release, in the profile package set with its dependency `hl7.fhir.eu.imaging` 1.0.0-ballot, pin-set digest `eafdaede60c6796d664c23fc2b462ec262123099b102cf06d50691a31674e2bf`, tarball sha256 `8cdb0ead6f4f5f96afabc500f2f8cafd80dec93aab4bca736e0a30e85913b118` | `scripts/vendor/eehrxf.sh`, `docs/specs/ehdsi-imaging/PROVENANCE.md` |
+| MyHealth@EU Imaging | package `myhealth.eu.fhir.imaging` 9.1.1, a CI build of 2026-12-08 from build-fhir.ehdsi.eu, not a release, in the profile package set with its dependency `hl7.fhir.eu.imaging` 1.0.0-ballot, pin-set digest `fb0dff74413f826a4612e136bbcf43b98fda96009f078d0a0ce4088abd345ff8`, tarball sha256 `657143da63a1ba72838fc6262addc9020dad3fdce6f96253ee6828846f4c2643` | `scripts/vendor/eehrxf.sh`, `docs/specs/ehdsi-imaging/PROVENANCE.md` |
 | HL7 France FR Core | package `hl7.fhir.fr.core` 2.2.0, pin-set digest `a2806a8c83c2b0b85a4b8c2cfd12effc5d37c3c2c0c2670406b840532698510a`, tarball sha256 `085e61bf579829a6d5520c6f388d763d27ba400f9f6ca548bc88da5545ba13f9` | `scripts/vendor/eehrxf.sh`, `docs/specs/fr-ans/PROVENANCE.md` |
 | FHIR R4 core specification pages | `hl7.org/fhir/R4/` 4.0.1, pin-set digest `f83b3f5adeb29f74a8c465292689bbdbbf7c6b609b9d5a643ab6954b483244a7`, the Extensibility (2.5.0), Defining Extensions (2.5.1), StructureDefinition and License and Legal Terms (2.20) pages | `scripts/vendor/eehrxf.sh`, `docs/specs/fhir-r4/PROVENANCE.md` |
 | EHDS draft EEHRxF implementing act | `090166e5374c0181` (act) and `090166e5374c0182` (Annexes I to X), Have your say initiative 17512, Ares(2026)10884928, published 2026-11-23, a draft for feedback until 2026-12-21 and not adopted, pin-set digest `1703a4ae9eab9f4d5759ba14c6e2c2b9335c127f99214b979dc12ba42125470f`, act sha256 `58bcf64645fda2cf0e0914d3035afbbc27af4e98dee0ebe73f42c436eb85954a`, annexes sha256 `7e3db6da13c7760b122691f466423dd57c5eb519457e3ca0dcae60f3565c00fb` | `scripts/vendor/ehds-drafts.sh`, `docs/specs/ehds-eehrxf-draft/PROVENANCE.md`, `scripts/checks/pin-freshness.sh` |
 | EHDS draft testing environment implementing act | `090166e537270100` (act) and `090166e537270101` (annex), Have your say initiative 17513, Ares(2026)10805685, published 2026-11-19, a draft for feedback until 2026-12-17 and not adopted, pin-set digest `5864d994c9e1a8b73318c0df95c3e4eb366b6468205c429a28c8546c8f7cf85d`, act sha256 `d970e4eb3705991b9bee18d44d5bea2375bf7977fb0753f56da0edfb18d0c9ca`, annex sha256 `c28a667e0d6a666f908f00ad50e50345795a7cfc1d6d88b71bb4028a3749c8c7` | `scripts/vendor/ehds-drafts.sh`, `docs/specs/ehds-testing-draft/PROVENANCE.md`, `scripts/checks/pin-freshness.sh` |
 | Xt-EHR deliverables D5.2 and D8.2 | D5.2 Ares(2026)3690435 of 2026-04-09 and D8.2 Ares(2026)5060558 of 2026-05-19 from `www.xt-ehr.eu`, pin-set digest `53eea9a3ab2fd9a458eb211706d146fb999fcf335ed6f580c7ab7450ef76544d`, D5.2 sha256 `5d2bb693af07646a506f831854166fcd4d6a3ebf4f092b6937d2a9976410333a`, D8.2 sha256 `a8cd93d994bceb1c7de952b006384d2c638a038907bba48325985ed7d851fbf4`; no licence stated, so read from the git-ignored cache | `scripts/vendor/ehds-drafts.sh`, `docs/specs/xtehr-deliverables/PROVENANCE.md` |
 | FHIR NPM Packages page | `hl7.org/fhir/` R5 5.0.0 and 6.0.0-ballot4, pin-set digest `cb1fd95460134009903b35dfaefe08f9ab09f28ae754a5faeea4c325f5733499`, the FHIR NPM Packages (2.1.10) and License and Legal Terms pages of each | `scripts/vendor/fhir-package-spec.sh`, `docs/specs/fhir-package-spec/PROVENANCE.md` |
-| UCUM essence | `ucum-org/ucum` tag `v2.2` commit `d060c6d3dfe3b0deb196c190b8024d95385e0b92` path `ucum-essence.xml` sha256 `dfccea1b5dc284245ebae97edd1dc03c45864da4e87df55bc9851797b4fd0b61` | `scripts/vendor/ucum.sh`, `crates/ferrobridge-fhirpath/vendor/ucum/PROVENANCE.md` (embedded whole in the `ferrobridge-fhirpath` crate) |
+| UCUM essence | `ucum-org/ucum` tag `v2.3` commit `c6c598249f654635911746274b81696fff7fea1f` path `ucum-essence.xml` sha256 `950c302aa4c2f5cc9409da6f94130874093b934f67af8bcd2a05f1e8c76d0784` | `scripts/vendor/ucum.sh`, `crates/ferrobridge-fhirpath/vendor/ucum/PROVENANCE.md` (embedded whole in the `ferrobridge-fhirpath` crate) |
 | FerroPULSE report envelope v2 | `FerroHEALTH/FerroPULSE` commit `f83df34cc968f5e0f916834508336c8eeb4c9e41` path `schemas/report-envelope.v2.json` sha256 `e609f17a5bfa78c6c08bdd3a28025889e20e0fde5c72fa881e7ed47b6abc8bc7`, with the examples under `schemas/examples/report-envelope.v2/` | `scripts/vendor/ferropulse-schemas.sh`, `app/ferrobridge-server/tests/fixtures/ferropulse/PROVENANCE.md` (the usage report contract is `docs/report-v2.md` at the same commit) |
 
 ## openEHR model crates (crates.io)
@@ -188,10 +187,10 @@ in code is the matching constant in
 |---|---|---|
 | PostgreSQL image | `postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60` | the `POSTGRES` constant in `tools/ferrobridge-testkit/src/containers.rs`, the `sqlx-offline` service in `.github/workflows/ci.yml` |
 | RabbitMQ image | `rabbitmq:4.3.7@sha256:bd88985187aa73cd598fa0d8b31d49b2f814a6d9e58f6d5a89bae588669d946a` | the `RABBITMQ` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
-| FerroEHR CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc9@sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d` | the `CDR` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
-| FerroEHR CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc9@sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b` | the `CDR_POSTGRES` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
-| FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.4.7@sha256:52411e76ea664f9470fda0a7a08202a0ad6f7c39069322f42a754d971cf37a82` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
-| FerroSMART authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.7.0@sha256:dddde7e14fcdd85ce50dad9040ae3a83fefb7a358d37e33e1d09be9a22403dbb` | the `FERROSMART` constant in `tools/ferrobridge-testkit/src/containers.rs` |
+| FerroEHR CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | the `CDR` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
+| FerroEHR CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | the `CDR_POSTGRES` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
+| FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.4.7@sha256:52411e76ea664f9470fda0a7a08202a0ad6f7c39069322f42a754d971cf37a82` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh`; held: the HL7 v2 inverse mapping misreads the R4 reverse `$translate` match FerroTERM 0.4.9 and later answer as the map states it (#2775) |
+| FerroSMART authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a` | the `FERROSMART` constant in `tools/ferrobridge-testkit/src/containers.rs` |
 | FerroPIX identity source image | `ghcr.io/ferrohealth/ferropix:0.0.62@sha256:32fdd4329693a462f28c1c8ab6c77de5507af5b5c9b5708c54a0870dfc1b6716` | `scripts/perf/gate.sh`, the head arm's ITI-83 identity source; the `FERROPIX` constant in `tools/ferrobridge-testkit/src/containers.rs` |
 | Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:6.1.5@sha256:d88e445d55c4ff6eed59b02d86adfece47d985233b1616fb712669b98328c8a2` | `scripts/perf/gate.sh`, the issuer of the identity source's tokens |
 
@@ -403,9 +402,9 @@ the mapping library's own contexts target the MII Kerndatensatz modules at
 | `ihe.rad.mado` | 1.0.0 files `85` digest `422c937a1b01f98206b1f7cfb110c77494faad814ee05a0fdd45ae8c22017530` | `docs/specs/fhir-packages/ihe.rad.mado#1.0.0/PROVENANCE.md` (CC-BY-4.0) |
 | `ihe.formatcode.fhir` | 1.5.0 files `11` digest `8727847040984389fd846759d214801d2878e7711a6079b4396f56a12aa8f3a7` | `docs/specs/fhir-packages/ihe.formatcode.fhir#1.5.0/PROVENANCE.md` (CC-BY-4.0) |
 | `fhir.dicom` | 2025.3.20250714 files `1415` digest `47f417064ebb643814b66ee9e557a8a2f92e8ae1a7c0eb6d6817608871493ba1` | `docs/specs/fhir-packages/fhir.dicom#2025.3.20250714/PROVENANCE.md` (license `free` in its manifest) |
-| `myhealth.eu.fhir.core` | 1.0.1 files `134` digest `27ab6d6bcee4911f1d00aa116e285f67a6ba843c203cebaf1c4f5d19a38db469` tarball `https://build-fhir.ehdsi.eu/core/package.tgz` sha256 `c04dc85a1f7105ae33ccd801a823b1b43b73dbbea0a90729799f30165be2aeaa` | `docs/specs/fhir-packages/myhealth.eu.fhir.core#1.0.1/PROVENANCE.md` (a root, a CI build of 2026-12-02 from build-fhir.ehdsi.eu, not a release; the publisher rebuilds 1.0.1 in place) |
+| `myhealth.eu.fhir.core` | 1.0.1 files `134` digest `1b5ba487ac3ddcba13fb4a7eb895a52f001865ff2a5f62afddffc70c2f2efa68` tarball `https://build-fhir.ehdsi.eu/core/package.tgz` sha256 `4bb5cebbc7b8cad8f3add99e40db0cfbdec9d170c69485b49a8c2bcaed4ad810` | `docs/specs/fhir-packages/myhealth.eu.fhir.core#1.0.1/PROVENANCE.md` (a root, a CI build of 2026-12-10 from build-fhir.ehdsi.eu, not a release; the publisher rebuilds 1.0.1 in place) |
 | `myhealth.eu.fhir.laboratory` | 9.2.0 files `54` digest `360e7e20a18ae46cc61377530773fd08e3c8527ed82d2198129ed37b446b87cb` tarball `https://build-fhir.ehdsi.eu/laboratory/package.tgz` sha256 `7616810e4e473aea9a849c45b96736dcf9ab89edf71374f886f940063f2953be` | `docs/specs/fhir-packages/myhealth.eu.fhir.laboratory#9.2.0/PROVENANCE.md` (a root, a CI build of 2026-12-02 from build-fhir.ehdsi.eu, not a release; the publisher rebuilds 9.2.0 in place) |
-| `myhealth.eu.fhir.hdr` | 9.2.0 files `69` digest `1631cddf4db3a4459929794e89cc0f2400be78aff28aa2e1562c99da0476ad92` tarball `https://build-fhir.ehdsi.eu/hdr/package.tgz` sha256 `a56f7bba0da6633ff5f96ebf352a98e551579506897726c83ebdb9fda92acf21` | `docs/specs/fhir-packages/myhealth.eu.fhir.hdr#9.2.0/PROVENANCE.md` (a root, a CI build of 2026-12-04 from build-fhir.ehdsi.eu, not a release; the publisher rebuilds 9.2.0 in place) |
+| `myhealth.eu.fhir.hdr` | 9.2.0 files `82` digest `909bdd7c2bdef923024bf611a6779295e2250bf7464e92c929174135ca141699` tarball `https://build-fhir.ehdsi.eu/hdr/package.tgz` sha256 `3e1c7802d2a390ee2fe8d164221f7913a0faea0aac6550749a7082ab1b4049df` | `docs/specs/fhir-packages/myhealth.eu.fhir.hdr#9.2.0/PROVENANCE.md` (a root, a CI build of 2026-12-10 from build-fhir.ehdsi.eu, not a release; the publisher rebuilds 9.2.0 in place) |
 | `myhealth.eu.fhir.mvc-package` | 10.1.0 files `103` digest `28134b577e017781e483d2f275a256010301e449ca3a005ae1041951068a0a55` tarball `https://build-fhir.ehdsi.eu/mvc-package/package.tgz` sha256 `8f42b6d0e3a5bad3517a7fe01025b1112d80b12503a66fa8495f9806a81de0e4` | `docs/specs/fhir-packages/myhealth.eu.fhir.mvc-package#10.1.0/PROVENANCE.md` (a root, a CI build of 2026-10-29 from build-fhir.ehdsi.eu, not a release) |
 | `myhealth.eu.fhir.mvc-package` | 9.1.0 files `101` digest `c507c7eab66d570ea763a954feb8c55e0ccd255d4895454b42a3f65f9ae0aad3` | `docs/specs/fhir-packages/myhealth.eu.fhir.mvc-package#9.1.0/PROVENANCE.md` |
 | `myhealth.eu.fhir.euvac` | 10.0.0-preview files `28` digest `e49726139bce7a8120eee801905ba45c8394839e44758097b5da26994a9c521e` | `docs/specs/fhir-packages/myhealth.eu.fhir.euvac#10.0.0-preview/PROVENANCE.md` (a root, a preview and not a release, CC-BY-4.0) |
@@ -418,7 +417,7 @@ the mapping library's own contexts target the MII Kerndatensatz modules at
 | `hl7.fhir.uv.extensions.r4` | 5.4.0 files `1647` digest `6fd1c64e6da1c0b8cfb070c82702f1e8d1c1a5753cfffed14340b0a699e6ad7c` | `docs/specs/fhir-packages/hl7.fhir.uv.extensions.r4#5.4.0/PROVENANCE.md` |
 | `hl7.terminology.r4` | 5.0.0 files `4227` digest `b5f02678c054b53a52f9ab2b208714e7b800646bb12d87050237e6bac181e5d7` | `docs/specs/fhir-packages/hl7.terminology.r4#5.0.0/PROVENANCE.md` |
 | `fhir.dicom` | 2022.4.20221006 files `1320` digest `f595412784ad384927f8adcdda697c17354a7aade80775f374e04fa9bfe20e84` | `docs/specs/fhir-packages/fhir.dicom#2022.4.20221006/PROVENANCE.md` (license `free` in its manifest) |
-| `myhealth.eu.fhir.imaging` | 9.1.1 files `86` digest `c446bed70c6ecd4d3b59a70b0debcfc9214ffd73f5ba4184c6d6cf2c53d2196c` tarball `https://build-fhir.ehdsi.eu/imaging/package.tgz` sha256 `8cdb0ead6f4f5f96afabc500f2f8cafd80dec93aab4bca736e0a30e85913b118` | `docs/specs/fhir-packages/myhealth.eu.fhir.imaging#9.1.1/PROVENANCE.md` (a root, a CI build of 2026-12-04 from build-fhir.ehdsi.eu, not a release) |
+| `myhealth.eu.fhir.imaging` | 9.1.1 files `82` digest `54705f0669d546ed38a98c2eb2db86ac42a16c5f91bcf58a29fc01b02edec5c2` tarball `https://build-fhir.ehdsi.eu/imaging/package.tgz` sha256 `657143da63a1ba72838fc6262addc9020dad3fdce6f96253ee6828846f4c2643` | `docs/specs/fhir-packages/myhealth.eu.fhir.imaging#9.1.1/PROVENANCE.md` (a root, a CI build of 2026-12-08 from build-fhir.ehdsi.eu, not a release) |
 
 ## HL7 FHIR Validator (the agreement corpus's reference and the exchange-format lane, never committed)
 
@@ -575,11 +574,11 @@ intervals do not overlap (FerroHEALTH/FerroSYS#611 and FerroHEALTH/FerroSYS#522;
 |---|---|---|
 | `zizmor` | 1.33.1 | `.github/workflows/ci.yml` |
 | `actionlint` | 1.7.12 | `.github/workflows/ci.yml` |
-| `shellcheck` | 0.11.0 | `.github/workflows/ci.yml` |
-| `hadolint` | 2.15.1 | `.github/workflows/ci.yml` |
-| `cargo-deny` | 0.22.1 | `.github/workflows/ci.yml` (the `cargo-deny` job; the newest version the manifest of its pinned `taiki-e/install-action` lists, installed with `fallback: none`) |
+| `shellcheck` | 0.12.0 | `.github/workflows/ci.yml` |
+| `hadolint` | 2.16.1 | `.github/workflows/ci.yml` |
+| `cargo-deny` | 0.22.3 | `.github/workflows/ci.yml` (the `cargo-deny` job; the newest version the manifest of its pinned `taiki-e/install-action` lists, installed with `fallback: none`) |
 | `sqlx-cli` | 0.9.0 | `.github/workflows/ci.yml` (the `sqlx-offline` job) |
-| `cargo-semver-checks` | 0.51.0 | read by `scripts/checks/semver.sh --pin` for the `crate-version-guard` job of `.github/workflows/ci.yml` and the `plan` job of `.github/workflows/release.yml` |
+| `cargo-semver-checks` | 0.52.0 | read by `scripts/checks/semver.sh --pin` for the `crate-version-guard` job of `.github/workflows/ci.yml` and the `plan` job of `.github/workflows/release.yml` |
 | `ferrohealth-perf` | 0.29.0 | `.github/workflows/perf.yml` (`FERROHEALTH_PERF_VERSION`, the performance gate) |
 
 The clone detector of `scripts/checks/duplication.sh` (#1359) also runs on a
@@ -617,7 +616,7 @@ release without a reviewed change (`docs/release.md`).
 | `cargo-cyclonedx` | 0.5.9 | `.github/workflows/release-build.yml` |
 | `cargo-fuzz` | 0.13.2 | `.github/workflows/fuzz.yml` (the fuzz lane, the one nightly-toolchain job, through `cargo install --locked` from crates.io, since install-action has no cargo-fuzz manifest; #155) |
 | `syft` | 1.51.1 | `.github/workflows/release-build.yml`, `.github/workflows/release-image.yml`, `.github/workflows/release-console.yml` |
-| `trivy` | 0.76.2 | `.github/workflows/release.yml` (the vulnerability record), `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml` |
+| `trivy` | 0.77.0 | `.github/workflows/release.yml` (the vulnerability record), `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml` |
 
 `scripts/checks/versions.sh` reads every `tool:` line of the two release
 workflows back against these rows, so a bump moves one row and the workflows
@@ -637,27 +636,26 @@ dependency of the testkit. Chrome and chromedriver come as one Chrome for
 Testing release, which `browser-actions/setup-chrome` installs in the
 `journeys (browser)` job of `ci.yml`, so the browser and its driver always
 match. `thirtyfour` 0.38.1 is the release that carries the RUSTSEC-2026-0381
-fix, taken on 2026-10-28, and the Chrome for Testing release is the one FerroPIX's journeys
-pin, the newest Stable one on 2026-11-03. The weekly
-`scripts/checks/pin-freshness.sh` reports a newer Stable release.
+fix, taken on 2026-10-28, and the Chrome for Testing release is the newest
+Stable one on 2026-12-14. The weekly `scripts/checks/pin-freshness.sh`
+reports a newer Stable release.
 
 For a local run, `scripts/release/journey-tools.sh` installs the same
 release into `target/journey-tools`, where the journeys look first. It takes
 each download URL from the Chrome for Testing JSON API
 (`known-good-versions-with-downloads.json`) and checks each zip against the
 SHA-256 below before it unpacks it. Chrome for Testing publishes no SHA-256;
-each digest is the one FerroPIX took (FerroHEALTH/FerroPIX#452) of a
-download whose MD5 equals the `x-goog-hash` the storage bucket serves with
-it.
+each digest is taken of a download whose MD5 equals the `x-goog-hash` the
+storage bucket serves with it.
 
 | Item | Pin | Repeated in |
 |---|---|---|
 | `thirtyfour` | 0.38.1 | the root `Cargo.toml` `[workspace.dependencies]` |
-| Chrome for Testing (Chrome and chromedriver) | 158.0.8127.88 | the `chrome-version` of `.github/workflows/ci.yml`, and `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-linux64.zip` SHA-256 | `59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-mac-arm64.zip` SHA-256 | `6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-linux64.zip` SHA-256 | `afabc2d0f866af4d9e209389f930ce34b5f2d365fb1b6c83874845cc123b0e2e` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-mac-arm64.zip` SHA-256 | `7f9653f99ff26c4649dd7dc771c0c5a28248d836dd8bae6e71227b3d35cfd642` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing (Chrome and chromedriver) | 159.0.8154.59 | the `chrome-version` of `.github/workflows/ci.yml`, and `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chrome-linux64.zip` SHA-256 | `90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chrome-mac-arm64.zip` SHA-256 | `f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chromedriver-linux64.zip` SHA-256 | `2c0b1f0fb3d0cbbdbb53616616c28826126e50edf83ef6f52f2688278f8c5c17` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chromedriver-mac-arm64.zip` SHA-256 | `18a07cb9cc5585c70dd4fabd5b490825a74e43b73f49fda4e7881956a3d1da07` | `scripts/release/journey-tools.sh` |
 
 `scripts/checks/versions.sh` reads each of them back against these rows.
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Unit conversion by The Unified Code for Units of Measure
-//! (<https://ucum.org/ucum>), version 2.2, over its vendored essence.
+//! (<https://ucum.org/ucum>), version 2.3, over its vendored essence.
 //!
 //! [`Canonical::parse`] reads a case-sensitive unit expression by the syntax
 //! of UCUM §7 to §10 and resolves it to its canonical form (§20): a

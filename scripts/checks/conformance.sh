@@ -992,7 +992,7 @@ render_block() {
 # that says certified, compliant or conformant fails every mode.
 for badge in "$BADGES"/*.json; do
   [[ -f "$badge" ]] || continue
-  if jq -r '.label, .message' "$badge" | grep -qiE 'certified|compliant|conformant'; then
+  if grep -qiE 'certified|compliant|conformant' < <(jq -r '.label, .message' "$badge"); then
     echo "conformance: $badge claims a certification; a badge names what it measures and its N / M"
     failed=1
   fi

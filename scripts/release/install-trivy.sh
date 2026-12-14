@@ -17,7 +17,7 @@ set -euo pipefail
 
 # One "version<TAB>sha256 of trivy_<version>_Linux-64bit.tar.gz" row per line.
 readonly CHECKSUMS="\
-0.76.2	bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
+0.77.0	c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
 
 die() {
   printf 'install-trivy: %s\n' "$1" >&2

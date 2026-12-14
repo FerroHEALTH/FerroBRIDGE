@@ -8,14 +8,14 @@ The suite and the input resources its tests name, vendored verbatim by
 edit a file here: change the pin in docs/VERSIONS.md and re-run the script.
 
 - Source: <https://github.com/FHIR/fhir-test-cases>
-- Pin: commit `feda18337454adfeddc510d5e1afb6c3b9cb0dd9`
-- Fetched: 2026-12-07
+- Pin: commit `7872e11b347d9662703c3c2944ea2d53d9b387e4`
+- Fetched: 2026-12-14
 - Upstream licence: Apache License 2.0, the repository's `LICENSE.txt` file at the
   same commit, vendored beside this file
-- Layout: the upstream paths, unchanged: `r4/fhirpath/tests-fhir-r4.xml` with its 1759 tests, and
+- Layout: the upstream paths, unchanged: `r4/fhirpath/tests-fhir-r4.xml` with its 1774 tests, and
   the 18 input resources it names under `r4/`
 - Files: 20
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `3f858eacf1df32668041ade679b4f464a35fd0b8fe26ce7c6ef13805ba0bba8e`
+  `PROVENANCE.md` excluded): `9e381a21082dc7cdcca365fedfa490986aeeed0ba60c99f16b5c72b54368a035`
 - Use: the `fhirpath-r4` conformance corpus of the `ferrobridge-fhirpath`
   crate, read by its test suite and never shipped in the crate.

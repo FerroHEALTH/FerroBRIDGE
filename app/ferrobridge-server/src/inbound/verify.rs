@@ -96,9 +96,8 @@ pub enum Encoding {
 /// The Standard Webhooks verifier.
 ///
 /// The schemes and their signed content follow Standard Webhooks
-/// (<https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md>,
-/// §Signature scheme): `v1` and `v1a` as tag v1.3.0 defines them, `v2a` as
-/// commit `3d65b1824` of `main` defines it.
+/// (<https://github.com/standard-webhooks/standard-webhooks/blob/v1.4.2/spec/standard-webhooks.md>,
+/// §Signature scheme): `v1`, `v1a` and `v2a` as tag v1.4.2 defines them.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StandardWebhooks {

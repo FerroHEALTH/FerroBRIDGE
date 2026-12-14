@@ -205,7 +205,7 @@ graduates past `0.x`.
 ## Official documentation (durable citations)
 
 - The Cargo Book, SemVer Compatibility: <https://doc.rust-lang.org/cargo/reference/semver.html>
-- `cargo-semver-checks` README, v0.51.0: <https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.51.0/README.md>
+- `cargo-semver-checks` README, v0.52.0: <https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.52.0/README.md>
 - The rustdoc JSON output: <https://doc.rust-lang.org/rustdoc/unstable-features.html#json-output>
 - Trusted Publishing on crates.io: <https://crates.io/docs/trusted-publishing>
 - `cargo publish`: <https://doc.rust-lang.org/cargo/commands/cargo-publish.html>

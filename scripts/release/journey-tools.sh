@@ -19,11 +19,11 @@
 #                                          DIR/chromedriver-<platform>/
 set -Eeuo pipefail
 
-chrome_version="158.0.8127.88"
-chrome_linux64_sha256="59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e"
-chrome_mac_arm64_sha256="6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6"
-chromedriver_linux64_sha256="afabc2d0f866af4d9e209389f930ce34b5f2d365fb1b6c83874845cc123b0e2e"
-chromedriver_mac_arm64_sha256="7f9653f99ff26c4649dd7dc771c0c5a28248d836dd8bae6e71227b3d35cfd642"
+chrome_version="159.0.8154.59"
+chrome_linux64_sha256="90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423"
+chrome_mac_arm64_sha256="f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4"
+chromedriver_linux64_sha256="2c0b1f0fb3d0cbbdbb53616616c28826126e50edf83ef6f52f2688278f8c5c17"
+chromedriver_mac_arm64_sha256="18a07cb9cc5585c70dd4fabd5b490825a74e43b73f49fda4e7881956a3d1da07"
 
 api="https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json"
 

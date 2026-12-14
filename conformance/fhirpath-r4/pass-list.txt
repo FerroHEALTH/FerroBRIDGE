@@ -233,6 +233,9 @@ testContainsString/testContainsString6
 testContainsString/testContainsString7
 testContainsString/testContainsString8
 testContainsString/testContainsString9
+testContentReference/testContentReference1
+testContentReference/testContentReference2
+testContentReference/testContentReference3
 testCount/testCount1
 testCount/testCount2
 testCount/testCount3
@@ -251,14 +254,14 @@ testDiv/testDiv13
 testDiv/testDiv14
 testDiv/testDiv15
 testDiv/testDiv16
+testDiv/testDiv17
+testDiv/testDiv18
 testDiv/testDiv2
 testDiv/testDiv3
 testDiv/testDiv4
 testDiv/testDiv5
 testDiv/testDiv6
-testDiv/testDiv7
 testDiv/testDiv8
-testDiv/testDiv8#2
 testDiv/testDiv9
 testDivide/testDivide1
 testDivide/testDivide2
@@ -1094,6 +1097,8 @@ testStartsWith/testStartsWithNonString1
 testSubSetOf/testSubSetOf1
 testSubSetOf/testSubSetOf2
 testSubSetOf/testSubSetOf3
+testSubSetOf/testSubSetOf4
+testSubSetOf/testSubSetOf5
 testSubstring/testSubstring1
 testSubstring/testSubstring11
 testSubstring/testSubstring12
@@ -1112,6 +1117,8 @@ testSubstring/testSubstring8
 testSubstring/testSubstring9
 testSuperSetOf/testSuperSetOf1
 testSuperSetOf/testSuperSetOf2
+testSuperSetOf/testSuperSetOf3
+testSuperSetOf/testSuperSetOf4
 testSystemQuantity/testSystemQuantity1
 testSystemQuantity/testSystemQuantity10
 testSystemQuantity/testSystemQuantity11
@@ -1415,4 +1422,4 @@ testWhere/testWhere1
 testWhere/testWhere2
 testWhere/testWhere3
 testWhere/testWhere4
-total 1477
+total 1484

@@ -26,7 +26,7 @@ use ferrobridge_fhirpath::eval::error::EvalError;
 use ferrobridge_fhirpath::eval::{Environment, Focus, STU3_FUNCTIONS};
 use ferrobridge_fhirpath::expression::Expression;
 use ferrobridge_fhirpath::model::r4::R4;
-use ferrobridge_fhirpath::model::{FhirType, Model, named_type, resource_type};
+use ferrobridge_fhirpath::model::{FhirType, Model, field_type, named_type, resource_type};
 use ferrobridge_fhirpath::quantity::Quantity;
 use ferrobridge_fhirpath::seam::{Profiles, SeamError};
 use ferrobridge_fhirpath::value::{Collection, Item};
@@ -199,9 +199,30 @@ fn context_types(model: &dyn Model, test: &Test) -> Result<Option<Vec<FhirType>>
     };
     names
         .split('|')
-        .map(|name| named_type(model, name).ok_or_else(|| format!("no context type {name}")))
+        .map(|name| {
+            named_type(model, name)
+                .or_else(|| element_type(model, name))
+                .ok_or_else(|| format!("no context type {name}"))
+        })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
+}
+
+/// The type of the element at `path` (`Questionnaire.item.item`), walked from
+/// its resource through each element's table type, so a backbone element
+/// reached through a `contentReference` has the type the reference lands on.
+fn element_type(model: &dyn Model, path: &str) -> Option<FhirType> {
+    let mut steps = path.split('.');
+    let mut current = resource_type(model, steps.next()?)?;
+    for step in steps {
+        let field = current
+            .schema()?
+            .fields
+            .iter()
+            .find(|field| field.name == step)?;
+        current = field_type(model, field, field.kind)?;
+    }
+    Some(current)
 }
 
 /// The verdict on one test.
