@@ -23,7 +23,7 @@ use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
 use ferrobridge_testkit::stubs::terminology;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use crate::tables::PackageTables;
+use crate::tables::{PackageTables, ReverseShape};
 
 /// The acknowledgment stamp every test answer carries.
 pub(crate) const STAMP: Stamp<'static> = Stamp {
@@ -65,7 +65,14 @@ pub(crate) fn shipped() -> &'static Maps {
 /// A terminology stub loaded with the table maps of the guide and of the
 /// value package, and a client of it.
 pub(crate) async fn terminology() -> (MockServer, Terminology) {
-    let tables = PackageTables::load(&[&package(), &values()]).expect("the table maps load");
+    terminology_reversing(ReverseShape::Outcome).await
+}
+
+/// The stub of [`terminology`], reporting each `reverse` match in `shape`.
+pub(crate) async fn terminology_reversing(shape: ReverseShape) -> (MockServer, Terminology) {
+    let tables = PackageTables::load(&[&package(), &values()])
+        .expect("the table maps load")
+        .with_reverse_shape(shape);
     tables.serve().await.expect("the stub serves")
 }
 

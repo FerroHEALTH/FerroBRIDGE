@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 
+use ferrobridge_term::concept::Match;
 use ferrobridge_term::request::Translation;
 use fhir_types::codec::Value;
 
@@ -376,10 +377,7 @@ impl<'c> Inverse<'c> {
             })?;
             let mut codes: Vec<String> = Vec::new();
             for found in answer.accepted() {
-                if let Some(code) = found
-                    .concept
-                    .as_ref()
-                    .and_then(|concept| concept.code.clone())
+                if let Some(code) = code_in(found, group.source.as_str(), code)
                     && !codes.contains(&code)
                 {
                     codes.push(code);
@@ -404,4 +402,27 @@ impl<'c> Inverse<'c> {
         });
         Ok(None)
     }
+}
+
+/// The code of `found` in `system`, the v2 table the translation asked for:
+/// `concept` (R4 `$translate`, `match.concept`, "the translation outcome"),
+/// else `sourceConcept`, where a server reports a reverse match as the map
+/// states it (the terminology ecosystem's `translate-reverse-r4`). Where both
+/// lie in `system`, the one that is not the `sent` code is the outcome.
+///
+/// A match with no coding in `system`, as one that hands back the code that
+/// was sent in another system, yields nothing, so it is never written.
+fn code_in(found: &Match, system: &str, sent: &str) -> Option<String> {
+    let mut codes = [found.concept.as_ref(), found.source_concept.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter(|concept| concept.system.as_deref() == Some(system))
+        .filter_map(|concept| concept.code.as_deref());
+    let first = codes.next()?;
+    let other = codes.find(|code| *code != sent);
+    Some(String::from(if first == sent {
+        other.unwrap_or(first)
+    } else {
+        first
+    }))
 }

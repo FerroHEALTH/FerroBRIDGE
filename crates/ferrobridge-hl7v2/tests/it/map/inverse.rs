@@ -12,6 +12,7 @@ use ferrobridge_hl7v2::parse::structure::segment_of;
 use ferrobridge_hl7v2::write::Writer;
 use fhir_types::codec::Value;
 
+use crate::tables::ReverseShape;
 use crate::{fixtures, support};
 
 const DELIMITERS: Delimiters = Delimiters {
@@ -270,4 +271,58 @@ fn the_inverse_and_the_single_map_run_on_a_multi_threaded_runtime() {
         corpus,
         Some(&terminology),
     ));
+}
+
+/// Writes back a Patient whose two phones are in `mobile` and `work` use,
+/// with each `reverse` `$translate` match reported in `shape`.
+async fn telecom_use_through(shape: ReverseShape) -> (String, Vec<Outcome>) {
+    let (_server, terminology) = support::terminology_reversing(shape).await;
+    let corpus = support::corpus();
+    let patient = json(
+        r#"{"resourceType": "Patient", "telecom": [
+            {"system": "phone", "value": "+31600000000", "use": "mobile"},
+            {"system": "phone", "value": "+31207654321", "use": "work"}
+        ]}"#,
+    );
+    let inverted = segment(&patient, pid_2_5(), corpus, Some(&terminology))
+        .await
+        .expect("the Patient writes back");
+    (
+        Writer::new(DELIMITERS).segment(inverted.segment()),
+        inverted.outcomes().to_vec(),
+    )
+}
+
+// NOTE: R4 `$translate` `reverse` returns "all the codes that might be mapped to this code", each the `match.concept`.
+#[tokio::test]
+async fn a_reverse_match_writes_back_the_code_mapped_to_the_fhir_code() {
+    let (written, outcomes) = telecom_use_through(ReverseShape::Outcome).await;
+    assert_eq!(
+        written, "PID|||||||||||||^PRS^PH^^^^^^^^^+31600000000|^WPN^PH^^^^^^^^^+31207654321",
+        "{outcomes:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_reverse_match_stated_as_the_map_states_it_writes_back_its_source_concept() {
+    let (written, outcomes) = telecom_use_through(ReverseShape::AsMapStates).await;
+    assert_eq!(
+        written, "PID|||||||||||||^PRS^PH^^^^^^^^^+31600000000|^WPN^PH^^^^^^^^^+31207654321",
+        "{outcomes:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_reverse_match_that_only_hands_back_the_sent_code_is_counted_never_written() {
+    let (written, outcomes) = telecom_use_through(ReverseShape::SentOnly).await;
+    assert!(!written.contains("mobile"), "{written}");
+    assert!(!written.contains("work"), "{written}");
+    assert!(
+        outcomes
+            .iter()
+            .filter(|outcome| matches!(outcome, Outcome::Untranslated { .. }))
+            .count()
+            >= 2,
+        "{outcomes:?}"
+    );
 }
