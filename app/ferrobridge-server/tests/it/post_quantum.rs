@@ -284,6 +284,7 @@ mod platform_root {
     }
 
     #[tokio::test]
+    #[expect(clippy::disallowed_methods, reason = "the parent test names the stand-in's port through the child process's environment")]
     async fn the_cdr_client_verifies_an_ml_dsa_chain_to_a_platform_root() -> Result<(), BoxError> {
         if let Ok(port) = std::env::var(CHILD) {
             let text = format!("[cdr]\nendpoint.url = \"https://localhost:{port}/v1\"\n");

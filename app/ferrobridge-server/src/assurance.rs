@@ -295,6 +295,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn caller(claims: &serde_json::Value) -> Access {
         let claims = claims.as_object().cloned().expect("an object");
         let caller = Caller::new(String::from("p-1"), None, "", None, CallerKind::Person)
@@ -326,6 +330,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_class_minimum_admits_at_and_above_and_refuses_below_and_missing() {
         let substantial = Some(AssuranceLevel::Substantial);
         assert!(
@@ -359,6 +367,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_issuer_minimum_holds_on_every_class() {
         let low = caller(&json!({ "acr": "urn:acr:low" }));
         assert!(check(None, None, &low).is_ok());
