@@ -151,15 +151,12 @@ impl Recorded {
 
 /// Returns the `subtype` codes of `record`.
 fn subtypes(record: &serde_json::Value) -> Vec<String> {
-    record["subtype"]
-        .as_array()
-        .map(|codes| {
-            codes
-                .iter()
-                .filter_map(|code| code["code"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    record["subtype"].as_array().map_or_default(|codes| {
+        codes
+            .iter()
+            .filter_map(|code| code["code"].as_str().map(str::to_owned))
+            .collect()
+    })
 }
 
 /// Asserts what every record of a facade access names: the caller, the

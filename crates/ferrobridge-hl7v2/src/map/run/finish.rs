@@ -365,8 +365,7 @@ impl Run<'_> {
             let leaf = (prefix.clone(), occurrence.clone());
             let taken = resolved
                 .as_ref()
-                .map(|resolved| alternatives(resolved, &occurrence))
-                .unwrap_or_default();
+                .map_or_default(|resolved| alternatives(resolved, &occurrence));
             let superseded = written.contains(&leaf)
                 || taken
                     .iter()

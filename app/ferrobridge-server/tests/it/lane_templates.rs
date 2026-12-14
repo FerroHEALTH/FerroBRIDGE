@@ -118,7 +118,7 @@ async fn a_template_the_cdr_does_not_hold_refuses_the_start_naming_it_and_the_st
         }
         other => panic!("the refusal names the template and the status: {other:?}"),
     }
-    let rendered = refusal(&error).map(ToString::to_string).unwrap_or_default();
+    let rendered = refusal(&error).map_or_default(ToString::to_string);
     assert!(
         rendered.contains("ferrobridge.diagnose.v1") && rendered.contains("404"),
         "{rendered}"
@@ -168,7 +168,7 @@ async fn a_cdr_that_fails_the_fetch_refuses_the_start_with_the_status_in_its_cau
         panic!("the refusal names the failed fetch: {:?}", refusal(&error));
     };
     assert_eq!("ferrobridge.diagnose.v1", template);
-    let cause = found.source().map(ToString::to_string).unwrap_or_default();
+    let cause = found.source().map_or_default(ToString::to_string);
     assert!(cause.contains("503"), "{cause}");
     Ok(())
 }

@@ -99,14 +99,11 @@ async fn tofhir_over(
 /// Returns the ids of the resources of `resource_type` a Bundle carries, in
 /// entry order.
 pub(crate) fn ids_of_type(bundle: &serde_json::Value, resource_type: &str) -> Vec<String> {
-    bundle["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["resource"]["resourceType"] == resource_type)
-                .filter_map(|entry| entry["resource"]["id"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    bundle["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["resource"]["resourceType"] == resource_type)
+            .filter_map(|entry| entry["resource"]["id"].as_str().map(str::to_owned))
+            .collect()
+    })
 }

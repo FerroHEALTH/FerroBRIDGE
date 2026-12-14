@@ -115,9 +115,7 @@ pub fn page(visit: &Visit, imported: Option<&(ImportPost, ImportAnswer)>) -> Dra
     let form = h(format!(
         r#"<form method="post" action="{IMPORT}" id="{FORM}" enctype="multipart/form-data"></form>"#
     ));
-    let answer = imported
-        .map(|(_, answer)| answer_view(l, answer))
-        .unwrap_or_default();
+    let answer = imported.map_or_default(|(_, answer)| answer_view(l, answer));
     let body = heading.then(h(format!(
         r#"<div class="fui-stack">{form}{card}{answer}</div>"#,
         card = card(tr(l, Msg::ImportArchiveCard), field),
@@ -188,8 +186,7 @@ fn dock(l: &Locale, imported: Option<&(ImportPost, ImportAnswer)>) -> Html {
     });
     let kept = imported
         .filter(|(_, answer)| !matches!(answer, ImportAnswer::Answered(Ok(Outcome::Shown(_)))))
-        .map(|(post, _)| post.reason.clone())
-        .unwrap_or_default();
+        .map_or_default(|(post, _)| post.reason.clone());
     decision_bar(DecisionBar {
         id: String::from("import-dock"),
         label: tr(l, Msg::ImportBar),

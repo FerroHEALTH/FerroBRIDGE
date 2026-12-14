@@ -76,8 +76,7 @@ pub(super) fn includes(package: &str) -> Result<BTreeMap<String, Included>, Box<
         let value_set: ValueSet = serde_json::from_slice(&bytes)?;
         let included = value_set
             .compose
-            .map(|compose| compose.include)
-            .unwrap_or_default()
+            .map_or_default(|compose| compose.include)
             .into_iter()
             .filter_map(|include| Some((include.system?, include.version)))
             .collect();

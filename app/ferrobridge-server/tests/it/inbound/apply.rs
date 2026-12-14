@@ -477,15 +477,12 @@ fn kinds(records: &[serde_json::Value]) -> Vec<Kind> {
     records
         .iter()
         .map(|record| {
-            let subtypes = record["subtype"]
-                .as_array()
-                .map(|subtypes| {
-                    subtypes
-                        .iter()
-                        .filter_map(|subtype| subtype["code"].as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let subtypes = record["subtype"].as_array().map_or_default(|subtypes| {
+                subtypes
+                    .iter()
+                    .filter_map(|subtype| subtype["code"].as_str().map(str::to_owned))
+                    .collect()
+            });
             (
                 record["type"]["code"]
                     .as_str()

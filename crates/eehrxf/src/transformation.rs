@@ -198,8 +198,9 @@ impl Report {
                     concept
                         .get("coding")
                         .and_then(Value::as_array)
-                        .map(|codings| codings.iter().filter_map(Value::as_object).collect())
-                        .unwrap_or_default()
+                        .map_or_default(|codings| {
+                            codings.iter().filter_map(Value::as_object).collect()
+                        })
                 }
                 Coded::Coding(coding) => {
                     if concepts

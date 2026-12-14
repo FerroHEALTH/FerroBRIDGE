@@ -82,8 +82,7 @@ async fn the_info_route_serves_the_build_facts_and_the_pins()
     let keys = |value: &serde_json::Value| -> Vec<String> {
         let mut keys: Vec<String> = value
             .as_object()
-            .map(|object| object.keys().cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|object| object.keys().cloned().collect());
         keys.sort();
         keys
     };

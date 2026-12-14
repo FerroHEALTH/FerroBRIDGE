@@ -405,12 +405,11 @@ fn program_panel(l: &Locale, program: &Program, listing: &[Listed]) -> Html {
                 .file
                 .as_deref()
                 .and_then(|path| listing.iter().find(|each| each.path == path))
-                .map(|listed| crate::pages::parts::owner_tag(l, listed.owner))
-                .unwrap_or_default();
+                .map_or_default(|listed| crate::pages::parts::owner_tag(l, listed.owner));
             h(format!(
                 "<tr>{}{}{}</tr>",
                 title_cell(None, href.as_deref(), t(&model.name), None),
-                cell(file, model.file.as_deref().map(code).unwrap_or_default()),
+                cell(file, model.file.as_deref().map_or_default(code)),
                 cell(owner, owner_tag),
             ))
         })

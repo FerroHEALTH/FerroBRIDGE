@@ -259,8 +259,7 @@ pub(super) fn read(target: Option<&Node>, element: &str) -> Result<Scope, Refuse
 fn read_subjects(target: &Node, element: &str, scope: &mut Scope) -> Result<(), Refused> {
     let subjects: Vec<&Node> = target
         .first("Subjects")
-        .map(|s| s.all("Subject").collect())
-        .unwrap_or_default();
+        .map_or_default(|s| s.all("Subject").collect());
     for subject in &subjects {
         let at = format!("{element}/Subjects/Subject");
         let mut actor = AccessActorScope {
@@ -360,7 +359,7 @@ fn blank_data() -> AccessDataScope {
 }
 
 fn push<T>(into: &mut Option<openehr_base::containers::NonEmptyVec<T>>, value: T) {
-    let mut values = into.take().map(Vec::from).unwrap_or_default();
+    let mut values = into.take().map_or_default(Vec::from);
     values.push(value);
     *into = list(values);
 }

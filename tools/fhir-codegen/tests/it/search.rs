@@ -91,8 +91,7 @@ fn every_definition_the_package_holds_is_in_the_registry_as_written() {
             assert_eq!(definition["expression"].as_str(), entry.expression, "{url}");
             let base: Vec<&str> = definition["base"]
                 .as_array()
-                .map(|base| base.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
+                .map_or_default(|base| base.iter().filter_map(Value::as_str).collect());
             assert_eq!(base, entry.base, "{url}");
             assert_eq!(
                 definition["experimental"].as_bool().unwrap_or(false),

@@ -416,8 +416,7 @@ fn author_names(authors: &[&Value], document: &Value, part: &str) -> Vec<String>
     let entries = document
         .get("entry")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     let mut names = Vec::new();
     for author in authors {
         let Some(reference) = author.get("reference").and_then(Value::as_str) else {

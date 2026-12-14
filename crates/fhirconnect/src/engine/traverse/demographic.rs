@@ -225,10 +225,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
 /// Returns `party` with `identity` as its first identifier.
 fn with_identifier(party: PartyIdentifiedData, identity: &PartyIdentity) -> PartyIdentifiedData {
-    let mut identifiers = party
-        .identifiers
-        .map(NonEmptyVec::into_vec)
-        .unwrap_or_default();
+    let mut identifiers = party.identifiers.map_or_default(NonEmptyVec::into_vec);
     identifiers.insert(0, identity.to_identifier());
     PartyIdentifiedData {
         external_ref: party.external_ref,

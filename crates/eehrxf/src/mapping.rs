@@ -951,14 +951,13 @@ mod tests {
                     .get("meta")
                     .and_then(|meta| meta.get("profile"))
                     .and_then(Value::as_array)
-                    .map(|profiles| {
+                    .map_or_default(|profiles| {
                         profiles
                             .iter()
                             .filter_map(Value::as_str)
                             .map(String::from)
                             .collect()
                     })
-                    .unwrap_or_default()
             })
             .collect()
     }

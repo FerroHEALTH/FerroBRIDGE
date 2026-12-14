@@ -255,8 +255,7 @@ pub fn field(body: &str, name: &str) -> String {
     url::form_urlencoded::parse(body.as_bytes())
         .filter(|(key, _)| key == name)
         .last()
-        .map(|(_, value)| value.into_owned())
-        .unwrap_or_default()
+        .map_or_default(|(_, value)| value.into_owned())
 }
 
 #[cfg(test)]

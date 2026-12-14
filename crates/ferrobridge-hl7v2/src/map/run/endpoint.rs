@@ -145,8 +145,7 @@ impl<'a> Run<'a> {
         let resource_type = self
             .resources
             .get(leaf.resource)
-            .map(|resource| resource.type_name.clone())
-            .unwrap_or_default();
+            .map_or_default(|resource| resource.type_name.clone());
         let names: Vec<&str> = name.slots.iter().map(|slot| slot.name.as_str()).collect();
         // NOTE: no specification governs this: our own design; both HD endpoint maps of the
         // guide write HD.1 into the `name` beside the endpoint, so the namespace ID stays.

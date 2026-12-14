@@ -232,8 +232,7 @@ impl<'v, 'set, 'i, R: Release> Walk<'v, 'set, 'i, R> {
             .borrow()
             .links
             .get(&from)
-            .map(|to| to.iter().copied().collect())
-            .unwrap_or_default()
+            .map_or_default(|to| to.iter().copied().collect())
     }
 
     /// Returns the Bundle indexes of this validation.

@@ -579,20 +579,14 @@ fn resource(
     CapabilityStatementRestResource {
         r#type: name.into(),
         interaction: interactions(interacting.chain(searched)),
-        search_param: surface
-            .map(|surface| search_params(name, &surface, chains))
-            .unwrap_or_default(),
-        search_include: search
-            .of_type(name)
-            .first()
-            .map(|declared| {
-                declared
-                    .includes()
-                    .keys()
-                    .map(|code| format!("{name}:{code}").into())
-                    .collect()
-            })
-            .unwrap_or_default(),
+        search_param: surface.map_or_default(|surface| search_params(name, &surface, chains)),
+        search_include: search.of_type(name).first().map_or_default(|declared| {
+            declared
+                .includes()
+                .keys()
+                .map(|code| format!("{name}:{code}").into())
+                .collect()
+        }),
         versioning: Some(VERSIONING.into()),
         read_history: Some(true.into()),
         update_create: Some(false.into()),

@@ -64,15 +64,12 @@ pub(super) fn condition_as(id: &str) -> serde_json::Value {
 
 /// Returns the `response.status` of every entry of a `batch-response`.
 pub(super) fn statuses(body: &serde_json::Value) -> Vec<&str> {
-    body["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| entry["response"]["status"].as_str())
-                .collect()
-        })
-        .unwrap_or_default()
+    body["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter_map(|entry| entry["response"]["status"].as_str())
+            .collect()
+    })
 }
 
 /// Mounts a composition create that answers `201` with `version` once.
@@ -300,15 +297,12 @@ async fn an_entry_without_a_request_refuses_the_whole_batch() -> Result<(), Box<
     )
     .await?;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
-    let locations: Vec<&str> = body["issue"]
-        .as_array()
-        .map(|issues| {
-            issues
-                .iter()
-                .filter_map(|issue| issue["location"][0].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
+    let locations: Vec<&str> = body["issue"].as_array().map_or_default(|issues| {
+        issues
+            .iter()
+            .filter_map(|issue| issue["location"][0].as_str())
+            .collect()
+    });
     assert_eq!(
         vec!["Bundle.entry[1].request", "Bundle.entry[2].resource"],
         locations,

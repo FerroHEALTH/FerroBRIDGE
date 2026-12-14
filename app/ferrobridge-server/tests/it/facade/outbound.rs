@@ -158,26 +158,23 @@ async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
 /// Returns the `request.method` and `request.url` of every entry of
 /// `bundle`.
 fn requests(bundle: &serde_json::Value) -> Vec<(String, String)> {
-    bundle["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|entry| {
-                    (
-                        entry["request"]["method"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                        entry["request"]["url"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    bundle["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry["request"]["method"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    entry["request"]["url"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+            })
+            .collect()
+    })
 }
 
 #[tokio::test]

@@ -139,13 +139,12 @@ fn link_targets(
     Ok(written
         .get("links")
         .and_then(serde_json::Value::as_array)
-        .map(|links| {
+        .map_or_default(|links| {
             links
                 .iter()
                 .filter_map(|link| link.pointer("/target/value")?.as_str().map(String::from))
                 .collect()
-        })
-        .unwrap_or_default())
+        }))
 }
 
 #[test]

@@ -79,10 +79,7 @@ impl Stub {
 
     /// Returns every system, code and version the stub was asked for.
     fn asked(&self) -> Vec<Asked> {
-        self.asked
-            .lock()
-            .map(|asked| asked.clone())
-            .unwrap_or_default()
+        self.asked.lock().map_or_default(|asked| asked.clone())
     }
 }
 

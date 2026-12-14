@@ -432,8 +432,7 @@ fn to_fhir(
 ) -> (Html, TransformPane, TransformPane) {
     let quiet = off
         .as_ref()
-        .map(|said| transform_quiet(said.clone()))
-        .unwrap_or_default();
+        .map_or_default(|said| transform_quiet(said.clone()));
     let fields = template_field(l, &post.template, templates, Msg::TemplateFromComposition).then(
         text_field(
             l,
@@ -494,8 +493,7 @@ fn to_openehr(
     };
     let quiet = off
         .as_ref()
-        .map(|said| transform_quiet(said.clone()))
-        .unwrap_or_default();
+        .map_or_default(|said| transform_quiet(said.clone()));
     let fields = choice_group(
         "format",
         tr(l, Msg::AnswerFormat),
@@ -566,8 +564,7 @@ fn validate(
     let off = off.or_else(|| types.is_empty().then(|| tr(l, Msg::ValidateNone)));
     let quiet = off
         .as_ref()
-        .map(|said| transform_quiet(said.clone()))
-        .unwrap_or_default();
+        .map_or_default(|said| transform_quiet(said.clone()));
     let options = transform_options(
         Density::Plain,
         field,

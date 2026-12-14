@@ -140,16 +140,13 @@ async fn get(
 
 /// Returns the resources a searchset matched.
 fn matched(bundle: &serde_json::Value) -> Vec<&serde_json::Value> {
-    bundle["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["search"]["mode"] == "match")
-                .map(|entry| &entry["resource"])
-                .collect()
-        })
-        .unwrap_or_default()
+    bundle["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["search"]["mode"] == "match")
+            .map(|entry| &entry["resource"])
+            .collect()
+    })
 }
 
 /// Returns the URL of the searchset's link `relation`.

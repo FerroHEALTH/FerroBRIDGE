@@ -152,7 +152,6 @@ dependency pins below.
 | `tracing` | 0.1.44 | the root `Cargo.toml` `[workspace.dependencies]` |
 | `tracing-subscriber` | 0.3.23 | the root `Cargo.toml` `[workspace.dependencies]` (the server console) |
 | `axum` | 0.8.9 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
-| `tower-http` | 0.7.1 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
 | `tower` | 0.5.3 | the root `Cargo.toml` `[workspace.dependencies]` |
 | `toml` | 1.1.6 | the root `Cargo.toml` `[workspace.dependencies]` (the server configuration file) |
 | `uuid` | 1.26.1 | the root `Cargo.toml` `[workspace.dependencies]` (the minted request id) |
@@ -478,10 +477,10 @@ published binary on this toolchain, with no cache.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Rust toolchain | 1.99.1 | `rust-toolchain.toml` `channel` (stable) |
+| Rust toolchain | 1.100.1 | `rust-toolchain.toml` `channel` (stable) |
 | Edition | 2024 | root `Cargo.toml` `[workspace.package]` `edition` |
 | Cargo resolver | 3 | root `Cargo.toml` `[workspace]` `resolver` |
-| MSRV | 1.98 | root `Cargo.toml` `[workspace.package]` `rust-version` |
+| MSRV | 1.99 | root `Cargo.toml` `[workspace.package]` `rust-version` |
 
 The toolchain is the newest stable Rust release and the MSRV is the
 toolchain minus one minor release, the rule every FerroHEALTH repository

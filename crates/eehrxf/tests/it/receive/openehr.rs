@@ -222,9 +222,7 @@ fn providers(items: &[ContentItem]) -> Vec<Option<PartyProxy>> {
     items
         .iter()
         .flat_map(|item| match item {
-            ContentItem::Section(section) => {
-                section.items.as_deref().map(providers).unwrap_or_default()
-            }
+            ContentItem::Section(section) => section.items.as_deref().map_or_default(providers),
             ContentItem::Action(entry) => vec![entry.provider.as_deref().cloned()],
             ContentItem::AdminEntry(entry) => vec![entry.provider.as_deref().cloned()],
             ContentItem::Evaluation(entry) => vec![entry.provider.as_deref().cloned()],

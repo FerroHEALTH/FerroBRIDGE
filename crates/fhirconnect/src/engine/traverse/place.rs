@@ -303,8 +303,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 mapping: String::from(mapping.name()),
                 node: mapping
                     .openehr()
-                    .map(|target| String::from(target.node().aql_path().as_str()))
-                    .unwrap_or_default(),
+                    .map_or_default(|target| String::from(target.node().aql_path().as_str())),
                 count: inputs.len(),
             });
         }
@@ -434,12 +433,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         match self.direction {
             Direction::FhirToOpenehr => mapping
                 .openehr()
-                .map(|target| String::from(target.node().aql_path().as_str()))
-                .unwrap_or_default(),
+                .map_or_default(|target| String::from(target.node().aql_path().as_str())),
             Direction::OpenehrToFhir => mapping
                 .fhir()
-                .map(|target| String::from(target.resolved().leaf()))
-                .unwrap_or_default(),
+                .map_or_default(|target| String::from(target.resolved().leaf())),
         }
     }
 }

@@ -195,8 +195,7 @@ fn render(readiness: &Readiness) -> Result<String, std::fmt::Error> {
                     row.template.clone().unwrap_or_default(),
                     row.test
                         .as_deref()
-                        .map(|test| format!("`{}`", test_name(test)))
-                        .unwrap_or_default(),
+                        .map_or_default(|test| format!("`{}`", test_name(test))),
                 ),
             };
             writeln!(

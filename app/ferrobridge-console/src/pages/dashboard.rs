@@ -52,8 +52,7 @@ pub async fn page(visit: &Visit) -> Drawn {
     let bridge = visit
         .settings
         .as_ref()
-        .map(|settings| settings.bridge.clone())
-        .unwrap_or_default();
+        .map_or_default(|settings| settings.bridge.clone());
     Drawn::shell(
         visit.tr(Msg::Dashboard),
         drawn(&visit.locale, &bridge, &info, &readiness, &state),

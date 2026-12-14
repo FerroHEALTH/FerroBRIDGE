@@ -184,8 +184,7 @@ fn definitions_structure(message: &Message) -> Result<&'static Structure, Struct
         // NOTE: HL7 v2.5.1 chapter 2 §2.15.9.9; the legacy interactions, which bind events to
         // structures as the v2.9.1 message definitions do, answer as `REF^I14` sends `REF_I12`.
         let trees: Vec<&'static Structure> = code_event
-            .map(|(code, event)| hl7v2_types::message::legacy_events(code, event))
-            .unwrap_or_default()
+            .map_or_default(|(code, event)| hl7v2_types::message::legacy_events(code, event))
             .iter()
             .map(|entry| entry.structure)
             .collect();

@@ -597,8 +597,7 @@ fn untranscoded<'t>(
         let codings: Vec<&Object> = concept
             .get("coding")
             .and_then(Value::as_array)
-            .map(|codings| codings.iter().filter_map(Value::as_object).collect())
-            .unwrap_or_default();
+            .map_or_default(|codings| codings.iter().filter_map(Value::as_object).collect());
         let carried = |admits: &dyn Fn(&str) -> bool| {
             codings.iter().any(|coding| {
                 coding

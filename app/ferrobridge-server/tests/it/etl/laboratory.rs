@@ -532,13 +532,12 @@ fn members_of_members(bundle: &Value) -> Vec<String> {
     let members = |observation: &Value| -> Vec<Value> {
         observation["hasMember"]
             .as_array()
-            .map(|listed| {
+            .map_or_default(|listed| {
                 listed
                     .iter()
                     .filter_map(|member| member["reference"].as_str().and_then(find))
                     .collect()
             })
-            .unwrap_or_default()
     };
     let mut nested = Vec::new();
     for entry in &entries {

@@ -512,7 +512,7 @@ impl Check {
             .description
             .replace("@cdmTableName", &self.cdm_table_name());
         if let Some(column) = self.column() {
-            let upper = |value: Option<&str>| value.map(str::to_uppercase).unwrap_or_default();
+            let upper = |value: Option<&str>| value.map_or_default(str::to_uppercase);
             let (fk_table, fk_field) = column.foreign_key.unzip();
             let (after_table, after_field, end_field) = match self.parameters() {
                 CheckParameters::TemporalAfter { table, field } => (Some(table), Some(field), None),

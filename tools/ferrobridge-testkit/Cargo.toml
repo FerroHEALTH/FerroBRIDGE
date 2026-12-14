@@ -30,7 +30,6 @@ rcgen.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx.workspace = true
 # The scratch directory the throwaway TLS material is generated in.
 tempfile.workspace = true
 testcontainers.workspace = true

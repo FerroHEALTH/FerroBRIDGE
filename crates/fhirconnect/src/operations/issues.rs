@@ -221,8 +221,7 @@ mod tests {
         assert!(issue.expression.is_empty(), "{:?}", issue.expression);
         let codes: Vec<Option<String>> = issue
             .details
-            .map(|details| details.coding)
-            .unwrap_or_default()
+            .map_or_default(|details| details.coding)
             .into_iter()
             .map(|coding| coding.code.and_then(|code| code.value))
             .collect();

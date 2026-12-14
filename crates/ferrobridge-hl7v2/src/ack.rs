@@ -164,8 +164,7 @@ impl Header {
             charset: self
                 .field(18)
                 .filter(|charset| !charset.is_empty())
-                .map(Field::written)
-                .unwrap_or_default(),
+                .map_or_default(Field::written),
         })
     }
 
@@ -229,8 +228,7 @@ impl From<&Error> for Segment {
             .location
             .as_ref()
             .map(|location| location.components().into_iter().collect::<Repetition>())
-            .map(Field::from)
-            .unwrap_or_default();
+            .map_or_default(Field::from);
         let condition = Repetition::from_iter([error.code.code(), error.code.display(), "HL70357"]);
         Self::new(
             "ERR",

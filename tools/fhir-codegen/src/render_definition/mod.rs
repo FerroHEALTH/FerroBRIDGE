@@ -91,8 +91,7 @@ pub fn definition_cfg(model: &VersionModule) -> String {
     model
         .types
         .get(ELEMENT_DEFINITION)
-        .map(|ty| ty.scope.cfg(&model.name))
-        .unwrap_or_default()
+        .map_or_default(|ty| ty.scope.cfg(&model.name))
 }
 
 /// Renders the `definition.rs` module of `model`.

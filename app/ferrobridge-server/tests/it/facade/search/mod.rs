@@ -227,13 +227,12 @@ async fn get(
 fn bound(body: &serde_json::Value) -> Vec<String> {
     body["query_parameters"]
         .as_object()
-        .map(|parameters| {
+        .map_or_default(|parameters| {
             parameters
                 .values()
                 .filter_map(|value| value.as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Asserts that `text` parses as AQL and is the canonical print of what it
@@ -261,13 +260,10 @@ fn link<'a>(body: &'a serde_json::Value, relation: &str) -> Option<&'a str> {
 
 /// Returns the entries of `body` whose `search.mode` is `match`.
 fn matches(body: &serde_json::Value) -> Vec<&serde_json::Value> {
-    body["entry"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry["search"]["mode"].as_str() == Some("match"))
-                .collect()
-        })
-        .unwrap_or_default()
+    body["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["search"]["mode"].as_str() == Some("match"))
+            .collect()
+    })
 }

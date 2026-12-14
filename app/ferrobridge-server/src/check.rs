@@ -370,8 +370,7 @@ pub async fn check_files(
                 .paths()
                 .next()
                 .and_then(Path::parent)
-                .map(Path::to_path_buf)
-                .unwrap_or_default(),
+                .map_or_default(Path::to_path_buf),
         })?;
         check_fhirconnect(tree, templates, &mut report).await?;
     }
