@@ -7,3 +7,7 @@
   FerroTERM 0.6.1, and the CI tools move to shellcheck 0.12.0, hadolint
   2.16.1, cargo-deny 0.22.3, cargo-semver-checks 0.52.0, trivy 0.77.0 and
   Chrome for Testing 159.0.8154.59.
+- `ferrobridge-fhirpath` converts quantities with the UCUM 2.3 essence, which
+  adds eight units (`D`, the three Shore scales, `[Torr]`, `[UA]`,
+  `[acr_ft]` and `[acr_i]`) and corrects the astronomical unit, the phot,
+  the unified atomic mass unit and the electric and magnetic constants.
