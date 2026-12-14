@@ -132,6 +132,13 @@ pub struct ConceptMapTranslateResponse {
     /// system, one parameter per such target; the match is still returned as
     /// the map states it (IG 1.11.0, \`$translate\`, The result).
     pub error: Vec<super::super::primitives::String>,
+    /// Defined by the terminology ecosystem
+    /// (\<<https://hl7.org/fhir/uv/tx-ecosystem/requirements.html>\>), declared
+    /// by no FHIR version. Why the map the request names gives no translation,
+    /// one \`error\` issue per reason, as in \`$validate-code\`; the answer
+    /// stays \`result = false\` (requirements, \`$translate\`, Choosing the
+    /// ConceptMap).
+    pub issues: Option<super::super::operation_outcome::OperationOutcome>,
 }
 
 /// The parts of the `match` parameter.
@@ -1279,6 +1286,7 @@ impl ConceptMapTranslateResponse {
         let mut field_used_conceptmap: Vec<super::super::primitives::Uri> = Vec::new();
         let mut field_used_system: Vec<super::super::primitives::Uri> = Vec::new();
         let mut field_error: Vec<super::super::primitives::String> = Vec::new();
+        let mut field_issues: Option<super::super::operation_outcome::OperationOutcome> = None;
         for parameter in list {
             let parameter_name = parameter.name.value.as_deref().ok_or(
                 super::super::super::operation::ParametersError::Unnamed {
@@ -1524,6 +1532,36 @@ impl ConceptMapTranslateResponse {
                         }
                     });
                 }
+                "issues" => {
+                    if field_issues.is_some() {
+                        return Err(super::super::super::operation::ParametersError::Repeated {
+                            operation: OPERATION,
+                            name: "issues",
+                        });
+                    }
+                    field_issues = Some(match &parameter.resource {
+                        Some(super::super::resource::Resource::OperationOutcome(value)) => {
+                            (**value).clone()
+                        }
+                        Some(_) => {
+                            return Err(
+                                super::super::super::operation::ParametersError::WrongType {
+                                    operation: OPERATION,
+                                    name: "issues",
+                                    expected: "OperationOutcome",
+                                },
+                            );
+                        }
+                        None => {
+                            return Err(
+                                super::super::super::operation::ParametersError::MissingValue {
+                                    operation: OPERATION,
+                                    name: "issues",
+                                },
+                            );
+                        }
+                    });
+                }
                 other => {
                     return Err(
                         super::super::super::operation::ParametersError::Undeclared {
@@ -1546,12 +1584,13 @@ impl ConceptMapTranslateResponse {
             used_conceptmap: field_used_conceptmap,
             used_system: field_used_system,
             error: field_error,
+            issues: field_issues,
         })
     }
     /// Writes the fields as a parameter list, by move.
     #[must_use]
     pub fn into_parameter_list(self) -> Vec<super::super::parameters::ParametersParameter> {
-        let mut out = Vec::with_capacity(6);
+        let mut out = Vec::with_capacity(7);
         {
             let value = self.result;
             out.push(super::super::parameters::ParametersParameter {
@@ -1606,6 +1645,15 @@ impl ConceptMapTranslateResponse {
                 name: "error".into(),
                 value: Some(super::super::parameters::ParametersParameterValue::String(
                     value,
+                )),
+                ..Default::default()
+            });
+        }
+        if let Some(value) = self.issues {
+            out.push(super::super::parameters::ParametersParameter {
+                name: "issues".into(),
+                resource: Some(super::super::resource::Resource::OperationOutcome(
+                    Box::new(value),
                 )),
                 ..Default::default()
             });
@@ -3123,6 +3171,18 @@ pub const CONCEPT_MAP_TRANSLATE: super::super::super::operation::Operation =
                 usage: super::super::super::operation::ParameterUse::Out,
                 cardinality: super::super::super::operation::Cardinality { min: 0, max: None },
                 type_code: Some("string"),
+                scope: &[],
+                source: super::super::super::operation::ParameterSource::Ecosystem,
+                parts: &[],
+            },
+            super::super::super::operation::Parameter {
+                name: "issues",
+                usage: super::super::super::operation::ParameterUse::Out,
+                cardinality: super::super::super::operation::Cardinality {
+                    min: 0,
+                    max: Some(1),
+                },
+                type_code: Some("OperationOutcome"),
                 scope: &[],
                 source: super::super::super::operation::ParameterSource::Ecosystem,
                 parts: &[],
