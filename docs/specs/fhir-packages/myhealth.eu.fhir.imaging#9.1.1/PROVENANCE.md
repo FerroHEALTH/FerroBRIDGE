@@ -13,20 +13,20 @@ script with `--stamp`, and record the count and digest it prints.
 - Version: 9.1.1
 - Source: the guide's canonical site, http://fhir.ehdsi.eu/imaging
 - Tarball: https://build-fhir.ehdsi.eu/imaging/package.tgz
-- SHA-1 (tarball): ff571ba7b2eae48277f968d0152b1d7a65c073c5
-- SHA-256 (tarball): 8cdb0ead6f4f5f96afabc500f2f8cafd80dec93aab4bca736e0a30e85913b118
-- Mirror: https://github.com/FerroHEALTH/FerroBRIDGE/releases/download/vendor-mirror/8cdb0ead6f4f5f96afabc500f2f8cafd80dec93aab4bca736e0a30e85913b118-myhealth.eu.fhir.imaging-9.1.1.tgz, the
+- SHA-1 (tarball): b352a47b7e06f1283fd621ed0c2d49e59d99af38
+- SHA-256 (tarball): 657143da63a1ba72838fc6262addc9020dad3fdce6f96253ee6828846f4c2643
+- Mirror: https://github.com/FerroHEALTH/FerroBRIDGE/releases/download/vendor-mirror/657143da63a1ba72838fc6262addc9020dad3fdce6f96253ee6828846f4c2643-myhealth.eu.fhir.imaging-9.1.1.tgz, the
   same bytes, read when the tarball URL serves others; CC0-1.0 allows the copy
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: MyHealth@Eu (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged
-- Files: 86
+- Files: 82
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `c446bed70c6ecd4d3b59a70b0debcfc9214ffd73f5ba4184c6d6cf2c53d2196c`
-- Built: 20261204140558 (the `date` field of `package/package.json`), a CI build
+  `PROVENANCE.md` excluded): `54705f0669d546ed38a98c2eb2db86ac42a16c5f91bcf58a29fc01b02edec5c2`
+- Built: 20261208091451 (the `date` field of `package/package.json`), a CI build
 - Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.1, `hl7.fhir.uv.ips` 2.0.1, `hl7.fhir.uv.xver-r5.r4` 0.1.0, `hl7.fhir.eu.imaging` 1.0.0-ballot, `hl7.fhir.eu.base` 2.0.1, `hl7.fhir.eu.extensions.r4` 1.3.1, `myhealth.eu.fhir.mvc-package` 9.1.0, `xtehr.eu.ehds.models` 1.0.0, `myhealth.eu.fhir.core` 1.0.1
 - FHIR versions (`fhirVersions` of `package/package.json`): 4.0.1
-- Stamped: 2026-12-05
+- Stamped: 2026-12-14
 
 Each declared dependency is fetched beside this tree at the version named,
 except `hl7.fhir.r4.core` 4.0.1, which is read from the committed

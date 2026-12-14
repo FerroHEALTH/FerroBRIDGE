@@ -247,7 +247,7 @@ wait_for() {
 
 # broker_up: RabbitMQ has logged that it accepts connections.
 broker_up() {
-  "$engine" logs "$BROKER_NAME" 2>&1 | grep -qF "Server startup complete"
+  grep -qF "Server startup complete" < <("$engine" logs "$BROKER_NAME" 2>&1)
 }
 
 # base_rev [BASE] [AT]: the commit the base is built from, as `build` names
@@ -372,7 +372,7 @@ like_for_like() {
 # source, as pseudonymous reads a tree.
 identity_at() {
   local rev="$1"
-  git -C "$root" show "$rev:$CONFIG" 2> /dev/null | grep -q '^\[identity_source\]'
+  grep -q '^\[identity_source\]' < <(git -C "$root" show "$rev:$CONFIG" 2> /dev/null)
 }
 
 # has_contract REV: REV carries the gate contract, a perf/arm.env or a gate
@@ -380,7 +380,7 @@ identity_at() {
 has_contract() {
   local rev="$1"
   git -C "$root" cat-file -e "$rev:$ARM_ENV" 2> /dev/null && return 0
-  git -C "$root" show "$rev:$GATE" 2> /dev/null | serve_block | grep -qE '^[[:space:]]*FERROBRIDGE__[A-Z0-9_]+='
+  grep -qE '^[[:space:]]*FERROBRIDGE__[A-Z0-9_]+=' < <(git -C "$root" show "$rev:$GATE" 2> /dev/null | serve_block)
 }
 
 # serve_block: the serve() function of the gate on stdin.

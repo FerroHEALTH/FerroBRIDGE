@@ -11,7 +11,7 @@
 # it; its intro counts as breaking the "changes that will cause cargo and rustc
 # to fail to build something that previously worked", and a type of the
 # dependency in the crate's API becomes another type on the new line. The
-# cargo-semver-checks README (v0.51.0) lists "breaking type changes, for
+# cargo-semver-checks README (v0.52.0) lists "breaking type changes, for
 # example in the type of a field or function parameter" among what the judge
 # does not catch, so the two scripts compare these lines themselves.
 #

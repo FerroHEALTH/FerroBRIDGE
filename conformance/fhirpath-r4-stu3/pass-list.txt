@@ -3,6 +3,7 @@ Comparable/Comparable2
 Comparable/Comparable3
 HighBoundary/HighBoundaryDateMonth
 HighBoundary/HighBoundaryDateTimeMillisecond2
+HighBoundary/HighBoundaryDateTimeSecond
 HighBoundary/HighBoundaryDecimal
 HighBoundary/HighBoundaryDecimal1
 HighBoundary/HighBoundaryDecimal10
@@ -28,10 +29,14 @@ HighBoundary/HighBoundaryDecimalExponent2
 HighBoundary/HighBoundaryDecimalExponent3
 HighBoundary/HighBoundaryDecimalExponent4
 HighBoundary/HighBoundaryDecimalExponent5
+HighBoundary/HighBoundaryTimeHour
 HighBoundary/HighBoundaryTimeMillisecond
+HighBoundary/HighBoundaryTimeMinute
+HighBoundary/HighBoundaryTimeSecond
 LowBoundary/LowBoundaryDateMonth
 LowBoundary/LowBoundaryDateTimeMillisecond2
 LowBoundary/LowBoundaryDateTimeMillisecond3
+LowBoundary/LowBoundaryDateTimeSecond
 LowBoundary/LowBoundaryDecimal1
 LowBoundary/LowBoundaryDecimal10
 LowBoundary/LowBoundaryDecimal11
@@ -62,7 +67,10 @@ LowBoundary/LowBoundaryNegDecimal3
 LowBoundary/LowBoundaryNegDecimal4
 LowBoundary/LowBoundaryNegDecimal5
 LowBoundary/LowBoundaryNegDecimalDefault
+LowBoundary/LowBoundaryTimeHour
 LowBoundary/LowBoundaryTimeMillisecond
+LowBoundary/LowBoundaryTimeMinute
+LowBoundary/LowBoundaryTimeSecond
 Precision/PrecisionDateTimeMilliseconds
 Precision/PrecisionDecimal
 Precision/PrecisionTimeMilliseconds
@@ -122,4 +130,4 @@ testTrim/testTrim3
 testTrim/testTrim4
 testTrim/testTrim5
 testTrim/testTrim6
-total 138
+total 146

@@ -329,7 +329,7 @@ fetch_one() {
   [[ "$(jq -r '.version' "$tmp/x/package/package.json")" = "$ver" ]] || die "the $pkg $ver tarball names another version"
   # A FHIR package never carries SNOMED CT release files; refuse anything that
   # looks like RF2 before it can reach the tree (.claude/rules/vendored-inputs.md).
-  if find "$tmp/x" -type f \( -name 'sct2_*' -o -name 'der2_*' -o -name '*.rf2' \) | grep -q .; then
+  if grep -q . < <(find "$tmp/x" -type f \( -name 'sct2_*' -o -name 'der2_*' -o -name '*.rf2' \)); then
     die "$pkg $ver contains RF2-shaped files; SNOMED CT content is never vendored"
   fi
   license="$(jq -r '.license // "unstated"' "$tmp/x/package/package.json")"

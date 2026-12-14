@@ -39,7 +39,9 @@
 # product publishes, pinned by tag and digest in docs/VERSIONS.md, against
 # the product's latest stable GitHub release and the digest of the image index
 # GHCR serves for it, so a pin never falls behind a product release unseen.
-# A release whose image is not published yet is reported PENDING.
+# A pin on a release candidate is read against the newest candidate while
+# that candidate leads to a version above the latest stable release. A
+# release whose image is not published yet is reported PENDING.
 #
 # A pin cell that ends in `held: <reason>` records why its pin stays behind
 # the newest release; such a pin is reported HELD with its reason and never
@@ -305,6 +307,26 @@ family_newest() {
     }' | sort -V | tail -n 1
 }
 
+# family_newest_candidate PREFIX STABLE: the highest pre-release version among
+# the release tags on stdin that read PREFIX followed by a dotted version and a
+# `-` suffix, without the prefix, when the version it leads to is above the
+# stable release STABLE; nothing otherwise. A product cuts its next major as
+# release candidates first, so a pin on a candidate follows the candidates
+# until the stable release of that version is out.
+family_newest_candidate() {
+  local prefix="$1" stable="$2" candidate base
+  candidate="$(awk -v prefix="$prefix" '
+    index($0, prefix) == 1 {
+      version = substr($0, length(prefix) + 1)
+      if (version ~ /^[0-9]+(\.[0-9]+)*-[0-9A-Za-z.]+$/) print version
+    }' | sort -V | tail -n 1)"
+  [[ -n "$candidate" ]] || return 0
+  base="${candidate%%-*}"
+  [[ "$base" != "$stable" ]] || return 0
+  [[ "$(printf '%s\n%s\n' "$stable" "$base" | sort -V | tail -n 1)" = "$base" ]] || return 0
+  printf '%s\n' "$candidate"
+}
+
 # family_verdict IMAGE PINNED_TAG PINNED_DIGEST FILES HELD REPO RELEASE_TAG
 # VERSION DIGEST: the line one product image pin gets against the latest
 # release of REPO, tagged RELEASE_TAG for VERSION, whose image index GHCR
@@ -349,7 +371,7 @@ ghcr_digest() {
 # latest release of the product that publishes it; images of SELF_REPO are
 # this repository's own and are skipped. Sets stale and unreadable.
 family_check() {
-  local pins image tag digest files held record repo prefix tags version newest line
+  local pins image tag digest files held record repo prefix tags version candidate newest line
   pins="$(family_pins "$@")"
   while IFS=$'\t' read -r image tag digest files held; do
     [[ -n "$image" ]] || continue
@@ -363,12 +385,16 @@ family_check() {
     fi
     [[ "$repo" != "$SELF_REPO" ]] || continue
     if ! tags="$(gh api --paginate "repos/FerroHEALTH/$repo/releases?per_page=100" \
-      --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' 2>&1)"; then
+      --jq '.[] | select(.draft == false) | "\(.prerelease)\t\(.tag_name)"' 2>&1)"; then
       printf 'UNREADABLE ghcr.io/ferrohealth/%s: could not read the releases of FerroHEALTH/%s (%s)\n' "$image" "$repo" "$tags"
       unreadable=1
       continue
     fi
-    version="$(family_newest "$prefix" <<< "$tags")"
+    version="$(awk -F'\t' '$1 == "false" { print $2 }' <<< "$tags" | family_newest "$prefix")"
+    if [[ "$tag" == *-* && -n "$version" ]]; then
+      candidate="$(awk -F'\t' '$1 == "true" { print $2 }' <<< "$tags" | family_newest_candidate "$prefix" "$version")"
+      [[ -z "$candidate" ]] || version="$candidate"
+    fi
     if [[ -z "$version" ]]; then
       printf 'UNREADABLE ghcr.io/ferrohealth/%s: FerroHEALTH/%s has no release tagged %s<version>\n' "$image" "$repo" "$prefix"
       unreadable=1
@@ -509,6 +535,12 @@ self_test() {
   expect "0.0.10" "$got" "the newest stable release of a v-tagged product"
   got="$(printf '%s\n' ferrohealth-smart-v0.33.1 ferrosmart-v0.3.0 ferrosmart-v0.2.0 | family_newest ferrosmart-v)"
   expect "0.3.0" "$got" "the newest server release among crate releases"
+  got="$(printf '%s\n' v6.0.0-rc9 v6.0.0-rc10 v5.8.0-rc1 | family_newest_candidate v 5.7.0)"
+  expect "6.0.0-rc10" "$got" "the newest candidate of a version above the stable release"
+  got="$(printf '%s\n' v6.0.0-rc9 v6.0.0-rc10 | family_newest_candidate v 6.0.0)"
+  expect "" "$got" "no candidate once its version is released"
+  got="$(printf '%s\n' v5.7.0-rc1 | family_newest_candidate v 5.7.1)"
+  expect "" "$got" "no candidate of a version below the stable release"
   got="$(family_verdict ferroterm 0.4.7 "$d1" f "" FerroTERM v0.4.7 0.4.7 "$d1" | cut -c1-10)"
   expect "current   " "$got" "a pin at the latest release and digest"
   got="$(family_verdict ferroterm 0.4.7 "$d1" f "" FerroTERM v0.4.7 0.4.7 "$d2" | cut -c1-10)"
@@ -645,8 +677,7 @@ HL7 v2 samples: NIST LRI (build time, never committed)	usnistgov/hit-mu-tools-re
 HL7 v2 samples: NIST LOI (build time, never committed)	usnistgov/hit-mu-tools-resource-bundles	loi-r1
 HL7 v2 samples: NIST syndromic surveillance (build time, never committed)	usnistgov/hit-mu-tools-resource-bundles	ss-r2
 HL7 v2 samples: AIRA MQE (build time, never committed)	immregistries/mqe	master
-HL7 v2 legacy tables (NIST IGAMT export, never committed)	usnistgov/igamt-hl7Tools-service	master
-Standard Webhooks v2a	standard-webhooks/standard-webhooks	main"
+HL7 v2 legacy tables (NIST IGAMT export, never committed)	usnistgov/igamt-hl7Tools-service	master"
 
 # The first 40-hex commit in the second cell of the matrix row whose first cell
 # is $1.

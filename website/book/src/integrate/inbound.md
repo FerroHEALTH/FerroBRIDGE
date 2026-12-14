@@ -40,7 +40,7 @@ a key rotates by adding the new one first. A request that fails answers
 | Verifier | What it checks |
 |---|---|
 | `hmac` | An HMAC (RFC 2104) of the body with SHA-256 or SHA-512, in hex or base64, in one header, after an optional prefix |
-| `standard-webhooks` | The `webhook-id`, `webhook-timestamp` and `webhook-signature` headers of [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks): `v1` (HMAC-SHA-256) and `v1a` (Ed25519) as release v1.3.0 defines them, and `v2a` (Ed25519 over the SHA-256, with the endpoint id) as its main branch defines it; the timestamp must lie within `tolerance` seconds of now |
+| `standard-webhooks` | The `webhook-id`, `webhook-timestamp` and `webhook-signature` headers of [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks): `v1` (HMAC-SHA-256), `v1a` (Ed25519) and `v2a` (Ed25519 over the SHA-256, with the endpoint id) as release v1.4.2 defines them, where `v2a` deprecates `v1a`; the timestamp must lie within `tolerance` seconds of now |
 | `static-header` | A header that carries one of the listed values |
 | `mtls` | The verified TLS client certificate carries one of the listed DNS names |
 

@@ -225,7 +225,7 @@ licence_check() {
     file="${hit%%:*}"
     claim="${hit#*:*:}"
     if [[ "$file" == crates/eehrxf/mappings/* ]] && [[ "$claim" != *"$DUAL"* ]] &&
-      grep -F "| \`$(basename "$file")\` |" "$(dirname "$file")/PROVENANCE.md" 2>/dev/null | grep -q '| Apache-2.0 |$'; then
+      grep -q '| Apache-2.0 |$' < <(grep -F "| \`$(basename "$file")\` |" "$(dirname "$file")/PROVENANCE.md" 2>/dev/null); then
       continue
     fi
     if [[ "$file" == crates/*/* ]]; then
@@ -390,7 +390,7 @@ if [[ -f docs/VERSIONS.md ]]; then
     strays=0
     while IFS= read -r file; do
       # A generated file follows its generator, which is checked on its own.
-      head -n1 "$file" | grep -q '@generated' && continue
+      grep -q '@generated' < <(head -n1 "$file") && continue
       while IFS= read -r used; do
         if [[ "$used" != "$generation" ]]; then
           bad "$file names $used, the openEHR RM row of docs/VERSIONS.md records $generation"

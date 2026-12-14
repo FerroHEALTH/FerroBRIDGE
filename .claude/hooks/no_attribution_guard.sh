@@ -20,12 +20,12 @@ payload="$(cat)"
 
 # Only concern ourselves with git commit / PR creation / push commands, in any
 # repository: the rule is the same everywhere. `git -C <dir> commit` counts.
-if ! printf '%s' "$payload" | grep -qiE "$GIT_COMMIT_OR_PUSH|gh[[:space:]]+pr[[:space:]]+create"; then
+if ! grep -qiE "$GIT_COMMIT_OR_PUSH|gh[[:space:]]+pr[[:space:]]+create" <<< "$payload"; then
   exit 0
 fi
 
 # Attribution tokens we refuse to let through.
-if printf '%s' "$payload" | grep -qiE 'co-authored-by:.*(claude|anthropic|\[bot\])|generated[[:space:]]+with[[:space:]]+.*claude|generated[[:space:]]+by[[:space:]]+.*claude|claude[[:space:]]+code|🤖|assisted-by:.*claude|anthropic[[:space:]]+claude'; then
+if grep -qiE 'co-authored-by:.*(claude|anthropic|\[bot\])|generated[[:space:]]+with[[:space:]]+.*claude|generated[[:space:]]+by[[:space:]]+.*claude|claude[[:space:]]+code|🤖|assisted-by:.*claude|anthropic[[:space:]]+claude' <<< "$payload"; then
   echo "BLOCKED: this commit/PR command contains AI/Claude attribution (Co-authored-by, 'Generated with Claude', 🤖, etc.). Remove all such lines from the message/description and retry. Commit and PR text must describe only the change. This is a hard project rule." >&2
   exit 2
 fi

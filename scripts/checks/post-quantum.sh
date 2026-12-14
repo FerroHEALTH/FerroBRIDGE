@@ -261,7 +261,7 @@ else
     failed=1
   fi
 fi
-if jq -r '.label, .message' "$BADGE" | grep -qiE 'certified|compliant|conformant'; then
+if grep -qiE 'certified|compliant|conformant' < <(jq -r '.label, .message' "$BADGE"); then
   echo "post-quantum: $BADGE claims a certification; the badge counts safe rows" >&2
   failed=1
 fi

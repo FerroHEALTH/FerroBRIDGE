@@ -84,7 +84,7 @@ say "$repo at $commit: $path"
 tree_root="$(corpus_fetch "$repo" "$commit" "$tmp")"
 # The provenance records that the repository states no licence; a LICENSE that
 # appears at a new pin has to be read before the tree is used.
-if find "$tree_root" -maxdepth 1 -iname 'licen[cs]e*' | grep -q .; then
+if grep -q . < <(find "$tree_root" -maxdepth 1 -iname 'licen[cs]e*'); then
   die "$repo at $commit carries a licence file; read it and revise the provenance before using this pin"
 fi
 readme_origin="$(grep -m1 -F 'converting from an HL7 supplied database' "$tree_root/readme.md" || true)"

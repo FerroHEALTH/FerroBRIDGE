@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: zizmor@1.33.1
       - name: Audit .github
@@ -140,9 +140,9 @@ jobs:
       # The upstream release binary, pinned by version, rather than the
       # runner's distro package, which moves at every runner-image refresh.
       # Fetched by the same SHA-pinned installer, which verifies the checksum.
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: shellcheck@0.11.0
+          tool: shellcheck@0.12.0
       - name: Every tracked shell program is clean at severity=style
         run: |
           set -euo pipefail
@@ -203,7 +203,7 @@ jobs:
           printf 'checking: %s\n' "${files[@]}"
           docker run --rm \
             -v "$PWD:/repo" --workdir /repo \
-            hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d \
+            hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
             hadolint --config .hadolint.yaml "${files[@]}"
 
   # The quickstart and the console image, checked without publishing anything.
@@ -732,7 +732,7 @@ jobs:
           components: clippy
           cache-shared-key: check
           cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-hack
       # One package at a time, the way the msrv job compiles and passes: a
@@ -838,7 +838,7 @@ jobs:
         with:
           cache-shared-key: dev
           cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest,cargo-hack
       # The fhir-codegen tests read the HL7 v2 definitions, which are fetched
@@ -1167,7 +1167,7 @@ jobs:
         with:
           cache-shared-key: dev
           cache-save-if: "false"
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
       - name: Read the pinned HL7 v2 sample sets
@@ -1241,7 +1241,7 @@ jobs:
         with:
           cache-shared-key: dev
           cache-save-if: "false"
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
       # The facade examples round trip reads the R4 examples package, and
@@ -1347,7 +1347,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: sqlx-cli@0.9.0
       - run: scripts/checks/sqlx-offline.sh --check
@@ -1378,14 +1378,14 @@ jobs:
         with:
           cache-shared-key: dev
           cache-save-if: "false"
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
       - name: Install Chrome and chromedriver
         id: chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         with:
-          chrome-version: 158.0.8127.88
+          chrome-version: 159.0.8154.59
           install-chromedriver: true
       # Each journey starts the pinned chromedriver on a port of its own and
       # stops it with its session, so the journeys run in parallel with no
@@ -1541,9 +1541,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: "false"
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: cargo-deny@0.22.1
+          tool: cargo-deny@0.22.3
           # The newest cargo-deny the pinned action's manifest lists, installed
           # against that manifest's checksum; a version it does not list fails
           # here instead of falling back to cargo-binstall (taiki-e/install-action
@@ -1588,7 +1588,7 @@ jobs:
         with:
           cache-shared-key: msrv
           cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-hack
       # The Cargo book's named tool for verifying the declared rust-version,
@@ -1621,7 +1621,7 @@ jobs:
         with:
           cache-shared-key: check
           cache-save-if: "false"
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-hack
       # `--no-dev-deps` rewrites the workspace manifests, which `--locked`
@@ -1738,7 +1738,7 @@ jobs:
           key: hl7-v2-legacy-${{ steps.v2-legacy.outputs.commit }}
       - name: Fetch and verify the HL7 v2 legacy tables
         run: bash scripts/vendor/v2-legacy.sh
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
       - run: cargo nextest run --locked --cargo-profile emit -p fhir-codegen --no-tests=fail
@@ -1879,7 +1879,7 @@ jobs:
         name: Read the cargo-semver-checks pin
         if: steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != ''
         run: echo "version=$(bash scripts/checks/semver.sh --pin)" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         if: steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != ''
         with:
           tool: cargo-semver-checks@${{ steps.semver-pin.outputs.version }}
