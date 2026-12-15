@@ -10,7 +10,7 @@
 //! validation admits.
 
 use openehr_sdt::flat::error::FlatError;
-use openehr_sdt::flat::example::{DetailLevel, apply_output_uid, example_composition};
+use openehr_sdt::flat::example::{DetailLevel, example_composition_tree};
 
 use crate::composition::CanonicalComposition;
 use crate::index::WebTemplateIndex;
@@ -41,17 +41,19 @@ impl WebTemplateIndex {
 
     /// Returns the validated example of `level`.
     fn example_at(&self, level: DetailLevel) -> Result<CanonicalComposition, PathError> {
-        let mut value =
-            example_composition(self.web_template(), level).map_err(|source| match source {
-                FlatError::NoExampleForRoot { .. } => PathError::NotComposition {
-                    template_id: self.template_id().to_owned(),
-                },
-                source => PathError::CompositionBuild {
-                    template_id: self.template_id().to_owned(),
-                    source: Box::new(source),
-                },
-            })?;
-        apply_output_uid(&mut value, self.template_id());
-        self.accept(value)
+        let build = |source: FlatError| match source {
+            FlatError::NoExampleForRoot { .. } => PathError::NotComposition {
+                template_id: self.template_id().to_owned(),
+            },
+            source => PathError::CompositionBuild {
+                template_id: self.template_id().to_owned(),
+                source: Box::new(source),
+            },
+        };
+        let mut example = example_composition_tree(self.web_template(), level).map_err(build)?;
+        example
+            .apply_output_uid(self.template_id())
+            .map_err(build)?;
+        self.accept(example.to_value())
     }
 }

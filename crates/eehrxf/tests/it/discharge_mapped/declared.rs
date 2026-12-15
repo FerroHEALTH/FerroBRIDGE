@@ -29,7 +29,7 @@ use eehrxf::receive::ReceivedDocument;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::outcome::{Loss, SkipReason, Warning};
 use openehr_mapping_core::index::WebTemplateIndex;
-use openehr_sdt::flat::example::{DetailLevel, apply_output_uid, example_composition};
+use openehr_sdt::flat::example::{DetailLevel, example_composition_tree};
 use serde_json::Value;
 
 /// `entry` with `extra` added before the first element of its first item
@@ -265,8 +265,9 @@ const MEDICATION_ORDER: &str = "openEHR-EHR-INSTRUCTION.medication_order.v3";
 )]
 fn every_element() -> Result<String, Box<dyn Error>> {
     let index = WebTemplateIndex::build(&super::template()?)?;
-    let mut example = example_composition(index.web_template(), DetailLevel::Medium)?;
-    apply_output_uid(&mut example, index.template_id());
+    let mut tree = example_composition_tree(index.web_template(), DetailLevel::Medium)?;
+    tree.apply_output_uid(index.template_id())?;
+    let mut example = tree.to_value();
     example["context"]["end_time"] =
         serde_json::json!({ "_type": "DV_DATE_TIME", "value": "2026-10-20T11:00:00Z" });
     example["content"][2]["items"][0]["activities"][0]["timing"] = serde_json::json!({

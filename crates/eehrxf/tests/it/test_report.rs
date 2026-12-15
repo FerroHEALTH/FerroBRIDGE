@@ -53,7 +53,7 @@ use openehr_adl::parse::Dialect;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::AqlPath;
 use openehr_mapping_core::template::TemplateSource;
-use openehr_sdt::flat::example::{DetailLevel, apply_output_uid, example_composition};
+use openehr_sdt::flat::example::{DetailLevel, example_composition_tree};
 use serde_json::Value;
 
 use super::support::emit;
@@ -583,8 +583,9 @@ fn comment(canonical: &Value) -> Option<&Value> {
 /// `Medium` detail level), its comment among them.
 fn every_element() -> Result<String, Box<dyn Error>> {
     let index = WebTemplateIndex::build(&template()?)?;
-    let mut example = example_composition(index.web_template(), DetailLevel::Medium)?;
-    apply_output_uid(&mut example, index.template_id());
+    let mut tree = example_composition_tree(index.web_template(), DetailLevel::Medium)?;
+    tree.apply_output_uid(index.template_id())?;
+    let example = tree.to_value();
     Ok(serde_json::to_string(&example)?)
 }
 

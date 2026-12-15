@@ -17,15 +17,16 @@ use eehrxf::mapping::left_out;
 use eehrxf::mappings::IMAGING;
 use fhirconnect::engine::context::CallContext;
 use openehr_mapping_core::index::WebTemplateIndex;
-use openehr_sdt::flat::example::{DetailLevel, apply_output_uid, example_composition};
+use openehr_sdt::flat::example::{DetailLevel, example_composition_tree};
 
 /// An imaging report of FerroBRIDGE's template that records one occurrence
 /// of every node the template holds, generated from its Web Template
 /// (`openehr-sdt`'s example at the `Medium` detail level).
 fn every_element() -> Result<String, Box<dyn Error>> {
     let index = WebTemplateIndex::build(&template()?)?;
-    let mut example = example_composition(index.web_template(), DetailLevel::Medium)?;
-    apply_output_uid(&mut example, index.template_id());
+    let mut tree = example_composition_tree(index.web_template(), DetailLevel::Medium)?;
+    tree.apply_output_uid(index.template_id())?;
+    let example = tree.to_value();
     Ok(serde_json::to_string(&example)?)
 }
 
