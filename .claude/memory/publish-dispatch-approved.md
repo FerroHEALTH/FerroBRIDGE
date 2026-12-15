@@ -22,3 +22,5 @@ attestation afterwards; workers still never dispatch a publish
 ([[release-tag-and-approve-autonomously]]).
 
 **Reaffirmed (owner, 2026-11-19):** "you are always allowed to approve this for me" about a tag-started `release.yml` run waiting on the `crates-io` environment. The orchestrator approves that pending deployment itself (`gh api -X POST repos/<repo>/actions/runs/<id>/pending_deployments -F "environment_ids[]=<id>" -f state=approved`) once the preflight passed at the tagged merge commit.
+
+**Reaffirmed (owner, 2026-12-10):** "you are next always allowed to approve it your self okay", after approving FerroEHR's `openehr-*` 0.10.0 `publish-crates.yml` run by hand because the session's auto-mode classifier refused the `pending_deployments` call. The approval is standing; when the classifier still refuses it, ask the owner to add a Bash permission rule for that `gh api` call rather than working around the refusal.
