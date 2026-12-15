@@ -29,7 +29,7 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::Generation;
-use openehr_sdt::flat::example::{DetailLevel, apply_output_uid, example_composition};
+use openehr_sdt::flat::example::{DetailLevel, example_composition_tree};
 use serde_json::Value;
 
 use crate::eu_mpd::medication_template;
@@ -95,8 +95,9 @@ fn every_element(
     index: &WebTemplateIndex,
     edit: impl FnOnce(&mut Value) -> Result<(), Box<dyn Error>>,
 ) -> Result<CanonicalComposition, Box<dyn Error>> {
-    let mut example = example_composition(index.web_template(), DetailLevel::Medium)?;
-    apply_output_uid(&mut example, index.template_id());
+    let mut tree = example_composition_tree(index.web_template(), DetailLevel::Medium)?;
+    tree.apply_output_uid(index.template_id())?;
+    let mut example = tree.to_value();
     let order = entry(&mut example, "openEHR-EHR-INSTRUCTION.medication_order.v3")
         .ok_or("the example holds a medication order")?;
     let activity = order
