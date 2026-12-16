@@ -73,6 +73,18 @@ ML-DSA-44, ML-DSA-65 and ML-DSA-87 among them (RFC 9964); unset, the
 console's own list applies. No symmetric algorithm and no `none` is
 accepted.
 
+In place of a client secret, `private_key_file` (or `private_key`) with
+`kid` names the key the console signs an RFC 7523 client assertion with at
+the token endpoint (`private_key_jwt`, SMART App Launch 2.2.0, Client
+Authentication: Asymmetric). The console refuses to start when the provider
+does not offer `private_key_jwt` or no signing algorithm of that key.
+`[oidc.launch]` takes SMART App Launch 2.2.0 launches:
+`trusted_issuers` lists the FHIR base URLs an EHR launch at `GET /launch`
+may name as its `iss`, `audience` is the `aud` a standalone sign-in asks
+with, and `context_scopes` the `launch/<type>` scopes both ask for. Left
+empty, the console signs in by OpenID Connect alone and refuses every EHR
+launch.
+
 The access token the provider issues is the one the bridge receives, so its
 audience and scopes must be ones the bridge's `[auth]` accepts, the console
 must be a client the provider registers for the bridge, and the operator API

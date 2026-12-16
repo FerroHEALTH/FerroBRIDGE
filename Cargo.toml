@@ -149,9 +149,8 @@ backon = "1.6.0"
 # (RFC 8693, RFC 7523) the facade reaches the CDR under its caller with, and
 # the RFC 7662 introspection check of an issuer with `mode = "introspection"`.
 # A range over the 0.41 to 0.45 lines, which ferrobridge-term builds on
-# alike, so a product can move to 0.45 while this server's lock stays on 0.44,
-# where ihe-iti 0.44 and ferrohealth-session 0.42 hold it (#2759, #2780); FerroAUDIT's ehds-logging held openehr-rm
-# by a range of this kind. `fetch` reads each issuer's
+# alike, so a product on any of them takes the published crate; this server's
+# lock resolves 0.45, with ihe-iti 0.45 and ferrohealth-session 0.43. `fetch` reads each issuer's
 # metadata and key set and runs the token, onward and introspection clients.
 # The server adds `axum` for its guard and `server-tls`, the family's reader
 # of every outbound `tls` table; ferrobridge-term's `smart` feature takes the
@@ -197,9 +196,9 @@ ehds-logging = { version = "=0.49.0", default-features = false }
 ihe-atna = { version = "=0.49.0", default-features = false }
 # The IHE ITI identity profiles (FerroPIX): the PIXm Consumer that asks the
 # identity source for a patient's pseudonym (ITI-83) and the Patient Identity
-# Source that feeds it (ITI-104). Pinned exactly; 0.44 takes
-# ferrohealth-smart 0.42 to 0.44, so the server resolves 0.44 beside it.
-ihe-iti = { version = "=0.44.0", default-features = false }
+# Source that feeds it (ITI-104). Pinned exactly; 0.45 takes
+# ferrohealth-smart below 0.46, so the server resolves 0.45 beside it.
+ihe-iti = { version = "=0.45.0", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.

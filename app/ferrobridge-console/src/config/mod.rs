@@ -49,7 +49,8 @@ pub mod settings;
 
 use ferrohealth_config::loader::Loader;
 use ferrohealth_config::units::Duration;
-use ferrohealth_session::config::{OidcSection, SessionSection};
+use ferrohealth_session::config::oidc::OidcSection;
+use ferrohealth_session::config::session::SessionSection;
 use ferrohealth_telemetry::section::TelemetrySection;
 use serde::{Deserialize, Serialize};
 
