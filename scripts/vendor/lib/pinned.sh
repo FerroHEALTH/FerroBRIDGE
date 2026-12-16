@@ -12,9 +12,9 @@
 # - checks the pins against the corpus row of docs/VERSIONS.md, whose Pin
 #   cell carries the pin-set digest (sha256 over the sorted
 #   `mode  file  url  sha256` lines), so changing any pin changes the matrix;
-# - downloads every artefact into a scratch directory, from its URL or, when
-#   the URL serves other bytes, from the mirror (`pinned_fetch`), and fails,
-#   before it touches the tree, when neither serves the pinned sha256;
+# - downloads every artefact into a scratch directory (`pinned_fetch`), and
+#   fails, before it touches the tree, when a URL does not serve the pinned
+#   sha256, which then needs a re-pin;
 # - writes each `commit` artefact verbatim under docs/specs/<corpus>/, each
 #   `cache` artefact under the git-ignored .vendor-cache/<corpus>/, and
 #   fetches nothing for a `manual` row (a source behind a login or a bot
@@ -40,13 +40,6 @@
 # from FerroFED's library of the same name with the eehrxf crate (#1314).
 
 pinned_cache_root=".vendor-cache"
-# Where the pinned bytes of an artefact its publisher rebuilds in place are
-# kept: one immutable release per sha256, tagged `vendor-mirror-<sha256>`,
-# whose one asset is the file (pinned_mirror_url). A re-pin adds a release
-# and never changes one. It serves only bytes a pin names, and those only
-# where their licence allows the copy; `scripts/vendor/mirror.sh` publishes
-# and checks them.
-pinned_mirror="https://github.com/FerroHEALTH/FerroBRIDGE/releases/download"
 pinned_browser_ua="Mozilla/5.0"
 pinned_table=""
 
@@ -58,39 +51,23 @@ pinned_begin() {
   trap "rm -rf '$pinned_scratch'" EXIT
 }
 
-# The mirror URL of the bytes with sha256 $1 published as the file $2.
-pinned_mirror_url() {
-  printf '%s/vendor-mirror-%s/%s\n' "$pinned_mirror" "$1" "$2"
-}
-
-# pinned_fetch OUT URL SHA256 FILE
+# pinned_fetch OUT URL SHA256
 #
-# Fetches URL into OUT and holds it to SHA256. When URL fails or serves other
-# bytes, as a CI build rebuilt in place does, it fetches the mirror URL of
-# SHA256 and FILE and holds that to SHA256 too. Returns 1, with each source
-# and the sha256 it served on standard error, when neither serves the pinned
-# bytes, and never leaves unverified bytes at OUT. A deliberate re-pin still
-# moves the sha256: the mirror only serves bytes a pin already names. Reads
-# the User-Agent `ua` the caller sets, as fetch_url does.
+# Fetches URL into OUT and holds it to SHA256. Returns 1, naming the URL, the
+# pinned sha256 and the one it served, when the URL fails or serves other
+# bytes, as a publisher that rebuilds in place does; such a pin needs a
+# re-pin. Never leaves unverified bytes at OUT. Reads the User-Agent `ua` the
+# caller sets, as fetch_url does.
 pinned_fetch() {
-  local out="$1" url="$2" sha="$3" file="$4" got mirror
-  if fetch_url "$out" "$url"; then
-    got="$(corpus_sha256 "$out")"
-    [ "$got" = "$sha" ] && return 0
-    echo "   $url serves sha256 $got, the pin records $sha; reading the pinned bytes from the mirror" >&2
-  else
-    echo "   $url could not be read; reading the pinned bytes from the mirror" >&2
+  local out="$1" url="$2" sha="$3" got
+  if ! fetch_url "$out" "$url"; then
+    echo "   $url could not be read" >&2
+    rm -f "$out"
+    return 1
   fi
-  rm -f "$out"
-  mirror="$(pinned_mirror_url "$sha" "$file")"
-  if fetch_url "$out" "$mirror"; then
-    got="$(corpus_sha256 "$out")"
-    if [ "$got" = "$sha" ]; then
-      echo "   $mirror: the pinned bytes" >&2
-      return 0
-    fi
-    echo "   $mirror serves sha256 $got, the pin records $sha" >&2
-  fi
+  got="$(corpus_sha256 "$out")"
+  [ "$got" = "$sha" ] && return 0
+  echo "   $url serves sha256 $got, the pin records $sha; re-pin it" >&2
   rm -f "$out"
   return 1
 }
@@ -183,9 +160,9 @@ pinned_corpus() {
       *) continue ;;
     esac
     say "$dir: fetching $file"
-    if ! pinned_fetch "$tmp/$file" "$url" "$sha" "$file"; then
+    if ! pinned_fetch "$tmp/$file" "$url" "$sha"; then
       # shellcheck disable=SC2154 # corpus_script is set by corpus.sh, sourced first
-      printf '%s: %s: neither %s nor the mirror serves %s at sha256 %s\n' \
+      printf '%s: %s: %s does not serve %s at sha256 %s\n' \
         "$corpus_script" "$dir" "$url" "$file" "$sha" >&2
       bad=1
     fi
