@@ -134,6 +134,30 @@ async fn offline_access_asks_for_consent() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+// SMART App Launch 2.2.0, App Launch, Obtain authorization code: a standalone
+// launch names its resource server as `aud` and asks for its context scopes.
+#[tokio::test]
+async fn a_configured_launch_asks_with_its_audience_and_context_scopes()
+-> Result<(), Box<dyn Error>> {
+    let (_provider, _state, service) = provider_console(
+        "\n[oidc.launch]\naudience = \"https://fhir.example/r4\"\n\
+         context_scopes = [\"launch/patient\"]",
+        "",
+    )
+    .await?;
+    let begun = begin(&service).await?;
+    assert_eq!("https://fhir.example/r4", begun.pair("aud"));
+    assert!(
+        begun
+            .pair("scope")
+            .split(' ')
+            .any(|scope| scope == "launch/patient"),
+        "the scope {} asks for no launch context",
+        begun.pair("scope")
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn sign_in_holds_its_state_on_the_server_and_creates_no_session() -> Result<(), Box<dyn Error>>
 {
@@ -482,10 +506,23 @@ async fn an_answer_without_an_id_token_or_a_refusing_endpoint_is_a_bad_gateway()
     assert_eq!(StatusCode::BAD_GATEWAY, response.status());
 
     provider.reset().await?;
-    provider.refuse(400, "invalid_grant").await;
+    provider.refuse(401, "invalid_client").await;
     let begun = begin(&service).await?;
     let (response, _body) = complete(&service, &begun).await?;
     assert_eq!(StatusCode::BAD_GATEWAY, response.status());
+    assert_eq!(0, occupancy(&state)?.sessions);
+    Ok(())
+}
+
+// RFC 6749 §5.2, RFC 7636 §4.6: `invalid_grant` refuses the operator's code or
+// verifier, so the sign-in is refused, never a provider failure.
+#[tokio::test]
+async fn a_refused_grant_is_unauthorized() -> Result<(), Box<dyn Error>> {
+    let (provider, state, service) = provider_console("", "").await?;
+    provider.refuse(400, "invalid_grant").await;
+    let begun = begin(&service).await?;
+    let (response, _body) = complete(&service, &begun).await?;
+    assert_eq!(StatusCode::UNAUTHORIZED, response.status());
     assert_eq!(0, occupancy(&state)?.sessions);
     Ok(())
 }
