@@ -152,10 +152,15 @@ pub(super) const PATHS: &[Path] = &[
         "problems.emptyReason",
         Some("Composition.section:sectionProblems.emptyReason"),
     ),
-    // NOTE: HL7 Europe Patient Summary 1.0.0-ballot composition-eu-eps has no past problems slice: sectionProblems
-    // holds conditions "currently being monitored" and sectionPatientHx a narrative anamnesis.
-    // TODO(#2583): carry problems.pastProblem once a published EPS version gives it a slice.
-    path(Annex::Iv, PS, "problems.pastProblem", None),
+    // NOTE: composition-eu-eps 1.0.0-ballot slices Composition.section by code with open rules: the past problems
+    // are the open slice coded LOINC 11348-0, the code of hl7-eu/eps FHIR-57765's sectionPastProblems.
+    // TODO(#2808): name the sectionPastProblems element once a published EPS release holds FHIR-57765.
+    path(
+        Annex::Iv,
+        PS,
+        "problems.pastProblem",
+        Some("Composition.section:sectionPastProblems.entry"),
+    ),
     path(
         Annex::Iv,
         PS,

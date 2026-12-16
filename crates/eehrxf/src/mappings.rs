@@ -480,6 +480,8 @@ pub const LABORATORY: Project = Project {
 /// `types-of-mapping-files/sub-contexts.adoc`):
 /// `ferrobridge_eu_eps_problems.context` maps each problem or diagnosis of
 /// the problem list to a `condition-eu-core`,
+/// `ferrobridge_eu_eps_past_problems.context` each one of the past problems
+/// to a `condition-eu-core` of the section coded LOINC 11348-0,
 /// `ferrobridge_eu_eps_allergies.context` each adverse reaction risk of the
 /// allergies and intolerances to an `allergyIntolerance-eu-core`,
 /// `ferrobridge_eu_eps_medication.context` each medication order and each
@@ -516,6 +518,8 @@ pub const EPS: Project = Project {
         shipped!("eps", "ferrobridge_medication.v1.Immunization.yml"),
         shipped!("eps", "ferrobridge_eu_eps_problems.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_problems_section.yml"),
+        shipped!("eps", "ferrobridge_eu_eps_past_problems.context.yml"),
+        shipped!("eps", "ferrobridge_eu_eps_past_problems_section.yml"),
         shipped!("eps", "ferrobridge_problem_diagnosis.v1.Condition.yml"),
         shipped!("eps", "ferrobridge_eu_eps_allergies.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_allergies_section.yml"),

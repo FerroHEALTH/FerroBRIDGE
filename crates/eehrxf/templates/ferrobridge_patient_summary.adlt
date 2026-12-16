@@ -2,10 +2,11 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's patient summary template over published CKM archetypes
 -- (crates/eehrxf/templates/ckm/medication, discharge and library): a health summary
--- COMPOSITION with six sections, each an ad hoc SECTION named for its HL7
+-- COMPOSITION with seven sections, each an ad hoc SECTION named for its HL7
 -- Europe Patient Summary section but the immunisations: the problem list
--- holding EVALUATION.problem_diagnosis.v1, the allergies and intolerances
--- holding EVALUATION.adverse_reaction_risk.v2, the medication summary holding
+-- and the past problems, each holding EVALUATION.problem_diagnosis.v1, the
+-- allergies and intolerances holding EVALUATION.adverse_reaction_risk.v2, the
+-- medication summary holding
 -- INSTRUCTION.medication_order.v3 and ACTION.medication.v1, the history of
 -- procedures holding ACTION.procedure.v1, the medical devices holding
 -- EVALUATION.device_summary.v0, and the immunisations, the
@@ -43,6 +44,7 @@ definition
             use_archetype SECTION[at0000.5, openEHR-EHR-SECTION.adhoc-ferrobridge_allergies.v1]
             use_archetype SECTION[at0000.6, openEHR-EHR-SECTION.adhoc-ferrobridge_procedures.v1]
             use_archetype SECTION[at0000.7, openEHR-EHR-SECTION.adhoc-ferrobridge_devices.v1]
+            use_archetype SECTION[at0000.8, openEHR-EHR-SECTION.adhoc-ferrobridge_past_problems.v1]
         }
     }
 
@@ -51,7 +53,7 @@ terminology
         ["en"] = <
             ["at0000.1"] = <
                 text = <"Patient summary">
-                description = <"The problems, allergies, medication summary, procedures, medical devices and immunisations of a patient summary.">
+                description = <"The problems, past problems, allergies, medication summary, procedures, medical devices and immunisations of a patient summary.">
             >
             ["at0000.2"] = <
                 text = <"Medication summary">
@@ -76,6 +78,10 @@ terminology
             ["at0000.7"] = <
                 text = <"Medical devices">
                 description = <"The medical devices fitted to or implanted in the patient.">
+            >
+            ["at0000.8"] = <
+                text = <"Past problems">
+                description = <"The problems and diagnoses of the patient that are resolved or inactive.">
             >
         >
     >
@@ -364,6 +370,54 @@ terminology
             ["at0000.2"] = <
                 text = <"Medical device summary">
                 description = <"Medical device summary">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-SECTION.adhoc-ferrobridge_past_problems.v1.0.0
+
+specialize
+    openEHR-EHR-SECTION.adhoc.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    SECTION[at0000.1] matches {
+        name matches {
+            DV_TEXT matches {
+                value matches {"Past problems"}
+            }
+        }
+        items matches {
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis.v1] occurrences matches {0..*}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Past problems">
+                description = <"Past problems">
+            >
+            ["at0000.2"] = <
+                text = <"Problem/Diagnosis">
+                description = <"Problem/Diagnosis">
             >
         >
     >
