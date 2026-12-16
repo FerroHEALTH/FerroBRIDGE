@@ -134,7 +134,11 @@ impl ConsoleState {
             clock,
         );
         let mut sign_in = SignIn::new(sessions, party, SignInPages::new(settings.locale.clone()));
-        if let Some(launch) = settings.oidc.as_ref().and_then(|oidc| oidc.checked.launch()) {
+        if let Some(launch) = settings
+            .oidc
+            .as_ref()
+            .and_then(|oidc| oidc.checked.launch())
+        {
             sign_in = sign_in.with_launch(launch.clone());
         }
         // The settings are resolved and the clients built, so the console

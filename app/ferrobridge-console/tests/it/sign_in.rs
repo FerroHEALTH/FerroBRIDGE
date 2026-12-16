@@ -148,7 +148,10 @@ async fn a_configured_launch_asks_with_its_audience_and_context_scopes()
     let begun = begin(&service).await?;
     assert_eq!("https://fhir.example/r4", begun.pair("aud"));
     assert!(
-        begun.pair("scope").split(' ').any(|scope| scope == "launch/patient"),
+        begun
+            .pair("scope")
+            .split(' ')
+            .any(|scope| scope == "launch/patient"),
         "the scope {} asks for no launch context",
         begun.pair("scope")
     );
