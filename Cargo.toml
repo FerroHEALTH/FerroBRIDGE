@@ -192,13 +192,13 @@ ferrohealth-usage-report = { version = "=0.10.0", default-features = false }
 # Feed (`feed`) through a `FeedClient` the server writes over its own
 # ferrohealth-smart `OutboundClient`, so the two requirements move apart. Pinned exactly, as a product pins every shared crate;
 # only the server links them.
-ehds-logging = { version = "=0.49.0", default-features = false }
-ihe-atna = { version = "=0.49.0", default-features = false }
+ehds-logging = { version = "=0.50.0", default-features = false }
+ihe-atna = { version = "=0.50.0", default-features = false }
 # The IHE ITI identity profiles (FerroPIX): the PIXm Consumer that asks the
 # identity source for a patient's pseudonym (ITI-83) and the Patient Identity
 # Source that feeds it (ITI-104). Pinned exactly; 0.45 takes
 # ferrohealth-smart below 0.46, so the server resolves 0.45 beside it.
-ihe-iti = { version = "=0.45.0", default-features = false }
+ihe-iti = { version = "=0.45.1", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.
@@ -274,7 +274,7 @@ zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate
 # highlighter, the Lucide icons, the stylesheet, the role tokens and the script
 # modules with the router that serves them, shared by every FerroHEALTH
 # console. Pinned exactly, so the console moves to a new version deliberately.
-ferrohealth-ui = "=0.6.12"
+ferrohealth-ui = "=0.6.14"
 # The console's string catalogs (#956): Project Fluent messages embedded at
 # build time from app/ferrobridge-console/locales/, the crate and version
 # ferrohealth-ui catalogs its own words with, so one locale drives both.
