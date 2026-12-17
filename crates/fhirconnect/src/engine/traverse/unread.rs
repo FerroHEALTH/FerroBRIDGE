@@ -28,6 +28,7 @@ use crate::engine::outcome::Loss;
 use crate::engine::outcome::Warning;
 use crate::resolve::derive;
 use crate::resolve::program::Program;
+use crate::resolve::program::root::Root;
 
 use crate::engine::traverse::error::EngineError;
 
@@ -65,6 +66,7 @@ pub(super) fn instance_of(flat_id: &FlatId, positions: &[RmPosition]) -> Instanc
 /// composition or name a node it holds.
 pub(super) fn unread(
     program: &Program,
+    root: &Root,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     instance: &[RmPosition],
@@ -79,7 +81,7 @@ pub(super) fn unread(
         }
     };
     let flat = index.flatten(composition).map_err(refuse(""))?;
-    let root = program.root().map(|root| format!("{}/", root.as_str()));
+    let root = root.node().map(|root| format!("{}/", root.as_str()));
     let pinned: Vec<u32> = instance.iter().map(|position| position.get()).collect();
     let mut seen: BTreeSet<Instance> = BTreeSet::new();
     // NOTE: the FLAT map keeps its keys in the order `serde_json` gives it, so the order

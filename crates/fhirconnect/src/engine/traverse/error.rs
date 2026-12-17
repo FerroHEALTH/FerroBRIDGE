@@ -474,6 +474,15 @@ pub enum EngineError {
         #[source]
         breach: Breach,
     },
+    /// An occurrence names a root the program does not hold, so it was named
+    /// by another program.
+    #[error("the context {context} holds no root at place {place}")]
+    UnknownRoot {
+        /// The context mapping the program compiled from.
+        context: String,
+        /// The place in template order the occurrence named.
+        place: usize,
+    },
 }
 
 impl EngineError {

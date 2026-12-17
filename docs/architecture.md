@@ -972,7 +972,9 @@ ours:
   that instance, so each occurrence is its own resource or not applicable.
   `traverse::to_fhir` maps the first instance and declares the rest as
   `Loss::UnmappedOccurrences`, so two entries are never mixed into one
-  resource. No specification governs this: our own design.
+  resource. A start archetype the template carries at several nodes has one
+  root per node, walked in template order (section 9). No specification
+  governs this: our own design.
 
 ### 4.5 The FHIR path model
 
@@ -2911,6 +2913,22 @@ draft upstream change.
   later version moves the identity of the occurrences after it, the same
   property the released recommendation's entry path has. No specification
   governs how a row names its entry: our own design.
+
+  A template may carry the start archetype at several nodes, as a patient
+  summary holds one problem archetype under both its problem list and its
+  past problems (#2810). FHIRconnect v1.0.0 is silent on that, so the rule is
+  FerroBRIDGE's own. The program holds one root per node in template order,
+  each with the repeating nodes above it and the mappings compiled against
+  it (`fhirconnect::resolve::program::Program::roots`), and the walk names
+  and maps the occurrences root by root, each root's in document order. The
+  entry path is still the instance path, so the ids of the first node do not
+  change and the occurrences under another node take ids of their own. A
+  create writes the resource under the first root; an update keeps the entry
+  under the root it sits in (`Program::writing_at`), in a single write and in
+  a transaction. A template whose nodes for the archetype lie one below
+  another is refused (`fc-unresolved-archetype-root`), since an inner
+  occurrence would map inside the outer one's resource as well, and so is a
+  template with no node for it.
 
   ```mermaid
   flowchart TB

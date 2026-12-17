@@ -324,12 +324,18 @@ impl<'a> Compiler<'a> {
         Some(ResourceType::new(candidate))
     }
 
-    /// Returns the path of the node the model mapping's archetype is rooted
-    /// at.
+    /// Returns the path of every node the model mapping's archetype is
+    /// rooted at, in template order.
+    ///
+    /// A template may carry the archetype at several nodes, and FHIRconnect
+    /// v1.0.0 is silent on that, so each outermost node is a root of its own;
+    /// a node below another that carries the archetype is refused, since its
+    /// instances would map inside the outer one's resource as well: no
+    /// specification governs this, our own design.
     ///
     /// Every refusal here names the model mapping's own file, because the
     /// position it carries is a position in that file.
-    pub(super) fn archetype_root(&mut self, model: &ModelMappingFile) -> Option<RmPath> {
+    pub(super) fn archetype_roots(&mut self, model: &ModelMappingFile) -> Option<Vec<RmPath>> {
         let file = model.file();
         let owner = model.header().name().value();
         let path = ModelPath::root()
@@ -369,10 +375,29 @@ impl<'a> Compiler<'a> {
                 _ => None,
             })
             .collect();
-        if let [(only, carried)] = *found.as_slice() {
-            let root = only.rm_path().clone();
-            self.check_revision(model, carried);
-            return Some(root);
+        let nested = found.iter().any(|&(inner, _)| {
+            found.iter().any(|&(outer, _)| {
+                inner
+                    .flat_id()
+                    .as_str()
+                    .strip_prefix(outer.flat_id().as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+        });
+        if !found.is_empty() && !nested {
+            let mut checked: Vec<Option<&str>> = Vec::new();
+            for &(_, carried) in &found {
+                if !checked.contains(&carried) {
+                    checked.push(carried);
+                    self.check_revision(model, carried);
+                }
+            }
+            return Some(
+                found
+                    .iter()
+                    .map(|(node, _)| node.rm_path().clone())
+                    .collect(),
+            );
         }
         self.diagnostics.push(diagnostic(
             file,
@@ -381,9 +406,10 @@ impl<'a> Compiler<'a> {
             model.spec().position,
             &path,
             format!(
-                "the template `{}` carries {} nodes for the archetype `{archetype}`",
+                "the template `{}` carries {} nodes for the archetype `{archetype}`{}",
                 template.template_id(),
-                found.len()
+                found.len(),
+                if nested { ", one below another" } else { "" }
             ),
         ));
         None

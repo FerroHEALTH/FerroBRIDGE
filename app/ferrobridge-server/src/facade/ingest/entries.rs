@@ -13,6 +13,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::request::RequestError;
 use crate::identity::PersonId;
@@ -365,6 +366,54 @@ impl Ingest<'_> {
             }),
             subject,
         ))
+    }
+}
+
+impl Ingest<'_> {
+    /// Maps the resource of `entry` again through `rooted`, the entry's
+    /// program taken at the root its standing entry sits under, so an update
+    /// in a Bundle keeps the entry under its root.
+    ///
+    /// FHIRconnect v1.0.0 is silent on a start archetype carried at several
+    /// template nodes: no specification governs this, our own design.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Refused`] of the engine's refusal, on the
+    /// [`crate::facade::status::UPSTREAM`] row when the run failed upstream
+    /// and as a `422` otherwise, as a Bundle entry the engine refuses answers.
+    pub(super) async fn rebuild(
+        &self,
+        entry: &mut Mapped,
+        rooted: Loaded,
+        provenance: &Provenance,
+    ) -> Result<(), Refused> {
+        let Engined {
+            composition,
+            instant,
+            consumed,
+            subject,
+            losses,
+        } = self
+            .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
+            .await
+            .map_err(|error| {
+                let issue = entry_refusal(&error, &entry.full_url);
+                let upstream = crate::facade::status::UPSTREAM;
+                let status = if issue.code() == upstream.issue() {
+                    upstream.status()
+                } else {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                };
+                Refused::of(status, vec![issue])
+            })?;
+        entry.program = rooted;
+        entry.built = composition;
+        entry.instant = instant;
+        entry.consumed = consumed;
+        entry.offered = subject;
+        entry.losses = losses;
+        Ok(())
     }
 }
 

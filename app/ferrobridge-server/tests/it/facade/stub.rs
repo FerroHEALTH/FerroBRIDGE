@@ -192,6 +192,17 @@ pub(super) struct Committed {
 }
 
 impl Committed {
+    /// Records `composition` as `version`, committed before the case runs, in
+    /// a container already created.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    pub(super) fn seed(&mut self, version: &str, composition: serde_json::Value) {
+        self.versions.push((version.to_owned(), composition));
+        self.created = self.created.saturating_add(1);
+    }
+
     /// Returns the distinct version containers committed, in commit order.
     pub(super) fn containers(&self) -> Vec<&str> {
         let mut seen = Vec::new();

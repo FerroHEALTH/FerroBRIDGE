@@ -50,10 +50,12 @@ use crate::resolve::program::Program;
 use crate::resolve::program::ProgramParts;
 use crate::resolve::program::binding::ModelBinding;
 use crate::resolve::program::binding::ResourceType;
+use crate::resolve::program::root::Root;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::element::Table;
 use crate::tree::path::FhirPath;
+use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::party::PartyClass;
 
 use crate::resolve::compile::fhir::root_expression;
@@ -352,53 +354,55 @@ impl<'a> Compiler<'a> {
         })?;
         self.extensions = self.extensions_of(file);
         let resource = self.resource_of(start)?;
-        let archetype = self.archetype_root(start)?;
-        let root = self
-            .template
-            .nodes()
-            .find(|node| *node.rm_path() == archetype);
-        let root_node = root.map(|node| node.flat_id().clone());
-        let root_axes = match root.map(|node| occurrences(self.template, node)) {
-            Some(Ok(axes)) => axes,
-            None => Vec::new(),
-            Some(Err(error)) => {
-                self.diagnostics.push(diagnostic(
-                    start.file(),
-                    start_name,
-                    ResolveCode::UnresolvedArchetypeRoot,
-                    start.spec().position,
-                    &ModelPath::root().field("spec").field("openEhrConfig"),
-                    format!("the repeating nodes above `{archetype}` do not resolve: {error}"),
-                ));
-                return None;
-            }
-        };
-        let scope = Scope {
-            resource: resource.clone(),
-            fhir: root_expression(),
-            archetype: archetype.clone(),
-            entered_at: vec![archetype.clone()],
-            openehr: archetype,
-            direction: start.spec().unidirectional.as_ref().map(|d| *d.value()),
-            enclosing: Vec::new(),
-            file: start.file().to_path_buf(),
-            conceptmap: start
-                .spec()
-                .conceptmap
-                .as_ref()
-                .map(|url| url.value().clone()),
-            prefix: String::new(),
-            chain: vec![start_name.clone()],
-            nested: false,
-            element_root: None,
-        };
+        let archetypes = self.archetype_roots(start)?;
+        let mut placed = Vec::with_capacity(archetypes.len());
+        for archetype in archetypes {
+            let axes = self.root_axes(start, &archetype)?;
+            placed.push((archetype, axes));
+        }
         let merged = self.merge(start);
-        let mappings = self.mappings(&merged.mappings, &scope);
-        let preprocessors = self.preprocessors(start, &scope);
+        let mut roots = Vec::with_capacity(placed.len());
+        for (place, (archetype, (node, axes))) in placed.into_iter().enumerate() {
+            let scope = Scope {
+                resource: resource.clone(),
+                fhir: root_expression(),
+                archetype: archetype.clone(),
+                entered_at: vec![archetype.clone()],
+                openehr: archetype,
+                direction: start.spec().unidirectional.as_ref().map(|d| *d.value()),
+                enclosing: Vec::new(),
+                file: start.file().to_path_buf(),
+                conceptmap: start
+                    .spec()
+                    .conceptmap
+                    .as_ref()
+                    .map(|url| url.value().clone()),
+                prefix: String::new(),
+                chain: vec![start_name.clone()],
+                nested: false,
+                element_root: None,
+            };
+            // NOTE: no specification governs this: our own design, a defect a further root shares
+            // with the first is one diagnostic, so it is reported once.
+            let before = (place > 0).then(|| core::mem::take(&mut self.diagnostics));
+            let mappings = self.mappings(&merged.mappings, &scope);
+            let preprocessors = self.preprocessors(start, &scope);
+            if let Some(before) = before {
+                let raised = core::mem::replace(&mut self.diagnostics, before);
+                for diagnostic in raised {
+                    if !self.diagnostics.contains(&diagnostic) {
+                        self.diagnostics.push(diagnostic);
+                    }
+                }
+            }
+            roots.push(Root::new(node, axes, preprocessors, mappings));
+        }
         self.unreached_extensions(file);
         for sub in core::mem::take(&mut self.subs) {
             self.unreached_extensions(sub);
         }
+        let mut roots = roots.into_iter();
+        let first = roots.next()?;
         Some(
             Program::new(ProgramParts {
                 context: context.clone(),
@@ -412,12 +416,40 @@ impl<'a> Compiler<'a> {
                     .iter()
                     .map(|name| name.value().clone())
                     .collect(),
-                preprocessors,
-                mappings,
+                preprocessors: Vec::new(),
+                mappings: Vec::new(),
             })
-            .with_root_axes(root_axes)
-            .with_root(root_node)
+            .with_roots(first, roots.collect())
             .with_party(self.party),
         )
+    }
+
+    /// Returns the template node at `archetype` and the repeating nodes on the
+    /// way to it, or `None` when they do not resolve.
+    fn root_axes(
+        &mut self,
+        start: &ModelMappingFile,
+        archetype: &RmPath,
+    ) -> Option<(Option<FlatId>, Vec<FlatId>)> {
+        let root = self
+            .template
+            .nodes()
+            .find(|node| node.rm_path() == archetype);
+        let node = root.map(|node| node.flat_id().clone());
+        match root.map(|node| occurrences(self.template, node)) {
+            Some(Ok(axes)) => Some((node, axes)),
+            None => Some((node, Vec::new())),
+            Some(Err(error)) => {
+                self.diagnostics.push(diagnostic(
+                    start.file(),
+                    start.header().name().value(),
+                    ResolveCode::UnresolvedArchetypeRoot,
+                    start.spec().position,
+                    &ModelPath::root().field("spec").field("openEhrConfig"),
+                    format!("the repeating nodes above `{archetype}` do not resolve: {error}"),
+                ));
+                None
+            }
+        }
     }
 }

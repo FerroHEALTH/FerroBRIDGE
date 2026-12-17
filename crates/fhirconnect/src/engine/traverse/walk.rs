@@ -60,8 +60,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// rule a mapping's condition follows (`basics/Conditions.adoc`).
     pub(super) fn admits_context(&self) -> Result<(), EngineError> {
         let gate = match self.direction {
-            Direction::FhirToOpenehr => self.program.fhir_condition(),
-            Direction::OpenehrToFhir => self.program.openehr_condition(),
+            Direction::FhirToOpenehr => self.root.fhir_condition(self.program.start()),
+            Direction::OpenehrToFhir => self.root.openehr_condition(self.program.start()),
         };
         let Some(gate) = gate.filter(|gate| condition::runs(gate, self.direction)) else {
             return Ok(());

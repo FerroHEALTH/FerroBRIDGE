@@ -32,6 +32,7 @@ use super::Revision;
 use super::Standing;
 use super::Written;
 use super::binding::Engined;
+use super::binding::canonical_as;
 use super::binding::canonical_of;
 use super::binding::representation;
 use super::binding::resource_source;
@@ -157,7 +158,6 @@ impl Ingest<'_> {
             .run_linking(program, inbound, provenance, Some(&Linker::default()))
             .await
             .map_err(|error| engine_refusal(&error))?;
-        let sent = strict_read(&built)?;
         let standing = self.standing(&known).await?;
         let Some((whole, entry)) = self
             .standing_entry(program, inbound, &standing, &built)
@@ -165,6 +165,17 @@ impl Ingest<'_> {
         else {
             return Ok(Recognised::Revised(known));
         };
+        let (built, instant) = if entry.root() == program.program().inbound_place() {
+            (built, instant)
+        } else {
+            let rooted = rooted_at(program, &entry)?;
+            let engined = self
+                .run_linking(&rooted, inbound, provenance, Some(&Linker::default()))
+                .await
+                .map_err(|error| engine_refusal(&error))?;
+            (engined.composition, engined.instant)
+        };
+        let sent = strict_read(&built)?;
         let Some(committed) = would_commit(program, &whole, &entry, &built, sent)? else {
             return Ok(Recognised::Revised(known));
         };
@@ -384,6 +395,7 @@ impl Ingest<'_> {
         revision: &Revision<'_>,
         provenance: &Provenance,
     ) -> Result<Written, Refused> {
+        let program = &writing_under(program, revision)?;
         let linked = self.build_linked(program, inbound, provenance).await?;
         self.revise(inbound, program, revision, &linked)
             .await
@@ -535,6 +547,56 @@ pub(super) fn splice(
         spliced.template_id(),
         spliced.generation(),
     ))
+}
+
+/// Returns `program` taken to write under the root `entry` sits under, so
+/// the resource of an entry under any root of the program maps back there.
+///
+/// A start archetype the template carries at several nodes gives the program
+/// one root per node, and an update keeps its entry under the root it sits
+/// in; FHIRconnect v1.0.0 is silent on several roots, so no specification
+/// governs this: our own design.
+///
+/// # Errors
+///
+/// Returns a `500` [`Refused`] when the program holds no root at the entry's
+/// place, which only an entry named by another program can.
+pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Result<Loaded, Refused> {
+    program.writing_at(entry.root()).ok_or_else(|| {
+        Refused::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Issue::error(IssueType::Exception).diagnosing(format!(
+                "the program {} holds no root at place {}",
+                program.program().context(),
+                entry.root()
+            )),
+        )
+    })
+}
+
+/// Returns `program` taken to write under the root the entry `revision`
+/// names sits under in the standing composition ([`rooted_at`]).
+///
+/// A standing composition that no longer holds the entry answers `program`
+/// as it is, and [`splice`] refuses the update with its `404`.
+///
+/// # Errors
+///
+/// Returns a [`Refused`] when the standing composition does not read back,
+/// its entries cannot be named, or the program holds no root at the entry's
+/// place.
+pub(super) fn writing_under(program: &Loaded, revision: &Revision<'_>) -> Result<Loaded, Refused> {
+    let index = program.index();
+    let standing = canonical_as(revision.standing, index.template_id(), index.generation())?;
+    match engine::entry::entry_named(
+        program.program(),
+        index,
+        &standing,
+        revision.entry_path,
+    )? {
+        Some(entry) => rooted_at(program, &entry),
+        None => Ok(program.clone()),
+    }
 }
 
 /// Returns the composition a revision of `entry` by `built` would commit, or
