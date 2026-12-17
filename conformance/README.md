@@ -53,7 +53,7 @@ certification.
 
 | Badge | Count | Held upstream | Also counted | Edition | Pass list |
 |---|---|---|---|---|---|
-| Patient Summary | 284 of 284 annex elements held | - | 16 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-patient-summary/pass-list.txt) |
+| Patient Summary | 360 of 360 annex elements held | - | 15 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-patient-summary/pass-list.txt) |
 | ePrescription | 25 of 25 annex elements held | - | 4 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-eprescription/pass-list.txt) |
 | eDispensation | 15 of 15 annex elements held | - | 0 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-edispensation/pass-list.txt) |
 | Medical test report | 137 of 137 annex elements held | - | 7 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-medical-test-report/pass-list.txt) |
