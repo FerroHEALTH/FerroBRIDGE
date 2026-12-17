@@ -19,6 +19,7 @@ pub mod hierarchy;
 pub mod manual;
 pub mod mapping;
 pub mod port;
+pub mod root;
 pub mod target;
 
 use core::fmt;
@@ -38,6 +39,7 @@ use crate::resolve::program::hierarchy::Preprocessor;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 use crate::resolve::program::mapping::render_preprocessor;
+use crate::resolve::program::root::Root;
 use openehr_mapping_core::party::PartyClass;
 
 /// The most times one model mapping may stand on one slot chain.
@@ -63,11 +65,10 @@ pub struct Program {
     start: MappingName,
     models: Vec<ModelBinding>,
     operational: Vec<MappingName>,
-    preprocessors: Vec<Preprocessor>,
-    mappings: Vec<Mapping>,
+    first: Root,
+    further: Vec<Root>,
+    inbound: usize,
     warnings: Vec<Diagnostic>,
-    root_axes: Vec<FlatId>,
-    root: Option<FlatId>,
     party: Option<PartyClass>,
 }
 
@@ -96,7 +97,8 @@ pub struct ProgramParts {
 }
 
 impl Program {
-    /// Assembles a program.
+    /// Assembles a program rooted at no template node, the parts'
+    /// preprocessors and mappings its one root.
     #[must_use]
     pub fn new(parts: ProgramParts) -> Self {
         Self {
@@ -107,40 +109,86 @@ impl Program {
             start: parts.start,
             models: parts.models,
             operational: parts.operational,
-            preprocessors: parts.preprocessors,
-            mappings: parts.mappings,
+            first: Root::new(None, Vec::new(), parts.preprocessors, parts.mappings),
+            further: Vec::new(),
+            inbound: 0,
             warnings: Vec::new(),
-            root_axes: Vec::new(),
-            root: None,
             party: None,
         }
     }
 
-    /// Returns this program with the repeating nodes on the way to the start
-    /// model's archetype root.
+    /// Returns this program rooted at `first` and then at every root of
+    /// `further`, in template order.
     #[must_use]
-    pub(crate) fn with_root_axes(mut self, axes: Vec<FlatId>) -> Self {
-        self.root_axes = axes;
+    pub(crate) fn with_roots(mut self, first: Root, further: Vec<Root>) -> Self {
+        self.first = first;
+        self.further = further;
+        self.inbound = 0;
         self
     }
 
-    /// Returns this program with the template node of the start model's
-    /// archetype root.
+    /// Returns a copy of this program that writes an inbound resource under
+    /// its root at `place` in template order, or `None` when it has no root
+    /// there.
+    ///
+    /// A program writes under its first root unless it is told otherwise; an
+    /// update of a resource whose entry sits under another root writes there,
+    /// so the entry keeps its place. FHIRconnect v1.0.0 is silent on a start
+    /// archetype carried at several template nodes: no specification governs
+    /// this, our own design.
     #[must_use]
-    pub(crate) fn with_root(mut self, root: Option<FlatId>) -> Self {
-        self.root = root;
-        self
+    pub fn writing_at(&self, place: usize) -> Option<Self> {
+        self.root_at(place)?;
+        let mut program = self.clone();
+        program.inbound = place;
+        Some(program)
     }
 
-    /// Returns the template node of the start model's archetype root, `None`
-    /// when the template holds no node at that path.
-    #[must_use]
-    pub const fn root(&self) -> Option<&FlatId> {
-        self.root.as_ref()
+    /// Returns every root of the program, in template order.
+    ///
+    /// A context's start archetype the template carries at several nodes has
+    /// one root per node; any other program has one root.
+    pub fn roots(&self) -> impl Iterator<Item = &Root> {
+        core::iter::once(&self.first).chain(&self.further)
     }
 
-    /// Returns the repeating nodes on the way to the start model's archetype
-    /// root, the root itself included, outermost first.
+    /// Returns the first root in template order.
+    #[must_use]
+    pub const fn first_root(&self) -> &Root {
+        &self.first
+    }
+
+    /// Returns the root at `place` in template order.
+    #[must_use]
+    pub fn root_at(&self, place: usize) -> Option<&Root> {
+        match place.checked_sub(1) {
+            None => Some(&self.first),
+            Some(further) => self.further.get(further),
+        }
+    }
+
+    /// Returns the place in template order of the root an inbound resource is
+    /// written under.
+    #[must_use]
+    pub const fn inbound_place(&self) -> usize {
+        self.inbound
+    }
+
+    /// Returns the root an inbound resource is written under.
+    #[must_use]
+    pub fn inbound_root(&self) -> &Root {
+        self.root_at(self.inbound).unwrap_or(&self.first)
+    }
+
+    /// Returns the template node of the start model's first archetype root,
+    /// `None` when the template holds no node at that path.
+    #[must_use]
+    pub fn root(&self) -> Option<&FlatId> {
+        self.first.node()
+    }
+
+    /// Returns the repeating nodes on the way to the start model's first
+    /// archetype root, the root itself included, outermost first.
     ///
     /// `$archetype` is "the root of the archetype" as `$resource` is the root
     /// of the resource
@@ -150,7 +198,7 @@ impl Program {
     /// before the first mapping runs.
     #[must_use]
     pub fn root_axes(&self) -> &[FlatId] {
-        &self.root_axes
+        self.first.axes()
     }
 
     /// Returns this program as a party context rooted at `party`.
@@ -230,15 +278,13 @@ impl Program {
     /// application order: the start model mapping first, then its extensions.
     #[must_use]
     pub fn preprocessors(&self) -> &[Preprocessor] {
-        &self.preprocessors
+        self.first.preprocessors()
     }
 
-    /// Returns the preprocessor of the start model mapping.
+    /// Returns the preprocessor of the start model mapping at the first root.
     #[must_use]
     pub fn preprocessor(&self) -> Option<&Preprocessor> {
-        self.preprocessors
-            .iter()
-            .find(|preprocessor| preprocessor.model() == &self.start)
+        self.first.preprocessor(&self.start)
     }
 
     /// Returns the compiled hierarchy mapping, when the start model has one.
@@ -265,7 +311,7 @@ impl Program {
     /// Returns the compiled mappings, in execution order.
     #[must_use]
     pub fn mappings(&self) -> &[Mapping] {
-        &self.mappings
+        self.first.mappings()
     }
 
     /// Returns the mapping method of this dotted name, at any depth.
@@ -276,7 +322,7 @@ impl Program {
     /// §Append), which is the name a compiled mapping carries.
     #[must_use]
     pub fn mapping_named(&self, name: &str) -> Option<&Mapping> {
-        walk_mappings(&self.mappings).find(|mapping| mapping.name() == name)
+        walk_mappings(self.first.mappings()).find(|mapping| mapping.name() == name)
     }
 }
 
@@ -312,8 +358,8 @@ impl fmt::Display for Program {
         if let Some(party) = self.party {
             writeln!(f, "  party {party}")?;
         }
-        if !self.root_axes.is_empty() {
-            let axes: Vec<&str> = self.root_axes.iter().map(FlatId::as_str).collect();
+        if !self.first.axes().is_empty() {
+            let axes: Vec<&str> = self.first.axes().iter().map(FlatId::as_str).collect();
             writeln!(f, "  root axes [{}]", axes.join(", "))?;
         }
         for model in &self.models {
@@ -334,11 +380,26 @@ impl fmt::Display for Program {
         for operational in &self.operational {
             writeln!(f, "  operational {operational}")?;
         }
-        for preprocessor in &self.preprocessors {
+        for preprocessor in self.first.preprocessors() {
             render_preprocessor(f, "  ", preprocessor)?;
         }
-        for mapping in &self.mappings {
+        for mapping in self.first.mappings() {
             mapping.render(f, 1)?;
+        }
+        for root in &self.further {
+            let axes: Vec<&str> = root.axes().iter().map(FlatId::as_str).collect();
+            writeln!(
+                f,
+                "  further root {} axes [{}]",
+                root.node().map_or("-", FlatId::as_str),
+                axes.join(", ")
+            )?;
+            for preprocessor in root.preprocessors() {
+                render_preprocessor(f, "    ", preprocessor)?;
+            }
+            for mapping in root.mappings() {
+                mapping.render(f, 2)?;
+            }
         }
         for warning in &self.warnings {
             writeln!(f, "  warning {}: {}", warning.code(), warning.message())?;

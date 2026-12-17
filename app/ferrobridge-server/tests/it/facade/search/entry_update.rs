@@ -119,7 +119,7 @@ async fn entry_ids(
 
 /// The stub CDR update that stores the composition it is sent as version
 /// two and answers it back.
-struct EchoUpdate;
+pub(super) struct EchoUpdate;
 
 impl wiremock::Respond for EchoUpdate {
     fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
@@ -148,7 +148,7 @@ fn revised(id: &str, code: &str) -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn put(
+pub(super) fn put(
     id: &str,
     body: &serde_json::Value,
     if_match: Option<&str>,
@@ -189,7 +189,7 @@ fn carries(item: &serde_json::Value, code: &str) -> bool {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn updated(harness: &Harness) -> Result<serde_json::Value, Box<dyn Error>> {
+pub(super) async fn updated(harness: &Harness) -> Result<serde_json::Value, Box<dyn Error>> {
     let requests = harness.cdr.received_requests().await.unwrap_or_default();
     let puts: Vec<&wiremock::Request> = requests
         .iter()

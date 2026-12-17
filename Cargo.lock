@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "bytes",
  "chumsky",
@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "base64 0.23.1",
  "ferrobridge-testkit",

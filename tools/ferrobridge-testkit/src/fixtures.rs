@@ -159,6 +159,13 @@ pub const DIAGNOSE_SECTIONED_OPT: &str = include_str!("../fixtures/opt/diagnose_
 /// The template identifier [`DIAGNOSE_SECTIONED_OPT`] declares.
 pub const DIAGNOSE_SECTIONED_TEMPLATE_ID: &str = "ferrobridge.diagnose_sectioned.v1";
 
+/// A synthetic operational template with the diagnoses of [`DIAGNOSE_OPT`] in
+/// two sections, so a diagnosis context has two roots.
+pub const DIAGNOSE_TWO_SECTIONS_OPT: &str =
+    include_str!("../fixtures/opt/diagnose_two_sections.opt");
+/// The template identifier [`DIAGNOSE_TWO_SECTIONS_OPT`] declares.
+pub const DIAGNOSE_TWO_SECTIONS_TEMPLATE_ID: &str = "ferrobridge.diagnose_two_sections.v1";
+
 /// A synthetic operational template shaped like a laboratory report.
 ///
 /// One `COMPOSITION` holds any number of

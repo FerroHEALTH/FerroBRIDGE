@@ -96,6 +96,11 @@ const ONE_WAY_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/on
 pub(crate) const SECTIONED_FIXTURES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/sectioned");
 
+/// The fixture directory whose context maps the diagnoses the synthetic
+/// two-section template carries at two nodes.
+pub(crate) const TWO_SECTIONS_FIXTURES: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/two_sections");
+
 /// The profile the fixture context claims.
 const PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobridge-facade-diagnosis";
 
@@ -370,6 +375,10 @@ async fn facade_over(
         (
             ferrobridge_testkit::fixtures::DIAGNOSE_SECTIONED_TEMPLATE_ID,
             ferrobridge_testkit::fixtures::DIAGNOSE_SECTIONED_OPT,
+        ),
+        (
+            ferrobridge_testkit::fixtures::DIAGNOSE_TWO_SECTIONS_TEMPLATE_ID,
+            ferrobridge_testkit::fixtures::DIAGNOSE_TWO_SECTIONS_OPT,
         ),
     ] {
         Mock::given(matchers::method("GET"))

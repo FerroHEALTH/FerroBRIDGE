@@ -41,6 +41,9 @@ pub struct Entry {
     others: Vec<RmPath>,
     /// The 1-based place of the entry among the program's entries.
     ordinal: usize,
+    /// The place in template order of the program's root the entry sits
+    /// under.
+    root: usize,
 }
 
 /// Why the entries of a composition cannot be named.
@@ -63,6 +66,14 @@ impl Entry {
     #[must_use]
     pub const fn ordinal(&self) -> usize {
         self.ordinal
+    }
+
+    /// Returns the place in template order of the program's root the entry
+    /// sits under ([`Program::roots`]), the root an update of its resource
+    /// writes under ([`Program::writing_at`]).
+    #[must_use]
+    pub const fn root(&self) -> usize {
+        self.root
     }
 
     /// Returns the path the identity map keys the entry by, the entry path
@@ -254,13 +265,13 @@ pub fn entries_of(
                     })?,
             )
         };
-        named.push((rendered.to_owned(), path));
+        named.push((rendered.to_owned(), path, occurrence.root()));
     }
-    let paths: Vec<Option<RmPath>> = named.iter().map(|(_, path)| path.clone()).collect();
+    let paths: Vec<Option<RmPath>> = named.iter().map(|(_, path, _)| path.clone()).collect();
     Ok(named
         .into_iter()
         .zip(1_usize..)
-        .map(|((rendered, path), ordinal)| Entry {
+        .map(|((rendered, path, root), ordinal)| Entry {
             others: paths
                 .iter()
                 .zip(1_usize..)
@@ -270,6 +281,7 @@ pub fn entries_of(
             rendered,
             path,
             ordinal,
+            root,
         })
         .collect())
 }
@@ -344,6 +356,7 @@ mod tests {
                 .map(|other| parse(other))
                 .collect(),
             ordinal,
+            root: 0,
         }
     }
 
@@ -492,6 +505,7 @@ mod tests {
             path: None,
             others: Vec::new(),
             ordinal: 1,
+            root: 0,
         };
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));

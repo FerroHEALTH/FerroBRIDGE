@@ -361,6 +361,13 @@ occurrences` names the same instances by positions and entry path without
 running the program, so the FHIR facade addresses each occurrence by the path
 and the deterministic id `$tofhir` gives it (#1276).
 
+A template may carry the start archetype at several nodes (#2810): the
+program holds one `Root` per outermost node in template order, each compiled
+against its own node, and the walk takes the roots in that order. Going into
+openEHR a run writes under `Program::inbound_root`, the first root unless the
+program was taken with `Program::writing_at`, which is how the facade keeps an
+updated entry under its root. Nodes nested one below another are refused.
+
 ## Tests
 
 The corpus under `docs/specs/fhirconnect-mapping-lib/` is evidence of what real

@@ -49,8 +49,8 @@ pub fn to_party<T: Table + ?Sized>(
     let mut run = Run::inbound(program, table, index, seams, context, document);
     run.admits_context()?;
     run.split_or_run(
-        program.mappings(),
-        program.hierarchy(),
+        run.root.mappings(),
+        run.root.hierarchy(program.start()),
         program.start().as_str(),
         &Binding::default(),
     )?;
@@ -82,7 +82,17 @@ pub fn from_party<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     party_program(program)?;
-    read_out(program, table, index, party, None, seams, context, &[])
+    read_out(
+        program,
+        program.first_root(),
+        table,
+        index,
+        party,
+        None,
+        seams,
+        context,
+        &[],
+    )
 }
 
 /// Refuses a composition program at a party entry point.

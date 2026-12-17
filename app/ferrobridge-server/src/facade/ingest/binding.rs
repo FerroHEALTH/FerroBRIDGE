@@ -18,6 +18,7 @@ use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::template::Generation;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::Returned;
@@ -135,17 +136,27 @@ pub(super) fn canonical_of(
     stored: &Composition,
     like: &CanonicalComposition,
 ) -> Result<CanonicalComposition, Refused> {
+    canonical_as(stored, like.template_id(), like.generation())
+}
+
+/// Returns the canonical form of a composition the CDR served, under
+/// `template_id` and `generation`.
+///
+/// # Errors
+///
+/// The refusal of [`canonical_of`].
+pub(super) fn canonical_as(
+    stored: &Composition,
+    template_id: &str,
+    generation: Generation,
+) -> Result<CanonicalComposition, Refused> {
     let value = openehr_its::json::to_canonical_json(stored)
         .parse::<serde_json::Value>()
         .map_err(|source| {
             let error = RepresentationError::Unreadable { source };
             Refused::of_answer(&status::Answer::new(status::INTERNAL, chain(&error)))
         })?;
-    Ok(CanonicalComposition::new(
-        value,
-        like.template_id(),
-        like.generation(),
-    ))
+    Ok(CanonicalComposition::new(value, template_id, generation))
 }
 
 /// Returns `seams` answering linked compositions through `linked`, when the

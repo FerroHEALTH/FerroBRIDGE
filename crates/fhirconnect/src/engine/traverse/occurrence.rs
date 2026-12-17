@@ -22,11 +22,14 @@ use crate::engine::outcome::Outcome;
 use crate::engine::seam::Seams;
 use crate::engine::traverse::error::EngineError;
 use crate::resolve::program::Program;
+use crate::resolve::program::root::Root;
 use crate::tree::element::Table;
 
 /// One occurrence of a context's start archetype in a composition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartOccurrence {
+    /// The place in template order of the root the occurrence sits under.
+    root: usize,
     /// The 1-based instance of each repeating axis down to the start
     /// archetype; empty when the start archetype is on no repeating axis.
     positions: Vec<u32>,
@@ -35,6 +38,13 @@ pub struct StartOccurrence {
 }
 
 impl StartOccurrence {
+    /// Returns the place in template order of the root the occurrence sits
+    /// under ([`Program::roots`]).
+    #[must_use]
+    pub const fn root(&self) -> usize {
+        self.root
+    }
+
     /// Returns the 1-based instance of each repeating axis down to the start
     /// archetype.
     #[must_use]
@@ -71,14 +81,15 @@ pub fn occurrences(
 ) -> Result<Vec<StartOccurrence>, EngineError> {
     super::composition_program(program)?;
     let mut found = Vec::new();
-    for instance in super::root_instances(program, index, composition)? {
+    for (place, root, instance) in root_instances(program, index, composition)? {
         // NOTE: an instance of the axes that holds no start archetype root is
         // no occurrence of it, a legitimate absence, as `to_fhir_each` reads
         // it; no specification governs this, our own design.
-        let Some(path) = super::entry_path(program, index, composition, &instance)? else {
+        let Some(path) = entry_path(program, root, index, composition, &instance)? else {
             continue;
         };
         found.push(StartOccurrence {
+            root: place,
             positions: instance.iter().map(|position| position.get()).collect(),
             path,
         });
@@ -116,8 +127,15 @@ pub fn to_fhir_at<T: Table + ?Sized>(
             })?,
         );
     }
+    let root = program
+        .root_at(occurrence.root)
+        .ok_or_else(|| EngineError::UnknownRoot {
+            context: String::from(program.context().as_str()),
+            place: occurrence.root,
+        })?;
     super::read_out(
         program,
+        root,
         table,
         index,
         composition,
@@ -126,4 +144,100 @@ pub fn to_fhir_at<T: Table + ?Sized>(
         context,
         &instance,
     )
+}
+/// One instance of a start archetype: the place in template order of the root
+/// it sits under, that root, and the positions of the root's repeating axes.
+pub(super) type RootInstance<'p> = (usize, &'p Root, Vec<RmPosition>);
+
+/// Returns every instance of the program's start archetype the composition
+/// holds, each with the place and the root it sits under: the roots in
+/// template order, and the instances of one root as the positions of its
+/// repeating axes, in document order.
+///
+/// A root on no repeating axis has the one instance `[]`.
+pub(super) fn root_instances<'p>(
+    program: &'p Program,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+) -> Result<Vec<RootInstance<'p>>, EngineError> {
+    let mut all = Vec::new();
+    for (place, root) in program.roots().enumerate() {
+        for instance in instances_of(program, root, index, composition)? {
+            all.push((place, root, instance));
+        }
+    }
+    Ok(all)
+}
+
+/// Returns every instance of `root` the composition holds, as the positions
+/// of its repeating axes, in document order.
+fn instances_of(
+    program: &Program,
+    root: &Root,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+) -> Result<Vec<Vec<RmPosition>>, EngineError> {
+    let mut found: Vec<Vec<RmPosition>> = vec![Vec::new()];
+    for axis in root.axes() {
+        let refuse = |source| EngineError::Template {
+            mapping: String::from(program.context().as_str()),
+            node: String::from(axis.as_str()),
+            source: Box::new(source),
+        };
+        let node = index.node_by_flat_id(axis).map_err(refuse)?;
+        let mut deeper = Vec::new();
+        for prefix in found {
+            let mut instance = 1u32;
+            while instance <= super::INSTANCE_CEILING {
+                let mut positions = prefix.clone();
+                positions.push(RmPosition::new(instance).map_err(|source| {
+                    EngineError::Position {
+                        mapping: String::from(program.context().as_str()),
+                        source,
+                    }
+                })?);
+                if !index.holds(composition, node, &positions).map_err(refuse)? {
+                    break;
+                }
+                deeper.push(positions);
+                instance = instance.saturating_add(1);
+            }
+        }
+        found = deeper;
+    }
+    Ok(found)
+}
+
+/// Returns the path that names one instance of the program's start archetype
+/// root in `composition`, or `None` when the instance holds no root.
+///
+/// A program with no root node in its template, a context whose start is the
+/// composition itself, names [`crate::engine::identity::ROOT_PATH`].
+pub(super) fn entry_path(
+    program: &Program,
+    root: &Root,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    instance: &[RmPosition],
+) -> Result<Option<String>, EngineError> {
+    let Some(root) = root.node() else {
+        return Ok(Some(String::from(crate::engine::identity::ROOT_PATH)));
+    };
+    let refuse = |source| EngineError::Template {
+        mapping: String::from(program.context().as_str()),
+        node: String::from(root.as_str()),
+        source: Box::new(source),
+    };
+    let node = index.node_by_flat_id(root).map_err(refuse)?;
+    let named = index
+        .entry_path(composition, node, instance)
+        .map_err(refuse)?;
+    Ok(named.map(|path| {
+        let rendered = path.to_string();
+        if rendered.is_empty() {
+            String::from(crate::engine::identity::ROOT_PATH)
+        } else {
+            rendered
+        }
+    }))
 }

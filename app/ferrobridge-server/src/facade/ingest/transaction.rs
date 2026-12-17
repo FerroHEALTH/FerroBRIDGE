@@ -58,6 +58,7 @@ use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
 use super::refusal::stored_identifier;
 use super::single::splice;
+use super::single::writing_under;
 
 /// Returns the change a version that follows `preceding` makes: a creation
 /// when it follows nothing, a modification otherwise.
@@ -371,7 +372,7 @@ impl Ingest<'_> {
             .map(|entry| self.updates.get(&entry.position).cloned())
             .collect();
         let preceding = self
-            .preceding(&ehr_id, &mut partition.mapped, &targets)
+            .preceding(&ehr_id, &mut partition.mapped, &targets, provenance)
             .await?;
         let offered: Vec<SubjectIdentifier> = partition
             .mapped
@@ -420,6 +421,7 @@ impl Ingest<'_> {
         ehr_id: &EhrId,
         mapped: &mut [Mapped],
         targets: &[Option<Update>],
+        provenance: &Provenance,
     ) -> Result<Vec<Option<ObjectVersionId>>, Refused> {
         let mut containers = BTreeSet::new();
         let mut preceding = Vec::with_capacity(targets.len());
@@ -462,17 +464,18 @@ impl Ingest<'_> {
                         .diagnosing("the CDR answered a composition with no ETag"),
                 )
             })?;
-            let spliced = splice(
-                &entry.program,
-                &entry.built,
-                &Revision {
-                    ehr_id,
-                    container: &container,
-                    preceding: &latest,
-                    standing: &standing,
-                    entry_path: &binding.entry_path,
-                },
-            )?;
+            let revision = Revision {
+                ehr_id,
+                container: &container,
+                preceding: &latest,
+                standing: &standing,
+                entry_path: &binding.entry_path,
+            };
+            let rooted = writing_under(&entry.program, &revision)?;
+            if rooted.program().inbound_place() != entry.program.program().inbound_place() {
+                self.rebuild(entry, rooted, provenance).await?;
+            }
+            let spliced = splice(&entry.program, &entry.built, &revision)?;
             *entry.composition = strict_read(&spliced)?;
             entry.built = spliced;
             preceding.push(Some(latest));
