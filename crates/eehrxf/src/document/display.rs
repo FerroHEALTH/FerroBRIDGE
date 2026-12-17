@@ -26,6 +26,7 @@ const LOINC_DISPLAYS: &[(&str, &str)] = &[
     ("10185-7", "Hospital discharge procedures Narrative"),
     ("104605-1", "Alert"),
     ("11329-0", "History"),
+    ("11348-0", "History of Past illness Narrative"),
     ("11369-6", "History of Immunization Narrative"),
     ("11450-4", "Problem list - Reported"),
     ("11502-2", "Laboratory report"),

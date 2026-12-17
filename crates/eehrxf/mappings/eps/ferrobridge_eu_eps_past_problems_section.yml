@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's extension that makes the ad hoc section named "Past problems"
+# the past problems section of the HL7 Europe Patient Summary 1.0.0-ballot,
+# loaded by ferrobridge_eu_eps_past_problems.context alone. composition-eu-eps
+# 1.0.0-ballot slices Composition.section by code with open rules and names no
+# past problems slice, so the section is coded LOINC 11348-0, the code of the
+# sectionPastProblems slice hl7-eu/eps adds for FHIR-57765. Each problem or
+# diagnosis the section holds is one entry, the Condition it maps to.
+grammar: FHIRConnect/v1.0.0
+type: extension
+metadata:
+  name: ferrobridge_eu_eps_past_problems_section
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  extends: SECTION.adhoc.v1
+
+mappings:
+  - name: "title"
+    extension: "add"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$fhirRoot"
+    manual:
+      - name: "title"
+        fhir:
+          - path: "title"
+            value: "History of Past Illness"
+
+  - name: "code"
+    extension: "add"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "code.coding"
+    manual:
+      - name: "loinc"
+        fhir:
+          - path: "system"
+            value: "http://loinc.org"
+          - path: "code"
+            value: "11348-0"
+
+  - name: "pastProblems"
+    extension: "add"
+    with:
+      fhir: "entry"
+      openehr: "$archetype/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+    followedBy:
+      mappings:
+        - name: "pastProblem"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$reference"
+          reference:
+            resourceType: "Condition"
+            mappings:
+              - name: "pastProblemsEntry"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                slotArchetype: "EVALUATION.problem_diagnosis.v1"

@@ -20,7 +20,7 @@ use std::error::Error;
 use std::io::Read;
 use std::path::PathBuf;
 
-use eehrxf::document::form::{PATIENT_SUMMARY_FORM, SLOTS, SectionRule, slot};
+use eehrxf::document::form::{PAST_PROBLEMS, PATIENT_SUMMARY_FORM, SLOTS, SectionRule, slot};
 use eehrxf::document::section::{DataAbsentReason, Section};
 use eehrxf::document::{Document, DocumentError, LOINC, PATIENT_SUMMARY};
 use eehrxf::mapping::Mapping;
@@ -94,7 +94,11 @@ fn profile_slices() -> Result<Vec<(String, u64)>, Box<dyn Error>> {
 fn every_slot_is_a_section_slice_with_the_code_the_profile_fixes() -> Result<(), Box<dyn Error>> {
     let elements = composition_elements()?;
     let slices = profile_slices()?;
-    assert_eq!(slices.len(), SLOTS.len(), "one slot per section slice");
+    assert_eq!(
+        slices.len() + 1,
+        SLOTS.len(),
+        "one slot per section slice, and the past problems"
+    );
     for (slice, _) in &slices {
         let held = slot(slice).ok_or_else(|| format!("a slot for {slice}"))?;
         let code = elements
@@ -113,6 +117,45 @@ fn every_slot_is_a_section_slice_with_the_code_the_profile_fixes() -> Result<(),
         fixed["patternCodeableConcept"]["coding"][0]["code"],
         PATIENT_SUMMARY
     );
+    Ok(())
+}
+
+#[test]
+fn the_past_problems_slot_is_a_section_the_open_slicing_admits() -> Result<(), Box<dyn Error>> {
+    let elements = composition_elements()?;
+    let slicing = &elements
+        .iter()
+        .find(|element| element["id"] == "Composition.section")
+        .ok_or("Composition.section")?["slicing"];
+    assert_eq!(slicing["rules"], "open", "{slicing}");
+    assert_eq!(
+        slicing["discriminator"],
+        serde_json::json!([{"type": "value", "path": "code"}]),
+        "{slicing}"
+    );
+    // TODO(#2808): hold PAST_PROBLEMS to the named sectionPastProblems slice of a published EPS release.
+    let slices = profile_slices()?;
+    assert!(
+        slices.iter().all(|(slice, _)| slice != PAST_PROBLEMS.slice),
+        "the pinned profile names {}",
+        PAST_PROBLEMS.slice
+    );
+    let fixed: Vec<&Value> = elements
+        .iter()
+        .filter(|element| {
+            element["id"]
+                .as_str()
+                .and_then(|id| id.strip_suffix(".code"))
+                .is_some_and(|stem| stem.starts_with("Composition.section:"))
+        })
+        .map(|element| &element["patternCodeableConcept"]["coding"][0]["code"])
+        .collect();
+    assert!(
+        fixed.iter().all(|code| **code != PAST_PROBLEMS.code),
+        "a named slice fixes {}",
+        PAST_PROBLEMS.code
+    );
+    assert_eq!(slot(PAST_PROBLEMS.slice), Some(&PAST_PROBLEMS));
     Ok(())
 }
 

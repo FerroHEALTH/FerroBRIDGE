@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The problems, the allergies and intolerances, the history of procedures
-//! and the medical devices of the patient summary, mapped from the CKM
-//! `EVALUATION.problem_diagnosis.v1`, `EVALUATION.adverse_reaction_risk.v2`,
-//! `ACTION.procedure.v1` and `EVALUATION.device_summary.v0` each held by the
-//! ad hoc section named for it, with their SNOMED CT codes kept (xShare
+//! The problems, the past problems, the allergies and intolerances, the
+//! history of procedures and the medical devices of the patient summary,
+//! mapped from the CKM `EVALUATION.problem_diagnosis.v1`,
+//! `EVALUATION.adverse_reaction_risk.v2`, `ACTION.procedure.v1` and
+//! `EVALUATION.device_summary.v0` each held by the ad hoc section named for
+//! it, with their SNOMED CT codes kept (xShare
 //! Yellow Button Bronze statement 9), and the ICD-10 and ATC codings the
 //! MyHealth@EU Core bindings take added beside them through a stubbed
 //! terminology server.
@@ -45,6 +46,9 @@ const SNOMED: &str = "http://snomed.info/sct";
 /// The problem list section of the template.
 pub(crate) const PROBLEM_LIST: (&str, &str) = ("Problem list", "openEHR-EHR-SECTION.adhoc.v1");
 
+/// The past problems section of the template.
+pub(crate) const PAST_PROBLEMS: (&str, &str) = ("Past problems", "openEHR-EHR-SECTION.adhoc.v1");
+
 /// The allergies and intolerances section of the template.
 pub(crate) const ALLERGIES: (&str, &str) =
     ("Allergies and intolerances", "openEHR-EHR-SECTION.adhoc.v1");
@@ -58,6 +62,9 @@ pub(crate) const DEVICES: (&str, &str) = ("Medical devices", "openEHR-EHR-SECTIO
 
 /// The LOINC code of the problems section.
 pub(crate) const PROBLEMS_CODE: &str = "11450-4";
+
+/// The LOINC code of the past problems section.
+pub(crate) const PAST_PROBLEMS_CODE: &str = "11348-0";
 
 /// The LOINC code of the allergies section.
 pub(crate) const ALLERGIES_CODE: &str = "48765-2";
@@ -77,6 +84,13 @@ pub(crate) const PENICILLIN: &str = "764146007";
 /// ICD-10 I10 |Essential (primary) hypertension|, in MVC 9.1.0
 /// `eHDSIIllnessandDisorder`.
 const HYPERTENSION_ICD_10: &str = "I10";
+
+/// SNOMED CT 233604007 |Pneumonia|.
+pub(crate) const PNEUMONIA: &str = "233604007";
+
+/// ICD-10 J18.9 |Pneumonia, unspecified|, in MVC 9.1.0
+/// `eHDSIIllnessandDisorder`.
+const PNEUMONIA_ICD_10: &str = "J18.9";
 
 /// ATC J01C |Beta-lactam antibacterials, penicillins|, in MVC 9.1.0
 /// `eHDSIActiveIngredient`.
@@ -102,8 +116,13 @@ fn element(node: &str, name: &str, value: &str) -> String {
     )
 }
 
-/// A problem or diagnosis coded `code`.
+/// A problem or diagnosis coded `code`, named hypertension.
 pub(crate) fn problem(code: &str) -> String {
+    diagnosis("Hypertension", code)
+}
+
+/// A problem or diagnosis named `text` and coded `code`.
+fn diagnosis(text: &str, code: &str) -> String {
     format!(
         r#"{{
   "_type": "EVALUATION",
@@ -113,11 +132,7 @@ pub(crate) fn problem(code: &str) -> String {
   "data": {{ "_type": "ITEM_TREE", "name": {{ "_type": "DV_TEXT", "value": "structure" }}, "archetype_node_id": "at0001", "items": [{name}, {onset}] }}
 }}"#,
         details = details("openEHR-EHR-EVALUATION.problem_diagnosis.v1"),
-        name = element(
-            "at0002",
-            "Problem/Diagnosis name",
-            &snomed("Hypertension", code)
-        ),
+        name = element("at0002", "Problem/Diagnosis name", &snomed(text, code)),
         onset = element(
             "at0077",
             "Date/time of onset",
@@ -210,6 +225,15 @@ fn one_of_each() -> String {
     ])
 }
 
+/// The composition holding one current problem and one past problem, each
+/// in its section.
+fn current_and_past() -> String {
+    composition(&[
+        section(PROBLEM_LIST, &[problem(HYPERTENSION)]),
+        section(PAST_PROBLEMS, &[diagnosis("Pneumonia", PNEUMONIA)]),
+    ])
+}
+
 /// The SNOMED CT codes of `resource`'s `code`.
 fn snomed_codes(resource: &Resource) -> Result<Vec<String>, Box<dyn Error>> {
     Ok(serde_json::to_value(resource)?["code"]["coding"]
@@ -239,6 +263,31 @@ fn each_section_maps_its_entry_with_its_snomed_ct_code() -> Result<(), Box<dyn E
         };
         let object = serde_json::to_value(entry)?;
         assert_eq!(kind, object["resourceType"], "{code}");
+        assert_eq!(vec![snomed.to_owned()], snomed_codes(entry)?, "{code}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_past_problem_is_a_condition_of_the_past_problems_section() -> Result<(), Box<dyn Error>> {
+    let resources = run(
+        &summary()?,
+        &current_and_past(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    for (code, snomed) in [
+        (PROBLEMS_CODE, HYPERTENSION),
+        (PAST_PROBLEMS_CODE, PNEUMONIA),
+    ] {
+        let entries = section_entries(&resources, code)?;
+        let [entry] = entries.as_slice() else {
+            return Err(format!("{code}: {} entries", entries.len()).into());
+        };
+        assert_eq!(
+            "Condition",
+            serde_json::to_value(entry)?["resourceType"],
+            "{code}"
+        );
         assert_eq!(vec![snomed.to_owned()], snomed_codes(entry)?, "{code}");
     }
     Ok(())
@@ -291,6 +340,7 @@ fn a_device_summary_is_a_device_use_statement_of_its_snomed_ct_device() -> Resul
 fn mapping_server() -> Terminology {
     Terminology::server(Arc::new(Scripted(Script::Map(vec![
         (SNOMED, HYPERTENSION, ehn::ICD_10, HYPERTENSION_ICD_10),
+        (SNOMED, PNEUMONIA, ehn::ICD_10, PNEUMONIA_ICD_10),
         (SNOMED, PENICILLIN, ehn::ATC, PENICILLINS_ATC),
     ]))))
 }
@@ -383,10 +433,15 @@ async fn the_problem_and_the_allergen_gain_the_myhealth_eu_codings() -> Result<(
     Ok(())
 }
 
-/// Returns the document of `form` over [`one_of_each`], bound for the
-/// MyHealth@EU Core profiles, and every other section the form requires
-/// empty with the `unknown` reason of the form's code system.
-async fn document_of(form: &'static Form) -> Result<String, Box<dyn Error>> {
+/// Returns the document of `form` over the composition `source`, bound for
+/// the MyHealth@EU Core profiles, with the sections it maps placed in the
+/// slots `slices` and every other section the form requires empty with the
+/// `unknown` reason of the form's code system.
+async fn document_of(
+    form: &'static Form,
+    source: &str,
+    slices: &[&str],
+) -> Result<String, Box<dyn Error>> {
     let mut document = Document::of(
         form,
         BASE,
@@ -399,22 +454,14 @@ async fn document_of(form: &'static Form) -> Result<String, Box<dyn Error>> {
         id: Some(String::from("gateway")),
         ..Device::default()
     })))?;
-    let answer = summary()?.to_fhir_with(&one_of_each(), &settings(), call(&subject, &device))?;
+    let answer = summary()?.to_fhir_with(source, &settings(), call(&subject, &device))?;
     let bound = bound_for_myhealth_eu(answer.bundle()).await?;
     let mut placed = Vec::new();
     for mapped in document.with_mapped_composition(&bound)? {
         placed.push(mapped.slot.slice);
         document.with_section(mapped.into_section(vec![String::from("One synthetic entry.")]))?;
     }
-    assert_eq!(
-        placed,
-        [
-            "sectionProblems",
-            "sectionAllergies",
-            "sectionProceduresHx",
-            "sectionMedicalDevices"
-        ]
-    );
+    assert_eq!(placed, slices);
     let required: Vec<&str> = form
         .rules
         .iter()
@@ -458,7 +505,16 @@ fn the_summary_with_one_of_each_validates_in_both_forms() -> Result<(), Box<dyn 
             "eehrxf-eps-summary-problem-allergy-procedure",
         ),
     ] {
-        let text = runtime.block_on(document_of(form))?;
+        let text = runtime.block_on(document_of(
+            form,
+            &one_of_each(),
+            &[
+                "sectionProblems",
+                "sectionAllergies",
+                "sectionProceduresHx",
+                "sectionMedicalDevices",
+            ],
+        ))?;
         runtime
             .block_on(ReceivedDocument::read(&text)?.validate(
                 set,
@@ -470,6 +526,61 @@ fn the_summary_with_one_of_each_validates_in_both_forms() -> Result<(), Box<dyn 
             let root: serde_json::Value = serde_json::from_str(&text)?;
             assert_eq!(root["meta"]["profile"][0], IPS_BUNDLE);
         }
+        emit(name, &text)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn the_summary_with_past_problems_validates_in_both_forms() -> Result<(), Box<dyn Error>> {
+    let Some(set) = profile_set()? else {
+        return Ok(());
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    for (form, name) in [
+        (
+            &IPS_PATIENT_SUMMARY_FORM,
+            "eehrxf-ips-summary-past-problems",
+        ),
+        (&PATIENT_SUMMARY_FORM, "eehrxf-eps-summary-past-problems"),
+    ] {
+        let text = runtime.block_on(document_of(
+            form,
+            &current_and_past(),
+            &["sectionProblems", "sectionPastProblems"],
+        ))?;
+        runtime
+            .block_on(ReceivedDocument::read(&text)?.validate(
+                set,
+                form.bundle,
+                None::<&ferrobridge_term::client::Client>,
+            ))
+            .map_err(|error| format!("{}: {error:?}", form.bundle))?;
+        let root: serde_json::Value = serde_json::from_str(&text)?;
+        let composition = &root["entry"][0]["resource"];
+        let section = composition["section"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|section| section["code"]["coding"][0]["code"] == PAST_PROBLEMS_CODE)
+            .ok_or("the past problems section")?;
+        assert_eq!(section["code"]["coding"][0]["system"], "http://loinc.org");
+        assert!(section["text"]["div"].is_string(), "{section}");
+        let [entry] = section["entry"].as_array().map_or_default(Vec::as_slice) else {
+            return Err(format!("past problem entries: {section}").into());
+        };
+        let reference = entry["reference"].as_str().ok_or("an entry reference")?;
+        let condition = root["entry"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|held| held["fullUrl"] == reference)
+            .ok_or_else(|| format!("no entry {reference}"))?;
+        assert_eq!(condition["resource"]["resourceType"], "Condition");
         emit(name, &text)?;
     }
     Ok(())

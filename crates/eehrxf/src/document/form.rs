@@ -61,10 +61,24 @@ pub const EHDSI_RESULTS: &str = "30954-2";
 /// that describes a procedure.
 pub const EHDSI_PROCEDURE: &str = "29554-3";
 
-/// Every section slice of the `composition-eu-eps` profile, in the profile's
-/// order.
+/// The past problems section of the `composition-eu-eps` form, which the
+/// profile admits under its open slicing of `Composition.section` and names no
+/// slice of.
+///
+/// HL7 Europe Patient Summary 1.0.0-ballot slices `Composition.section` by the
+/// value of `code` with `rules` `open`, so a section coded LOINC 11348-0, the
+/// code of the `sectionPastProblems` slice `hl7-eu/eps` adds for FHIR-57765,
+/// conforms to it as an unnamed section.
+// TODO(#2808): hold the slot to the sectionPastProblems slice once a published EPS release holds FHIR-57765.
 #[cfg(feature = "patient-summary")]
-pub const SLOTS: [Slot; 17] = [
+pub const PAST_PROBLEMS: Slot =
+    Slot::new("sectionPastProblems", "11348-0", "History of Past Illness");
+
+/// Every section slot of the `composition-eu-eps` form: the profile's
+/// section slices in the profile's order, then [`PAST_PROBLEMS`], the
+/// section its open slicing admits.
+#[cfg(feature = "patient-summary")]
+pub const SLOTS: [Slot; 18] = [
     Slot::new("sectionProblems", "11450-4", "Problems"),
     Slot::new("sectionAllergies", "48765-2", "Allergies and Intolerances"),
     Slot::new("sectionMedications", "10160-0", "Medication Summary"),
@@ -82,6 +96,7 @@ pub const SLOTS: [Slot; 17] = [
     Slot::new("sectionVitalSigns", "8716-3", "Vital Signs"),
     Slot::new("sectionTravelHx", "10182-4", "Travel History"),
     Slot::new("sectionPatientHx", "11329-0", "Patient History"),
+    PAST_PROBLEMS,
 ];
 
 /// Every section slice of the IPS 2.0.1 `Composition-uv-ips` profile, in the
@@ -106,8 +121,8 @@ pub const IPS_SLOTS: [Slot; 16] = [
     Slot::new("sectionVitalSigns", "8716-3", "Vital Signs"),
 ];
 
-/// Returns the slot of the patient summary's section slice `slice`, or
-/// `None` for a name the profile does not slice.
+/// Returns the slot of the patient summary's section `slice`, a section slice
+/// of the profile or [`PAST_PROBLEMS`], or `None` for any other name.
 #[cfg(feature = "patient-summary")]
 #[must_use]
 pub fn slot(slice: &str) -> Option<&'static Slot> {

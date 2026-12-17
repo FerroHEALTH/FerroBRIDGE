@@ -45,7 +45,7 @@ use eehrxf::crosswalk::patient_summary::PATIENT_SUMMARY;
 use eehrxf::crosswalk::prescription::PRESCRIPTION;
 use eehrxf::dataset::Max;
 use eehrxf::document::discharge::HDR_SLOTS;
-use eehrxf::document::form::{SLOTS, Slot};
+use eehrxf::document::form::{PAST_PROBLEMS, SLOTS, Slot};
 use eehrxf::document::imaging::IMAGING_SLOTS;
 use eehrxf::document::laboratory::LAB_SLOTS;
 use eehrxf::document::metadata::{COMPOSITION_VERSION, DOCUMENT_REFERENCE_VERSION, PDF};
@@ -753,14 +753,42 @@ fn every_path_is_an_element_of_its_profile() -> Result<(), Box<dyn Error>> {
             definitions.insert(url, snapshot(url)?);
         }
         let definition = definitions.get(url).ok_or("a read definition")?;
-        let held = definition["snapshot"]["element"]
+        let elements = definition["snapshot"]["element"]
             .as_array()
-            .ok_or("a snapshot")?
-            .iter()
-            .any(|element| element["id"] == eps);
+            .ok_or("a snapshot")?;
+        let id = open_section(eps, elements).unwrap_or(eps);
+        let held = elements.iter().any(|element| element["id"] == id);
         assert!(held, "{}: {eps} is no element of {url}", path.element);
     }
     Ok(())
+}
+
+/// The element id of the open section `eps` names, `Composition.section`
+/// with the slice dropped, when `eps` names the section of [`PAST_PROBLEMS`]
+/// and `elements`, a profile's snapshot, slice `Composition.section` with
+/// open rules and name no slice of it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn open_section(eps: &str, elements: &[Value]) -> Option<&'static str> {
+    // TODO(#2808): drop the open section once a published EPS release names sectionPastProblems.
+    let rest = eps.strip_prefix(&format!("Composition.section:{}", PAST_PROBLEMS.slice))?;
+    let named = format!("Composition.section:{}", PAST_PROBLEMS.slice);
+    let open = elements.iter().any(|element| {
+        element["id"] == "Composition.section" && element["slicing"]["rules"] == "open"
+    });
+    let unnamed = elements
+        .iter()
+        .all(|element| element["id"] != named.as_str());
+    if !(open && unnamed) {
+        return None;
+    }
+    match rest {
+        "" => Some("Composition.section"),
+        ".entry" => Some("Composition.section.entry"),
+        _ => None,
+    }
 }
 
 #[test]
