@@ -377,9 +377,10 @@ impl Ingest<'_> {
     /// the program's archetype is a resource of its own, so the new version is
     /// the standing one with that entry's item replaced and every other item
     /// and field as it stood. A composition whose only entry is the updated
-    /// one is the composition the resource maps to, built whole. No
-    /// specification governs how one entry is spliced into a composition: our
-    /// own design.
+    /// one is the composition the resource maps to, built whole. The
+    /// resource is mapped under the root of the template that holds the entry
+    /// ([`fhirconnect::resolve::program::Program::writing_at`]), so an entry keeps its node. No specification
+    /// governs how one entry is spliced into a composition: our own design.
     ///
     /// # Errors
     ///
@@ -588,12 +589,7 @@ pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Resul
 pub(super) fn writing_under(program: &Loaded, revision: &Revision<'_>) -> Result<Loaded, Refused> {
     let index = program.index();
     let standing = canonical_as(revision.standing, index.template_id(), index.generation())?;
-    match engine::entry::entry_named(
-        program.program(),
-        index,
-        &standing,
-        revision.entry_path,
-    )? {
+    match engine::entry::entry_named(program.program(), index, &standing, revision.entry_path)? {
         Some(entry) => rooted_at(program, &entry),
         None => Ok(program.clone()),
     }

@@ -376,7 +376,10 @@ async fn a_transaction_update_under_the_second_section_keeps_its_entry_there()
     )
     .await;
     let ids = searched(&harness, "SYN-002").await?;
-    let id = ids.first().ok_or("the search answers the diagnosis")?.clone();
+    let id = ids
+        .first()
+        .ok_or("the search answers the diagnosis")?
+        .clone();
     mount_ehr(&harness.cdr).await;
     let committed = mount_echo_tracked(&harness.cdr, ECHOED, Echo::Sent, Duration::ZERO).await;
     committed
