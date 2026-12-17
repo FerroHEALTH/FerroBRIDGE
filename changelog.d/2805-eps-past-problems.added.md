@@ -1,4 +1,4 @@
-- The HL7 Europe Patient Summary form of `eehrxf` 0.72.0 writes the draft
+- The HL7 Europe Patient Summary form of `eehrxf` 0.73.0 writes the draft
   EEHRxF Annex IV past problems: each problem or diagnosis of the patient
   summary template's new "Past problems" section becomes a `Condition` entry
   of a section coded LOINC 11348-0 with its generated narrative, under the
