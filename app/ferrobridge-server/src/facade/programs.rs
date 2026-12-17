@@ -160,6 +160,20 @@ impl Loaded {
         &self.index
     }
 
+    /// Returns this program taken to write an inbound resource under its root
+    /// at `place` in template order, or `None` when it has no root there
+    /// ([`Program::writing_at`]).
+    #[must_use]
+    pub fn writing_at(&self, place: usize) -> Option<Self> {
+        if place == self.program.inbound_place() {
+            return Some(self.clone());
+        }
+        Some(Self {
+            program: Arc::new(self.program.writing_at(place)?),
+            index: Arc::clone(&self.index),
+        })
+    }
+
     /// Whether the program only reads: every mapping of its context is
     /// `unidirectional: openehr->fhir`, so it writes nothing into openEHR and
     /// a write of its resource would commit a composition holding none of

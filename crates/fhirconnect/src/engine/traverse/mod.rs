@@ -72,6 +72,7 @@ use crate::engine::seam::Seams;
 use crate::engine::subject::SubjectIdentifier;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::Program;
+use crate::resolve::program::root::Root;
 use crate::resolve::program::target::ListAxis;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
@@ -263,6 +264,10 @@ enum Leaf {
 
 /// Runs `program` over a FHIR document, producing a composition.
 ///
+/// The resource is written under the program's inbound root
+/// ([`Program::inbound_root`]): its first root in template order, unless the
+/// program was taken with [`Program::writing_at`].
+///
 /// `seams` carries what the run calls out to: the `mappingCode` registry, the
 /// source a `reference` mapping fetches the referenced resource from, and the
 /// terminology server a `conceptmap` translates through, which every
@@ -312,8 +317,9 @@ pub fn to_openehr<T: Table + ?Sized>(
 
 /// Runs `program` over a composition, producing a FHIR resource.
 ///
-/// The run maps the first occurrence of the context's start archetype. When
-/// the composition holds it more than once, the further occurrences are
+/// The run maps the first occurrence of the context's start archetype, the
+/// roots taken in template order ([`Program::roots`]). When the composition
+/// holds it more than once, the further occurrences are
 /// declared as [`crate::engine::outcome::Loss::UnmappedOccurrences`], never
 /// mixed into the resource; [`to_fhir_each`] maps every occurrence on its own.
 ///
@@ -342,10 +348,19 @@ pub fn to_fhir<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     composition_program(program)?;
-    let instances = root_instances(program, index, composition)?;
-    let first = instances.first().cloned().unwrap_or_default();
+    let mut instances = Vec::new();
+    for (place, root, instance) in occurrence::root_instances(program, index, composition)? {
+        if occurrence::entry_path(program, root, index, composition, &instance)?.is_some() {
+            instances.push((place, root, instance));
+        }
+    }
+    let (root, first) = instances.first().map_or(
+        (program.first_root(), Vec::new()),
+        |&(_, root, ref first)| (root, first.clone()),
+    );
     let mut outcome = read_out(
         program,
+        root,
         table,
         index,
         composition,
@@ -403,7 +418,10 @@ pub enum Each {
 /// context's `openehrCondition` is evaluated at that occurrence, so one
 /// occurrence may map while another is not applicable. FHIRconnect v1.0.0
 /// does not say how a context binds to a start archetype a composition holds
-/// more than once: no specification governs this, our own design. A
+/// more than once, or to one the template carries at several nodes: no
+/// specification governs this, our own design. The occurrences come root by
+/// root in template order ([`Program::roots`]), each root's in document
+/// order, and each runs the mappings compiled against its own root. A
 /// composition that holds no occurrence answers an empty list.
 ///
 /// # Errors
@@ -421,16 +439,18 @@ pub fn to_fhir_each<T: Table + ?Sized>(
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
     let mut each = Vec::new();
-    for instance in root_instances(program, index, composition)? {
+    for (_, root, instance) in occurrence::root_instances(program, index, composition)? {
         let occurrence: Vec<u32> = instance.iter().map(|position| position.get()).collect();
         // NOTE: an instance of the axes that holds no start archetype root is
         // no occurrence of it, a legitimate absence; no specification governs
         // this, our own design.
-        let Some(path) = entry_path(program, index, composition, &instance)? else {
+        let Some(path) = occurrence::entry_path(program, root, index, composition, &instance)?
+        else {
             continue;
         };
         match read_out(
             program,
+            root,
             table,
             index,
             composition,
@@ -453,79 +473,6 @@ pub fn to_fhir_each<T: Table + ?Sized>(
     Ok(each)
 }
 
-/// Returns every instance of the program's start archetype the composition
-/// holds, as the positions of its repeating axes, in document order.
-///
-/// A start archetype on no repeating axis has the one instance `[]`.
-fn root_instances(
-    program: &Program,
-    index: &WebTemplateIndex,
-    composition: &CanonicalComposition,
-) -> Result<Vec<Vec<RmPosition>>, EngineError> {
-    let mut found: Vec<Vec<RmPosition>> = vec![Vec::new()];
-    for axis in program.root_axes() {
-        let refuse = |source| EngineError::Template {
-            mapping: String::from(program.context().as_str()),
-            node: String::from(axis.as_str()),
-            source: Box::new(source),
-        };
-        let node = index.node_by_flat_id(axis).map_err(refuse)?;
-        let mut deeper = Vec::new();
-        for prefix in found {
-            let mut instance = 1u32;
-            while instance <= INSTANCE_CEILING {
-                let mut positions = prefix.clone();
-                positions.push(RmPosition::new(instance).map_err(|source| {
-                    EngineError::Position {
-                        mapping: String::from(program.context().as_str()),
-                        source,
-                    }
-                })?);
-                if !index.holds(composition, node, &positions).map_err(refuse)? {
-                    break;
-                }
-                deeper.push(positions);
-                instance = instance.saturating_add(1);
-            }
-        }
-        found = deeper;
-    }
-    Ok(found)
-}
-
-/// Returns the path that names one instance of the program's start archetype
-/// root in `composition`, or `None` when the instance holds no root.
-///
-/// A program with no root node in its template, a context whose start is the
-/// composition itself, names [`crate::engine::identity::ROOT_PATH`].
-fn entry_path(
-    program: &Program,
-    index: &WebTemplateIndex,
-    composition: &CanonicalComposition,
-    instance: &[RmPosition],
-) -> Result<Option<String>, EngineError> {
-    let Some(root) = program.root() else {
-        return Ok(Some(String::from(crate::engine::identity::ROOT_PATH)));
-    };
-    let refuse = |source| EngineError::Template {
-        mapping: String::from(program.context().as_str()),
-        node: String::from(root.as_str()),
-        source: Box::new(source),
-    };
-    let node = index.node_by_flat_id(root).map_err(refuse)?;
-    let named = index
-        .entry_path(composition, node, instance)
-        .map_err(refuse)?;
-    Ok(named.map(|path| {
-        let rendered = path.to_string();
-        if rendered.is_empty() {
-            String::from(crate::engine::identity::ROOT_PATH)
-        } else {
-            rendered
-        }
-    }))
-}
-
 /// Returns the archetype id the context's start model mapping declares.
 pub(crate) fn start_archetype(program: &Program) -> String {
     program
@@ -545,6 +492,7 @@ pub(crate) fn start_archetype(program: &Program) -> String {
 )]
 fn read_out<T: Table + ?Sized>(
     program: &Program,
+    root: &Root,
     table: &T,
     index: &WebTemplateIndex,
     document: &dyn CanonicalDocument,
@@ -555,6 +503,7 @@ fn read_out<T: Table + ?Sized>(
 ) -> Result<Outcome<Value>, EngineError> {
     let mut run = Run::new(
         program,
+        root,
         table,
         index,
         Direction::OpenehrToFhir,
@@ -563,8 +512,8 @@ fn read_out<T: Table + ?Sized>(
         empty_resource(program.resource().as_str()),
         Some(document),
     );
-    run.pins = program
-        .root_axes()
+    run.pins = root
+        .axes()
         .iter()
         .cloned()
         .zip(instance.iter().copied())
@@ -572,7 +521,7 @@ fn read_out<T: Table + ?Sized>(
     run.whole_program()?;
     if let Some(composition) = composition {
         let read = run.carried.take();
-        let unread = unread::unread(program, index, composition, instance, &read)?;
+        let unread = unread::unread(program, root, index, composition, instance, &read)?;
         // NOTE: no specification governs this: our own design, an element a warning of the run
         // already names (a mapping it skipped) is declared once.
         let named: std::collections::BTreeSet<String> = run
@@ -626,6 +575,8 @@ fn empty_resource(resource_type: &str) -> Value {
 /// One run of one program, in one direction.
 struct Run<'a, T: Table + ?Sized> {
     program: &'a Program,
+    /// The root of the program the run reads or writes under.
+    root: &'a Root,
     table: &'a T,
     index: &'a WebTemplateIndex,
     direction: Direction,
@@ -684,9 +635,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
     fn whole_program(&mut self) -> Result<(), EngineError> {
         self.admits_context()?;
         let program = self.program;
+        let root = self.root;
         self.split_or_run(
-            program.mappings(),
-            program.hierarchy(),
+            root.mappings(),
+            root.hierarchy(program.start()),
             program.start().as_str(),
             &Binding::default(),
         )
@@ -701,6 +653,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     )]
     fn new(
         program: &'a Program,
+        root: &'a Root,
         table: &'a T,
         index: &'a WebTemplateIndex,
         direction: Direction,
@@ -711,6 +664,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     ) -> Self {
         Self {
             program,
+            root,
             table,
             index,
             direction,
@@ -751,8 +705,10 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         context: &'a CallContext,
         document: &Value,
     ) -> Self {
+        let root = program.inbound_root();
         let mut run = Self::new(
             program,
+            root,
             table,
             index,
             Direction::FhirToOpenehr,
@@ -763,8 +719,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         );
         // NOTE: basics/Variables.adoc, `$archetype` is the root as `$resource` is, so one
         // resource maps into one instance of the start archetype and its axes are bound.
-        run.pins = program
-            .root_axes()
+        run.pins = root
+            .axes()
             .iter()
             .map(|axis| (axis.clone(), RmPosition::first()))
             .collect();
