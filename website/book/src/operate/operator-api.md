@@ -71,6 +71,33 @@ What the running load compiled, as one JSON document:
 - `counts` and `diagnostics`: what `ferrobridge mapping check` reports for
   the same configuration, read once at start-up.
 
+## `GET /operator/overview`
+
+What the console's Overview draws, as one JSON document:
+
+- `at`: the instant the bridge read it;
+- `today` and `yesterday`: the records every lane `mapped`, `refused` and
+  `delivered` since the bridge's local midnight, and the day before
+  (`null` when the bridge did not run through its end), with `lanes`
+  giving today's counts of `fhir`, `omop`, `hl7v2` and `change-feed`;
+- `hours`: the records mapped per hour for the last 24 hours, oldest first,
+  each with its `start` and its `fhir` and `omop` counts;
+- `mappings`: the FHIRconnect contexts that compiled, the OMOCL files, and
+  the errors and warnings of the running set;
+- `connections`: the readiness checks `up` of the `total`, and when the
+  bridge `checked` them;
+- `attention`: what needs the operator, each with its `kind` (`connection`,
+  `mapping`, `change-feed`, `run` or `version`), its `state`, the `subject`
+  it names, a `count`, `since` and the operator `resource` it points at.
+
+The FHIR facade counts each resource it writes or renders, the HL7 v2 face
+each message it acknowledges (`AA` mapped, `AE` and `AR` refused), the
+change feed each event it publishes or parks, and the incremental OMOP load
+each composition it commits or refuses; a batch ETL run counts from the run
+history, at the instant it finished. The bridge keeps its own counts in
+memory, so a restart starts them again. No count carries a clinical value
+or an identifier of a patient.
+
 ## `GET /operator/readiness`
 
 The readiness document `GET /health/readiness` answers, with why each

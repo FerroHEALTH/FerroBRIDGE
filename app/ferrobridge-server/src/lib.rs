@@ -54,6 +54,7 @@ pub mod state;
 pub mod store;
 pub mod structuremap;
 pub mod terminology;
+pub mod traffic;
 pub mod usage_report;
 pub mod walk;
 
@@ -528,12 +529,15 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
         }
         if let Some(operator) = state.operator() {
             routes = routes.merge(operator::routes(
-                Arc::clone(operator),
+                operator::overview::Sources {
+                    operator: Arc::clone(operator),
+                    health: state.health().clone(),
+                    lifecycle: state.lifecycle().clone(),
+                    traffic: Arc::clone(state.traffic()),
+                    change_feed: state.change_feed().cloned(),
+                    etl_history: state.etl_history().cloned(),
+                },
                 smart,
-                state.health().clone(),
-                state.lifecycle().clone(),
-                state.change_feed().cloned(),
-                state.etl_history().cloned(),
                 state.concept_maps().cloned(),
             ));
             routes = routes.merge(operator::registers::routes(

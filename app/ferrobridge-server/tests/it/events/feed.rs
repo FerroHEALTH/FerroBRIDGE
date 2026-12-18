@@ -8,6 +8,7 @@
 use std::error::Error;
 use std::sync::Arc;
 
+use ferrobridge_operator_api::overview::TrafficLane;
 use ferrobridge_server::change_feed::ChangeFeed;
 use ferrobridge_server::change_feed::Domain;
 use ferrobridge_server::change_feed::PageSize;
@@ -22,7 +23,9 @@ use ferrobridge_server::change_feed::follow::PassError;
 use ferrobridge_server::change_feed::follow::pass;
 use ferrobridge_server::change_feed::watermark::Watermarks;
 use ferrobridge_server::events::Publisher;
+use ferrobridge_server::traffic::Traffic;
 use ferrobridge_testkit::stubs::its_rest;
+use jiff::tz::TimeZone;
 use serde_json::json;
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -155,6 +158,37 @@ async fn each_version_is_one_message_in_seq_order_under_its_routing_key()
     assert_eq!(
         json!("0d4a3c52-5b51-4b4b-9e0e-000000000041"),
         second["contribution_id"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_published_message_counts_as_delivered_in_the_traffic_record()
+-> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    outbox(&server, &[envelope(41), envelope(42)]).await;
+    Mock::given(method("POST"))
+        .and(path(ACK))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let broker = Arc::new(Recording::default());
+    let traffic = Arc::new(Traffic::new(TimeZone::UTC));
+    let publisher = publisher(&broker).with_traffic(Arc::clone(&traffic));
+    let mut cursor = Cursor::default();
+    pass(
+        &ferroehr(&server)?,
+        &reader(),
+        &publisher,
+        limit(),
+        &mut cursor,
+        &idle_term(),
+    )
+    .await?;
+    assert_eq!(
+        (0, 0, 4),
+        crate::support::lane_today(&traffic, TrafficLane::ChangeFeed),
+        "each of the four messages counts once"
     );
     Ok(())
 }

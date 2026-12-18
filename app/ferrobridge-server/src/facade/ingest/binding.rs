@@ -275,6 +275,19 @@ impl Ingest<'_> {
                 )
             })
             .await;
+        if let Some(traffic) = self.traffic {
+            let outcome = if built.is_ok() {
+                crate::traffic::Outcome::Mapped
+            } else {
+                crate::traffic::Outcome::Refused
+            };
+            traffic.record(
+                ferrobridge_operator_api::overview::TrafficLane::Fhir,
+                outcome,
+                1,
+                &jiff::Timestamp::now(),
+            );
+        }
         let built = built.inspect_err(|_| {
             if let Some(usage) = self.usage {
                 crate::usage_report::record_mapping_failure(usage);

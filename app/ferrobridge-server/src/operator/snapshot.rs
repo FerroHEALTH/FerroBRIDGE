@@ -37,6 +37,8 @@ pub struct Snapshot {
     searches: BTreeMap<String, PathBuf>,
     /// The running revision's console files.
     console: Console,
+    /// The instant the load was made.
+    loaded: jiff::Timestamp,
 }
 
 impl Snapshot {
@@ -48,6 +50,7 @@ impl Snapshot {
             report,
             searches,
             console: Console::default(),
+            loaded: jiff::Timestamp::now(),
         }
     }
 
@@ -61,6 +64,12 @@ impl Snapshot {
     #[must_use]
     pub const fn console(&self) -> &Console {
         &self.console
+    }
+
+    /// Returns the instant the load was made.
+    #[must_use]
+    pub const fn loaded(&self) -> jiff::Timestamp {
+        self.loaded
     }
 
     /// Returns the check report of the running load.

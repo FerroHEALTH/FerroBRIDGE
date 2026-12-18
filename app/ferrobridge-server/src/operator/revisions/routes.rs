@@ -33,7 +33,19 @@ use crate::problem::Kind;
 /// `GET /operator/revisions`: every revision, newest first, with the id of
 /// the running one.
 pub async fn list(State(operator): State<Arc<Operator>>) -> Response {
-    let listed = blocking(Arc::clone(&operator), |operator, thread| {
+    match listing(operator).await {
+        Ok(revisions) => axum::Json(revisions).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+/// Returns every revision the store holds, newest first, with the running one.
+///
+/// # Errors
+///
+/// [`Failure::Unconfigured`] without a state store, and the store's refusal.
+pub(crate) async fn listing(operator: Arc<Operator>) -> Result<Revisions, Failure> {
+    blocking(operator, |operator, thread| {
         let store = operator.revisions().ok_or(Failure::Unconfigured)?;
         let (running, revisions) = thread.wait(store.list()).map_err(Failure::Store)?;
         Ok(Revisions {
@@ -45,11 +57,7 @@ pub async fn list(State(operator): State<Arc<Operator>>) -> Response {
                 .collect(),
         })
     })
-    .await;
-    match listed {
-        Ok(revisions) => axum::Json(revisions).into_response(),
-        Err(failure) => failure.into_response(),
-    }
+    .await
 }
 
 /// `GET /operator/revisions/{id}`: one revision whole.

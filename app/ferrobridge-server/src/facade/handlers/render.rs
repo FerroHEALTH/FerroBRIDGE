@@ -96,6 +96,9 @@ pub(crate) struct Origin<'a> {
     pub(crate) store: &'a dyn Store,
     /// The usage report's window an engine refusal of the run is counted in.
     pub(crate) usage: &'a Window,
+    /// The traffic record the run's resource is counted in, mapped or refused.
+    /// `None` when the render answers a write, which counted its record.
+    pub(crate) traffic: Option<&'a crate::traffic::Traffic>,
     /// The demographics endpoint every party reference resolves through.
     pub(crate) demographics: &'a dyn Demographics,
     /// The binding of the entry when the run only counts its resources, so
@@ -122,6 +125,7 @@ impl<'a> Origin<'a> {
             subject,
             store: facade.store(),
             usage: facade.usage(),
+            traffic: Some(facade.traffic()),
             demographics: facade.demographics(),
             standing: None,
         }
@@ -132,6 +136,14 @@ impl<'a> Origin<'a> {
     #[must_use]
     pub(crate) const fn counting(mut self, binding: &'a CompositionBinding) -> Self {
         self.standing = Some(binding);
+        self
+    }
+
+    /// Returns this origin for the representation a write answers with: the
+    /// write counted its record in the traffic record, so the render does not.
+    #[must_use]
+    pub(crate) const fn answering_write(mut self) -> Self {
+        self.traffic = None;
         self
     }
 }
@@ -384,7 +396,23 @@ async fn produce(
     .map_err(|error| {
         crate::usage_report::record_mapping_failure(origin.usage);
         Refused::of_answer(&status::of_outbound_refusal(&error))
-    })?;
+    });
+    if origin.standing.is_none()
+        && let Some(traffic) = origin.traffic
+    {
+        let outcome = if produced.is_ok() {
+            crate::traffic::Outcome::Mapped
+        } else {
+            crate::traffic::Outcome::Refused
+        };
+        traffic.record(
+            ferrobridge_operator_api::overview::TrafficLane::Fhir,
+            outcome,
+            1,
+            &jiff::Timestamp::now(),
+        );
+    }
+    let produced = produced?;
     if origin.standing.is_none() {
         identities
             .persist()

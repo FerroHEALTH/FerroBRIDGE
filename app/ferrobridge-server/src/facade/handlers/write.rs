@@ -72,6 +72,7 @@ pub(crate) fn ingest_for<'a>(
 ) -> Ingest<'a> {
     let ingest = facade
         .ingest(client)
+        .with_traffic(facade.traffic())
         .with_references(references)
         .with_originating_system(crate::facade::commit::originating_system(access))
         .with_on_behalf(crate::facade::patients::on_behalf(access));
@@ -339,7 +340,8 @@ async fn answer(
                     &written.version,
                     &source,
                     subject.as_ref(),
-                ),
+                )
+                .answering_write(),
                 &facade.translator().session(),
             )
             .await?;

@@ -32,6 +32,7 @@ mod configuration;
 mod etl_runs;
 mod events;
 mod inbound;
+mod overview;
 mod problem;
 mod registers;
 mod save;
@@ -70,6 +71,8 @@ struct Case {
     key: SigningKey,
     /// The router under test.
     app: Router,
+    /// The traffic record the router's lanes count into.
+    traffic: Arc<ferrobridge_server::traffic::Traffic>,
 }
 
 impl Case {
@@ -263,12 +266,14 @@ impl Case {
             body_limit: ferrohealth_config::units::ByteSize::from_bytes(64 * 1024),
             ..crate::support::settings()
         };
+        let traffic = Arc::clone(state.traffic());
         let app = ferrobridge_server::router(Arc::new(state), &settings);
         Ok(Self {
             tree,
             issuer,
             key,
             app,
+            traffic,
         })
     }
 
@@ -366,8 +371,9 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 8] = [
+const ROUTES: [&str; 9] = [
     "/operator/state",
+    "/operator/overview",
     "/operator/etl/runs",
     "/operator/events",
     "/operator/hl7v2/concept-maps",

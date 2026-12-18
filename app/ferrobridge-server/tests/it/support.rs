@@ -348,3 +348,19 @@ pub(crate) fn counter(counts: &ferrohealth_usage_report::window::Counts, name: &
         .find(|(key, _)| key.as_str() == name)
         .map_or(0, |(_, count)| *count)
 }
+
+/// Returns what `traffic` counted today for `lane`, as mapped, refused and
+/// delivered.
+pub(crate) fn lane_today(
+    traffic: &ferrobridge_server::traffic::Traffic,
+    lane: ferrobridge_operator_api::overview::TrafficLane,
+) -> (u64, u64, u64) {
+    traffic
+        .read(&jiff::Timestamp::now(), &[])
+        .lanes
+        .into_iter()
+        .find(|(counted, _)| *counted == lane)
+        .map_or((0, 0, 0), |(_, counts)| {
+            (counts.mapped, counts.refused, counts.delivered)
+        })
+}

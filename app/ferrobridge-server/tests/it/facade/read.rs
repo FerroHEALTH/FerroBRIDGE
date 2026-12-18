@@ -272,6 +272,14 @@ async fn a_composition_the_outbound_mapping_refuses_is_counted_as_a_mapping_fail
         crate::support::counter(&harness.facade.usage().take(), "mapping_failures"),
         "{body}"
     );
+    assert_eq!(
+        (1, 1, 0),
+        crate::support::lane_today(
+            harness.facade.traffic(),
+            ferrobridge_operator_api::overview::TrafficLane::Fhir
+        ),
+        "the create counts as mapped and the refused read as refused"
+    );
     Ok(())
 }
 
@@ -291,6 +299,14 @@ async fn a_read_the_outbound_mapping_answers_counts_no_mapping_failure()
         0,
         crate::support::counter(&harness.facade.usage().take(), "mapping_failures"),
         "{body}"
+    );
+    assert_eq!(
+        (2, 0, 0),
+        crate::support::lane_today(
+            harness.facade.traffic(),
+            ferrobridge_operator_api::overview::TrafficLane::Fhir
+        ),
+        "the create and the read each count as mapped"
     );
     Ok(())
 }

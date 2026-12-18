@@ -196,6 +196,9 @@ pub struct Facade {
     /// The usage report's window the ingest and the renders count mapping
     /// failures in.
     usage: Arc<Window>,
+    /// The traffic record a write through this facade and a read or search
+    /// count each resource in.
+    traffic: Arc<crate::traffic::Traffic>,
     /// The demographics endpoint every run resolves a party reference
     /// through: the ids of this FHIR server.
     demographics: Arc<dyn Demographics>,
@@ -256,6 +259,7 @@ impl Facade {
             translator: Translator::default(),
             references: references::Policy::default(),
             usage: Arc::new(crate::usage_report::window()),
+            traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::UTC)),
             consent: None,
             app_state: None,
             launch_tasks: None,
@@ -405,6 +409,14 @@ impl Facade {
         self
     }
 
+    /// Returns this facade counting each resource it writes or renders in
+    /// `traffic`.
+    #[must_use]
+    pub fn with_traffic(mut self, traffic: Arc<crate::traffic::Traffic>) -> Self {
+        self.traffic = traffic;
+        self
+    }
+
     /// Returns this facade translating every `conceptmap` code through
     /// `translator`, on every read, write and `$validate` and on the HL7 v2
     /// face that writes through it.
@@ -422,6 +434,12 @@ impl Facade {
     #[must_use]
     pub fn usage(&self) -> &Window {
         &self.usage
+    }
+
+    /// Returns the traffic record the facade counts each resource in.
+    #[must_use]
+    pub fn traffic(&self) -> &crate::traffic::Traffic {
+        &self.traffic
     }
 
     /// Returns the demographics endpoint every run resolves a party reference
