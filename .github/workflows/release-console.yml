@@ -13,9 +13,8 @@
 # (https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-and-reusable-workflows-to-achieve-slsa-v1-build-level-3).
 #
 # Two jobs. `binary` builds the musl console binary with cargo auditable on a
-# runner of each architecture, attests it and attaches it to the draft; the
-# binary carries every page, stylesheet and script module it serves. `image`
-# verifies each against this workflow's signer identity before it stages it,
+# runner of each architecture with the pages' bundle and the root view it
+# serves, attests it and attaches it to the draft. `image` verifies each against this workflow's signer identity before it stages it,
 # so the image provenance chains to attested inputs,
 # then pushes the index, attests the index and both platform manifests as OCI
 # referrers, and verifies its own output as a consumer would.
@@ -105,12 +104,26 @@ jobs:
         with:
           tool: cargo-auditable@0.7.5
 
+      # The pages' bundle: npm ci installs what package-lock.json locks, and the
+      # Vite build writes public/build/, which the binary serves beside its
+      # root view. --ignore-scripts: no install script runs in a release.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferrobridge-console/.node-version
+          package-manager-cache: false
+      - name: Build the pages' bundle
+        working-directory: app/ferrobridge-console
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+
       - name: Build the console server
         env:
           TARGET: ${{ matrix.target }}
         run: cargo auditable build --release --locked -p ferrobridge-console --bin ferrobridge-console --target "$TARGET"
 
-      - name: Package the binary with its licence, notice and readme
+      - name: Package the binary with its pages, licence, notice and readme
         env:
           TAG: ${{ inputs.tag }}
           TARGET: ${{ matrix.target }}
@@ -122,9 +135,13 @@ jobs:
           cp LICENSE NOTICE pkg/
           cp app/ferrobridge-console/README.md pkg/README.md
           strip pkg/ferrobridge-console
-          # A flat archive: the image job extracts the one member it needs by
-          # name.
-          tar -C pkg -czf "$asset" ferrobridge-console LICENSE NOTICE README.md
+          # The tree the binary reads beside it (Laravel for Rust
+          # deployment.md): the bundle and the root view.
+          mkdir -p pkg/public pkg/resources
+          cp -R app/ferrobridge-console/public/. pkg/public/
+          cp -R app/ferrobridge-console/resources/views pkg/resources/views
+          # The image job extracts the members it needs by name.
+          tar -C pkg -czf "$asset" ferrobridge-console public resources LICENSE NOTICE README.md
           # Corruption detection, not a signature (release-build.yml).
           sha256sum "$asset" > "${asset}.sha256sum"
           cat "${asset}.sha256sum"
@@ -149,6 +166,14 @@ jobs:
           # cargo-auditable wrote; none means the build lost it.
           if ! jq -e '[.packages[].externalRefs[]? | select(.referenceLocator | startswith("pkg:cargo/"))] | length > 0' "$build_sbom" > /dev/null; then
             echo "::error::${build_sbom} carries no pkg:cargo purl; was the binary built with cargo auditable?" >&2
+            exit 1
+          fi
+          # The pages' bundle carries the npm packages package-lock.json locks.
+          syft scan "file:app/ferrobridge-console/package-lock.json" -o "spdx-json=npm.spdx.json"
+          jq -s '.[0] as $b | .[0].packages = ($b.packages + .[1].packages) | .[0]' "$build_sbom" npm.spdx.json > merged.spdx.json
+          mv merged.spdx.json "$build_sbom"
+          if ! jq -e '[.packages[].externalRefs[]? | select(.referenceLocator | startswith("pkg:npm/"))] | length > 0' "$build_sbom" > /dev/null; then
+            echo "::error::${build_sbom} carries no pkg:npm purl for the pages' bundle" >&2
             exit 1
           fi
           echo "BUILD_SBOM=$build_sbom" >> "$GITHUB_ENV"
@@ -262,7 +287,7 @@ jobs:
             tarball="inputs/ferrobridge-console-${TAG}-${target}.tar.gz"
             gh attestation verify "$tarball" --repo "$GITHUB_REPOSITORY" --signer-workflow "$signer"
             mkdir -p "dist/console/linux_${arch}"
-            tar -C "dist/console/linux_${arch}" -xzf "$tarball" ferrobridge-console
+            tar -C "dist/console/linux_${arch}" -xzf "$tarball" ferrobridge-console public resources
             test -x "dist/console/linux_${arch}/ferrobridge-console"
           done < <(jq -r '.include[] | "\(.arch) \(.target)"' <<< "$TARGETS")
           for arch in amd64 arm64; do
@@ -297,14 +322,14 @@ jobs:
           # carries, so the two never disagree.
           labels: |
             org.opencontainers.image.title=FerroBRIDGE Console
-            org.opencontainers.image.description=The FerroBRIDGE operator console: engine state, a transform playground and the mapping files, over the bridge's public HTTP surface
+            org.opencontainers.image.description=The FerroBRIDGE operator console: the bridge operator's tool over the operator API
             org.opencontainers.image.url=https://ferrobridge.eu
             org.opencontainers.image.source=https://github.com/FerroHEALTH/FerroBRIDGE
             org.opencontainers.image.vendor=Cadasto B.V.
             org.opencontainers.image.licenses=BUSL-1.1
           annotations: |
             org.opencontainers.image.title=FerroBRIDGE Console
-            org.opencontainers.image.description=The FerroBRIDGE operator console: engine state, a transform playground and the mapping files, over the bridge's public HTTP surface
+            org.opencontainers.image.description=The FerroBRIDGE operator console: the bridge operator's tool over the operator API
             org.opencontainers.image.url=https://ferrobridge.eu
             org.opencontainers.image.source=https://github.com/FerroHEALTH/FerroBRIDGE
             org.opencontainers.image.vendor=Cadasto B.V.

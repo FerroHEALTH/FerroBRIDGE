@@ -64,8 +64,9 @@ Fourteen workflows:
   attests the index and both platform manifests as OCI referrers, and verifies
   its own output as a consumer would.
 - `.github/workflows/release-console.yml`: the reusable operator console lane
-  (#603). It builds the musl console binary per architecture with
-  `cargo auditable`, attests each and attaches it to the draft, then
+  (#603). It builds the pages' bundle with `npm ci` and the musl console
+  binary per architecture with `cargo auditable`, packs them with the root
+  view, merges the npm SBOM into the build SBOM, attests each and attaches it to the draft, then
   verifies them against its own
   signer identity, stages them for `docker/console/Dockerfile`, pushes
   `ghcr.io/ferrohealth/ferrobridge-console`, and attests and verifies the image

@@ -318,19 +318,11 @@ before a real cut.
    the book and refuses a pin whose page was revised since; the plan runs it
    as `check_ehds_fresh`. A release that keeps an older revision on purpose
    says why in a `KEPT_BECAUSE=` line of the pin file, which the check prints.
-5. **The console screenshots show the release.** After the version moves,
-   take the book's operator console screenshots again on the release
-   commit's tree: `scripts/release/journey-tools.sh target/journey-tools`,
-   then `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" FERROBRIDGE_JOURNEYS=1
-   FERROBRIDGE_SCREENSHOTS=1 cargo nextest run -p ferrobridge-testkit -E
-   'test(/journeys::(screenshots|states)::/)' --test-threads 1`.
-   `SOURCE_DATE_EPOCH` fixes the build instant the About page draws, so a
-   second capture of the same commit writes the same bytes. The capture
-   writes the version it ran at to `website/book/src/operate/img/console/captured-version.txt`.
-   The screenshot guard stands down in the capture run, which rewrites the
-   files it reads, and holds them in every other run: the ordinary suite fails
-   until the file names the workspace version and every shot has its images.
-   Read every image before the bump merges.
+5. **The console screenshots show the release.** The `console` job of the
+   release commit's CI run captures every page on a desktop and a phone, in
+   its `console-screens` artifact. Read every capture against the approved
+   design before the bump merges, and copy `screens/desktop/overview.png`
+   over the book's `website/book/src/operate/img/console/overview.png`.
 6. **The changelog names the release.** Run
    `scripts/release/changelog.sh --assemble X.Y.Z YYYY-MM-DD` on the release
    branch: it writes `## [X.Y.Z] - YYYY-MM-DD` under the empty `[Unreleased]`

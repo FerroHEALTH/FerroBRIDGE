@@ -1,19 +1,21 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The console's crate boundary, read from the graph Cargo resolves: it
-//! links `openehr-mapping-core`, `fhir-types` and `ferrobridge-operator-api`
-//! of the workspace's own crates and no other, so it draws the bridge's
+//! The console's crate boundary, read from the graph Cargo resolves: the
+//! console links `ferrobridge-operator-api` and the `openehr-mapping-core` its
+//! documents carry, and no other workspace crate, so it draws the bridge's
 //! documents from one definition and never compiles or runs a mapping
-//! itself, and it links no Leptos crate and no WebAssembly glue on any
-//! target, since every page is drawn on the server (FerroUI
-//! `docs/migration-0.6.md`).
+//! itself (`docs/architecture.md` section 4.10).
 //!
 //! The walk follows normal and build edges from the console through the
 //! whole resolved graph, so a workspace crate reached through a third-party
 //! crate counts as well; dev-dependencies link into no shipped artifact and
 //! are not followed. The tests that inject an edge into the real graph show
 //! the check refuses what it exists to refuse.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the wire seam of `cargo metadata`, whose resolved graph is read as JSON"
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
@@ -23,72 +25,28 @@ use serde_json::{Value, json};
 /// The console's package name.
 const CONSOLE: &str = "ferrobridge-console";
 
-/// The workspace crates the server half may link.
-const ALLOWED: [&str; 3] = [
-    "openehr-mapping-core",
-    "fhir-types",
-    "ferrobridge-operator-api",
-];
+/// The workspace crates the console may link.
+const ALLOWED: [&str; 2] = ["ferrobridge-operator-api", "openehr-mapping-core"];
 
-/// The crates of a hydrated page, which the console links on no target.
-const BROWSER_HALF: [&str; 6] = [
-    "leptos",
-    "leptos_axum",
-    "leptos_router",
-    "leptos_meta",
-    "server_fn",
-    "console_error_panic_hook",
-];
-
-/// The WebAssembly glue a browser half compiles with, which the console
-/// links none of on the host it is built for; a third-party client (an
-/// HTTP client, a token library) may take it on wasm32 alone.
-const GLUE: &str = "wasm-bindgen";
-
-/// The target a WebAssembly half would compile for.
-const BROWSER: &str = "wasm32-unknown-unknown";
-
-/// The target triple of the host the tests run on, as rustc names it.
+/// The resolved graph `cargo metadata` answers for the workspace.
 #[expect(
     clippy::disallowed_methods,
     reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
 )]
-fn host() -> String {
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let output = Command::new(rustc).arg("-vV").output().expect("rustc runs");
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .find_map(|line| line.strip_prefix("host: "))
-        .expect("rustc names its host")
-        .to_owned()
-}
-
-/// The resolved graph `cargo metadata` answers for the workspace, every
-/// target included or only `platform`'s.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
-)]
-fn metadata(platform: Option<&str>) -> Value {
+fn metadata() -> Value {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
-    let mut command = Command::new(cargo);
-    command.args([
-        "metadata",
-        "--format-version",
-        "1",
-        "--locked",
-        "--manifest-path",
-        manifest,
-    ]);
-    if let Some(platform) = platform {
-        command.args(["--filter-platform", platform]);
-    }
-    let output = command.output().expect("cargo metadata runs");
+    let output = Command::new(cargo)
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--manifest-path",
+            manifest,
+        ])
+        .output()
+        .expect("cargo metadata runs");
     assert!(
         output.status.success(),
         "cargo metadata failed: {}",
@@ -98,10 +56,6 @@ fn metadata(platform: Option<&str>) -> Value {
 }
 
 /// The package id of `name` among the workspace members.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn member_id(metadata: &Value, name: &str) -> String {
     let members: BTreeSet<&str> = metadata["workspace_members"]
         .as_array()
@@ -123,10 +77,6 @@ fn member_id(metadata: &Value, name: &str) -> String {
 
 /// Every package `root` reaches through normal and build edges, by name,
 /// split into workspace members and the rest.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn closure(metadata: &Value, root: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let names: BTreeMap<&str, &str> = metadata["packages"]
         .as_array()
@@ -173,50 +123,6 @@ fn closure(metadata: &Value, root: &str) -> (BTreeSet<String>, BTreeSet<String>)
     )
 }
 
-/// The crates in `reached` of a hydrated page or, with `glue`, its
-/// WebAssembly glue.
-fn browser_half(reached: &BTreeSet<String>, glue: bool) -> BTreeSet<String> {
-    reached
-        .iter()
-        .filter(|name| BROWSER_HALF.contains(&name.as_str()) || (glue && name.as_str() == GLUE))
-        .cloned()
-        .collect()
-}
-
-/// Adds the package `name`, which the workspace does not resolve, to
-/// `metadata`'s graph with an edge from the member `from`, as a dependency
-/// on it would.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-fn inject_package(metadata: &mut Value, from: &str, name: &str) {
-    let id = format!("registry+https://github.com/rust-lang/crates.io-index#{name}@0.0.0");
-    metadata["packages"]
-        .as_array_mut()
-        .expect("a package list")
-        .push(json!({ "id": id, "name": name }));
-    metadata["resolve"]["nodes"]
-        .as_array_mut()
-        .expect("a resolved graph")
-        .push(json!({ "id": id, "deps": [] }));
-    let from = member_id(metadata, from);
-    let node = metadata["resolve"]["nodes"]
-        .as_array_mut()
-        .expect("a resolved graph")
-        .iter_mut()
-        .find(|node| node["id"] == from.as_str())
-        .expect("the node of the edge's source");
-    node["deps"]
-        .as_array_mut()
-        .expect("a dependency list")
-        .push(json!({
-            "name": "injected",
-            "pkg": id,
-            "dep_kinds": [{ "kind": null, "target": null }],
-        }));
-}
-
 /// The workspace crates in `reached` outside `allowed`.
 fn outside(reached: &BTreeSet<String>, allowed: &[&str]) -> BTreeSet<String> {
     reached
@@ -228,10 +134,6 @@ fn outside(reached: &BTreeSet<String>, allowed: &[&str]) -> BTreeSet<String> {
 
 /// Adds an edge of `kind` (`null` for a normal one) from `from` to `to`,
 /// both workspace members, to `metadata`'s resolved graph.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn inject(metadata: &mut Value, from: &str, to: &str, kind: &Value) {
     let from = member_id(metadata, from);
     let to = member_id(metadata, to);
@@ -252,99 +154,57 @@ fn inject(metadata: &mut Value, from: &str, to: &str, kind: &Value) {
 }
 
 #[test]
-fn the_console_links_only_the_three_allowed_workspace_crates() {
-    let metadata = metadata(None);
-    let (workspace, _) = closure(&metadata, CONSOLE);
+fn the_console_links_no_workspace_crate_outside_the_boundary() {
+    let metadata = metadata();
+    let (workspace, other) = closure(&metadata, CONSOLE);
     assert_eq!(
         BTreeSet::new(),
         outside(&workspace, &ALLOWED),
         "the console links a workspace crate the boundary does not allow"
     );
     assert!(
-        workspace.contains("fhir-types") && workspace.contains("ferrobridge-operator-api"),
-        "the walk reaches the console's own dependencies: {workspace:?}"
-    );
-}
-
-#[test]
-fn the_console_links_no_leptos_crate_on_any_target_and_no_webassembly_glue_on_its_host() {
-    let host = host();
-    for (platform, glue) in [
-        (None, false),
-        (Some(BROWSER), false),
-        (Some(host.as_str()), true),
-    ] {
-        let metadata = metadata(platform);
-        let (workspace, other) = closure(&metadata, CONSOLE);
-        assert_eq!(
-            BTreeSet::new(),
-            browser_half(&other, glue),
-            "the console links a crate of a hydrated page ({platform:?})"
-        );
-        assert_eq!(
-            BTreeSet::new(),
-            outside(&workspace, &ALLOWED),
-            "the console links a workspace crate the boundary does not allow ({platform:?})"
-        );
-        assert!(
-            other.contains("ferrohealth-ui") && other.contains("askama"),
-            "the walk reaches the console's own dependencies: {other:?}"
-        );
-    }
-}
-
-#[test]
-fn an_injected_leptos_dependency_is_refused() {
-    let mut metadata = metadata(None);
-    inject_package(&mut metadata, CONSOLE, "leptos");
-    let (_, other) = closure(&metadata, CONSOLE);
-    assert!(
-        browser_half(&other, false).contains("leptos"),
-        "the check names the injected crate: {other:?}"
-    );
-}
-
-#[test]
-fn an_injected_webassembly_dependency_reached_through_an_allowed_crate_is_refused() {
-    let mut metadata = metadata(Some(&host()));
-    inject_package(&mut metadata, "ferrobridge-operator-api", GLUE);
-    let (_, other) = closure(&metadata, CONSOLE);
-    assert!(
-        browser_half(&other, true).contains(GLUE),
-        "the check follows the graph past an allowed crate: {other:?}"
+        other.contains("laravel-rust") && other.contains("ferrohealth-session"),
+        "the walk reaches the console's own dependencies: {other:?}"
     );
 }
 
 #[test]
 fn an_injected_direct_dependency_on_another_workspace_crate_is_refused() {
-    let mut metadata = metadata(None);
-    inject(&mut metadata, CONSOLE, "fhirconnect", &Value::Null);
+    let mut metadata = metadata();
+    inject(&mut metadata, CONSOLE, "ferrobridge-term", &Value::Null);
     let (workspace, _) = closure(&metadata, CONSOLE);
     assert!(
-        outside(&workspace, &ALLOWED).contains("fhirconnect"),
+        outside(&workspace, &ALLOWED).contains("ferrobridge-term"),
         "the check names the injected crate: {workspace:?}"
     );
 }
 
 #[test]
-fn an_injected_dependency_reached_through_an_allowed_crate_is_refused() {
-    let mut metadata = metadata(None);
-    inject(
-        &mut metadata,
-        "fhir-types",
-        "ferrobridge-term",
-        &json!("build"),
-    );
+fn an_injected_dependency_reached_through_another_crate_is_refused() {
+    let mut metadata = metadata();
+    inject(&mut metadata, CONSOLE, "omop-cdm", &json!("build"));
+    inject(&mut metadata, "omop-cdm", "ferrobridge-term", &Value::Null);
     let (workspace, _) = closure(&metadata, CONSOLE);
     assert!(
         outside(&workspace, &ALLOWED).contains("ferrobridge-term"),
-        "the check follows the graph past an allowed crate: {workspace:?}"
+        "the check follows the graph past the first crate: {workspace:?}"
     );
 }
 
 #[test]
-fn an_injected_dependency_reached_through_an_allowed_crate_is_refused_for_wasm32_too() {
-    let mut metadata = metadata(Some(BROWSER));
+fn a_dev_dependency_links_into_nothing_and_is_not_followed() {
+    let mut metadata = metadata();
+    inject(&mut metadata, CONSOLE, "ferrobridge-term", &json!("dev"));
+    let (workspace, _) = closure(&metadata, CONSOLE);
+    assert!(
+        !workspace.contains("ferrobridge-term"),
+        "a dev-dependency is outside the shipped closure: {workspace:?}"
+    );
+}
+
+#[test]
+fn an_injected_dependency_reached_through_an_allowed_crate_is_refused() {
+    let mut metadata = metadata();
     inject(
         &mut metadata,
         "ferrobridge-operator-api",
@@ -354,17 +214,6 @@ fn an_injected_dependency_reached_through_an_allowed_crate_is_refused_for_wasm32
     let (workspace, _) = closure(&metadata, CONSOLE);
     assert!(
         outside(&workspace, &ALLOWED).contains("ferrobridge-term"),
-        "the check follows the graph past an allowed crate on every target: {workspace:?}"
-    );
-}
-
-#[test]
-fn a_dev_dependency_links_into_nothing_and_is_not_followed() {
-    let mut metadata = metadata(None);
-    inject(&mut metadata, CONSOLE, "ferrobridge-testkit", &json!("dev"));
-    let (workspace, _) = closure(&metadata, CONSOLE);
-    assert!(
-        !workspace.contains("ferrobridge-testkit"),
-        "a dev-dependency is outside the shipped closure: {workspace:?}"
+        "the check follows the graph past an allowed crate: {workspace:?}"
     );
 }

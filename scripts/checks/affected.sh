@@ -33,8 +33,8 @@
 #   e2e_packages   those of them that are, space-separated
 #   test_matrix    the test shards as a matrix (JSON, one line)
 #   lint_matrix    the clippy and msrv shards as a matrix (JSON, one line)
-#   journeys       ferrobridge-console or ferrobridge-server is affected (the
-#                  console's browser journeys, which run both)
+#   console        ferrobridge-console is affected (the console's Node lane
+#                  and its screens)
 #   perf           ferrobridge-server is affected (the performance gate,
 #                  which measures its release build)
 #
@@ -160,26 +160,19 @@ classify() {
     # testkit's own corpus test.
     docs/VERSIONS.md) echo "packages ferrobridge-testkit" ;;
     .github/workflows/ci.yml | .github/actions/setup-rust/*) echo ci ;;
-    # The operator console's rule holds what its pages, posts and journeys
-    # keep, so it reaches the console as its own files would.
+    # The operator console's rule holds what its pages and screens keep, so
+    # it reaches the console as its own files would.
     .claude/rules/console-ui.md) echo "packages ferrobridge-console" ;;
-    # The stray-literal guard and its allow and baseline files read only the
-    # console's sources; the CI `stray-literals` job runs it on every change.
-    scripts/checks/stray-literals.*) echo "packages ferrobridge-console" ;;
-    # Installs the browser the console's journeys drive.
-    scripts/release/journey-tools.sh) echo "packages ferrobridge-console" ;;
     # The performance gate measures the server: its plans, its script and
     # the workflow and action that run it.
     perf/* | scripts/perf/* | .github/workflows/perf.yml | .github/actions/perf-attempt/*) echo "packages ferrobridge-server" ;;
     # Book pages a test holds to the code: the tutorial the server's tests
     # run, the generated CLI reference, the problem types `problem.rs`
-    # includes, and the readiness matrix fhirconnect renders. The screenshot
-    # guard reads them too.
+    # includes, and the readiness matrix fhirconnect renders.
     website/book/src/tutorials/first-mapping.md | website/book/src/reference/cli.md | website/book/src/operate/problems.md) echo "only ferrobridge-server ferrobridge-testkit" ;;
     website/book/src/evaluate/ehds-readiness.md) echo "only fhirconnect ferrobridge-testkit" ;;
-    # Read by the testkit's screenshot guard: every console screenshot and
-    # every book page that shows one.
-    website/book/src/*) echo "only ferrobridge-testkit" ;;
+    # Read by the console's book test, which loads every configuration block.
+    website/book/src/operate/operator-console.md) echo "only ferrobridge-console" ;;
     scripts/checks/affected.sh | scripts/checks/fast.sh | scripts/checks/featured.sh) echo ci ;;
     # Run by sonar.yml on main alone, and self-tested in tier 1 on every change.
     scripts/ci/prune-target.sh | scripts/ci/cache-size.sh) echo inert ;;
@@ -404,12 +397,8 @@ emit() {
   if [[ -n "$e2e" ]]; then flag=true; else flag=false; fi
   echo "e2e=$flag"
   echo "e2e_packages=$e2e"
-  if has "$packages" ferrobridge-console || has "$packages" ferrobridge-server; then
-    flag=true
-  else
-    flag=false
-  fi
-  echo "journeys=$flag"
+  if has "$packages" ferrobridge-console; then flag=true; else flag=false; fi
+  echo "console=$flag"
   if has "$packages" ferrobridge-server; then flag=true; else flag=false; fi
   echo "perf=$flag"
   echo "test_matrix=$(matrix "$graph" "$packages" "$TEST_SHARDS" test_weight)"
@@ -610,13 +599,12 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "a changelog fragment is inert" "changelog.d/1289-changelog-fragments.changed.md" false ""
   check "the deployment probe is inert" "scripts/deploy-probe.sh" false ""
   check "another workflow is inert" ".github/workflows/docs.yml" false ""
-  # The screenshot guard reads every page of the book and every console
-  # screenshot; the rest of the site reaches no cargo lane.
-  check "a book page reaches the screenshot guard" "website/book/src/index.md" false \
-    "+ferrobridge-testkit -ferrobridge-server -ferrobridge-console"
-  check "a console screenshot reaches the screenshot guard" \
-    "website/book/src/operate/img/console/dashboard.png" false \
-    "+ferrobridge-testkit -ferrobridge-server -ferrobridge-console"
+  # The console's page of the book reaches the console's book test; the rest
+  # of the site reaches no cargo lane.
+  check "the console's book page reaches the console" \
+    "website/book/src/operate/operator-console.md" false \
+    "+ferrobridge-console -ferrobridge-testkit -ferrobridge-server"
+  check "another book page is inert" "website/book/src/index.md" false ""
   check "the book theme is inert" "website/book/theme/favicon.svg" false ""
   check "the tutorial reaches the server's tests that run it" \
     "website/book/src/tutorials/first-mapping.md" false \
@@ -626,8 +614,6 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the readiness matrix reaches the fhirconnect test that renders it" \
     "website/book/src/evaluate/ehds-readiness.md" false \
     "+fhirconnect +ferrobridge-testkit -ferrobridge-server"
-  check "the journeys' browser install reaches the console" "scripts/release/journey-tools.sh" false \
-    "+ferrobridge-console +ferrobridge-testkit -ferrobridge-server"
   check "the performance plan reaches the server it measures" "perf/plan.toml" false \
     "+ferrobridge-server -fhirconnect -ferrobridge-console"
   check "the performance workflow reaches the server it measures" ".github/workflows/perf.yml" false \
@@ -668,11 +654,9 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     "+fhir-types +ferrobridge-testkit +fhirconnect +ferrobridge-validator +ferrobridge-server +fhir-codegen -omop-cdm-codegen"
   check "the testkit reaches every member testing with it" "tools/ferrobridge-testkit/src/lib.rs" false \
     "+ferrobridge-testkit +openehr-mapping-core +omocl +omop-cdm +ferrobridge-server -fhir-types -fhir-codegen"
-  # The testkit's console journeys run the server, so they are its one
-  # dev-dependant.
-  check "the FerroPULSE vendor script reaches the server and its journeys" \
+  check "the FerroPULSE vendor script reaches the server" \
     "scripts/vendor/ferropulse-schemas.sh" false \
-    "+ferrobridge-server +ferrobridge-testkit -fhir-codegen -ferrobridge-console"
+    "+ferrobridge-server -ferrobridge-testkit -fhir-codegen -ferrobridge-console"
   check "the agreement vendor script reaches the validator" \
     "scripts/vendor/hl7-validator-agreement.sh" false \
     "+ferrobridge-validator -fhir-codegen -ferrobridge-console"
@@ -697,15 +681,13 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the console reaches itself and nothing it does not link" \
     "app/ferrobridge-console/src/lib.rs" false \
     "+ferrobridge-console -fhir-types -openehr-mapping-core -ferrobridge-server"
+  check "a page of the console reaches the console alone" \
+    "app/ferrobridge-console/resources/js/pages/Overview.tsx" false \
+    "+ferrobridge-console -ferrobridge-server -ferrobridge-testkit"
   check "the console's rule reaches the console" ".claude/rules/console-ui.md" false \
     "+ferrobridge-console -ferrobridge-server -fhir-types"
-  check "the stray-literal guard reaches the console alone" "scripts/checks/stray-literals.sh" false \
-    "+ferrobridge-console -ferrobridge-server -fhir-codegen -fhir-types"
-  check "the stray-literal baseline reaches the console alone" \
-    "scripts/checks/stray-literals.baseline" false \
-    "+ferrobridge-console -ferrobridge-server -fhir-codegen"
-  check "fhir-types reaches the console that links it" "crates/fhir-types/src/lib.rs" false \
-    "+ferrobridge-console"
+  check "fhir-types does not reach the console, which links no FHIR type" "crates/fhir-types/src/lib.rs" false \
+    "-ferrobridge-console"
   check "the operator contract reaches the server and the console" \
     "crates/ferrobridge-operator-api/src/lib.rs" false \
     "+ferrobridge-operator-api +ferrobridge-server +ferrobridge-console -fhir-types"

@@ -35,7 +35,7 @@ The rules that follow from it:
     a remote PDP) and `ferrohealth-session` (the console sign-in);
   - FerroAUDIT: `ihe-atna` (the whole audit trail: sending, forwarding and
     retrieving) and `ehds-logging` (the EHDS access record);
-  - FerroUI: `ferrohealth-ui` (every console);
+  - FerroUI: `@ferrohealth/ui` on npm (every console);
   - FerroSYS: the system plumbing every product shares (`ferrohealth-secret`,
     `-config`, `-telemetry`, `-health`, `-server`, `-usage-report`: secrets and
     redaction, configuration, logging and OpenTelemetry, health, the HTTP
@@ -46,11 +46,10 @@ The rules that follow from it:
 - **Nothing is hand-written that a shared crate or another product
   provides.** When the shared crate lacks something, it is added in the
   owning repository and released; a local copy is never the workaround.
-- **Every console is server-rendered** (owner, 2026-10-29, FerroUI #510):
-  each page is one document the console's server draws whole from FerroUI's
-  components, FerroUI's plain script modules add behaviour on top, and no
-  console carries Leptos or WebAssembly. It supersedes the reactive mode of
-  2026-10-25 (FerroUI #410).
+- **Every console is a Laravel for Rust app with React pages** (owner,
+  2026-12-18): each route hands an Inertia page its props, and the page is a
+  React component drawn with `@ferrohealth/ui`. It supersedes the
+  server-rendered mode of 2026-10-29 (FerroUI #510).
 
 FerroSYS is shared crates like FerroAUDIT, never a control plane
 or a central service. Out of scope until the owner says otherwise: FerroFORMS
