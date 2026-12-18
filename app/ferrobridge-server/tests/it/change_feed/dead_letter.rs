@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
@@ -39,6 +40,7 @@ use ferrobridge_server::change_feed::follow::pass;
 use ferrobridge_server::retry::Decided;
 use ferrobridge_server::retry::Decision;
 use ferrobridge_server::store::lease::Term;
+use ferrobridge_server::traffic::Traffic;
 use ferrobridge_testkit::containers;
 use serde_json::json;
 use wiremock::matchers::{body_json, method, path, query_param};
@@ -200,6 +202,8 @@ struct Parking3 {
     term: Term,
     /// The cursor.
     cursor: Cursor,
+    /// The traffic record the parking counts into.
+    traffic: Arc<Traffic>,
 }
 
 /// Returns the parking of a case, `None` unless `FERROBRIDGE_E2E=1`.
@@ -210,15 +214,18 @@ async fn parking() -> Result<Option<Parking3>, Box<dyn Error>> {
     let postgres = containers::postgres().await?;
     let (state, term) = led(postgres.url()).await?;
     let store = DeadLetters::new(state.pool().clone());
+    let traffic = Arc::new(Traffic::new(jiff::tz::TimeZone::UTC));
     let cursor = Cursor::parking(Parking {
         store: store.clone(),
         max_attempts: NonZeroU32::new(3).ok_or("a bound")?,
+        traffic: Arc::clone(&traffic),
     });
     Ok(Some(Parking3 {
         _postgres: postgres,
         store,
         term,
         cursor,
+        traffic,
     }))
 }
 
@@ -248,6 +255,7 @@ async fn a_poisoned_event_is_parked_on_the_bound_and_the_cursor_moves_past_it()
         store,
         term,
         mut cursor,
+        traffic,
         _postgres,
     }) = parking().await?
     else {
@@ -271,6 +279,8 @@ async fn a_poisoned_event_is_parked_on_the_bound_and_the_cursor_moves_past_it()
     };
     assert_eq!(clinical(2), entry.event.position);
     assert_eq!(3, entry.attempts);
+    let counted = traffic.read(&jiff::Timestamp::now(), &[]).today;
+    assert_eq!(1, counted.refused, "the parked event counts as refused");
     assert!(
         entry
             .cause
@@ -292,6 +302,7 @@ async fn a_transient_failure_never_charges_the_bound() -> Result<(), Box<dyn Err
         store,
         term,
         mut cursor,
+        traffic: _,
         _postgres,
     }) = parking().await?
     else {
@@ -326,6 +337,7 @@ async fn an_event_that_recovers_below_the_bound_starts_its_count_again()
         store,
         term,
         mut cursor,
+        traffic: _,
         _postgres,
     }) = parking().await?
     else {
@@ -355,6 +367,7 @@ async fn a_replay_offers_the_parked_event_again_before_the_next_page() -> Result
         store,
         term,
         mut cursor,
+        traffic: _,
         _postgres,
     }) = parking().await?
     else {
@@ -415,6 +428,7 @@ async fn a_discard_settles_the_parked_event_and_it_is_never_offered_again()
         store,
         term,
         mut cursor,
+        traffic: _,
         _postgres,
     }) = parking().await?
     else {
@@ -473,6 +487,7 @@ async fn a_replay_that_meets_a_transient_failure_stays_requested() -> Result<(),
         store,
         term,
         mut cursor,
+        traffic: _,
         _postgres,
     }) = parking().await?
     else {

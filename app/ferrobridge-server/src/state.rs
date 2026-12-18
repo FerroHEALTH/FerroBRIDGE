@@ -81,6 +81,8 @@ pub struct AppState {
     auth: Option<Arc<crate::smart::Smart>>,
     /// The requests the usage report counts, recorded by the request log.
     usage: Arc<ferrohealth_usage_report::window::Window>,
+    /// What each lane mapped, refused and delivered, which the overview reads.
+    traffic: Arc<crate::traffic::Traffic>,
     /// The operator API, when `[operator] enabled` mounts it.
     operator: Option<Arc<crate::operator::Operator>>,
     /// The one client of the `[cdr]` CDR, when one is configured, shared by
@@ -229,6 +231,7 @@ impl AppState {
             concept_maps: None,
             auth: None,
             usage,
+            traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::system())),
             operator: None,
             cdr,
             terminology,
@@ -263,6 +266,7 @@ impl AppState {
             concept_maps: None,
             auth: None,
             usage: Arc::new(crate::usage_report::window()),
+            traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::system())),
             operator: None,
             cdr: None,
             terminology: None,
@@ -611,6 +615,12 @@ impl AppState {
     #[must_use]
     pub const fn usage_window(&self) -> &Arc<ferrohealth_usage_report::window::Window> {
         &self.usage
+    }
+
+    /// Returns the traffic record every lane counts into.
+    #[must_use]
+    pub const fn traffic(&self) -> &Arc<crate::traffic::Traffic> {
+        &self.traffic
     }
 
     /// Returns what the routes of the FHIRconnect operations read.

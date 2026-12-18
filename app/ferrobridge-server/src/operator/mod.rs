@@ -33,6 +33,7 @@
 pub mod guard;
 pub mod inbound;
 mod lane;
+pub mod overview;
 mod refused;
 pub mod registers;
 pub mod reload;
@@ -190,21 +191,23 @@ impl Operator {
     }
 }
 
-/// Returns the operator routes over `operator` and the readiness of
-/// `health` in `lifecycle`'s phase, every one guarded by the gate of `smart`
-/// and its operator scope.
+/// Returns the operator routes over `sources` and the `concept_maps` of the
+/// HL7 v2 face, every one guarded by the gate of `smart` and its operator
+/// scope.
 pub fn routes(
-    operator: Arc<Operator>,
+    sources: overview::Sources,
     smart: &crate::smart::Smart,
-    health: Registry,
-    lifecycle: Lifecycle,
-    change_feed: Option<Arc<crate::change_feed::report::Report>>,
-    etl_history: Option<Arc<crate::etl::history::Store>>,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
 ) -> Router {
+    let operator = Arc::clone(&sources.operator);
+    let change_feed = sources.change_feed.clone();
+    let etl_history = sources.etl_history.clone();
     let readiness = Router::new()
         .route("/operator/readiness", get(readiness))
-        .with_state((health, lifecycle));
+        .with_state((sources.health.clone(), sources.lifecycle.clone()));
+    let summary = Router::new()
+        .route("/operator/overview", get(overview::overview))
+        .with_state(sources);
     let lane = Router::new()
         .route("/operator/events", get(events_lane))
         .route(
@@ -247,6 +250,7 @@ pub fn routes(
         )
         .with_state(operator)
         .merge(readiness)
+        .merge(summary)
         .merge(lane)
         .merge(history)
         .merge(face)

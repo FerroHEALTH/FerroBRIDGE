@@ -197,6 +197,8 @@ pub struct Publisher {
     /// The status the delivered messages are counted in, when reported.
     following: Option<crate::change_feed::health::Following>,
     usage: Option<Arc<ferrohealth_usage_report::window::Window>>,
+    /// The traffic record each published message is counted in, delivered.
+    traffic: Option<Arc<crate::traffic::Traffic>>,
 }
 
 impl Publisher {
@@ -207,6 +209,7 @@ impl Publisher {
             broker,
             usage: None,
             following: None,
+            traffic: None,
         }
     }
 
@@ -222,6 +225,13 @@ impl Publisher {
     #[must_use]
     pub fn with_usage(mut self, usage: Arc<ferrohealth_usage_report::window::Window>) -> Self {
         self.usage = Some(usage);
+        self
+    }
+
+    /// Returns this consumer counting each published message in `traffic`.
+    #[must_use]
+    pub fn with_traffic(mut self, traffic: Arc<crate::traffic::Traffic>) -> Self {
+        self.traffic = Some(traffic);
         self
     }
 }
@@ -243,6 +253,14 @@ impl Consumer for Publisher {
                 .map_err(ConsumerError::transient)?;
             if let Some(usage) = self.usage.as_ref() {
                 crate::usage_report::record_event_published(usage);
+            }
+            if let Some(traffic) = self.traffic.as_ref() {
+                traffic.record(
+                    ferrobridge_operator_api::overview::TrafficLane::ChangeFeed,
+                    crate::traffic::Outcome::Delivered,
+                    1,
+                    &jiff::Timestamp::now(),
+                );
             }
             if let Some(following) = self.following.as_ref() {
                 following.delivered();

@@ -96,6 +96,8 @@ pub(crate) struct Origin<'a> {
     pub(crate) store: &'a dyn Store,
     /// The usage report's window an engine refusal of the run is counted in.
     pub(crate) usage: &'a Window,
+    /// The traffic record the run's resource is counted in, mapped or refused.
+    pub(crate) traffic: &'a crate::traffic::Traffic,
     /// The demographics endpoint every party reference resolves through.
     pub(crate) demographics: &'a dyn Demographics,
     /// The binding of the entry when the run only counts its resources, so
@@ -122,6 +124,7 @@ impl<'a> Origin<'a> {
             subject,
             store: facade.store(),
             usage: facade.usage(),
+            traffic: facade.traffic(),
             demographics: facade.demographics(),
             standing: None,
         }
@@ -384,7 +387,21 @@ async fn produce(
     .map_err(|error| {
         crate::usage_report::record_mapping_failure(origin.usage);
         Refused::of_answer(&status::of_outbound_refusal(&error))
-    })?;
+    });
+    if origin.standing.is_none() {
+        let outcome = if produced.is_ok() {
+            crate::traffic::Outcome::Mapped
+        } else {
+            crate::traffic::Outcome::Refused
+        };
+        origin.traffic.record(
+            ferrobridge_operator_api::overview::TrafficLane::Fhir,
+            outcome,
+            1,
+            &jiff::Timestamp::now(),
+        );
+    }
+    let produced = produced?;
     if origin.standing.is_none() {
         identities
             .persist()

@@ -83,6 +83,8 @@ pub struct Face {
     /// The usage report's window each message and acknowledgment is counted
     /// in.
     usage: Arc<Window>,
+    /// The traffic record each acknowledged message is counted in.
+    traffic: Arc<crate::traffic::Traffic>,
     /// The access-record lane each committed message is recorded through,
     /// with the address the face listens at.
     access_log: Option<(Arc<AccessLog>, SocketAddr)>,
@@ -215,6 +217,7 @@ impl Face {
             routes,
             lane: Lane::Tls,
             usage: Arc::new(crate::usage_report::window()),
+            traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::UTC)),
             access_log: None,
             inbox: None,
         }
@@ -240,6 +243,13 @@ impl Face {
     #[must_use]
     pub fn with_usage(mut self, usage: Arc<Window>) -> Self {
         self.usage = usage;
+        self
+    }
+
+    /// Returns the face counting each acknowledged message in `traffic`.
+    #[must_use]
+    pub fn with_traffic(mut self, traffic: Arc<crate::traffic::Traffic>) -> Self {
+        self.traffic = traffic;
         self
     }
 
@@ -335,6 +345,9 @@ impl Face {
         .await;
         let code = answered.as_ref().map(|(code, _)| *code);
         crate::usage_report::record_message(&self.usage, started.elapsed(), code);
+        if let Some(code) = code {
+            self.count(code);
+        }
         answered.map(|(_, reply)| reply)
     }
 
@@ -640,6 +653,23 @@ impl Face {
     }
 }
 
+impl Face {
+    /// Counts one message answered with `code` in the traffic record: an
+    /// `AA` mapped, an `AE` or `AR` refused.
+    fn count(&self, code: Code) {
+        let outcome = match code {
+            Code::Accept => crate::traffic::Outcome::Mapped,
+            Code::Error | Code::Reject => crate::traffic::Outcome::Refused,
+        };
+        self.traffic.record(
+            ferrobridge_operator_api::overview::TrafficLane::Hl7v2,
+            outcome,
+            1,
+            &jiff::Timestamp::now(),
+        );
+    }
+}
+
 impl Handler for Face {
     async fn handle(&self, message: Vec<u8>, connection: &Connection) -> Option<Vec<u8>> {
         self.answer(&message, connection).await
@@ -654,6 +684,7 @@ impl Handler for Face {
         let reply = ack::reject_frame(partial, &kind.to_string(), stamped.stamp());
         if reply.is_some() {
             crate::usage_report::record_acknowledgment(&self.usage, Code::Reject);
+            self.count(Code::Reject);
         }
         reply
     }

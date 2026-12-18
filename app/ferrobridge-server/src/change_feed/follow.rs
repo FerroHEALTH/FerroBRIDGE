@@ -149,6 +149,8 @@ pub struct Parking {
     pub store: DeadLetters,
     /// The poisoned passes an event fails before it is parked.
     pub max_attempts: NonZeroU32,
+    /// The traffic record each parked event is counted in, refused.
+    pub traffic: Arc<crate::traffic::Traffic>,
 }
 
 /// The last position this follower acknowledged in each stream, the guard
@@ -446,6 +448,12 @@ async fn parked(
         .store
         .park(term, reader, event, &cause, attempts)
         .await?;
+    parking.traffic.record(
+        ferrobridge_operator_api::overview::TrafficLane::ChangeFeed,
+        crate::traffic::Outcome::Refused,
+        1,
+        &jiff::Timestamp::now(),
+    );
     cursor.charged.retain(|charged| charged != &event.position);
     tracing::warn!(
         reader = %reader,

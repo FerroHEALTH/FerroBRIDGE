@@ -466,6 +466,9 @@ pub struct Ingest<'a> {
     references: &'a dyn ReferenceSource,
     /// The usage report's window every engine refusal is counted in.
     usage: Option<&'a Window>,
+    /// The traffic record each unit a facade write maps or refuses is counted
+    /// in; `None` for a face that counts its own messages.
+    traffic: Option<&'a crate::traffic::Traffic>,
     /// The demographics endpoint every party reference resolves through.
     demographics: &'a dyn Demographics,
     /// Who every CONTRIBUTION of this ingest names as its committer: the
@@ -523,6 +526,7 @@ impl<'a> Ingest<'a> {
             translator: &NO_TRANSLATOR,
             references: &NoReferences,
             usage: None,
+            traffic: None,
             demographics: &NoDemographics,
             committer,
             originating: None,
@@ -632,6 +636,14 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub const fn with_usage(mut self, usage: &'a Window) -> Self {
         self.usage = Some(usage);
+        self
+    }
+
+    /// Returns this ingest counting each unit it maps or refuses in `traffic`
+    /// as the FHIR facade's.
+    #[must_use]
+    pub const fn with_traffic(mut self, traffic: &'a crate::traffic::Traffic) -> Self {
+        self.traffic = Some(traffic);
         self
     }
 

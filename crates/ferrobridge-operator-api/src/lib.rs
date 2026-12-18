@@ -32,6 +32,7 @@ pub mod health;
 pub mod hl7v2;
 pub mod inbound;
 pub mod operator;
+pub mod overview;
 pub mod problem;
 pub mod revisions;
 pub mod sources;

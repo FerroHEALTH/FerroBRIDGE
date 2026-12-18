@@ -153,6 +153,8 @@ pub struct Incremental {
     state: tokio::sync::Mutex<State>,
     /// The status the committed compositions are counted in, when reported.
     following: Option<Following>,
+    /// The traffic record each composition is counted in, mapped or refused.
+    traffic: Option<std::sync::Arc<crate::traffic::Traffic>>,
 }
 
 impl Incremental {
@@ -195,6 +197,7 @@ impl Incremental {
             run_id,
             state: tokio::sync::Mutex::new(State::default()),
             following: None,
+            traffic: None,
         })
     }
 
@@ -203,6 +206,14 @@ impl Incremental {
     #[must_use]
     pub fn with_following(mut self, following: Following) -> Self {
         self.following = Some(following);
+        self
+    }
+
+    /// Returns this load counting each composition it commits or refuses in
+    /// `traffic`.
+    #[must_use]
+    pub fn with_traffic(mut self, traffic: std::sync::Arc<crate::traffic::Traffic>) -> Self {
+        self.traffic = Some(traffic);
         self
     }
 
@@ -368,6 +379,19 @@ impl Incremental {
         let refused = crate::etl::commit_one(&step, templates, &read, value, writer, &mut report)
             .await
             .map_err(LoadError::Run)?;
+        if let Some(traffic) = self.traffic.as_ref() {
+            let outcome = if refused.is_some() {
+                crate::traffic::Outcome::Refused
+            } else {
+                crate::traffic::Outcome::Mapped
+            };
+            traffic.record(
+                ferrobridge_operator_api::overview::TrafficLane::Omop,
+                outcome,
+                1,
+                &jiff::Timestamp::now(),
+            );
+        }
         if let Some(refusal) = refused {
             return Err(LoadError::Refused {
                 reason: refusal.reason().to_owned(),

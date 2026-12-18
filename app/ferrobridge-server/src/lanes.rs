@@ -93,7 +93,9 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let (mounted, counts) = build_facade(settings, &lane, &state)
             .await
             .context("starting the FHIR facade")?;
-        let mounted = mounted.with_usage(Arc::clone(state.usage_window()));
+        let mounted = mounted
+            .with_usage(Arc::clone(state.usage_window()))
+            .with_traffic(Arc::clone(state.traffic()));
         state = state.with_facade(Arc::new(mounted));
         set_counts(&mut lanes, "facade", counts);
     }
@@ -290,6 +292,7 @@ impl<'a> FeedConsumer<'a> {
                 Arc::new(
                     events::Publisher::new(Arc::new(events::amqp::AmqpBroker::new(lane.clone())))
                         .with_usage(Arc::clone(state.usage_window()))
+                        .with_traffic(Arc::clone(state.traffic()))
                         .with_following(following),
                 )
             }
@@ -301,7 +304,8 @@ impl<'a> FeedConsumer<'a> {
                 )
                 .await
                 .context("starting the incremental OMOP load")?
-                .with_following(following);
+                .with_following(following)
+                .with_traffic(Arc::clone(state.traffic()));
                 tracing::info!(
                     lane = crate::etl::incremental::NAME,
                     reader = %load.reader,
@@ -336,6 +340,7 @@ async fn start_change_feed(
     let parking = change_feed::follow::Parking {
         store: dead_letters.clone(),
         max_attempts: feed_settings.max_attempts,
+        traffic: Arc::clone(state.traffic()),
     };
     let mut report = change_feed::report::Report::new(feed_settings.source.clone(), dead_letters);
     let mut started = Vec::new();
@@ -516,6 +521,7 @@ async fn start_hl7v2(
     )?;
     let face = hl7v2::Face::new(facade, terminology, routes)
         .with_usage(Arc::clone(state.usage_window()))
+        .with_traffic(Arc::clone(state.traffic()))
         .with_access_log(state.access_log().cloned(), lane.listen)
         .with_inbox(settings.inbound.and(state.store()).map(|store| {
             crate::inbound::store::InboxStore::new(store.pool().clone())
