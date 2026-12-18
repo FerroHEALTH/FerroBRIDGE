@@ -99,8 +99,7 @@ A changed path reaches packages in one of these ways:
 | `docs/architecture.md` | the testkit's own tests |
 | `perf/**`, `scripts/perf/**`, `.github/workflows/perf.yml`, `.github/actions/perf-attempt/**` | `ferrobridge-server` (the performance gate measures its release build) |
 | `scripts/checks/sqlx-offline.sh` | `omop-cdm` |
-| `.claude/rules/console-ui.md`, `scripts/release/journey-tools.sh`, `scripts/checks/stray-literals.*` | `ferrobridge-console` (the rule holds what its pages, posts and journeys keep; the scripts install the browser its journeys drive and check its sources for stray literals) |
-| `website/book/src/**` | the testkit's own tests (its screenshot guard reads every page of the book and every console screenshot) |
+| `.claude/rules/console-ui.md`, `website/book/src/operate/operator-console.md` | `ferrobridge-console` (the rule holds what its pages and screens keep, and the console's book test loads every configuration block of its page) |
 | `.github/workflows/ci.yml`, `.github/actions/setup-rust/**`, `scripts/checks/affected.sh`, `scripts/checks/fast.sh`, `scripts/checks/featured.sh` | everything |
 | the rest of `.github/`, the rest of `.claude/`, the rest of `website/`, `assets/`, `docker/`, `fuzz/`, `scripts/gh/`, the rest of `scripts/release/`, `docs/ci-cd.md`, `docs/release.md`, the root community files, and the guard scripts tier 1 runs | nothing |
 | anything else (`docs/specs/**`, `scripts/vendor/**`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`, a new root file) | everything |
@@ -117,7 +116,7 @@ maps it. Each lane then reads one output:
 | `codegen-drift`, `codegen-emit-tests` | `fhir-codegen` is reached (its sources, its vendored packages, `fhir-types` or `hl7v2-types`) |
 | `omop-cdm-codegen-drift` | `omop-cdm-codegen` is reached (its sources or `omop-cdm`) |
 | `sqlx-offline` | `omop-cdm` is reached |
-| `journeys (browser)` | `ferrobridge-console` or `ferrobridge-server` is reached: the console's browser journeys in headless Chrome at the pinned Chrome for Testing release, against a running bridge and console, with FerroUI's script modules loaded and refused |
+| `console` | `ferrobridge-console` is reached: the Node lane (Vite Plus lint and format, the type check, the bundle, `npm audit`) and the Playwright screens of every page on a desktop and a phone, each held to WCAG 2.2 AA by axe, against the console over invented data; the `console-screens` artifact holds the captures |
 | `perf` | `ferrobridge-server` is reached: the performance gate of `perf.yml`, `ferrohealth-perf`'s A/B mode judging the release build of the head against its base on the same runner, each over its own pinned FerroEHR CDR, the head's idle transactions judged as what the bridge adds over its CDR measured alone in the same run (#2755), both arms built once, in two build jobs on two runners at once (#2468), and measured by each attempt on a fresh runner, retried after a run that could not be judged on any CPU model, and after a breach only on a CPU model listed as stall-prone, on which only the last attempt measures (the book's Contribute page "The performance gate") |
 | `perf base` | a push to `main` that reaches `ferrobridge-server`: names the gate's base, the newest commit of `main` whose own push run passed the gate (`scripts/perf/last-measured.sh`, #2313). GitHub keeps one pending run per concurrency group and cancels the run it replaces, so many commits on `main` get no run of their own; measured from the last commit that passed, every change on `main` falls inside some push run's measurement, and a breach fails every later push until it is fixed. With no such run among the 50 newest the gate takes the previous release, and a failure to read the API fails `conclusion` |
 | `conformance` | a package `conformance.sh` runs is reached |
@@ -418,7 +417,7 @@ mechanism here.
 | the workspace dependency table in the root `Cargo.toml` | Dependabot, `cargo` ecosystem |
 | the digest-pinned `FROM` of `docker/Dockerfile` | Dependabot, `docker` ecosystem at `/docker` |
 | the analyzer versions in `ci.yml` and the documentation toolchain in `.github/actions/docs-toolchain` | `pin-freshness.yml`, weekly |
-| the commit-pinned corpora, the version-pinned FHIR packages and the Chrome for Testing release of `docs/VERSIONS.md` | `pin-freshness.yml`, weekly |
+| the commit-pinned corpora and the version-pinned FHIR packages of `docs/VERSIONS.md` | `pin-freshness.yml`, weekly |
 | the container image tags in `compose.yaml` and the harness constants | `scripts/checks/versions.sh` against `docs/VERSIONS.md` |
 | the `ghcr.io/ferrohealth/*` images of the other products in `docs/VERSIONS.md` | `pin-freshness.yml` (`family` job), weekly |
 
@@ -449,9 +448,8 @@ the branch it follows, and a FHIR package (the core packages, THO, the
 v2-to-FHIR guide, the examples packages, the two profile-set roots that
 carry a `latest` tag, and every package the `eehrxf` crate reads) with the
 `latest` dist-tag of its registry, or with its highest version when it is
-published as a ballot only, and the Chrome for Testing release of the browser journeys with the newest Stable
-version its `last-known-good-versions.json` endpoint lists; the `versions`
-job runs that reader over fixtures with `--self-test`. The two KDS
+published as a ballot only; the `versions` job runs its verdicts over
+fixtures with `--self-test`. The two KDS
 fixture rows pin one file each and the UCUM row a release tag, so the script
 leaves them out. A pin cell that ends in `held: <reason>` records why the pin
 stays behind the newest release; the script reports it as HELD with that
@@ -666,11 +664,11 @@ workspace so the product stays on the pinned stable toolchain. Its
 
 ## The ratchet lane beside this one
 
-The stray-literal guard is a ratchet: `scripts/checks/stray-literals.baseline`
-holds the count each file may still hold, a rise fails the `stray-literals`
-job, and a fall passes with a one-line note. A pull request that moves strings
-to the catalogs therefore leaves the baseline alone, and two such pull requests
-never conflict on it. `.github/workflows/ratchet-tighten.yml` writes the fall
+The duplication, forwarders and file-length guards are ratchets: each file
+of theirs holds the count the tree may still hold, a rise fails the guard's
+job, and a fall passes with a one-line note. A pull request that lowers a
+count therefore leaves the file alone, and two such pull requests never
+conflict on it. `.github/workflows/ratchet-tighten.yml` writes the fall
 down instead. Once a day and on dispatch it checks that nothing rose on
 `main`, runs each guard's `--update`, and pushes one branch,
 `chore/ratchet-tighten`, that holds only the lowered ratchet files. GitHub
@@ -690,7 +688,7 @@ branch; only the schedule and a dispatch do.
 
 A lowered count lands only through the merge queue. The merge group holds
 every pull request merged after the measurement, and the `duplication`,
-`forwarders`, `file-length` and `stray-literals` jobs run on it like any
+`forwarders` and `file-length` jobs run on it like any
 other, so a count below what that tree carries is a rise there, and the queue
 refuses it. That is how it went on 2026-11-06 (#1633): the merge groups of
 #1627 failed `duplication` with 1758 duplicated lines against a count of 1748,
@@ -734,7 +732,8 @@ reason (the owner's decision of 2026-12-09, #2734, after two pull requests
 that each passed clippy put a lint failure on FerroEHR's `main`). Every other
 Rust lane (msrv, rustdoc, public dependencies, the codegen drift and
 full-emit tests, the conformance pass lists, e2e, sqlx-offline, the FHIR
-Validator, the browser journeys, perf and the publish dry run) is skipped in
+Validator, the console's Node lane and screens, perf and the publish dry
+run) is skipped in
 the merge group and runs on the pull request and on every push to `main`.
 `conclusion` reads the skipped lanes as passes, so it judges the merge group
 on the light set and the pull request on the full one under the same name.

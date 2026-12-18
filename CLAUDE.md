@@ -155,23 +155,20 @@ the testkit tool crate. Beside it:
   lock, the `lane_lease` lease with its fencing generation, the `LISTEN`
   session apart from the pool, and the `[state.seal]` keys.
 - `app/ferrobridge-console`: the operator console (#599, `docs/architecture.md`
-  §4.10), its own binary `ferrobridge-console`, every page drawn on its
-  server with FerroUI 0.6 and no Leptos or WebAssembly (#1355): each request
-  read once into a `Visit` (`src/visit.rs`) whose `Reads` ask the bridge
-  each document once (`src/load.rs`), the page its path names picked in
-  `src/routes.rs` and put in the document and shell by `src/app.rs`, and
-  Reload, the editor and the playground posting to their own page, which
-  draws the bridge's answer (`src/actions.rs`, `src/posts.rs`), with
+  §4.10), its own binary `ferrobridge-console`: a Laravel for Rust app whose
+  Inertia pages are React components drawn with `@ferrohealth/ui` (#2815).
+  `src/routes.rs` names each page's controller under `src/http/handlers/`,
+  which reads the bridge through `src/bridge.rs` with the operator's own
+  token and hands the page a view model of `src/views/`; the pages, the
+  layout and the en and nl catalogs live under `resources/js/`. It has
   `serve`, `config check` and `healthcheck`, the TOML configuration with
-  `FERROBRIDGE_CONSOLE__` overrides and `_file` secrets, the strict CSP
-  (`script-src 'self'; style-src 'self'`) and the other browser security
-  headers, and the typed bridge client (`src/bridge/`). It links only
-  `openehr-mapping-core`, `fhir-types` and `ferrobridge-operator-api` of the
-  workspace and no Leptos crate, held by `tests/it/boundary.rs`
-  (`.claude/rules/console-ui.md`). FerroUI (`ferrohealth-ui`, pinned
-  exactly) leads its UI: its components, script modules, design and
-  component rules come from the FerroUI repository at the tag of the pin,
-  and a missing part is a FerroUI issue, never a local copy.
+  `FERROBRIDGE_CONSOLE__` overrides and `_file` secrets, and the sign-in of
+  `ferrohealth-session`. It links only `openehr-mapping-core` and
+  `ferrobridge-operator-api` of the workspace, held by `tests/it/boundary.rs`
+  (`.claude/rules/console-ui.md`). FerroUI (`@ferrohealth/ui`, pinned
+  exactly) leads its UI, and a missing part is a FerroUI issue, never a
+  local copy. `examples/screens.rs` serves it over invented data for the
+  Playwright screens of the `console` CI job.
 
 - `crates/fhir-types`: the generated FHIR model, MIT OR Apache-2.0, emitted whole by
   the generator below and never hand-edited: one module per version, STU3,
@@ -296,12 +293,6 @@ the testkit tool crate. Beside it:
   `vocabulary` holds the synthetic OHDSI vocabulary for the ten vocabulary
   tables and its `COPY` loader (the observed Athena shape is #88). `oidc` is
   the test OpenID Provider, which can also sign a real browser in.
-  `tests/it/journeys/` holds the operator console's browser journeys (#602),
-  `thirtyfour` over the Chrome for Testing release
-  `scripts/release/journey-tools.sh` installs, against a running bridge and
-  console behind the `FERROBRIDGE_JOURNEYS` gate, and the book's console
-  screenshots behind `FERROBRIDGE_SCREENSHOTS`, with the guard that every
-  console route has both.
 - `docs/specs/`: the vendored specification corpora (#71), one directory per
   corpus with a `PROVENANCE.md`, fetched by `scripts/vendor/*.sh` from the pins
   in `docs/VERSIONS.md`: FHIRconnect with its schemas and the REST API

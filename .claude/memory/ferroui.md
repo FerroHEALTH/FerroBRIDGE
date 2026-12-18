@@ -1,6 +1,6 @@
 ---
 name: ferroui
-description: One shared UI component library, FerroHEALTH/FerroUI, for every FerroHEALTH console, linked by a pinned Cargo dependency; every console is server-rendered since FerroUI 0.6 (#510); the owner signed off on migrating the sibling consoles to it from here
+description: One shared UI component library, FerroHEALTH/FerroUI, for every FerroHEALTH console, pinned exactly as the npm package @ferrohealth/ui; every console is a Laravel for Rust app with React pages since 2026-12-18; the owner signed off on migrating the sibling consoles to it from here
 metadata:
   type: project
 ---
@@ -26,23 +26,21 @@ construction.
   editor highlighting of #850) wins and moves into FerroUI. Each product
   sets its own colours through the role tokens, never by forking a
   component.
-- **Linked by a pinned Cargo dependency, never a git submodule** (owner,
+- **Linked by a pinned registry dependency, never a git submodule** (owner,
   2026-10-18: "yes go with the pinned cargo dependency"). Each product pins
-  FerroUI exactly (crates.io through Trusted Publishing, or a git dependency
-  at a release tag), the lockfile records it, and Dependabot proposes the
-  update. The crate ships its stylesheet and tokens.
+  `@ferrohealth/ui` exactly in its console's `package.json`, the
+  lockfile records it, and Dependabot proposes the update. The package ships
+  its stylesheet, tokens and brand themes.
 - **Every console switches in one coordinated change**, not one product at a time.
 - **FerroTERM's console becomes server rendered** like the others (owner,
   2026-10-18: "yes do that then while you do the rewrite"): its own
   `ferroterm-viewer` binary and image, a backend-for-frontend holding the
   operator's session, the terminology server serving no UI files, so FerroUI
   targets one rendering model.
-- **Every console is server-rendered** (owner, 2026-10-29, FerroUI #510,
-  [[reactive-console-ui]]): every page is drawn whole on the console's server
-  from FerroUI's Askama components, a navigation is one document, an
-  in-page change is one of FerroUI's plain script modules over what the
-  server drew, and there is no Leptos and no WebAssembly. It supersedes the
-  hydrated mode of 2026-10-25 (FerroUI #410).
+- **Every console is a Laravel for Rust app with React pages** (owner,
+  2026-12-18): a route hands an Inertia page its props and the page is a
+  React component drawn with `@ferrohealth/ui`. It supersedes the
+  server-rendered mode of 2026-10-29 (FerroUI #510, [[reactive-console-ui]]).
 - **The owner signed off on editing the sibling repositories for this
   migration** (2026-10-18: "it's an sign off you are allwed to update there
   repo's"). Each change is made in that repository's own checkout, branch and
@@ -63,7 +61,7 @@ construction.
   in the gallery for every brand in light and dark, tested and
   contrast-checked, released as a `0.1.x`, and the product pins it. One
   worker owns changes to FerroUI at a time, so releases never collide. The
-  crate is `ferrohealth-ui` (`ferroui` on crates.io is an unrelated project).
+  package is `@ferrohealth/ui`.
 - **Look at the result.** After the switch, run every console, capture every
   screen in light and dark, and look at each screenshot before calling it
   done ([[autonomous-loop]]).

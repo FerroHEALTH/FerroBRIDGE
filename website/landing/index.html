@@ -186,25 +186,16 @@
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">The operator console</span>
-          <h2>See the mapping set a bridge runs, and try a draft</h2>
+          <h2>See what a bridge runs and what needs you</h2>
           <p>
             The console is its own server, reached over the bridge's operator
-            API. It shows the loaded mappings and their diagnostics, edits a
-            draft and checks it before the bridge reloads, and runs a mapping
-            against a sample in the playground.
+            API with the operator's own token. Its overview shows what needs
+            the operator, the mappings running, the connections and each
+            lane. <a href="./docs/operate/operator-console.html">The operator
+            console</a> and <a href="./docs/operate/operator-api.html">the
+            operator API behind it</a>.
           </p>
         </div>
-        <figure class="shot">
-          <picture>
-            <source srcset="./docs/operate/img/console/dashboard-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="./docs/operate/img/console/dashboard.png" alt="The console's dashboard: the contexts loaded, the errors of the running load and the upstreams reachable, and the flow from the callers through the faces and the mapping set to the openEHR CDR, the terminology server and the OMOP CDM database." width="1440" height="900" loading="lazy">
-          </picture>
-          <figcaption>
-            The dashboard, drawn with synthetic data.
-            <a href="./docs/operate/operator-console.html">Every page of the console</a>,
-            and <a href="./docs/operate/operator-api.html">the operator API behind it</a>.
-          </figcaption>
-        </figure>
       </div>
     </section>
 

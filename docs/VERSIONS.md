@@ -623,36 +623,25 @@ script pins for that version (#1478); `versions.sh` reads each
 sha256 for it. A bump adds the version's row to the script, read from the
 release's `trivy_<version>_checksums.txt`.
 
-## Operator console browser journeys
+## The console's stack
 
-The browser journeys (#602) drive the console in headless Chrome over
-WebDriver, through chromedriver, with the `thirtyfour` client, a test-only
-dependency of the testkit. Chrome and chromedriver come as one Chrome for
-Testing release, which `browser-actions/setup-chrome` installs in the
-`journeys (browser)` job of `ci.yml`, so the browser and its driver always
-match. `thirtyfour` 0.38.1 is the release that carries the RUSTSEC-2026-0381
-fix, taken on 2026-10-28, and the Chrome for Testing release is the newest
-Stable one on 2026-12-14. The weekly `scripts/checks/pin-freshness.sh`
-reports a newer Stable release.
-
-For a local run, `scripts/release/journey-tools.sh` installs the same
-release into `target/journey-tools`, where the journeys look first. It takes
-each download URL from the Chrome for Testing JSON API
-(`known-good-versions-with-downloads.json`) and checks each zip against the
-SHA-256 below before it unpacks it. Chrome for Testing publishes no SHA-256;
-each digest is taken of a download whose MD5 equals the `x-goog-hash` the
-storage bucket serves with it.
+The operator console (`app/ferrobridge-console`) is a Laravel for Rust app
+with Inertia and React, drawn with FerroUI's `@ferrohealth/ui`, pinned
+exactly and moved in lockstep with every FerroHEALTH console on each release
+(`.claude/rules/console-ui.md`). `npm ci` installs what `package-lock.json`
+locks; the rows below are the pins a person moves by hand. Playwright's
+browser is the Chromium build its locked release names, installed in the
+`console` job of `ci.yml`.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| `thirtyfour` | 0.38.1 | the root `Cargo.toml` `[workspace.dependencies]` |
-| Chrome for Testing (Chrome and chromedriver) | 159.0.8154.59 | the `chrome-version` of `.github/workflows/ci.yml`, and `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-linux64.zip` SHA-256 | `90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-mac-arm64.zip` SHA-256 | `f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-linux64.zip` SHA-256 | `2c0b1f0fb3d0cbbdbb53616616c28826126e50edf83ef6f52f2688278f8c5c17` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-mac-arm64.zip` SHA-256 | `18a07cb9cc5585c70dd4fabd5b490825a74e43b73f49fda4e7881956a3d1da07` | `scripts/release/journey-tools.sh` |
+| Laravel for Rust (`laravel-rust`) | `=0.4.0` | the root `Cargo.toml` `[workspace.dependencies]` |
+| FerroUI (`@ferrohealth/ui`) | `0.9.0` | `app/ferrobridge-console/package.json` |
+| Node.js | `26.15.0` | `app/ferrobridge-console/.node-version` |
+| Playwright | `1.66.1` | `app/ferrobridge-console/package.json` |
 
-`scripts/checks/versions.sh` reads each of them back against these rows.
+`scripts/checks/versions.sh` reads each pin back from the files its row
+names.
 
 ## GitHub Actions pins
 

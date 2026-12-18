@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 [package]
 name = "ferrobridge-console"
-description = "The FerroBRIDGE operator console: every page drawn on the server from FerroUI's components, and a backend-for-frontend over the bridge's public HTTP surface"
+description = "The FerroBRIDGE operator console: a Laravel for Rust app with Inertia and React over the bridge's operator API"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,91 +13,56 @@ authors.workspace = true
 # The application is never published, whatever the workspace switch says.
 publish = false
 
+# Laravel for Rust names an application's own library `app`.
 [lib]
+name = "app"
 path = "src/lib.rs"
 
 [[bin]]
 name = "ferrobridge-console"
 path = "src/main.rs"
 
-# Of the workspace's own crates the console may link openehr-mapping-core,
-# fhir-types (r4) and ferrobridge-operator-api and no other, and no Leptos
-# crate or WebAssembly glue at all (docs/architecture.md section 4.10);
-# tests/it/boundary.rs walks the resolved graph and fails on any other.
+# Of the workspace's own crates the console links ferrobridge-operator-api
+# and no other (docs/architecture.md section 4.10); tests/it/boundary.rs
+# walks the resolved graph and fails on any other.
 [dependencies]
-# The FerroHEALTH components, stylesheet, role tokens and script modules,
-# every page drawn on the server (FerroUI `docs/consoles.md`, "How a console
-# builds"); its default `axum` feature serves the library's assets.
-ferrohealth-ui.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-# The console's own string catalogs under locales/.
-fluent-templates.workspace = true
-# The bridge's health and operator documents, the contract the bridge
-# serializes with (docs/architecture.md section 4.10).
+# The console app: routing, the web group's cookies and forgery check,
+# Inertia with history encryption, the CSP nonce and the request log.
+laravel-rust.workspace = true
+# The bridge's health and operator documents, as the bridge writes them.
 ferrobridge-operator-api.workspace = true
-# The family's readiness document `GET /health/readiness` answers, and the
-# registry the console's own health routes read.
-ferrohealth-health = { workspace = true, features = ["registry"] }
-# The `Diagnostic` the operator API answers, read in its serde form.
+# The severity of a diagnostic the operator documents carry.
 openehr-mapping-core.workspace = true
-http.workspace = true
-thiserror.workspace = true
-# The bridge's address a page names, and the words of a search link.
-url.workspace = true
-# The import page reads its ZIP from a multipart form post.
-axum = { workspace = true, features = ["multipart"] }
-clap.workspace = true
-# The family's process plumbing (FerroSYS): the configuration loader and its
-# `_file` secrets, the console log, the health routes over a registry and a
-# lifecycle, the browser security headers, the same-origin check, the drain,
-# the healthcheck and the `serve`, `config check` and `healthcheck`
-# subcommands.
+# The family's readiness document `/operator/readiness` answers.
+ferrohealth-health.workspace = true
+# The sign-in and the session: the code flow with PKCE, the server-side
+# store that keeps every token in this process, and its handlers and layer.
+ferrohealth-session = { workspace = true, features = ["axum"] }
+ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
+# The `[site]`, `[bridge]`, `[oidc]` and `[session]` file the console reads,
+# with its `FERROBRIDGE_CONSOLE__` overrides and the `_file` rule for secrets.
 ferrohealth-config.workspace = true
 ferrohealth-secret.workspace = true
-ferrohealth-server = { workspace = true, features = ["console", "otlp"] }
-ferrohealth-telemetry.workspace = true
-# The R4 CapabilityStatement the bridge client reads from `/fhir/metadata`
-# and the console reduces to the operator contract's `Capability`, and the
-# `OperationOutcome` and `Parameters` of a run, in the terminology root set
-# of the generated model.
-fhir-types = { workspace = true, features = ["r4", "terminology"] }
-# The operators' sign-in and their session (FerroSMART): the `[oidc]` and
-# `[session]` sections, the store, the refresh before an access token
-# expires, and with `axum` the routes `/login`, `/auth/callback`, `/logout`
-# and `/session` and the middleware every page sits behind.
-ferrohealth-session = { workspace = true, features = ["axum"] }
-# The relying party the sign-in runs through, whose refusals a stopped
-# sign-in names, and the scope values the console checks `[oidc]` for.
-ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
-# The bridge client and the OpenID Provider's client.
+# The family TLS provider, X25519MLKEM768 first, installed as the process
+# default every client of the console is built over.
+ferrohealth-server.workspace = true
+rustls.workspace = true
+axum.workspace = true
+http.workspace = true
 reqwest.workspace = true
-# The operator's access token on its way to the bridge, zeroed when dropped.
-secrecy.workspace = true
-# `sync` keeps each document a request reads from the bridge once.
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
+url.workspace = true
+# The request id the console sends with each call to the bridge.
+uuid.workspace = true
 
 [dev-dependencies]
-# The TLS floor case names the version and group the stand-in agreed on.
-rustls.workspace = true
-# The sign-in cases check the PKCE challenge (RFC 7636 §4.2) and a
-# confidential client's Basic credentials.
-aws-lc-rs.workspace = true
-base64.workspace = true
-# The test OpenID Provider the sign-in, the refresh and the sign-out run
-# against; a dev-dependency links into no shipped artifact.
+# The test OpenID Provider the sign-in tests sign in at.
 ferrobridge-testkit.workspace = true
-# `test-clock` gives the session tests a time they move, so a timeout is
-# reached without waiting for it; it is enabled for the tests alone.
-ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }
-# The sign-in cases sign a shared-secret ID Token the console must refuse.
-jsonwebtoken.workspace = true
-tempfile.workspace = true
-# The router driven in-process with `ServiceExt::oneshot`.
-tower.workspace = true
-# The tests capture the log into memory.
-tracing-subscriber.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
 wiremock.workspace = true
 
 [lints]
