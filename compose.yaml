@@ -61,8 +61,8 @@
 # SECRETS. The four files under ./secrets are yours to create before the first
 # `docker compose up`; compose refuses to start a service whose secret source
 # is missing. A file whose lane is off may be empty, because nothing reads it.
-# The `console` profile reads a fifth, the console's OIDC client secret. Never
-# commit them.
+# The `console` profile reads a fifth, the console's OIDC client secret, and
+# secrets/console.env with its APP_KEY. Never commit them.
 #
 #   mkdir -p secrets
 #   printf 'postgresql://ferrobridge:%s@cdm:5432/omop?sslmode=verify-full&sslrootcert=/etc/cdm-ca/ca.pem' "$PASSWORD" > secrets/cdm_url
@@ -70,6 +70,7 @@
 #   printf '%s' "$CDR_PASSWORD" > secrets/cdr_password
 #   printf '%s' "$TX_PASSWORD" > secrets/terminology_password
 #   printf '%s' "$CLIENT_SECRET" > secrets/console_oidc_client_secret
+#   printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 #
 # PORTS. The published port binds the loopback interface by default. A
 # published port is DNAT'd ahead of the host firewall's own chains, so a port
@@ -353,7 +354,10 @@ services:
   # token: name the issuer in an [auth.issuer.<name>] table of its configuration
   # file, register the console at that issuer as a client of the bridge, and
   # turn on [operator] for the mapping files.
-  # The image's own HEALTHCHECK runs the binary's `healthcheck` subcommand.
+  # The image's own HEALTHCHECK runs the binary's `healthcheck` job. Its
+  # APP_KEY, the key that seals the session cookie, comes from
+  # secrets/console.env (`APP_KEY=base64:` and 32 random bytes in base64);
+  # without it the console refuses to start.
   console:
     image: ghcr.io/ferrohealth/ferrobridge-console:${FERROBRIDGE_VERSION:-0.0.36}
     profiles: [console]
@@ -362,10 +366,15 @@ services:
       - ferrobridge
     ports:
       - "${FERROBRIDGE_BIND_HOST:-127.0.0.1}:${FERROBRIDGE_CONSOLE_PORT:-3000}:3000"
+    env_file:
+      - path: ./secrets/console.env
+        required: false
     environment:
+      # The address the operator's browser opens the console at.
+      APP_URL: http://127.0.0.1:3000
       # The image sets the same value; repeated so `docker compose config`
-      # shows the address the container binds.
-      FERROBRIDGE_CONSOLE__SERVER__LISTEN: 0.0.0.0:3000
+      # shows the port the console binds.
+      SERVER_PORT: "3000"
       # The bridge, server to server over the compose network.
       FERROBRIDGE_CONSOLE__BRIDGE__BASE_URL: http://ferrobridge:8080/
       # Passed through only when set in your shell or .env: without an issuer
@@ -387,6 +396,8 @@ services:
     # The console keeps its sessions in memory and writes no file, so the
     # root filesystem is read-only and no volume is mounted.
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:

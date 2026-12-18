@@ -1,37 +1,22 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The integration tests of the operator console, one binary with a module
-//! per subject.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    reason = "test assertions"
-)]
+//! The console's integration suite: the sign-in at a test OpenID Provider,
+//! the privacy guarantees every response keeps, and each page over a
+//! `wiremock` bridge.
+//!
+//! The modules carry `#[cfg(test)]`, which an integration test always has, so
+//! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
-mod archive;
+#[cfg(test)]
+mod book;
+#[cfg(test)]
 mod boundary;
-mod bridge;
-mod config;
-mod configuration;
-mod editor;
-mod faces;
-mod files;
-mod forms;
-mod mappings;
-mod pages;
-mod playground;
-mod refresh;
-mod revisions;
-mod run;
-mod server;
-mod session;
-mod shell;
+#[cfg(test)]
+mod overview;
+#[cfg(test)]
+mod privacy;
+#[cfg(test)]
 mod sign_in;
-mod sign_out;
-mod sources;
-mod stub;
+#[cfg(test)]
 mod support;

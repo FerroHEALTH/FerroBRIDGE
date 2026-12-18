@@ -1,6 +1,6 @@
 ---
 name: reactive-console-ui
-description: Superseded 2026-10-29 by FerroUI #510: every console draws every page on its server with a little plain JavaScript and no WebAssembly; an in-page change is a module over what the server drew, a navigation one document
+description: History; superseded twice, last on 2026-12-18 by the Laravel for Rust and React consoles; FerroUI #510 had made every console server-rendered on 2026-10-29
 metadata:
   type: feedback
 ---
@@ -21,10 +21,7 @@ and asked the server again. A navigation as one document the browser paints
 whole, and an in-page change as a module toggling what the server drew,
 keep the state and need no WebAssembly before a click works.
 
-**How to apply:** a console moves whole to FerroUI 0.6, in the order and the
-steps of FerroUI `docs/migration-0.6.md` (FerroBRIDGE moved with #1355). A
-page is an axum handler that reads its data and returns the document; an
-action is a form post; a behaviour the library lacks is a FerroUI issue and
-never a script of the console's own. Judge a UI change by the interaction it
-gives: an in-page change loads no document and keeps its state, and every
-page works with the modules refused.
+**How to apply:** history only. Since 2026-12-18 every console is a Laravel
+for Rust app whose pages are React components drawn with `@ferrohealth/ui`
+([[ferroui]]); FerroBRIDGE moved with #2816. The lesson still holds: an
+in-page change keeps its state and loads no document.

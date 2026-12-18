@@ -132,11 +132,6 @@ offices that want openEHR data in an OMOP database; and for vendors and
 integrators that build FHIR applications over an openEHR back end or use its
 FHIR and HL7 v2 libraries on their own.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/book/src/operate/img/console/dashboard-dark.png">
-  <img src="website/book/src/operate/img/console/dashboard.png" alt="The FerroBRIDGE operator console dashboard">
-</picture>
-
 ## What it implements
 
 | Lane | Specifications | What it does |

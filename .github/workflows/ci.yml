@@ -290,8 +290,10 @@ jobs:
       - name: docker/console/Dockerfile builds from a staged tree
         run: |
           set -euo pipefail
-          mkdir -p dist/console/linux_amd64
+          mkdir -p dist/console/linux_amd64/public/build dist/console/linux_amd64/resources/views
           : > dist/console/linux_amd64/ferrobridge-console
+          : > dist/console/linux_amd64/public/build/manifest.json
+          : > dist/console/linux_amd64/resources/views/app.html
           docker buildx build --check -f docker/console/Dockerfile .
           docker buildx build --platform linux/amd64 -f docker/console/Dockerfile .
 
@@ -369,21 +371,6 @@ jobs:
       - name: The forwarders have not risen
         run: bash scripts/checks/forwarders.sh
 
-  # The stray-literal guard: a string the operator console draws belongs in
-  # its catalog under app/ferrobridge-console/locales/, and a file may hold no
-  # more stray literals than its baseline while the strings move (#956).
-  stray-literals:
-    name: stray-literals
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: bash scripts/checks/stray-literals.sh app/ferrobridge-console/src
-
   # The version-drift guard. It compares every present config file against
   # docs/VERSIONS.md and skips loudly for the files that have not landed yet,
   # so it is useful now and grows teeth as files appear.
@@ -440,8 +427,8 @@ jobs:
       # The EHDS system documents' pin, standards readers, page check, the
       # attached copies and the notes section, over fixtures and the pins.
       - run: bash scripts/release/system-documents.sh --self-test
-      # The weekly freshness read's own reader of the Chrome for Testing
-      # feed, over fixtures and with no network.
+      # The weekly freshness read's verdicts and image readers, over fixtures
+      # and with no network.
       - run: bash scripts/checks/pin-freshness.sh --self-test
       # The crate bump guard over synthetic histories, on every run, because
       # its own job runs on pull requests only and skips under its label.
@@ -627,7 +614,7 @@ jobs:
       e2e-packages: ${{ steps.affected.outputs.e2e_packages }}
       test-matrix: ${{ steps.affected.outputs.test_matrix }}
       lint-matrix: ${{ steps.affected.outputs.lint_matrix }}
-      journeys: ${{ steps.affected.outputs.journeys }}
+      console: ${{ steps.affected.outputs.console }}
       perf: ${{ steps.affected.outputs.perf }}
     steps:
       # Two commits: a pull request runs on GitHub's merge commit, whose first
@@ -832,7 +819,7 @@ jobs:
         with:
           persist-credentials: false
       # One dev-profile cache serves the test shards, conformance, e2e and the
-      # journeys; the shard that tests ferrobridge-server, whose dependencies
+      # console; the shard that tests ferrobridge-server, whose dependencies
       # are the widest, saves it on main (#2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -1354,49 +1341,64 @@ jobs:
         env:
           DATABASE_URL: postgres://ferrobridge@127.0.0.1:5432/ferrobridge
 
-  # The operator console's browser journeys (#602; no specification governs
-  # them: our own design). Every journey checks FERROBRIDGE_JOURNEYS first
-  # and returns early without it, so the test job needs no browser; this job
-  # sets the gate and drives headless Chrome through chromedriver, both at the Chrome for
-  # Testing release docs/VERSIONS.md pins, against a running bridge and
-  # console. A journey fails on any error the browser logs.
-  journeys:
-    name: journeys (browser)
+  # The operator console (#2816; no specification governs it: our own
+  # design): the Node lane (Vite Plus lint and format, the type check, the
+  # build, npm audit) and the Playwright screens, each page captured on a
+  # desktop and a phone and held to WCAG 2.2 AA by axe, against the console
+  # over invented data (examples/screens.rs). The screens are an artifact a
+  # reviewer checks against the design.
+  console:
+    name: console
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.journeys == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.console == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
-    env:
-      FERROBRIDGE_JOURNEYS: "1"
+    defaults:
+      run:
+        working-directory: app/ferrobridge-console
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferrobridge-console/.node-version
+          package-manager-cache: false
+      - name: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Lint and format (Vite Plus)
+        run: npm run check
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npm run types:check
+      - name: Build the bundle
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
       - uses: ./.github/actions/setup-rust
         with:
           cache-shared-key: dev
           cache-save-if: "false"
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Built ahead so the 10-minute server timeout covers the start alone.
+      - name: Build the screens example
+        run: cargo build --locked -p ferrobridge-console --example screens
+      - name: The screens, with axe
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          tool: cargo-nextest
-      - name: Install Chrome and chromedriver
-        id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: 159.0.8154.59
-          install-chromedriver: true
-      # Each journey starts the pinned chromedriver on a port of its own and
-      # stops it with its session, so the journeys run in parallel with no
-      # driver shared between them.
-      - name: Run the journeys
-        env:
-          FERROBRIDGE_CHROME: ${{ steps.chrome.outputs.chrome-path }}
-          FERROBRIDGE_CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
-        run: >-
-          cargo nextest run --locked -p ferrobridge-testkit
-          -E 'test(/^journeys::/)'
+          name: console-screens
+          path: |
+            app/ferrobridge-console/screens
+            app/ferrobridge-console/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The base of the gate on a push to main (#2313): the newest commit of main
   # whose own push run passed the gate. GitHub keeps one pending run per
@@ -1989,7 +1991,6 @@ jobs:
       - file-length
       - duplication
       - forwarders
-      - stray-literals
       - versions
       - profile-packages
       - favicon-sync
@@ -2018,7 +2019,7 @@ jobs:
       - crate-version-guard
       - publish-dry-run
       - dependency-review
-      - journeys
+      - console
       - perf-base
       - perf
       - instructions

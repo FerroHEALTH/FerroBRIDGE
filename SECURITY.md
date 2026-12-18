@@ -185,8 +185,7 @@ gh attestation verify oci://ghcr.io/ferrohealth/ferrobridge-console:X.Y.Z \
 ```
 
 The same check holds for the console's release assets,
-`ferrobridge-console-vX.Y.Z-<target>.tar.gz` and
-`ferrobridge-console-vX.Y.Z-site.tar.gz`, with the file in place of the
+`ferrobridge-console-vX.Y.Z-<target>.tar.gz`, with the file in place of the
 `oci://` reference. Each platform manifest of the console image carries its
 provenance and an SPDX SBOM, as the bridge image's do.
 

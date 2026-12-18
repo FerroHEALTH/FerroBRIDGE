@@ -74,8 +74,8 @@ flowchart LR
   exist, verifies them against the build lane's signer identity, and pushes
   `ghcr.io/ferrohealth/ferrobridge` for `linux/amd64` and `linux/arm64`.
 - **build-console** calls the reusable `release-console.yml` once the draft
-  exists. It builds the operator console's two musl binaries with
-  `cargo auditable`, attaches each with its checksum and
+  exists. It builds the pages' bundle and the operator console's two musl
+  binaries with `cargo auditable`, packs each binary with the bundle, attaches each with its checksum and
   provenance (the binaries with an SBOM too), verifies them against its own
   signer identity, and pushes `ghcr.io/ferrohealth/ferrobridge-console` for
   `linux/amd64` and `linux/arm64` with the bridge image's attestations.

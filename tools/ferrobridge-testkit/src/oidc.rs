@@ -13,7 +13,7 @@
 //! an RFC 9068 access token for each client credentials grant of a client it
 //! knows (RFC 6749 §4.4). Its authorization and end-session endpoints answer
 //! nothing until [`Provider::approve`] makes them sign a real browser in, as
-//! the console's browser journeys need; until then the console redirects a
+//! the console's screens need; until then the console redirects a
 //! browser there and a test reads the redirect. No specification governs
 //! the harness: our own design.
 

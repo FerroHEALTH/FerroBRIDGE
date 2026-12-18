@@ -37,10 +37,8 @@
 #                          cargo-auditable, cargo-cyclonedx and syft versions
 #                          the three release workflows install, against
 #                          docs/VERSIONS.md.
-#                          The browser journeys: the thirtyfour requirement,
-#                          the chrome-version of the ci.yml journeys job, and
-#                          the release and SHA-256 digests of
-#                          scripts/release/journey-tools.sh.
+#                          The console's stack: laravel-rust, @ferrohealth/ui,
+#                          Playwright and Node.js against their rows.
 #   6. docs toolchain      the mdBook, mdbook-toc and mdbook-mermaid defaults of
 #                          .github/actions/docs-toolchain/action.yml against
 #                          docs/VERSIONS.md.
@@ -702,17 +700,13 @@ if [[ -n "$trivy_want" ]]; then
   fi
 fi
 
-echo "== operator console journeys (ci.yml, Cargo.toml, scripts/release/journey-tools.sh <-> docs/VERSIONS.md)"
-if [[ -f app/ferrobridge-console/Cargo.toml ]]; then
-  # The value of the first `NAME="..."` assignment in FILE.
-  shell_pin() {
-    local variable="$1" script_file="$2"
-    sed -nE "s|^$variable=\"([^\"]+)\".*|\1|p" "$script_file" | head -n1
-  }
+echo "== the console's stack (Cargo.toml, package.json, .node-version <-> docs/VERSIONS.md)"
+if [[ -f app/ferrobridge-console/package.json ]]; then
   # Compares FOUND, read from WHERE, with the docs/VERSIONS.md row ROW.
   console_pin() {
     local row="$1" found="$2" where="$3" want
     want="$(pin_of "$row" docs/VERSIONS.md)"
+    want="${want#=}"
     if [[ -z "$want" ]]; then
       bad "docs/VERSIONS.md has no '$row' row"
     elif [[ -z "$found" ]]; then
@@ -723,29 +717,13 @@ if [[ -f app/ferrobridge-console/Cargo.toml ]]; then
       note "OK: $row $found ($where)"
     fi
   }
-  # The browser journeys: the WebDriver client, the Chrome for Testing
-  # release the journeys job installs, and the local install of that release
-  # with each zip's SHA-256.
-  console_pin thirtyfour "$(manifest_req thirtyfour)" "the root Cargo.toml"
-  if [[ -f .github/workflows/ci.yml ]]; then
-    found="$(sed -nE 's|^[[:space:]]*chrome-version:[[:space:]]*([^[:space:]#]+).*|\1|p' .github/workflows/ci.yml | sort -u)"
-    if [[ "$(printf '%s\n' "$found" | grep -c . || true)" -gt 1 ]]; then
-      bad "Chrome for Testing: ci.yml installs more than one version ($(printf '%s' "$found" | tr '\n' ' '))"
-    else
-      console_pin "Chrome for Testing (Chrome and chromedriver)" "$found" .github/workflows/ci.yml
-    fi
-  fi
-  for pair in \
-    "Chrome for Testing (Chrome and chromedriver)|chrome_version" \
-    "Chrome for Testing, chrome-linux64.zip SHA-256|chrome_linux64_sha256" \
-    "Chrome for Testing, chrome-mac-arm64.zip SHA-256|chrome_mac_arm64_sha256" \
-    "Chrome for Testing, chromedriver-linux64.zip SHA-256|chromedriver_linux64_sha256" \
-    "Chrome for Testing, chromedriver-mac-arm64.zip SHA-256|chromedriver_mac_arm64_sha256"; do
-    console_pin "${pair%|*}" "$(shell_pin "${pair#*|}" scripts/release/journey-tools.sh)" \
-      scripts/release/journey-tools.sh
-  done
+  package=app/ferrobridge-console/package.json
+  console_pin "Laravel for Rust (laravel-rust)" "$(manifest_req laravel-rust)" "the root Cargo.toml"
+  console_pin "FerroUI (@ferrohealth/ui)" "$(jq -r '.dependencies["@ferrohealth/ui"] // empty' "$package")" "$package"
+  console_pin Playwright "$(jq -r '.devDependencies["@playwright/test"] // empty' "$package")" "$package"
+  console_pin Node.js "$(tr -d '[:space:]' < app/ferrobridge-console/.node-version)" app/ferrobridge-console/.node-version
 else
-  note "no app/ferrobridge-console yet, skipped"
+  note "no app/ferrobridge-console/package.json yet, skipped"
 fi
 
 echo "== docs toolchain (.github/actions/docs-toolchain <-> docs/VERSIONS.md)"

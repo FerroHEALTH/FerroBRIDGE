@@ -285,23 +285,25 @@ rules:
 | Base | the bridge image's base, at the same index digest |
 | Platforms | `linux/amd64` and `linux/arm64` |
 | User | uid 65532, gid 65532, written numerically |
-| Entrypoint | `/usr/local/bin/ferrobridge-console`, exec form, with `serve` as the default command |
+| Entrypoint | `/usr/local/bin/ferrobridge-console`, exec form |
+| Working directory | `/app`, with the pages' bundle under `public/` and the root view under `resources/views/`, root-owned and read-only |
 | Port | 3000/tcp |
 | Health check | `HEALTHCHECK` through `ferrobridge-console healthcheck` |
 
-The image compiles nothing: the release lane builds the static console
-binary per architecture, attests it, and stages it before the image is built.
-The binary serves every page, stylesheet and script module itself, so the
-image carries nothing beside it. It sets
-`FERROBRIDGE_CONSOLE__SERVER__LISTEN=0.0.0.0:3000`, because the binary's own
-default is loopback.
+The image compiles nothing and carries no Node runtime: the release lane
+builds the static console binary and the pages' bundle per architecture,
+attests them, and stages them before the image is built. The pages render
+in the browser. The image sets `APP_ENV=production`, `SERVER_HOST=0.0.0.0`
+and `SERVER_PORT=3000`; you give it `APP_KEY`, the key that seals the
+session cookie (`base64:` and 32 random bytes in base64), and `APP_URL`,
+the address operators open.
 
 Unlike the bridge image, the console image declares a `HEALTHCHECK`. The base
 still has no shell and no HTTP client, so the probe is the binary's own
-`healthcheck` subcommand: it reads the same configuration as `serve`, asks
-`GET /health` on the listen port over loopback within 3 seconds, and exits 0
-on a `200` and 1 otherwise. Docker and Compose read the instruction;
-Kubernetes ignores it, so point a probe at `GET /health` on port 3000 there.
+`healthcheck` job: it asks `GET /up` on `SERVER_PORT` over loopback within
+5 seconds, and exits 0 on a `200` and 1 otherwise. Docker and Compose read
+the instruction; Kubernetes ignores it, so point a probe at `GET /up` on
+port 3000 there.
 
 Every key of the console's configuration is settable as
 `FERROBRIDGE_CONSOLE__<SECTION>__<KEY>`, and every secret through its `_file`
@@ -314,6 +316,7 @@ The `console` profile of `compose.yaml` runs the console beside the bridge:
 
 ```sh
 printf '%s' "$CLIENT_SECRET" > secrets/console_oidc_client_secret
+printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 docker compose --profile console up
 ```
 

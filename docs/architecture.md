@@ -1562,50 +1562,42 @@ FerroFED records as its decisions A55, A88 and A93 (#594, #260). The console
 is for an operator who wants to see what the bridge runs and work with its
 mapping files without a shell on the host.
 
-**The console is its own binary and image.** `app/ferrobridge-console` draws
-every page on its server (FerroUI #510, `docs/consoles.md` "How a console
-builds"): each page is an axum handler that reads the bridge and returns the
-whole document, drawn from FerroUI's server-rendered components, and a link
-loads its page as one document (#1355). Every action is a form post: a
-preference answers with a redirect, and Reload, the editor's check and save
-and the playground's runs post to their own page, which draws the bridge's
-answer beside the posted fields. Every page and every post checks the
-operator's session first. FerroUI's small script modules, served by the
-console from the binary, add behaviour on top of what the server drew, and
-every page works without them. It is a backend-for-frontend, shipped as
-`ghcr.io/ferrohealth/ferrobridge-console`, drawn with FerroUI 0.6.6. The
-operator's OpenID Connect session (authorization code with PKCE) lives on
-the console's server, which calls the bridge with the operator's own access
-token. The bridge validates that token as the resource server it already is
-(#400), serves no static asset and holds no browser session.
+**The console is its own binary and image.** `app/ferrobridge-console` is a
+Laravel for Rust app (`laravel-rust`, pinned exactly) whose pages are React
+components drawn with FerroUI's React library, `@ferrohealth/ui`, pinned
+exactly in its `package.json` (the owner's decision of 2026-12-18 for every
+FerroHEALTH console, #2815). Each route is a controller that reads the
+bridge and hands an Inertia page its props; the page renders in the
+browser from a Vite bundle the binary serves beside the root view, so the
+image carries no Node runtime. A form is an Inertia form answered with a
+`303` back to its page. Every page and every post checks the operator's
+session first, and every page's history entry is encrypted. It is a
+backend-for-frontend, shipped as `ghcr.io/ferrohealth/ferrobridge-console`.
+The operator's OpenID Connect session (authorization code with PKCE,
+`ferrohealth-session`) lives on the console's server, which calls the bridge
+with the operator's own access token. The bridge validates that token as
+the resource server it already is (#400), serves no static asset and holds
+no browser session.
 
-**The console links three workspace crates and no others.** The server half
-may depend on `openehr-mapping-core`, for the `Diagnostic` a check answers;
-on `fhir-types` with the `r4` and `terminology` features (the root set that
-emits them), for the `OperationOutcome`, the `Parameters` of a run and the
-`CapabilityStatement` it reads; and on `ferrobridge-operator-api` (#777), the serde types of the
-bridge's health and operator documents, which the bridge serializes and the
-console decodes, so a field renamed on one side fails the other's build. The
-contract crate carries serde types and nothing else: no engine, no I/O. The
-console's server reduces the facade's `CapabilityStatement` to the contract
-crate's `capability::Capability`, the facts a page draws. The console links
-no Leptos crate and no WebAssembly glue. A dependency-closure test fails on
-any other workspace member and on a Leptos crate, so
+**The console links two workspace crates and no others.** It may depend on
+`openehr-mapping-core`, for the severity of a `Diagnostic` the operator
+documents carry, and on `ferrobridge-operator-api` (#777), the serde types
+of the bridge's health and operator documents, which the bridge serializes
+and the console decodes, so a field renamed on one side fails the other's
+build. The contract crate carries serde types and nothing else: no engine,
+no I/O. A dependency-closure test fails on any other workspace member, so
 the console can never compile or run a mapping itself: every check,
 transform and save goes through the bridge. Linking these crates is what
 `codegen.md` asks of a consumer, which may not shadow a model the workspace
 already defines.
 
-**The console draws with `ferrohealth-ui`, the FerroHEALTH component
-library** (published on crates.io, pinned exactly in the root
-`[workspace.dependencies]`), which every FerroHEALTH console shares. It is
-not a workspace crate, so the dependency-closure test admits it as it admits
-any other registry crate: it carries the views, the stylesheet, the brand
-themes and the script modules, and fetches nothing. The console keeps only
-its screens; it mounts the library's asset router, which serves the
-stylesheet, the FerroBRIDGE theme and the modules from its own origin under
-a path that names the library's version, so the Content-Security-Policy is
-`script-src 'self'; style-src 'self'` with no nonce.
+**The console draws with `@ferrohealth/ui`, the FerroHEALTH component
+library**, which every FerroHEALTH console shares: the shell, the common
+pages, the generic blocks and the flow layer. The console keeps only its own
+pages and the parts only FerroBRIDGE has, composed from the library's
+primitives; a gap is an issue on FerroHEALTH/FerroUI. The
+Content-Security-Policy gives `script-src` a nonce per answer with
+`strict-dynamic`.
 
 **The operator API is off by default.** It is mounted under `/operator` on
 the bridge's listener when `[operator] enabled = true`, and enabling it
@@ -3664,8 +3656,8 @@ playground, persisted ETL run reports, and the HL7 v2 ConceptMaps read-only.
 | Bulk load | binary `COPY` via `tokio-postgres`, `sqlx` for checked queries | throughput; the reference engine's per-row persist is its ceiling | ORM-style inserts |
 | Demographics | in order: the patient-to-EHR link through `EHR_STATUS.subject.external_ref`; `Patient` from EHR-side person templates through FHIRconnect; the FHIRconnect demographics endpoint as our own port over the identity store; `PARTY` objects over the ITS-REST Demographic API behind a feature labelled DEVELOPMENT; party-rooted mappings as our own extension; demographic AQL as Cadasto's experimental extension documents it, behind a feature labelled with that extension, backing demographic FHIR search (#465, #480) | the link and EHR-side templates rest on STABLE texts (RM Common IM §4.2.1.1, ITS-REST EHR); the Demographic API is `x-status: DEVELOPMENT` at 1.1.0 and on master and has no search; FHIRconnect `engine/demographics.adoc` defines no endpoint interface; AQL 1.1.0 defines no demographic semantics (QUERY §3.13.2), and the owner expects Cadasto's extension to become that specification (owner direction 2026-10-15) | demographics left outside |
 | Party context | a context whose OPT is rooted at a `PERSON`, `ORGANISATION` or `ROLE` archetype is a party context, recognised from the OPT root's RM type; `$composition`, the composition defaults, `ctx/`, `participationsFunction` onto `EVENT_CONTEXT`, `link` and a composition-slotting `slotContext` refused at load; read through `item_at_path`; the build through the `openehr-sdt` party build, with `ROLE.performer` passed whole under `|raw` (#906, #1000); the FHIR id the party's `versioned_object_uid`, with no identity-map entry (sections 4.11 and 9, #471) | FHIRconnect v1.0.0 admits an `openEHR-DEMOGRAPHIC-*` archetype id and defines no party root; Simplified Formats defines FLAT for compositions only; only the `object_id` of an `OBJECT_VERSION_ID` is stable across versions (RM Common §OBJECT_VERSION_ID); no specification governs this: our own design | a new context key; a per-resource Rust mapping; an identity-map entry per party; the full `OBJECT_VERSION_ID` as the FHIR id |
-| Operator console shape | `app/ferrobridge-console`, every page drawn on its server from FerroUI's components with FerroUI's script modules on top (#1355), with a backend-for-frontend, its own binary and image; the operator's OIDC session on the console's server, which calls the bridge with the operator's token (section 4.10, #594) | the bridge authenticates every request by bearer token and holds no browser session (#400), so a console the bridge served would add a session and a static-asset surface; FerroFED's A55 is the family precedent; no specification governs the console: our own design | a client-side app served by the bridge; a console inside the server binary |
-| Console crate boundary | the server half links `openehr-mapping-core`, `fhir-types` (`r4`, `terminology`) and `ferrobridge-operator-api` (the serde types of the health and operator documents, #777) and no other workspace crate, and the browser half `openehr-mapping-core` and `ferrobridge-operator-api` alone, enforced by a dependency-closure test | `codegen.md` forbids a consumer shadowing a model the workspace defines (`Diagnostic`, `OperationOutcome`, `CapabilityStatement`, and the bridge's own documents); one contract crate both sides compile against turns a renamed field into a build failure; excluding the engine crates keeps every check, transform and save on the bridge | no workspace crate (shadow types for the three); the console reading the bridge's documents by field name; the engine crates linked so the console compiles mappings itself |
+| Operator console shape | `app/ferrobridge-console`, a Laravel for Rust app whose Inertia pages are React components drawn with `@ferrohealth/ui` (#2815), a backend-for-frontend with its own binary and image; the operator's OIDC session on the console's server, which calls the bridge with the operator's token (section 4.10, #594) | the bridge authenticates every request by bearer token and holds no browser session (#400), so a console the bridge served would add a session and a static-asset surface; FerroFED's A55 is the family precedent; no specification governs the console: our own design | a client-side app served by the bridge; a console inside the server binary |
+| Console crate boundary | the console links `openehr-mapping-core` and `ferrobridge-operator-api` (the serde types of the health and operator documents, #777) and no other workspace crate, enforced by a dependency-closure test | `codegen.md` forbids a consumer shadowing a model the workspace defines (`Diagnostic` and the bridge's own documents); one contract crate both sides compile against turns a renamed field into a build failure; excluding the engine crates keeps every check, transform and save on the bridge | no workspace crate (shadow types for the three); the console reading the bridge's documents by field name; the engine crates linked so the console compiles mappings itself |
 | Operator API | `/operator` on the bridge's listener, off unless `[operator] enabled`, refused at load without `[auth]`, every route requiring the operator scope (`[auth] product_scope`); the log names actor and file, never content | SMART scopes cover FHIR resources only; the bridge has no admin listener and the writes touch mapping files, never clinical data; no specification governs it: our own design | a second admin listener; an unguarded API on a private network |
 | Mapping ownership and saving | provisioned directories read-only; console saves recorded as revisions in the state store, one transaction that holds `mapping_running`; a save over a provisioned path is refused | one owner per file (FerroFED A88); the server runs with a read-only root file system; a transaction commits whole, so a replica reads the old revision or the new one | writing back into the provisioned tree; saving without a check |
 | Mapping reload | the whole set compiled, any error keeps the running set; a clean set swapped in one pointer swap that each request reads at entry; every replica compiles the running revision on the notification of a save | requests in flight finish on the set they started with; a half-loaded set is never served | per-file hot reload; a file watcher |

@@ -24,16 +24,15 @@
 # FHIR package (a core package, THO, the v2-to-FHIR guide, an examples package
 # or a root of the profile set) against the registry's `latest` version, or
 # against the current release its guide's `package-list.json` names when the
-# pin comes from the guide's canonical site, and
-# the Chrome for Testing release against the newest Stable version its JSON
-# endpoint lists, a draft implementing act of Regulation (EU) 2025/327
+# pin comes from the guide's canonical site, a draft implementing act of
+# Regulation (EU) 2025/327
 # against the first document of the newest publication on its Have your say
 # initiative, which moves when a new draft or the adopted act is published,
 # and a MyHealth@EU CI build against the version, build date
 # and bytes build-fhir.ehdsi.eu serves now, with any guide listed there that
 # the matrix does not know. Needs an authenticated `gh`, curl and jq. `--self-test` runs
-# the Chrome for Testing reader and the product image readers over fixtures
-# and needs no network.
+# the product image readers and the verdicts over fixtures and needs no
+# network.
 #
 # `--family` reads every `ghcr.io/ferrohealth/*` image another FerroHEALTH
 # product publishes, pinned by tag and digest in docs/VERSIONS.md, against
@@ -172,18 +171,6 @@ imaging
 laboratory
 mvc-package
 ncp-api"
-
-# The Chrome for Testing release the browser journeys run Chrome and
-# chromedriver at, read against the newest Stable release the Chrome for
-# Testing JSON endpoints publish (#821).
-readonly CHROME_LABEL="Chrome for Testing (Chrome and chromedriver)"
-readonly CHROME_FEED=https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json
-
-# The version of the Stable channel in the last-known-good-versions JSON on
-# stdin; fails when the document names no Stable version.
-chrome_stable() {
-  jq -er '.channels.Stable.version | select(type == "string" and length > 0)'
-}
 
 # curl held to HTTPS and TLS 1.2 or later, for every fetch this guard makes.
 https_curl() {
@@ -455,8 +442,7 @@ install_action_latest() {
     | jq -er '.latest.version | select(type == "string" and length > 0)'
 }
 
-# Runs the Chrome for Testing reader, the product image readers and the
-# verdicts over fixtures, and the matrix reader over the Chrome row, with no
+# Runs the product image readers and the verdicts over fixtures, with no
 # network.
 self_test() {
   local failures=0 got
@@ -467,18 +453,15 @@ self_test() {
       failures=$((failures + 1))
     fi
   }
-  got="$(chrome_stable <<< '{"timestamp":"2026-10-17T00:00:00Z","channels":{"Stable":{"channel":"Stable","version":"155.0.8059.84","revision":"1"},"Beta":{"channel":"Beta","version":"156.0.8100.10","revision":"2"}}}')"
-  expect "155.0.8059.84" "$got" "the Stable channel of a feed"
-  if got="$(chrome_stable <<< '{"channels":{"Beta":{"version":"156.0.8100.10"}}}' 2>/dev/null)"; then
-    expect "a failure" "$got" "a feed with no Stable channel"
-  fi
-  if got="$(chrome_stable <<< 'not json' 2>/dev/null)"; then
-    expect "a failure" "$got" "a feed that is no JSON"
-  fi
-  got="$(verdict "$CHROME_LABEL" 1.2.3.4 1.2.3.4 feed | cut -c1-10)"
+  got="$(verdict "a pin" 1.2.3.4 1.2.3.4 feed | cut -c1-10)"
   expect "current   " "$got" "an equal pin"
-  got="$(verdict "$CHROME_LABEL" 1.2.3.4 1.2.3.5 feed | cut -c1-10)"
+  got="$(verdict "a pin" 1.2.3.4 1.2.3.5 feed | cut -c1-10)"
   expect "STALE     " "$got" "a pin behind the newest Stable"
+  got="$(matrix_pin Node.js)"
+  case "$got" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) expect "a three-part version" "$got" "the Node.js row of $MATRIX" ;;
+  esac
   got="$(cell_version <<< 'package hl7.fhir.eu.laboratory 2.1.0, pin-set digest ab, tarball sha256 cd')"
   expect "2.1.0" "$got" "the version of a package cell"
   got="$(cell_version <<< 'v1.0.0 (grammar)')"
@@ -560,11 +543,6 @@ self_test() {
   if got="$(release_url_tag aquasecurity/trivy <<< 'https://github.com/rhysd/actionlint/releases/tag/v1.7.12')"; then
     expect "a failure" "$got" "a redirect to another repository"
   fi
-  got="$(matrix_pin "$CHROME_LABEL")"
-  case "$got" in
-    [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;;
-    *) expect "a four-part version" "$got" "the Chrome for Testing row of $MATRIX" ;;
-  esac
   local workflow_fixture
   workflow_fixture="$(mktemp)"
   printf '%s\n' '      - uses: taiki-e/install-action@1111111111111111111111111111111111111111 # v2.0.0' \
@@ -837,19 +815,6 @@ elif new_guides="$(LC_ALL=C comm -23 <(printf '%s\n' "$guides") <(printf '%s\n' 
   stale=1
 else
   printf 'current    MyHealth@EU CI guides (%s)\n' "$CI_INDEX"
-fi
-
-pinned="$(matrix_pin "$CHROME_LABEL")"
-if [[ -z "$pinned" ]]; then
-  printf 'UNREADABLE %s: no pin row in %s\n' "$CHROME_LABEL" "$MATRIX"
-  unreadable=1
-elif ! latest="$(https_curl -fsSL "$CHROME_FEED" | chrome_stable 2>&1)"; then
-  printf 'UNREADABLE %s: could not read the newest Stable release from %s (%s)\n' \
-    "$CHROME_LABEL" "$CHROME_FEED" "$latest"
-  unreadable=1
-else
-  verdict "$CHROME_LABEL" "$pinned" "$latest" "$CHROME_FEED"
-  [[ "$pinned" = "$latest" ]] || stale=1
 fi
 
 # Each family script pinned in docs/VERSIONS.md, against the newest commit of

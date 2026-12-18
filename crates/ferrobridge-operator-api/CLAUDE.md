@@ -17,5 +17,5 @@ which decodes them in both its halves (`docs/architecture.md` §4.10).
 - **Diagnostics are `openehr_mapping_core::diagnostic::Diagnostic`.** Never
   a local diagnostic shape (`.claude/rules/codegen.md`).
 - **`capability` is the one document the bridge does not write**: the
-  console's server reduces the facade's R4 `CapabilityStatement` to it, the
+  operator console reduces the facade's R4 `CapabilityStatement` to it, the
   facts a page draws.
