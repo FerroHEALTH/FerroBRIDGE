@@ -180,6 +180,10 @@ loads a page ahead of a click.
   `GET /operator/readiness`, which needs `[operator] enabled = true` and an
   operator token that carries the operator scope).
 
+![The Overview with a degraded OMOP database](img/console/overview.png)
+
+The Overview over a synthetic bridge whose OMOP database answers degraded.
+
 The pages of the approved design that read what the operator API does not
 serve yet (the traffic of the last day, the connections, the failures
 queue, the runs, the mapping flow, the test pages, the audit trail and the
