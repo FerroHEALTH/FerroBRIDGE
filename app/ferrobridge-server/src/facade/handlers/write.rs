@@ -340,7 +340,8 @@ async fn answer(
                     &written.version,
                     &source,
                     subject.as_ref(),
-                ),
+                )
+                .answering_write(),
                 &facade.translator().session(),
             )
             .await?;

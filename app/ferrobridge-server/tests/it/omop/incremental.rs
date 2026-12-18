@@ -103,7 +103,12 @@ async fn a_batch_run_after_the_incremental_load_leaves_the_cdm_as_it_was()
         ferrobridge_server::config::Config::load(Some(&config), &[])?,
     )
     .resolve(Process::Server)?;
-    let load = Incremental::start(&settings, None, client.clone()).await?;
+    let traffic = std::sync::Arc::new(ferrobridge_server::traffic::Traffic::new(
+        jiff::tz::TimeZone::UTC,
+    ));
+    let load = Incremental::start(&settings, None, client.clone())
+        .await?
+        .with_traffic(std::sync::Arc::clone(&traffic));
 
     let mut seq = 0;
     for (ehr, version) in &committed {
@@ -112,6 +117,14 @@ async fn a_batch_run_after_the_incremental_load_leaves_the_cdm_as_it_was()
     }
     load.settle().await?;
     assert_eq!("6", measurements(&postgres).await?);
+    assert_eq!(
+        (3, 0, 0),
+        crate::support::lane_today(
+            &traffic,
+            ferrobridge_operator_api::overview::TrafficLane::Omop
+        ),
+        "each committed composition counts as mapped"
+    );
     let incremental = crate::etl::dump(&postgres).await?;
     let batch = etl_run(&config).await?;
     assert_eq!(

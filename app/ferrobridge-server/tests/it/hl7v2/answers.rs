@@ -50,6 +50,11 @@ async fn a_mapped_message_commits_one_contribution_and_is_answered_aa() -> Resul
         "the FEEDER_AUDIT names the message by MSH-10 and its type"
     );
     assert_counted(&running.serving.usage(), (1, 0, 0), 0);
+    assert_eq!(
+        (1, 0, 0),
+        running.serving.traffic(),
+        "an AA counts as mapped"
+    );
     running.stop().await
 }
 
@@ -107,6 +112,11 @@ async fn a_message_no_program_maps_is_answered_ae_naming_each_entry() -> Result<
     );
     assert_eq!(0, running.contributions().await, "nothing is committed");
     assert_counted(&running.serving.usage(), (0, 1, 0), 0);
+    assert_eq!(
+        (0, 1, 0),
+        running.serving.traffic(),
+        "an AE counts as refused"
+    );
     running.stop().await
 }
 
@@ -208,6 +218,11 @@ async fn a_cdr_that_fails_is_answered_ar_so_the_sender_resends() -> Result<(), B
     assert!(!segments(&ack, "ERR").is_empty(), "{ack}");
     assert_eq!(0, running.contributions().await, "nothing is committed");
     assert_counted(&running.serving.usage(), (0, 0, 1), 0);
+    assert_eq!(
+        (0, 1, 0),
+        running.serving.traffic(),
+        "an AR counts as refused"
+    );
     running.stop().await
 }
 

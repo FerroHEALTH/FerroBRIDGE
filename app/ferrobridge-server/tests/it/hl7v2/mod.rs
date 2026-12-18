@@ -398,6 +398,8 @@ struct Serving {
     listening: Listening,
     /// The usage report's window the face counts its messages in.
     usage: Arc<Window>,
+    /// The traffic record the face counts each acknowledged message in.
+    traffic: Arc<ferrobridge_server::traffic::Traffic>,
     /// The face's `ConceptMap` directory.
     directory: Arc<ferrobridge_server::hl7v2::directory::Directory>,
     /// The switch that stops it.
@@ -428,6 +430,9 @@ impl Serving {
     ) -> Result<Self, Box<dyn Error>> {
         let (terminology_server, terminology) = terminology_stub().await;
         let usage = Arc::new(ferrobridge_server::usage_report::window());
+        let traffic = Arc::new(ferrobridge_server::traffic::Traffic::new(
+            jiff::tz::TimeZone::UTC,
+        ));
         let face = Face::new(
             facade,
             Some(ferrobridge_hl7v2::map::terminology::Terminology::new(
@@ -436,6 +441,7 @@ impl Serving {
             routes,
         )
         .with_usage(Arc::clone(&usage))
+        .with_traffic(Arc::clone(&traffic))
         .with_access_log(log, listeners.listen)
         .with_inbox(inbox);
         // A configured plain listener is the one the case drives.
@@ -462,6 +468,7 @@ impl Serving {
             address,
             listening,
             usage,
+            traffic,
             directory,
             stop: Some(stop),
             task,
@@ -478,6 +485,14 @@ impl Serving {
     /// Takes what the face counted for the usage report so far.
     fn usage(&self) -> Counts {
         self.usage.take()
+    }
+
+    /// Returns what the face counted today, as mapped, refused and delivered.
+    fn traffic(&self) -> (u64, u64, u64) {
+        crate::support::lane_today(
+            &self.traffic,
+            ferrobridge_operator_api::overview::TrafficLane::Hl7v2,
+        )
     }
 
     /// Signals the stop without waiting for the listener to end.
