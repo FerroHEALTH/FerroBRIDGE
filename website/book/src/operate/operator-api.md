@@ -432,6 +432,75 @@ leaves alone. Every value is synthetic. A template the set does not hold
 answers `404`, and one with no example, such as a party template,
 `no-example` (`422`).
 
+## `POST /operator/omop/transform`
+
+An OMOP dry run: the canonical composition the body holds, mapped by the
+running OMOCL set as `etl run` maps a composition, with its concepts
+resolved over the vocabulary of `[cdm]`. The answer names the template, the
+rows the set would write for each CDM table, each column as a value or as
+the reference the writer would resolve, and the refusals it would record,
+with the engine's diagnostic. A composition refused whole, or one that names
+no template of the running set or breaks its template, is one refusal that
+names no table. Nothing is written: no row, no side-table entry and no run
+record. The composition stands for a synthetic version in a synthetic EHR
+and ties to no visit, so send synthetic data only.
+
+A body that is no JSON object answers `bad-sample` (`400`); a bridge
+without `[cdm]` and `[etl]`, or with no OMOCL set, `404`; and a vocabulary
+the dry run cannot reach, `dry-run-unavailable` (`503`).
+
+## `POST /operator/validate?profile={url}`
+
+Validates the FHIR resource the body holds against the profile `url` names,
+a canonical with an optional `|version`, in the package set of
+`[facade] packages`, and answers the R4 `OperationOutcome` as
+`application/fhir+json`: each issue with its severity, its message and its
+FHIRPath location. A body that is no JSON object, or a request without
+`profile`, answers `bad-sample` (`400`); a bridge with no package set, or a
+profile the set does not hold, `404`; and a profile that cannot be read,
+`profile-unreadable` (`500`). Nothing is kept.
+
+## Test cases
+
+A test case is a synthetic sample with the output it is expected to give,
+in one direction: `to-fhir` (`$tofhir`), `to-openehr` (`$toopenehr`),
+`to-omop` (the dry run) or `validate`. Its `target` is the template id the
+sample is mapped through, or the profile URL it is validated against. The
+cases live in the state store, so every route answers `not-configured`
+(`409`) without `[state]`, and `test-cases-unavailable` (`503`) when the
+store fails. A save and a removal are in the operator action record as
+`save-test-case` and `remove-test-case`.
+
+### `GET /operator/test-cases`
+
+The newest 500 cases, newest first, each with its id, name, direction,
+target, author and creation time.
+
+### `GET /operator/test-cases/{id}`
+
+One case whole, with its sample and its expected output; `404` when no case
+has the id.
+
+### `POST /operator/test-cases`
+
+Saves the case the body holds (`name`, `direction`, `target`, `sample`,
+`expected`) and answers its summary with `201` and its `Location`. A case
+without a name or a target, or with a name longer than 200 characters,
+answers `bad-test-case` (`400`).
+
+### `DELETE /operator/test-cases/{id}`
+
+Removes the case; `204`, or `404` when no case has the id.
+
+### `POST /operator/test-cases/{id}/run`
+
+Maps or validates the case's sample again and answers the `output` and
+whether it `matches` the expected output, compared as JSON. A mapping that
+refuses the sample answers its `OperationOutcome` as the output, so a case
+can expect a refusal. The run is kept nowhere. A run whose direction this
+bridge does not serve answers `404`, and one whose terminology server or
+vocabulary does not answer, `test-run-failed` (`502`).
+
 ## `GET /operator/configuration`
 
 The configuration the bridge started on, as one JSON document. The bridge

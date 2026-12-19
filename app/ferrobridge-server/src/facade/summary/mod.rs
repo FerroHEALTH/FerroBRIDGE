@@ -168,12 +168,12 @@ impl Summary {
     /// template.
     pub fn new(
         template: &TemplateSource,
-        packages: PackageSet,
+        packages: Arc<PackageSet>,
         operator: String,
     ) -> Result<Self, MappingError> {
         Ok(Self {
             mapping: Mapping::compile_project(template, &EPS)?,
-            packages: Arc::new(packages),
+            packages,
             operator,
         })
     }

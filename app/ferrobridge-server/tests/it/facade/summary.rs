@@ -237,7 +237,7 @@ pub(crate) async fn summary_facade(
     programs::check_parties(&compiled, true)?;
     let summary = Summary::new(
         &summary_template()?,
-        packages,
+        Arc::new(packages),
         String::from("Synthetic operator"),
     )?;
     Ok(Some(Arc::new(

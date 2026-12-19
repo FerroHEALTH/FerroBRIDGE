@@ -14,6 +14,7 @@ use ferrohealth_health::registry::{HealthIndicator, Registry};
 use crate::connections::{About, Checks};
 
 mod build;
+mod samples;
 
 /// Why the lanes could not be built from the resolved settings.
 #[derive(Debug, thiserror::Error)]
@@ -118,6 +119,12 @@ pub struct AppState {
     notifier: Option<Arc<crate::notify::Notifier>>,
     /// The operator action record of the state store.
     journal: Option<Arc<crate::operator::journal::Journal>>,
+    /// The test cases of the state store.
+    test_cases: Option<Arc<crate::mappings::test_cases::TestCases>>,
+    /// The FHIR packages of `[facade] packages`, when configured.
+    packages: Option<Arc<ferrobridge_validator::set::PackageSet>>,
+    /// The OMOP dry run, when the bridge has `[cdm]` and `[etl]`.
+    dry_run: Option<Arc<crate::etl::dry_run::DryRun>>,
     /// The inbound sources, when `[state]` is configured.
     sources: Option<Arc<crate::sources::Sources>>,
     /// The inbound intake, when `[inbound]` is on.
@@ -163,6 +170,9 @@ impl AppState {
             registers: None,
             notifier: None,
             journal: None,
+            test_cases: None,
+            packages: None,
+            dry_run: None,
             sources: None,
             intake: None,
         }

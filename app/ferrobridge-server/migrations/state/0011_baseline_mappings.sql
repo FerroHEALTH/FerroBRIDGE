@@ -52,5 +52,26 @@ CREATE TABLE mapping_running (
 -- at a time.
 INSERT INTO mapping_running (singleton, revision) VALUES (true, NULL);
 
+-- mapping_test_case keeps the test cases of the console's Test page: a
+-- synthetic sample, the direction it runs in, the template it maps through
+-- or the profile it is validated against, and the output it is expected to
+-- give. A run compares the output again; nothing a run gives is kept.
+
+CREATE TABLE mapping_test_case (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    name text NOT NULL CONSTRAINT mapping_test_case_name_check
+        CHECK (name <> '' AND char_length(name) <= 200),
+    direction text NOT NULL CONSTRAINT mapping_test_case_direction_check
+        CHECK (direction IN ('to-fhir', 'to-openehr', 'to-omop', 'validate')),
+    target text NOT NULL CONSTRAINT mapping_test_case_target_check CHECK (target <> ''),
+    sample jsonb NOT NULL,
+    expected jsonb NOT NULL,
+    author text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX mapping_test_case_created_at ON mapping_test_case (created_at);
+
 COMMENT ON TABLE mapping_revision IS 'Every set of console mapping files the bridge recorded. No specification governs the store: our own design.';
 COMMENT ON TABLE mapping_running IS 'The revision every replica runs; moving it notifies ferrobridge_mappings. No specification governs the store: our own design.';
+COMMENT ON TABLE mapping_test_case IS 'Each saved test case: a synthetic sample and its expected output. No specification governs the store: our own design.';

@@ -1,0 +1,1 @@
+- The FHIR packages the facade validates over move from `[facade.summary] packages` to `[facade] packages`, read once at boot; the patient summary and the operator API's validation share them. A configuration that still names `[facade.summary] packages` refuses to start.

@@ -72,6 +72,12 @@ pub struct Facade {
     pub launch_task: FacadeLaunchTask,
     /// Cross-origin resource sharing on the REST routes.
     pub cors: FacadeCors,
+    /// The FHIR packages the facade validates over: a patient summary
+    /// document before it is served, and a resource the operator API
+    /// validates against one of their profiles. `hl7.fhir.r4.core` and the
+    /// dependency closure of every profile named, each a `.tgz` or an
+    /// unpacked directory; empty validates nothing.
+    pub packages: Vec<PathBuf>,
     /// The patient summary, `Patient/[id]/$summary`.
     pub summary: FacadeSummary,
     /// The bridge's technical endpoints, served as `Endpoint`.
@@ -119,6 +125,7 @@ impl Default for Facade {
             consent: FacadeConsent::default(),
             app_state: FacadeAppState::default(),
             launch_task: FacadeLaunchTask::default(),
+            packages: Vec::new(),
             summary: FacadeSummary::default(),
             cors: FacadeCors::default(),
             endpoint: FacadeEndpoint::default(),
@@ -338,17 +345,13 @@ pub struct FacadeMhd {
 ///
 /// On, the operation reads the `Patient` party and the patient summary
 /// compositions of the patient's EHR, and validates each document over
-/// `packages` before it is served.
+/// `[facade] packages` before it is served.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeSummary {
     /// Whether `Patient/[id]/$summary` is served.
     pub enabled: bool,
-    /// The FHIR packages each document is validated over: `hl7.fhir.r4.core`
-    /// and the dependency closure of IPS 2.0.1 and of the HL7 Europe Patient
-    /// Summary, each a `.tgz` or an unpacked directory.
-    pub packages: Vec<PathBuf>,
     /// The name of the organisation that operates this server, which each
     /// document names as an author.
     pub operator: String,

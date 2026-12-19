@@ -180,6 +180,11 @@ impl AppState {
             registers,
             notifier,
             journal: store.as_ref().map(|store| Arc::new(Journal::new(store))),
+            test_cases: store
+                .as_ref()
+                .map(|store| Arc::new(crate::mappings::test_cases::TestCases::new(store))),
+            packages: None,
+            dry_run: None,
             store,
             sources: None,
             intake: None,

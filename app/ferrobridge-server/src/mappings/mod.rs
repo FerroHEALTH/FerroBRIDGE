@@ -16,6 +16,7 @@ mod adl;
 pub mod compile;
 pub mod files;
 pub mod revisions;
+pub mod test_cases;
 pub mod tree;
 
 use std::path::Path;

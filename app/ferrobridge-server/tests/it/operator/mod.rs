@@ -42,6 +42,7 @@ mod overview;
 mod problem;
 mod programs;
 mod registers;
+mod samples;
 mod save;
 mod sources;
 mod templates;
