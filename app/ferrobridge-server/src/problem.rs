@@ -85,6 +85,8 @@ pub enum Kind {
     RegistersUnavailable,
     /// `503`: the inbound sources could not be read or written.
     SourcesUnavailable,
+    /// `503`: the operator action record could not be read.
+    AuditUnavailable,
     /// `401`: an inbound request does not prove it comes from its source.
     Unverified,
     /// `400`: an inbound body is no event the source's map reads.
@@ -107,7 +109,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -135,6 +137,7 @@ impl Kind {
         Self::FailuresUnavailable,
         Self::RegistersUnavailable,
         Self::SourcesUnavailable,
+        Self::AuditUnavailable,
         Self::Unverified,
         Self::UnreadableEvent,
         Self::UnknownSource,
@@ -285,6 +288,11 @@ impl Kind {
             Self::SourcesUnavailable => (
                 "sources-unavailable",
                 "The inbound sources could not be read or written",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::AuditUnavailable => (
+                "audit-unavailable",
+                "The operator action record could not be read",
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             Self::Unverified => (
