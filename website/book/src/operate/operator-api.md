@@ -386,7 +386,8 @@ when it carries one), `roles` (the roles the token carried, as the
 authorization server named them, such as the FerroSMART groups) and
 `last_sign_in`. A sign-in updates the operator's row. The bridge sets no
 role of its own: who may operate is the authorization server's grant of
-the operator scope. A read the state store does not answer is `503`.
+the operator scope. A read the state store does not answer is `503`
+(`audit-unavailable`).
 
 ## `GET /operator/hl7v2`
 
