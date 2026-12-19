@@ -260,7 +260,17 @@ pub(super) async fn sweep(
             .extant
             .saturating_add(u64::try_from(extant.len()).unwrap_or(u64::MAX));
         let answers: Vec<Result<Presence, CheckError>> =
-            futures_util::stream::iter(unanswered.iter().map(|committed| check(cdr, committed)))
+            // NOTE: no specification governs this: our own design; each check owns its
+            // inputs, so the run's future is `Send` and a server task can run it.
+            futures_util::stream::iter(
+                unanswered
+                    .iter()
+                    .map(|committed| {
+                        let (cdr, committed) = (cdr.clone(), committed.clone());
+                        async move { check(&cdr, &committed).await }
+                    })
+                    .collect::<Vec<_>>(),
+            )
                 .buffered(CHECKS_IN_FLIGHT)
                 .collect()
                 .await;

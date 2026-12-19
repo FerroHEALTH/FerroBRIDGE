@@ -45,6 +45,10 @@ pub struct RunSummary {
     /// The compositions whose rows it removed because the CDR reports them
     /// deleted.
     pub removed: u64,
+    /// The run whose refused compositions this run retried, when it is a
+    /// retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<String>,
 }
 
 /// What `GET /operator/etl/runs/{run_id}` answers with: one run whole.
@@ -69,6 +73,23 @@ pub struct Run {
     pub refusals: Vec<Refusal>,
     /// What the deletion check found.
     pub deletions: Deletions,
+    /// The run whose refused compositions this run retried, when it is a
+    /// retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<String>,
+}
+
+/// What `POST /operator/etl/runs` and `POST /operator/etl/runs/{run_id}/retry`
+/// answer with: the run that started, which the listing shows once it
+/// finished.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Started {
+    /// The started run's identifier.
+    pub id: String,
+    /// The run whose refused compositions it retries, when it is a retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<String>,
 }
 
 /// Which job a run was.
@@ -147,6 +168,9 @@ pub enum SweepMode {
     /// An incremental run reads only the changed compositions and checked
     /// none.
     SkippedIncremental,
+    /// A retry reads only the compositions an earlier run refused and checked
+    /// none.
+    SkippedRetry,
 }
 
 #[cfg(test)]
@@ -181,6 +205,7 @@ mod tests {
                 extant_unqueried: vec![String::from("9949182c-82ad-4088-a07f-48ead4180515")],
                 ..Deletions::default()
             },
+            retries: None,
         };
         let json = serde_json::to_value(&run).expect("the run serializes");
         assert_eq!(json["kind"], "compositions");

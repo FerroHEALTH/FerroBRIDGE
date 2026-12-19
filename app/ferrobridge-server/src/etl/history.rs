@@ -101,6 +101,7 @@ pub fn document(
             unknown: deletions.unknown.clone(),
             rows: deletions.rows.clone(),
         },
+        retries: report.retries.clone(),
     }
 }
 
@@ -120,6 +121,7 @@ pub fn summary(run: &Run) -> RunSummary {
             .fold(0_u64, |sum, rows| sum.saturating_add(*rows)),
         refusals: count(run.refusals.len()),
         removed: count(run.deletions.removed.len()),
+        retries: run.retries.clone(),
     }
 }
 

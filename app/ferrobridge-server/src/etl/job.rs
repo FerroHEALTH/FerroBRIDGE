@@ -117,7 +117,7 @@ pub fn has_omocl(settings: &Settings) -> bool {
 }
 
 /// Whether the console's files join the OMOCL set.
-fn console_omocl(settings: &Settings) -> bool {
+pub(crate) fn console_omocl(settings: &Settings) -> bool {
     settings.operator.is_some() && settings.state.is_some()
 }
 
@@ -137,49 +137,63 @@ pub async fn omocl_set(
     settings: &Settings,
     store: Option<&crate::store::Store>,
 ) -> Result<omocl::model::load::MappingSet, JobError> {
-    let roots: Vec<Root> = settings
-        .omocl_directory
-        .iter()
-        .map(|directory| Root::new(Language::Omocl, directory.clone()))
-        .collect();
+    let opened;
     let console = match (console_omocl(settings), store, settings.state.as_deref()) {
-        (false, _, _) | (true, None, None) => Console::default(),
-        (true, Some(store), _) => Revisions::new(store)
+        (false, _, _) | (true, None, None) => None,
+        (true, Some(store), _) => Some(store),
+        (true, None, Some(state)) => {
+            opened = Box::pin(crate::store::Store::open(state))
+                .await
+                .map_err(JobError::State)?;
+            Some(&opened)
+        }
+    };
+    omocl_read(settings.omocl_directory.as_deref(), console).await
+}
+
+/// Reads the OMOCL set of the provisioned `directory` and, when `console`
+/// is given, of the running revision of the console's files it keeps.
+///
+/// # Errors
+///
+/// Returns [`JobError::Mappings`] when a directory cannot be read or the set
+/// does not load, and [`JobError::Revision`] when the running revision cannot
+/// be read.
+pub async fn omocl_read(
+    directory: Option<&std::path::Path>,
+    console: Option<&crate::store::Store>,
+) -> Result<omocl::model::load::MappingSet, JobError> {
+    let roots: Vec<Root> = directory
+        .iter()
+        .map(|directory| Root::new(Language::Omocl, directory.to_path_buf()))
+        .collect();
+    let console = match console {
+        Some(store) => Revisions::new(store)
             .console()
             .await
             .map_err(JobError::Revision)?,
-        (true, None, Some(state)) => {
-            let store = Box::pin(crate::store::Store::open(state))
-                .await
-                .map_err(JobError::State)?;
-            Revisions::new(&store)
-                .console()
-                .await
-                .map_err(JobError::Revision)?
-        }
+        None => Console::default(),
     };
     let sources = crate::mappings::files::sources(&roots, console.files(), None).map_err(
         |crate::walk::Error { path, source }| {
             JobError::Mappings(MapperError::Read { path, source })
         },
     )?;
-    read_tree(&sources.omocl, settings.omocl_directory.as_deref()).map_err(JobError::Mappings)
+    read_tree(&sources.omocl, directory).map_err(JobError::Mappings)
 }
 
 /// Runs the OMOP ETL once over `settings` and returns its report.
 ///
 /// The OMOCL set is read before any upstream is called, so a mapping that
-/// does not load refuses the start. The concept resolver and the writer open
-/// their own connections to the `[cdm]` database, over the TLS the
-/// configuration settled; the two clients never share a pool. The run carries
-/// a fresh UUID as its identifier.
+/// does not load refuses the start. The run carries a fresh UUID as its
+/// identifier ([`run_id`]).
 ///
 /// # Errors
 ///
 /// Returns [`JobError::Missing`] naming the first section the configuration
-/// lacks, [`JobError::Mappings`] when the OMOCL set does not load, the
-/// connection variants when a client cannot be built or connected, and
-/// [`JobError::Run`] when the run stops.
+/// lacks, [`JobError::Mappings`] when the OMOCL set does not load,
+/// [`JobError::Client`] when the CDR client cannot be built, and the errors
+/// of [`execute`].
 pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport, JobError> {
     let missing = || JobError::Missing(missing_section(settings).unwrap_or("its configuration"));
     let (Some(etl), Some(cdm), Some(cdr), true) = (
@@ -192,9 +206,47 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
     };
     let set = omocl_set(settings, None).await?;
     let client = crate::cdr::CdrClient::new(cdr).map_err(JobError::Client)?;
+    execute((etl, cdm, &client), set, options, run_id()?).await
+}
+
+/// Returns a fresh run identifier, a random version 4 UUID.
+///
+/// # Errors
+///
+/// Returns [`JobError::RunId`] when the identifier is refused.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
+pub fn run_id() -> Result<RunId, JobError> {
+    RunId::new(uuid::Uuid::new_v4().to_string()).map_err(JobError::RunId)
+}
+
+/// Runs the OMOP ETL `run_id` once over `etl` and `cdm`, reading through
+/// `client` and mapping with `set`, and records its report.
+///
+/// The concept resolver and the writer open their own connections to the
+/// `[cdm]` database, over the TLS the configuration settled; the two clients
+/// never share a pool.
+///
+/// # Errors
+///
+/// Returns the connection variants when a client cannot be connected,
+/// [`JobError::Run`] when the run stops, and the [`JobError`] of the step
+/// that closes the run.
+pub async fn execute(
+    (etl, cdm, client): (
+        &crate::config::EtlSettings,
+        &crate::config::CdmSettings,
+        &crate::cdr::CdrClient,
+    ),
+    set: omocl::model::load::MappingSet,
+    options: &RunOptions,
+    run_id: RunId,
+) -> Result<RunReport, JobError> {
     let (mapper, pool) = mapper(etl, cdm, set).await?;
-    let (mut writer, run_id, started) = open_run(cdm).await?;
-    let report = crate::etl::run(etl, options, &client, &mut writer, &mapper, &run_id)
+    let (mut writer, started) = open_run(cdm).await?;
+    let report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
         .await
         .map_err(JobError::Run)?;
     close_run(
@@ -207,19 +259,14 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
 }
 
 /// Opens the CDM writer a run writes through, pseudonymising when `[cdm]`
-/// names a pseudonymiser, and returns it with the run's id and start.
+/// names a pseudonymiser, and returns it with the run's start.
 ///
 /// # Errors
 ///
-/// Returns [`JobError::Writer`] when the writer cannot connect, and
-/// [`JobError::RunId`] when the run id is refused.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
-)]
+/// Returns [`JobError::Writer`] when the writer cannot connect.
 async fn open_run(
     cdm: &crate::config::CdmSettings,
-) -> Result<(CdmWriter, RunId, jiff::Timestamp), JobError> {
+) -> Result<(CdmWriter, jiff::Timestamp), JobError> {
     let mut writer = CdmWriter::connect_with(
         &cdm.connection,
         cdm.schema.clone(),
@@ -231,9 +278,8 @@ async fn open_run(
     if let Some(ref pseudonymiser) = cdm.pseudonymiser {
         writer = writer.pseudonymise(pseudonymiser.clone());
     }
-    let run_id = RunId::new(uuid::Uuid::new_v4().to_string()).map_err(JobError::RunId)?;
     let started = jiff::Timestamp::now();
-    Ok((writer, run_id, started))
+    Ok((writer, started))
 }
 
 /// Finishes a run: counts the foreign rows, runs the quality checks `etl`
@@ -398,7 +444,8 @@ pub async fn run_fhir(settings: &Settings, input: &std::path::Path) -> Result<Ru
     let set = omocl_set(settings, None).await?;
     let resources = crate::etl::fhir::read_input(input).map_err(JobError::Input)?;
     let (mapper, pool) = mapper(etl, cdm, set).await?;
-    let (mut writer, run_id, started) = open_run(cdm).await?;
+    let run_id = run_id()?;
+    let (mut writer, started) = open_run(cdm).await?;
     let operations = &settings.operations;
     let now = jiff::Timestamp::now().to_string();
     let side = crate::etl::fhir::FhirSide {

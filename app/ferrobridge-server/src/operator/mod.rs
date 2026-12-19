@@ -30,6 +30,7 @@
 //! replica runs the running revision ([`watch`]). No specification governs
 //! the operator surface: our own design.
 
+pub mod etl;
 pub mod guard;
 pub mod inbound;
 mod lane;
@@ -191,13 +192,14 @@ impl Operator {
     }
 }
 
-/// Returns the operator routes over `sources` and the `concept_maps` of the
-/// HL7 v2 face, every one guarded by the gate of `smart` and its operator
-/// scope.
+/// Returns the operator routes over `sources`, the `concept_maps` of the
+/// HL7 v2 face and the ETL `launcher`, every one guarded by the gate of
+/// `smart` and its operator scope.
 pub fn routes(
     sources: overview::Sources,
     smart: &crate::smart::Smart,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
+    launcher: Option<Arc<crate::etl::launch::Launcher>>,
 ) -> Router {
     let operator = Arc::clone(&sources.operator);
     let change_feed = sources.change_feed.clone();
@@ -215,10 +217,10 @@ pub fn routes(
             post(settle_parked),
         )
         .with_state(change_feed);
-    let history = Router::new()
-        .route("/operator/etl/runs", get(etl_runs))
-        .route("/operator/etl/runs/{run_id}", get(etl_run))
-        .with_state(etl_history);
+    let history = etl::routes(etl::Etl {
+        history: etl_history,
+        launcher,
+    });
     let face = Router::new()
         .route("/operator/hl7v2/concept-maps", get(concept_map_directory))
         .with_state(concept_maps);
@@ -339,52 +341,6 @@ async fn settle_parked(
         parked = id,
     );
     status.into_response()
-}
-
-/// `GET /operator/etl/runs`: the newest OMOP ETL runs the bridge schema
-/// keeps, newest first; `404` when the bridge has no `[cdm]`.
-async fn etl_runs(Lane(history): Lane<crate::etl::history::Store>) -> Result<Response, Refused> {
-    let runs = history
-        .runs()
-        .await
-        .map_err(|error| history_unavailable(&error))?;
-    Ok(axum::Json(runs).into_response())
-}
-
-/// `GET /operator/etl/runs/{run_id}`: one OMOP ETL run whole; `404` for a
-/// run the history does not hold.
-async fn etl_run(
-    Lane(history): Lane<crate::etl::history::Store>,
-    Path(run_id): Path<String>,
-) -> Result<Response, Refused> {
-    // NOTE: no specification governs this: our own design; a run id is a UUID the job
-    // formed, so any other path segment names no run and never reaches the database.
-    if run_id.is_empty()
-        || !run_id
-            .chars()
-            .all(|character| character.is_ascii_hexdigit() || character == '-')
-    {
-        return Err(NO_RUN);
-    }
-    let run = history
-        .run(&run_id)
-        .await
-        .map_err(|error| history_unavailable(&error))?
-        .ok_or(NO_RUN)?;
-    Ok(axum::Json(run).into_response())
-}
-
-/// The `404` of an id no ETL run has.
-const NO_RUN: Refused = Refused::Problem(Kind::NotFound, "no ETL run has this id");
-
-/// Returns the `503` of a run history that could not be read, its cause
-/// logged.
-fn history_unavailable(error: &crate::etl::history::ReadError) -> Refused {
-    tracing::error!(reason = %crate::indicators::reason(error), "the run history could not be read");
-    Refused::Problem(
-        Kind::RunHistoryUnavailable,
-        "the run history could not be read",
-    )
 }
 
 /// `GET /operator/hl7v2/concept-maps`: the HL7 v2 face's `ConceptMap`

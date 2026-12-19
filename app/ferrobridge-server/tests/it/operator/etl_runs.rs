@@ -22,7 +22,7 @@ use omop_cdm::writer::input::PersonPolicy;
 use super::{Case, OPERATOR, bytes};
 
 /// Returns the `[cdm]` settings over the database at `url`.
-fn cdm(url: &str) -> Result<ferrobridge_server::config::CdmSettings, Box<dyn Error>> {
+pub(super) fn cdm(url: &str) -> Result<ferrobridge_server::config::CdmSettings, Box<dyn Error>> {
     let settings = ferrobridge_server::config::Config::from_sources(
         Some(&format!("[cdm]\nurl = \"{url}\"\n")),
         &BTreeMap::new(),

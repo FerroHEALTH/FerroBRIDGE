@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use axum::extract::FromRef;
 use axum::extract::FromRequestParts;
 use http::request::Parts;
 
@@ -25,14 +26,19 @@ pub(crate) trait Optional: Send + Sync + 'static {
 #[derive(Debug)]
 pub(crate) struct Lane<T>(pub(crate) Arc<T>);
 
-impl<T: Optional> FromRequestParts<Option<Arc<T>>> for Lane<T> {
+impl<S, T> FromRequestParts<S> for Lane<T>
+where
+    S: Send + Sync,
+    T: Optional,
+    Option<Arc<T>>: FromRef<S>,
+{
     type Rejection = Refused;
 
     fn from_request_parts(
         _parts: &mut Parts,
-        lane: &Option<Arc<T>>,
+        state: &S,
     ) -> impl Future<Output = Result<Self, Refused>> + Send {
-        std::future::ready(lane.clone().map(Self).ok_or(T::OFF))
+        std::future::ready(Option::<Arc<T>>::from_ref(state).map(Self).ok_or(T::OFF))
     }
 }
 
@@ -40,6 +46,13 @@ impl Optional for crate::etl::history::Store {
     const OFF: Refused = Refused::Problem(
         Kind::NotFound,
         "this bridge has no CDM database to keep a run history in",
+    );
+}
+
+impl Optional for crate::etl::launch::Launcher {
+    const OFF: Refused = Refused::Problem(
+        Kind::NotFound,
+        "this bridge starts no ETL run: it lacks [etl], [cdm], [cdr] or an OMOCL set",
     );
 }
 
