@@ -1888,7 +1888,6 @@ dependencies = [
  "ferrohealth-smart",
  "http",
  "laravel-rust",
- "openehr-mapping-core",
  "reqwest",
  "rustls",
  "serde",

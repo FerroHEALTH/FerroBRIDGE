@@ -7,6 +7,7 @@ pub mod auth;
 pub mod errors;
 pub mod language;
 pub mod overview;
+pub mod runs;
 
 use crate::bridge::BridgeError;
 

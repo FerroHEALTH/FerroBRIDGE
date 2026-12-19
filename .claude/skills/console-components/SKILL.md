@@ -27,7 +27,7 @@ and stop at the first that has it.
 3. **shadcn**, the v4 registry on Base UI (`shadcn-ui/ui`,
    `apps/v4/registry/`): the blocks `sidebar-07`, `dashboard-01`,
    `login-03`, the data-table and tasks examples, `command`, `sheet`,
-   `dialog`, `alert-dialog`, `dropdown-menu`, `tabs`, `sonner`, `empty`,
+   `dialog`, `alert`, `alert-dialog`, `dropdown-menu`, `tabs`, `sonner`, `empty`,
    `skeleton`, `chart`. Add with `npx shadcn@<pinned> add <name>`, never by
    hand. A generated file changes only for the tokens, the words and
    accessibility.

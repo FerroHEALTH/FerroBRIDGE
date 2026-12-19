@@ -31,8 +31,6 @@ path = "src/main.rs"
 laravel-rust.workspace = true
 # The bridge's health and operator documents, as the bridge writes them.
 ferrobridge-operator-api.workspace = true
-# The severity of a diagnostic the operator documents carry.
-openehr-mapping-core.workspace = true
 # The family's readiness document `/operator/readiness` answers.
 ferrohealth-health.workspace = true
 # The sign-in and the session: the code flow with PKCE, the server-side

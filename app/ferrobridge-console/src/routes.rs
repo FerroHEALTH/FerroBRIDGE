@@ -10,7 +10,7 @@ use ferrohealth_session::routes::{callback, launch, login, logout, watch};
 use http::Method;
 use laravel::routing::Router;
 
-use crate::http::handlers::{auth, errors, language, overview};
+use crate::http::handlers::{auth, errors, language, overview, runs};
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
 
@@ -28,6 +28,11 @@ pub fn web(route: &mut Router) {
     route.put("/language", language::update);
     route.middleware(signed_in).group(|route| {
         route.get("/", overview::show);
+        route.get("/runs", runs::index);
+        route.post("/runs", runs::start);
+        route.get("/runs/{run}", runs::show);
+        route.get("/runs/{run}/report", runs::report);
+        route.post("/runs/{run}/retry", runs::retry);
     });
     route.fallback(errors::not_found);
 }
