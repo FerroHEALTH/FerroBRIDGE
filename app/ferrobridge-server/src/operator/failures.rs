@@ -164,9 +164,11 @@ async fn retry(
         decided.by.as_str(),
         "failures-retry",
         StatusCode::OK,
+        reason = decided.reason.as_str(),
         failures = settle.ids.len(),
         run = settled.run.as_deref().unwrap_or("-"),
-    );
+    )
+    .await;
     Ok(axum::Json(settled).into_response())
 }
 
@@ -183,8 +185,10 @@ async fn dismiss(
         decided.by.as_str(),
         "failures-dismiss",
         StatusCode::OK,
+        reason = decided.reason.as_str(),
         failures = settle.ids.len(),
-    );
+    )
+    .await;
     Ok(axum::Json(settled).into_response())
 }
 
@@ -213,7 +217,8 @@ async fn assign(
         "failures-assign",
         StatusCode::OK,
         failures = assign.ids.len(),
-    );
+    )
+    .await;
     Ok(axum::Json(Settled {
         outcomes,
         run: None,
@@ -258,7 +263,8 @@ async fn note(
         "failures-note",
         StatusCode::NO_CONTENT,
         failure = id.as_str()
-    );
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

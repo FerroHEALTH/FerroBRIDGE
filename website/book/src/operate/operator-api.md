@@ -353,6 +353,30 @@ failure's history and answers `204`.
 Each action writes an audit line naming the operator, the action and how
 many failures it selected.
 
+## `GET /operator/audit`
+
+The operator action record, newest first: every change an operator made
+through the operator API (a save, an import, an apply, a reload, a register
+write, a connection check, a run start, a failure retry, dismissal,
+assignment or note, a source change, a parked event's settlement) and every
+console sign-in. An entry names its `id`, the instant `at`, the `actor`
+(the subject of the operator's token), the `action`, the `object` as the
+`name=value` fields of its audit line, the `reason` the operator gave when
+the action takes one, and the `status` it was answered with. It never
+carries a clinical value or a token.
+
+The query takes `from` and `to` (RFC 3339 instants, `to` exclusive),
+`actor`, `action`, `before` and `limit` (50 by default, 10000 at most). The
+answer holds the page as `actions` and `next`, the `before` that reads the
+page after it, `null` on the last. `GET /operator/audit.csv` answers the
+same selection as `text/csv`, at most 10000 rows, with the columns `at`,
+`actor`, `action`, `object`, `reason` and `status`.
+`POST /operator/audit/sign-in` records the sign-in of the operator whose
+token it carries and answers `204`; the console sends it once an operator
+has signed in. The record lives in the state store, so a bridge without
+`[state]` answers `404` on each route. The audit lines still go to the
+hospital's audit repository.
+
 ## `GET /operator/hl7v2`
 
 Today's messages on the HL7 v2 face since local midnight: `messages`, the

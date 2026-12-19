@@ -27,9 +27,11 @@ pub const AUDIT_TARGET: &str = "ferrobridge::audit";
 
 /// Logs one operator change under [`AUDIT_TARGET`]: the subject, the
 /// action, the fields that name what changed, and the status, never a value
-/// of the request.
+/// of the request; and returns the future that records it in the operator
+/// action record ([`crate::operator::journal`]), a field named `reason` as
+/// the reason the operator gave.
 macro_rules! audited {
-    ($subject:expr, $action:expr, $status:expr $(, $field:ident = $value:expr)* $(,)?) => {
+    ($subject:expr, $action:expr, $status:expr $(, $field:ident = $value:expr)* $(,)?) => {{
         ::tracing::info!(
             target: $crate::operator::guard::AUDIT_TARGET,
             subject = $subject,
@@ -37,8 +39,12 @@ macro_rules! audited {
             $($field = $value,)*
             status = $status.as_u16(),
             "operator"
+        );
+        $crate::operator::journal::note(
+            $crate::operator::journal::Noted::new($subject, $action, $status)
+                $(.with(::std::stringify!($field), &$value))*,
         )
-    };
+    }};
 }
 pub(crate) use audited;
 

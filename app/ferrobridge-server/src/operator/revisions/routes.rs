@@ -161,6 +161,7 @@ pub async fn apply(
         running = running.as_deref().unwrap_or("-"),
         recorded = recorded.as_deref().unwrap_or("-"),
         reason = reason.as_str(),
-    );
+    )
+    .await;
     response
 }

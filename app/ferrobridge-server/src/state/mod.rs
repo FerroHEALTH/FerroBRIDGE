@@ -111,6 +111,8 @@ pub struct AppState {
     store: Option<crate::store::Store>,
     /// The runtime settings registers of the state store.
     registers: Option<Arc<crate::settings::Registers>>,
+    /// The operator action record of the state store.
+    journal: Option<Arc<crate::operator::journal::Journal>>,
     /// The inbound sources, when `[state]` is configured.
     sources: Option<Arc<crate::sources::Sources>>,
     /// The inbound intake, when `[inbound]` is on.
@@ -154,6 +156,7 @@ impl AppState {
             pseudonyms: None,
             store: None,
             registers: None,
+            journal: None,
             sources: None,
             intake: None,
         }
@@ -196,6 +199,19 @@ impl AppState {
     #[must_use]
     pub fn with_registers(mut self, store: &crate::store::Store) -> Self {
         self.registers = Some(Arc::new(crate::settings::Registers::new(store)));
+        self
+    }
+
+    /// Returns the operator action record, when `[state]` is configured.
+    #[must_use]
+    pub const fn journal(&self) -> Option<&Arc<crate::operator::journal::Journal>> {
+        self.journal.as_ref()
+    }
+
+    /// Returns this state keeping its operator action record in `store`.
+    #[must_use]
+    pub fn with_journal(mut self, store: &crate::store::Store) -> Self {
+        self.journal = Some(Arc::new(crate::operator::journal::Journal::new(store)));
         self
     }
 

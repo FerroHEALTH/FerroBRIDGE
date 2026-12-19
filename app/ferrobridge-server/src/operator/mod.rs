@@ -30,6 +30,7 @@
 //! replica runs the running revision ([`watch`]). No specification governs
 //! the operator surface: our own design.
 
+pub mod audit;
 mod connections;
 pub mod etl;
 pub mod facade;
@@ -37,6 +38,7 @@ pub mod failures;
 pub mod guard;
 pub mod hl7v2;
 pub mod inbound;
+pub mod journal;
 mod lane;
 pub mod omop;
 pub mod overview;
@@ -353,9 +355,11 @@ async fn settle_parked(
         decided.by.as_str(),
         decision.as_str(),
         status,
+        reason = decided.reason.as_str(),
         consumer = consumer.as_str(),
         parked = id,
-    );
+    )
+    .await;
     status.into_response()
 }
 

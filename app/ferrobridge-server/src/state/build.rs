@@ -20,6 +20,8 @@ use crate::connections::calls::Calls;
 use crate::connections::{About, Checks};
 use crate::indicators;
 use crate::operations::lane::{OperationsLane, OperationsOff};
+use crate::operator::journal::Journal;
+use crate::settings::Registers;
 use crate::terminology::Translator;
 
 /// Returns the client of the `[cdr]` CDR, when one is configured, with its
@@ -186,9 +188,8 @@ impl AppState {
             access_log: None,
             links: None,
             pseudonyms: None,
-            registers: store
-                .as_ref()
-                .map(|store| Arc::new(crate::settings::Registers::new(store))),
+            registers: store.as_ref().map(|store| Arc::new(Registers::new(store))),
+            journal: store.as_ref().map(|store| Arc::new(Journal::new(store))),
             store,
             sources: None,
             intake: None,

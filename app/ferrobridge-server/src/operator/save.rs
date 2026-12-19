@@ -142,7 +142,8 @@ pub async fn save(
         old_sha256 = old_digest.as_deref().unwrap_or("-"),
         new_sha256 = new_digest.as_str(),
         reason = reason.as_str(),
-    );
+    )
+    .await;
     response
 }
 
@@ -167,7 +168,7 @@ pub async fn reload(State(operator): State<Arc<Operator>>, access: Access) -> Re
         Ok(Err(error)) => unavailable(&error),
         Err(failure) => failure.into_response(),
     };
-    audited!(subject_of(&access), "reload", response.status());
+    audited!(subject_of(&access), "reload", response.status()).await;
     response
 }
 

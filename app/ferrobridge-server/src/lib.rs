@@ -493,6 +493,61 @@ async fn serve_command(settings: Settings) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The operator API over `operator`, guarded by `smart`'s operator scope:
+/// every route runs under the operator action record and its calls count
+/// under the `operator` lane.
+fn operator_routes(
+    state: &AppState,
+    operator: &Arc<operator::Operator>,
+    smart: &smart::Smart,
+) -> Router {
+    let journal = state.journal().cloned();
+    operator::routes(
+        operator::overview::Sources {
+            operator: Arc::clone(operator),
+            health: state.health().clone(),
+            lifecycle: state.lifecycle().clone(),
+            traffic: Arc::clone(state.traffic()),
+            change_feed: state.change_feed().cloned(),
+            etl_history: state.etl_history().cloned(),
+        },
+        smart,
+        state.concept_maps().cloned(),
+        state.etl_launcher().cloned(),
+        state
+            .store()
+            .map(|store| Arc::new(failures::queue::Queue::new(store.pool().clone()))),
+        state.connections(),
+    )
+    .merge(operator::registers::routes(
+        state.registers().cloned(),
+        smart,
+    ))
+    .merge(operator::hl7v2::routes(
+        state
+            .hl7v2_runs()
+            .then(|| Arc::clone(state.hl7v2_messages())),
+        smart,
+    ))
+    .merge(operator::facade::routes(
+        state
+            .facade()
+            .map(|mounted| (Arc::clone(mounted), Arc::clone(state.facade_requests()))),
+        smart,
+    ))
+    .merge(operator::sources::routes(state.sources().cloned(), smart))
+    .merge(operator::inbound::routes(state.intake().cloned(), smart))
+    .merge(operator::audit::routes(journal.clone(), smart))
+    .layer(axum::middleware::from_fn_with_state(
+        journal,
+        operator::journal::scoped,
+    ))
+    .layer(axum::middleware::from_fn_with_state(
+        "operator",
+        connections::calls::scoped,
+    ))
+}
+
 /// Builds the HTTP application over `state` inside the family's stack.
 ///
 /// `GET /` answers a small JSON document naming the product and its version,
@@ -534,47 +589,7 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
             routes = routes.merge(identity_source::feed::routes(running, smart));
         }
         if let Some(operator) = state.operator() {
-            routes = routes.merge(
-                operator::routes(
-                    operator::overview::Sources {
-                        operator: Arc::clone(operator),
-                        health: state.health().clone(),
-                        lifecycle: state.lifecycle().clone(),
-                        traffic: Arc::clone(state.traffic()),
-                        change_feed: state.change_feed().cloned(),
-                        etl_history: state.etl_history().cloned(),
-                    },
-                    smart,
-                    state.concept_maps().cloned(),
-                    state.etl_launcher().cloned(),
-                    state
-                        .store()
-                        .map(|store| Arc::new(failures::queue::Queue::new(store.pool().clone()))),
-                    state.connections(),
-                )
-                .layer(axum::middleware::from_fn_with_state(
-                    "operator",
-                    connections::calls::scoped,
-                )),
-            );
-            routes = routes.merge(operator::registers::routes(
-                state.registers().cloned(),
-                smart,
-            ));
-            routes = routes.merge(operator::hl7v2::routes(
-                state
-                    .hl7v2_runs()
-                    .then(|| Arc::clone(state.hl7v2_messages())),
-                smart,
-            ));
-            routes = routes.merge(operator::facade::routes(
-                state
-                    .facade()
-                    .map(|mounted| (Arc::clone(mounted), Arc::clone(state.facade_requests()))),
-                smart,
-            ));
-            routes = routes.merge(operator::sources::routes(state.sources().cloned(), smart));
-            routes = routes.merge(operator::inbound::routes(state.intake().cloned(), smart));
+            routes = routes.merge(operator_routes(&state, operator, smart));
         }
     }
     if let Some(mounted) = state.facade() {

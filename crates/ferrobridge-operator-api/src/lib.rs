@@ -26,6 +26,7 @@
 //! surfaces: our own design.
 #![doc(test(attr(deny(warnings))))]
 
+pub mod audit;
 pub mod capability;
 pub mod configuration;
 pub mod connections;

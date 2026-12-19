@@ -91,3 +91,10 @@ impl Optional for crate::sources::Sources {
         "this bridge keeps no inbound sources: [state] is not configured",
     );
 }
+
+impl Optional for crate::operator::journal::Journal {
+    const OFF: Refused = Refused::Problem(
+        Kind::NotFound,
+        "this bridge keeps no operator action record: it lacks [state]",
+    );
+}

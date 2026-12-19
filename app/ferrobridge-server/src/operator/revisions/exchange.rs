@@ -164,7 +164,8 @@ pub async fn import(
         files = files,
         recorded = recorded.as_deref().unwrap_or("-"),
         reason = reason.as_str(),
-    );
+    )
+    .await;
     response
 }
 

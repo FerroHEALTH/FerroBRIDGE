@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The operator action record on the operator API.
+//!
+//! `GET /operator/audit` answers the record newest first, a page at a time,
+//! filtered by a date range, an actor and an action; `GET
+//! /operator/audit.csv` answers the same selection as CSV, at most
+//! [`MOST`] rows. `POST /operator/audit/sign-in` is how the console reports
+//! an operator's sign-in, recorded under the subject of the operator's own
+//! token. Every route answers `404` on a bridge without a state store. No
+//! specification governs the operator surface: our own design.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::Query;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use ferrohealth_smart::resource::Access;
+use http::{StatusCode, header};
+use serde::{Deserialize, Deserializer};
+
+use super::guard::audited;
+use super::journal::{Filter, Journal, MOST, csv};
+use super::lane::Lane;
+use super::refused::Refused;
+use super::save::subject_of;
+use crate::problem::Kind;
+
+/// The rows a page holds when the query names no `limit`.
+const PAGE: u32 = 50;
+
+/// Returns the record's routes over `journal`, when the bridge keeps one,
+/// guarded by `smart`'s operator scope.
+pub fn routes(journal: Option<Arc<Journal>>, smart: &crate::smart::Smart) -> Router {
+    Router::new()
+        .route("/operator/audit", get(page))
+        .route("/operator/audit.csv", get(export))
+        .route("/operator/audit/sign-in", post(sign_in))
+        .with_state(journal)
+        .route_layer(crate::operator::guard::layer(smart))
+}
+
+/// The query of `GET /operator/audit` and `GET /operator/audit.csv`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Asked {
+    /// The first instant, RFC 3339, inclusive.
+    #[serde(deserialize_with = "instant")]
+    from: Option<jiff::Timestamp>,
+    /// The last instant, RFC 3339, exclusive.
+    #[serde(deserialize_with = "instant")]
+    to: Option<jiff::Timestamp>,
+    /// The subject of the operator's token.
+    actor: Option<String>,
+    /// The action.
+    action: Option<String>,
+    /// The `next` of the page before.
+    before: Option<u64>,
+    /// How many actions the page holds.
+    limit: Option<u32>,
+}
+
+/// Reads an RFC 3339 instant.
+fn instant<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<jiff::Timestamp>, D::Error> {
+    let text = String::deserialize(reader)?;
+    text.parse().map(Some).map_err(serde::de::Error::custom)
+}
+
+impl Asked {
+    /// Returns the filter of the query, `unnamed` rows when it names no
+    /// `limit` and at most [`MOST`].
+    fn filter(self, unnamed: u32) -> Filter {
+        Filter {
+            from: self.from,
+            to: self.to,
+            actor: self.actor,
+            action: self.action,
+            before: self.before,
+            limit: self.limit.unwrap_or(unnamed).clamp(1, MOST),
+        }
+    }
+}
+
+/// `GET /operator/audit`: a page of the record, newest first.
+async fn page(
+    Lane(journal): Lane<Journal>,
+    Query(asked): Query<Asked>,
+) -> Result<Response, Refused> {
+    let page = journal
+        .read(&asked.filter(PAGE))
+        .await
+        .map_err(|error| unreadable(&error))?;
+    Ok(axum::Json(page).into_response())
+}
+
+/// `GET /operator/audit.csv`: the selection as CSV, at most [`MOST`] rows.
+async fn export(
+    Lane(journal): Lane<Journal>,
+    Query(asked): Query<Asked>,
+) -> Result<Response, Refused> {
+    let page = journal
+        .read(&asked.filter(MOST))
+        .await
+        .map_err(|error| unreadable(&error))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"operator-actions.csv\"",
+            ),
+        ],
+        csv(&page.actions),
+    )
+        .into_response())
+}
+
+/// `POST /operator/audit/sign-in`: records the console's sign-in of the
+/// operator whose token the request carries.
+async fn sign_in(Lane(_journal): Lane<Journal>, access: Access) -> Response {
+    audited!(subject_of(&access), "sign-in", StatusCode::NO_CONTENT).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// Returns the refusal of a record that could not be read, its cause logged.
+fn unreadable(error: &sqlx::Error) -> Refused {
+    tracing::warn!(reason = %crate::indicators::reason(error), "the operator action record could not be read");
+    Refused::Problem(
+        Kind::RegistersUnavailable,
+        "the operator action record could not be read",
+    )
+}
