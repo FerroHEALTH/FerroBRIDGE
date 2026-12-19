@@ -27,6 +27,7 @@
 )]
 
 pub mod deletions;
+pub mod dry_run;
 pub mod fhir;
 pub mod history;
 pub mod incremental;

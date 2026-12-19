@@ -77,6 +77,7 @@ fn settings(
         app_state: facade.app_state.enabled,
         launch_task: facade.launch_task.enabled,
         cors: cors(facade)?,
+        packages: facade.packages.clone(),
         summary: summary(facade)?,
         endpoints: endpoints(&facade.endpoint)?,
         mhd: mhd(facade)?,
@@ -125,9 +126,9 @@ fn summary(facade: &Facade) -> Result<Option<SummarySettings>, Error> {
     if !summary.enabled {
         return Ok(None);
     }
-    if summary.packages.is_empty() {
+    if facade.packages.is_empty() {
         return Err(Error::Missing {
-            key: String::from("facade.summary.packages"),
+            key: String::from("facade.packages"),
         });
     }
     if summary.operator.trim().is_empty() {
@@ -136,7 +137,6 @@ fn summary(facade: &Facade) -> Result<Option<SummarySettings>, Error> {
         });
     }
     Ok(Some(SummarySettings {
-        packages: summary.packages.clone(),
         operator: summary.operator.clone(),
     }))
 }

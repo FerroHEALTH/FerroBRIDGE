@@ -49,11 +49,13 @@ mod refused;
 pub mod registers;
 pub mod reload;
 pub mod revisions;
+pub mod samples;
 pub mod save;
 mod settle;
 pub mod snapshot;
 pub mod sources;
 pub mod templates;
+pub mod test_cases;
 pub mod watch;
 
 use std::sync::Arc;
@@ -499,6 +501,11 @@ pub(crate) fn mounted(
     smart: &crate::smart::Smart,
 ) -> Router {
     let record = state.journal().cloned();
+    let samples = samples::Samples {
+        operator: Arc::clone(operator),
+        dry_run: state.dry_run().cloned(),
+        packages: state.packages().cloned(),
+    };
     routes(
         overview::Sources {
             operator: Arc::clone(operator),
@@ -533,6 +540,15 @@ pub(crate) fn mounted(
     .merge(inbound::routes(state.intake().cloned(), smart))
     .merge(audit::routes(record.clone(), smart))
     .merge(notifications::routes(state.notifier().cloned(), smart))
+    .merge(test_cases::routes(
+        test_cases::Cases {
+            store: state.test_cases().cloned(),
+            samples: samples.clone(),
+            operations: state.operations_handle().cloned(),
+        },
+        smart,
+    ))
+    .merge(samples::routes(samples, smart))
     .layer(axum::middleware::from_fn_with_state(
         record,
         journal::scoped,
