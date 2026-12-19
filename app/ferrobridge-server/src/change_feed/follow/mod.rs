@@ -14,6 +14,9 @@
 //! leaves it where it was, and the event is read again (delivery is at least
 //! once). No specification governs this: our own design.
 
+mod lead;
+mod park;
+
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -279,7 +282,7 @@ pub async fn pass(
 ) -> Result<Pass, PassError> {
     consumer.discard();
     let replayed = match cursor.parking.clone() {
-        Some(parking) => replay(&parking.store, term, reader, consumer).await?,
+        Some(parking) => park::replay(&parking.store, term, reader, consumer).await?,
         None => Vec::new(),
     };
     let page = feed.page(reader, page_size).await?;
@@ -306,10 +309,10 @@ pub async fn pass(
     for event in &page.events {
         match consumer.process(event).await {
             Ok(()) => {
-                forget(cursor, term, reader, &event.position).await?;
+                park::forget(cursor, term, reader, &event.position).await?;
                 finished.insert(event.position.stream(), &event.position);
             }
-            Err(source) if parked(cursor, term, reader, event, &source).await? => {
+            Err(source) if park::parked(cursor, term, reader, event, &source).await? => {
                 finished.insert(event.position.stream(), &event.position);
             }
             Err(source) => {
@@ -366,124 +369,6 @@ pub async fn pass(
     }
 }
 
-/// Offers `consumer` every event parked for `reader` with a retry pending: a
-/// poisoned one is parked again with its new cause, and a transient failure
-/// stops the pass; returns the finished ones, which the pass settles in its
-/// commit.
-async fn replay(
-    store: &DeadLetters,
-    term: &Term,
-    reader: &ReaderName,
-    consumer: &dyn Consumer,
-) -> Result<Vec<u64>, PassError> {
-    let mut finished = Vec::new();
-    for parked in store.parked(reader).await? {
-        if !parked.replay {
-            continue;
-        }
-        match consumer.process(&parked.event).await {
-            Ok(()) => {
-                finished.push(parked.id);
-                tracing::info!(consumer = consumer.name(), reader = %reader, parked = parked.id, "a replayed parked event finished");
-            }
-            Err(error) if error.failure() == Failure::Poisoned => {
-                store
-                    .repark(term, reader, parked.id, &crate::indicators::reason(&error))
-                    .await?;
-                tracing::warn!(consumer = consumer.name(), reader = %reader, parked = parked.id, "a replayed parked event failed again and stays parked");
-            }
-            Err(source) => {
-                return Err(PassError::Replay {
-                    id: parked.id,
-                    source,
-                });
-            }
-        }
-    }
-    Ok(finished)
-}
-
-/// Forgets the poisoned passes charged to the finished event at `position`.
-async fn forget(
-    cursor: &mut Cursor,
-    term: &Term,
-    reader: &ReaderName,
-    position: &Position,
-) -> Result<(), PassError> {
-    let Some(parking) = cursor.parking.as_ref() else {
-        return Ok(());
-    };
-    let before = cursor.charged.len();
-    cursor.charged.retain(|charged| charged != position);
-    if cursor.charged.len() != before {
-        parking.store.forget(term, reader, position).await?;
-    }
-    Ok(())
-}
-
-/// Charges the poisoned failure `error` of `event` and parks the event on the
-/// bound; returns whether it was parked.
-async fn parked(
-    cursor: &mut Cursor,
-    term: &Term,
-    reader: &ReaderName,
-    event: &Event,
-    error: &ConsumerError,
-) -> Result<bool, PassError> {
-    let Some(parking) = cursor.parking.as_ref() else {
-        return Ok(false);
-    };
-    if error.failure() != Failure::Poisoned {
-        return Ok(false);
-    }
-    let attempts = parking.store.charge(term, reader, &event.position).await?;
-    if attempts < parking.max_attempts.get() {
-        if !cursor.charged.contains(&event.position) {
-            cursor.charged.push(event.position.clone());
-        }
-        return Ok(false);
-    }
-    let cause = crate::indicators::reason(error);
-    let id = parking
-        .store
-        .park(term, reader, event, &cause, attempts)
-        .await?;
-    parking.traffic.record(
-        ferrobridge_operator_api::overview::TrafficLane::ChangeFeed,
-        crate::traffic::Outcome::Refused,
-        1,
-        &jiff::Timestamp::now(),
-    );
-    cursor.charged.retain(|charged| charged != &event.position);
-    tracing::warn!(
-        reader = %reader,
-        position = %event.position,
-        parked = id,
-        attempts,
-        "an event failed its bound of poisoned passes and is parked in the dead-letter store"
-    );
-    Ok(true)
-}
-
-/// Returns how long to wait after the pass `done` and the idle wait of the
-/// pass after it, where `idle` is the idle wait this pass was due.
-///
-/// A full page that moved a cursor is read again at once, so a backlog
-/// drains. A pass that read an event waits `polling.idle` and resets the idle
-/// wait to it, so a burst is followed at the short interval. An empty pass
-/// waits `idle` and doubles it up to `polling.max_idle`, so a feed with
-/// nothing to deliver is read less and less often (no specification governs
-/// this: our own design).
-fn wait_after(done: &Pass, idle: Duration, polling: &Polling) -> (Duration, Duration) {
-    if done.full && !done.acknowledged.is_empty() {
-        (Duration::ZERO, polling.idle)
-    } else if done.read > 0 {
-        (polling.idle, polling.idle)
-    } else {
-        (idle, idle.saturating_mul(2).min(polling.max_idle))
-    }
-}
-
 /// What a follower needs besides its feed and its consumer.
 #[derive(Debug, Clone)]
 pub struct Lane {
@@ -532,7 +417,7 @@ pub async fn follow(
         let wait = match leader.lead().await {
             Ok(Some(term)) => {
                 tracing::info!(consumer = consumer.name(), reader = %reader, generation = term.generation().get(), "this replica leads the change-feed reader");
-                lead(
+                lead::lead(
                     feed,
                     reader,
                     consumer,
@@ -563,206 +448,9 @@ pub async fn follow(
                 waits.failed()
             }
         };
-        if !pause(&mut stop, wait).await {
+        if !lead::pause(&mut stop, wait).await {
             break;
         }
     }
     tracing::info!(consumer = consumer.name(), reader = %reader, "stopped following the change feed");
-}
-
-/// Waits `wait` unless `stop` turns `true` first; returns whether to go on.
-async fn pause(stop: &mut watch::Receiver<bool>, wait: Duration) -> bool {
-    if wait.is_zero() {
-        return !*stop.borrow();
-    }
-    tokio::select! {
-        _stopped = stop.wait_for(|stopped| *stopped) => false,
-        () = tokio::time::sleep(wait) => true,
-    }
-}
-
-/// Follows the feed while `term` holds, until it is lost or `stop` reads
-/// `true`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the follower's parts, each borrowed for the one term"
-)]
-async fn lead(
-    feed: &dyn ChangeFeed,
-    reader: &ReaderName,
-    consumer: &dyn Consumer,
-    leader: &mut Leader,
-    lane: &Lane,
-    term: &Term,
-    cursor: &mut Cursor,
-    stop: &mut watch::Receiver<bool>,
-) {
-    cursor.acknowledged.clear();
-    let mut waits = Waits::new(lane.polling.backoff);
-    let mut idle = lane.polling.idle;
-    let begun = feed.begin(reader, term).await;
-    if let Err(error) = begun {
-        lane.following.stalled(crate::indicators::reason(&error));
-        return;
-    }
-    loop {
-        if *stop.borrow() || leader.is_lost() {
-            break;
-        }
-        if let Some(switches) = lane.switches.as_ref()
-            && !switches
-                .is_on(crate::settings::general::Lane::ChangeFeed)
-                .await
-        {
-            lane.following.switched_off();
-            if !pause(stop, lane.polling.max_idle).await {
-                break;
-            }
-            continue;
-        }
-        let passed = pass(feed, reader, consumer, lane.polling.page_size, cursor, term).await;
-        let positions: Vec<Position> = cursor.acknowledged.values().cloned().collect();
-        lane.following.acknowledged(&positions);
-        let wait = match passed {
-            Ok(done) => {
-                lane.following.followed();
-                waits.reset();
-                if done.read > 0 {
-                    tracing::debug!(
-                        consumer = consumer.name(),
-                        reader = %reader,
-                        read = done.read,
-                        streams = done.acknowledged.len(),
-                        "a change-feed pass finished"
-                    );
-                }
-                let (wait, next) = wait_after(&done, idle, &lane.polling);
-                idle = next;
-                wait
-            }
-            Err(error) if is_lost(&error) => {
-                tracing::warn!(consumer = consumer.name(), reader = %reader, "another replica took the change-feed reader; this one stops reading");
-                leader.lost();
-                break;
-            }
-            Err(error) => {
-                let reason = crate::indicators::reason(&error);
-                tracing::warn!(
-                    consumer = consumer.name(),
-                    reader = %reader,
-                    reason = %reason,
-                    "a change-feed pass failed; the cursor stays where it was"
-                );
-                lane.following.stalled(reason);
-                waits.failed()
-            }
-        };
-        if !pause(stop, wait).await {
-            break;
-        }
-    }
-}
-
-/// Returns whether `error` says the lease is no longer this replica's.
-fn is_lost(error: &PassError) -> bool {
-    use crate::store::lease::LeaseError;
-    matches!(
-        error,
-        PassError::Feed(FeedError::Lease(LeaseError::Stale { .. }))
-            | PassError::DeadLetter(DeadLetterError::Lease(LeaseError::Stale { .. }))
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::Pass;
-    use super::Polling;
-    use super::wait_after;
-    use crate::change_feed::Domain;
-    use crate::change_feed::Position;
-    use crate::change_feed::Seq;
-
-    const IDLE: Duration = Duration::from_secs(1);
-
-    fn polling() -> Polling {
-        Polling {
-            idle: IDLE,
-            max_idle: Duration::from_secs(8),
-            ..Polling::default()
-        }
-    }
-
-    fn empty() -> Pass {
-        Pass {
-            read: 0,
-            acknowledged: Vec::new(),
-            full: false,
-        }
-    }
-
-    #[test]
-    fn a_full_page_that_moved_a_cursor_is_read_again_at_once() {
-        let done = Pass {
-            read: 10,
-            acknowledged: vec![Position::Outbox {
-                domain: Domain::Clinical,
-                seq: Seq::new(10),
-            }],
-            full: true,
-        };
-        assert_eq!(
-            (Duration::ZERO, IDLE),
-            wait_after(&done, Duration::from_secs(4), &polling())
-        );
-    }
-
-    #[test]
-    fn a_full_page_that_moved_no_cursor_waits_the_idle_interval() {
-        let done = Pass {
-            read: 10,
-            acknowledged: Vec::new(),
-            full: true,
-        };
-        assert_eq!((IDLE, IDLE), wait_after(&done, IDLE, &polling()));
-    }
-
-    #[test]
-    fn a_short_page_that_read_an_event_waits_the_idle_interval_and_resets_it() {
-        let done = Pass {
-            read: 3,
-            acknowledged: vec![Position::Outbox {
-                domain: Domain::Party,
-                seq: Seq::new(3),
-            }],
-            full: false,
-        };
-        assert_eq!(
-            (IDLE, IDLE),
-            wait_after(&done, Duration::from_secs(8), &polling())
-        );
-    }
-
-    #[test]
-    fn an_empty_page_waits_its_due_and_doubles_it_up_to_the_ceiling() {
-        let polling = polling();
-        let mut idle = polling.idle;
-        let mut waits = Vec::new();
-        for _ in 0..6 {
-            let (wait, next) = wait_after(&empty(), idle, &polling);
-            waits.push(wait.as_secs());
-            idle = next;
-        }
-        assert_eq!(vec![1, 2, 4, 8, 8, 8], waits);
-    }
-
-    #[test]
-    fn a_ceiling_at_the_idle_interval_keeps_the_interval_fixed() {
-        let polling = Polling {
-            max_idle: IDLE,
-            ..polling()
-        };
-        assert_eq!((IDLE, IDLE), wait_after(&empty(), IDLE, &polling));
-    }
 }
