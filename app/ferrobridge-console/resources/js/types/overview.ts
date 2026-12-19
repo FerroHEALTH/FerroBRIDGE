@@ -31,3 +31,6 @@ export type Overview = {
 
 /** One lane this deployment configures (`views::overview::Lane`). */
 export type Lane = { name: string; enabled: boolean; listen: string | null; up: boolean | null };
+
+/** The failures the bridge's queue holds open (`views::overview::OpenFailures`). */
+export type OpenFailures = { open: number; newest: string | null };

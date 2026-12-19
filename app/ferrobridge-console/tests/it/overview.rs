@@ -5,6 +5,7 @@
 //! the bridge, the page carries names, states and counts, and each refusal
 //! answers its own page.
 
+use ferrobridge_operator_api::etl::{Compositions, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::health::{Build, Info, Lane};
 use ferrobridge_operator_api::overview::{
     Attention, AttentionKind, AttentionState, Connections, Counts, Hour, Mappings, Overview,
@@ -125,7 +126,7 @@ async fn mount(bridge: &MockServer, ready: bool) {
         (
             "/operator/failures",
             ResponseTemplate::new(200).set_body_raw(
-                r#"{"failures":[],"total":0,"counts":{"open":7,"resolved":2,"dismissed":1}}"#,
+                r#"{"failures":[{"id":41,"lane":"omop-etl","record":"composition 3","mapping":"omocl/body-temperature.yml","reason_code":"mapping-refused","reason":"no concept for the unit","first_seen":"2026-12-18T11:20:00Z","last_seen":"2026-12-18T13:42:00Z","tries":2,"state":"needs-mapping-change"}],"total":7,"counts":{"open":7,"resolved":2,"dismissed":1}}"#,
                 "application/json",
             ),
         ),
@@ -160,7 +161,8 @@ async fn the_overview_reads_the_bridge_with_the_operators_token() {
         .equals("overview.hours.0.fhir", 120)
         .equals("overview.attention.0.state", "warnings")
         .equals("lanes.1.listen", "0.0.0.0:2575")
-        .equals("failures", 7)
+        .equals("open_failures.open", 7)
+        .equals("open_failures.newest", "2026-12-18T13:42:00Z")
         .equals("status", "up");
 }
 
@@ -231,5 +233,78 @@ async fn a_bridge_without_a_failures_queue_draws_no_count() {
     page.assert_ok();
     page.assert_inertia()
         .component("Overview")
-        .equals("failures", serde_json::Value::Null);
+        .equals("open_failures", serde_json::Value::Null);
+}
+
+/// Six runs, newest first, the newest writing 12 rows.
+fn runs() -> Runs {
+    Runs {
+        runs: (0..6_u64)
+            .map(|index| RunSummary {
+                id: format!("5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e1{index}"),
+                kind: RunKind::Compositions,
+                started: format!("2026-12-1{}T02:00:00Z", 8 - index),
+                finished: format!("2026-12-1{}T02:14:06Z", 8 - index),
+                compositions: Compositions {
+                    read: 4,
+                    committed: 4,
+                    skipped: 0,
+                    refused: 0,
+                },
+                rows: 12 + index,
+                refusals: 0,
+                removed: 0,
+                retries: None,
+            })
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn the_overview_shows_the_newest_five_runs() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(&console.bridge, true).await;
+    Mock::given(method("GET"))
+        .and(path("/operator/etl/runs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(runs()))
+        .mount(&console.bridge)
+        .await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Overview")
+        .equals("runs.0.rows", 12)
+        .equals("runs.4.rows", 16)
+        .missing("runs.5");
+}
+
+#[tokio::test]
+async fn a_bridge_without_an_omop_etl_draws_no_runs() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(&console.bridge, true).await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Overview")
+        .equals("runs", serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_refused_runs_read_answers_its_status_on_the_error_page() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(&console.bridge, true).await;
+    Mock::given(method("GET"))
+        .and(path("/operator/etl/runs"))
+        .respond_with(ResponseTemplate::new(403).set_body_raw(
+            r#"{"type":"https://ferrobridge.eu/problems/forbidden","title":"Forbidden","status":403}"#,
+            "application/problem+json",
+        ))
+        .mount(&console.bridge)
+        .await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_forbidden();
+    page.assert_inertia().component("Error");
 }

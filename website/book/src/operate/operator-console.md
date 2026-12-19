@@ -173,16 +173,19 @@ never shows a page after its session ended. Every answer carries
 `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and no link
 loads a page ahead of a click.
 
-- **Overview** (`/`): what needs the operator (a connection whose readiness
-  check is not up, a mapping file with errors or warnings, a change-feed
-  consumer holding parked events, a run that refused records and a revision
-  waiting to be applied), each lane with its state, the mappings running,
-  today's records against yesterday's, the open failures, the connections
-  up, and the records mapped per hour to FHIR and to the OMOP CDM over the
-  last 24, 12 or 6 hours (`GET /operator/overview`, `GET /health/info` and
-  `GET /operator/failures`, which need `[operator] enabled = true` and an
-  operator token that carries the operator scope). Review failures leads to
-  the failures queue.
+- **Overview** (`/`): four figures (the mappings running, today's records
+  against yesterday's, the open failures with when the newest was last seen,
+  and the connections up), then what needs the operator (a connection whose
+  readiness check is not up, a mapping file with errors or warnings, a
+  change-feed consumer holding parked events, a run that refused records and
+  a revision waiting to be applied), the records mapped per hour to FHIR and
+  to the OMOP CDM over the last 24, 12 or 6 hours, each lane with its state,
+  and the five newest OMOP ETL runs (`GET /operator/overview`, `GET
+  /health/info`, `GET /operator/failures` and `GET /operator/etl/runs`, which
+  need `[operator] enabled = true` and an operator token that carries the
+  operator scope). A bridge without a failures queue says so on its figure,
+  and one without an OMOP ETL shows no runs. Review failures leads to the
+  failures queue.
 - **Runs** (`/runs`): the OMOP ETL runs the bridge keeps, newest first, with
   the rows each wrote and the records it refused as a chart, a table that
   filters by state and kind, and Run now (`GET` and `POST

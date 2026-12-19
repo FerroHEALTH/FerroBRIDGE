@@ -24,6 +24,7 @@ use url::Url;
 
 use crate::config::BridgeSettings;
 use crate::config::error::Error;
+use crate::views::overview::OpenFailures;
 
 /// The header that carries the request id to the server.
 pub const REQUEST_ID: &str = "x-request-id";
@@ -157,24 +158,49 @@ impl Bridge {
         Self::answer(token, request, &[StatusCode::SERVICE_UNAVAILABLE]).await
     }
 
-    /// Reads how many failures the bridge's queue holds open; `None` for a
-    /// bridge that keeps no failures queue, which answers `404`.
+    /// Reads the document at `segments` as [`Bridge::read`] does, `None` for
+    /// a part the bridge does not run, which it answers `404`.
     ///
     /// # Errors
     /// Returns the [`BridgeError`] of any other refusal.
-    pub async fn open_failures(&self, token: &AccessToken) -> Result<Option<u64>, BridgeError> {
+    pub async fn read_kept<T: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        segments: &[&str],
+        query: &[(&str, String)],
+    ) -> Result<Option<T>, BridgeError> {
+        match self.read::<T>(token, segments, query).await {
+            Ok(document) => Ok(Some(document)),
+            Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Reads how many failures the bridge's queue holds open and when the
+    /// newest of them was last seen; `None` for a bridge that keeps no
+    /// failures queue.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of any other refusal.
+    pub async fn open_failures(
+        &self,
+        token: &AccessToken,
+    ) -> Result<Option<OpenFailures>, BridgeError> {
         let page = self
-            .read::<ferrobridge_operator_api::failures::Page>(
+            .read_kept::<ferrobridge_operator_api::failures::Page>(
                 token,
                 &["operator", "failures"],
                 &[("limit", String::from("1"))],
             )
-            .await;
-        match page {
-            Ok(page) => Ok(Some(page.counts.open)),
-            Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => Ok(None),
-            Err(error) => Err(error),
-        }
+            .await?;
+        Ok(page.map(|page| OpenFailures {
+            open: page.counts.open,
+            newest: page
+                .failures
+                .into_iter()
+                .next()
+                .map(|failure| failure.last_seen),
+        }))
     }
 
     /// The address of `segments` under the server's root.

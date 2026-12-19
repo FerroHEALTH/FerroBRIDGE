@@ -1,0 +1,1 @@
+- The console's Overview takes the family's overview shape on `@ferrohealth/ui` 0.18.0: four figures, each with its line (Open failures says when the newest was last seen, or that none is open), Needs attention with one quiet line when nothing needs you, the records mapped per hour, and the Lanes card beside the newest OMOP ETL runs with View all runs.
