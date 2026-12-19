@@ -260,7 +260,7 @@ where
     };
     let workers = started.workers.as_ref().map(|workers| workers.listened());
     let running = (started.feeds, started.workers);
-    let followers = crate::lanes::spawn_followers(running, &started.state, settings, &stop);
+    let followers = crate::lanes::feeds::spawn_followers(running, &started.state, settings, &stop);
     let state = Arc::new(started.state.with_lanes(started.lanes));
     let delivery = state.access_log().map(|log| log.spawn());
     listen(&state, workers);
