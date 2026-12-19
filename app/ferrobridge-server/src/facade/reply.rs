@@ -38,6 +38,11 @@ use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::outcome::outcome;
 
+/// The code of the first issue an `OperationOutcome` answer carries, which
+/// the request record counts a refusal under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answered(pub IssueType);
+
 /// One header a facade answer adds beside the media type.
 #[derive(Debug, Clone)]
 pub struct Header {
@@ -140,7 +145,11 @@ pub fn formatted(
 /// Returns the response carrying `issues` under `status`, with `headers`.
 #[must_use]
 pub fn issues(status: StatusCode, issues: &[Issue], headers: &[Header]) -> Response {
-    built(status, &outcome(issues), headers)
+    let mut response = built(status, &outcome(issues), headers);
+    if let Some(first) = issues.first() {
+        response.extensions_mut().insert(Answered(first.code()));
+    }
+    response
 }
 
 /// Returns the response carrying the built `outcome` under `status`, with

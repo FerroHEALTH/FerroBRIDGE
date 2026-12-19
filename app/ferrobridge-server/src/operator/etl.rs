@@ -106,7 +106,8 @@ async fn run_now(Lane(launcher): Lane<Launcher>, access: Access) -> Result<Respo
         "etl-run",
         StatusCode::ACCEPTED,
         run = id.as_str(),
-    );
+    )
+    .await;
     Ok(started(Started { id, retries: None }))
 }
 
@@ -140,7 +141,8 @@ async fn retry(
         StatusCode::ACCEPTED,
         run = id.as_str(),
         retries = run.id.as_str(),
-    );
+    )
+    .await;
     Ok(started(Started {
         id,
         retries: Some(run.id),

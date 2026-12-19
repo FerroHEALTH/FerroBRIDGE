@@ -63,7 +63,8 @@ async fn check(
         "connection-check",
         StatusCode::OK,
         connection = detail.connection.id.as_str(),
-    );
+    )
+    .await;
     Ok(axum::Json(detail).into_response())
 }
 
@@ -76,6 +77,7 @@ async fn check_all(State(listing): State<Listing>, access: Access) -> Response {
         "connections-check",
         StatusCode::OK,
         connections = checked.connections.len(),
-    );
+    )
+    .await;
     axum::Json(checked).into_response()
 }

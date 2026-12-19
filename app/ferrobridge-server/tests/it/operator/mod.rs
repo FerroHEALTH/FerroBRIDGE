@@ -27,14 +27,17 @@ use crate::facade::auth::{
 };
 use ferrohealth_smart::jws::algorithm::Algorithm as Verified;
 
+mod audit;
 mod concept_maps;
 mod configuration;
 mod connections;
 mod etl_runs;
 mod etl_start;
 mod events;
+mod facade;
 mod failures;
 mod inbound;
+mod omop;
 mod overview;
 mod problem;
 mod registers;
@@ -420,9 +423,13 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 10] = [
+const ROUTES: [&str; 14] = [
     "/operator/state",
+    "/operator/audit",
     "/operator/connections",
+    "/operator/facade",
+    "/operator/hl7v2",
+    "/operator/omop",
     "/operator/overview",
     "/operator/etl/runs",
     "/operator/events",

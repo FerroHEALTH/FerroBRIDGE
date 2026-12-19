@@ -146,11 +146,15 @@ pub async fn record(writer: &CdmWriter, run: &Run) -> Result<(), RecordError> {
         .map_err(RecordError::Write)
 }
 
-/// The run history `serve` reads.
+/// The run history `serve` reads, and the catalogue of the CDM it ran into.
 #[derive(Debug, Clone)]
 pub struct Store {
     /// The history of the bridge schema.
     history: History,
+    /// The pool both read over.
+    pool: sqlx::PgPool,
+    /// The CDM schema.
+    schema: omop_cdm::ddl::SchemaName,
 }
 
 impl Store {
@@ -170,7 +174,9 @@ impl Store {
             .acquire_timeout(ferrohealth_health::registry::CHECK_TIMEOUT)
             .connect_lazy_with(cdm.connection.pool_options()?);
         Ok(Self {
-            history: History::new(pool, cdm.bridge_schema.clone()),
+            history: History::new(pool.clone(), cdm.bridge_schema.clone()),
+            pool,
+            schema: cdm.schema.clone(),
         })
     }
 
@@ -195,6 +201,38 @@ impl Store {
             })
             .collect::<Result<_, _>>()?;
         Ok(Runs { runs })
+    }
+
+    /// Returns the newest run, `None` when the history holds none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::runs`].
+    pub async fn newest(&self) -> Result<Option<Run>, ReadError> {
+        self.history
+            .recent(1)
+            .await
+            .map_err(ReadError::Database)?
+            .first()
+            .map(|report| serde_json::from_str(report).map_err(ReadError::Document))
+            .transpose()
+    }
+
+    /// Returns the catalogue of the CDM schema.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`omop_cdm::catalogue::CatalogueError`] of a refused read.
+    pub async fn catalogue(
+        &self,
+    ) -> Result<omop_cdm::catalogue::Catalogue, omop_cdm::catalogue::CatalogueError> {
+        omop_cdm::catalogue::read(&self.pool, &self.schema).await
+    }
+
+    /// Returns the CDM schema.
+    #[must_use]
+    pub const fn schema(&self) -> &omop_cdm::ddl::SchemaName {
+        &self.schema
     }
 
     /// Returns the run `run_id`, `None` when the history holds none of that

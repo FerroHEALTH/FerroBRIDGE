@@ -67,6 +67,10 @@ impl Optional for crate::hl7v2::directory::Directory {
     const OFF: Refused = Refused::Problem(Kind::NotFound, "this bridge runs no HL7 v2 face");
 }
 
+impl Optional for crate::hl7v2::messages::Messages {
+    const OFF: Refused = Refused::Problem(Kind::NotFound, "this bridge runs no HL7 v2 face");
+}
+
 impl Optional for crate::inbound::intake::Intake {
     const OFF: Refused = Refused::Problem(
         Kind::NotFound,
@@ -85,5 +89,12 @@ impl Optional for crate::sources::Sources {
     const OFF: Refused = Refused::Problem(
         Kind::NotFound,
         "this bridge keeps no inbound sources: [state] is not configured",
+    );
+}
+
+impl Optional for crate::operator::journal::Journal {
+    const OFF: Refused = Refused::Problem(
+        Kind::NotFound,
+        "this bridge keeps no operator action record: it lacks [state]",
     );
 }

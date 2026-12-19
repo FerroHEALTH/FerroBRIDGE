@@ -57,6 +57,10 @@ pub struct AppState {
     checks: Arc<Checks>,
     /// Today's calls to the CDR and the terminology server.
     calls: Arc<crate::connections::calls::Calls>,
+    /// The FHIR facade's requests, refusals and scopes.
+    facade_requests: Arc<crate::facade::requests::Requests>,
+    /// The HL7 v2 face's messages by type.
+    hl7v2_messages: Arc<crate::hl7v2::messages::Messages>,
     /// Where the process is in its life: booting, serving or draining.
     lifecycle: Lifecycle,
     /// The query parameter names whose values may reach the request log.
@@ -107,6 +111,8 @@ pub struct AppState {
     store: Option<crate::store::Store>,
     /// The runtime settings registers of the state store.
     registers: Option<Arc<crate::settings::Registers>>,
+    /// The operator action record of the state store.
+    journal: Option<Arc<crate::operator::journal::Journal>>,
     /// The inbound sources, when `[state]` is configured.
     sources: Option<Arc<crate::sources::Sources>>,
     /// The inbound intake, when `[inbound]` is on.
@@ -126,6 +132,8 @@ impl AppState {
             calls: Arc::new(crate::connections::calls::Calls::new(
                 jiff::tz::TimeZone::system(),
             )),
+            facade_requests: Arc::default(),
+            hl7v2_messages: Arc::default(),
             lifecycle: Lifecycle::default(),
             logged_query_parameters: Vec::new(),
             facade: None,
@@ -148,6 +156,7 @@ impl AppState {
             pseudonyms: None,
             store: None,
             registers: None,
+            journal: None,
             sources: None,
             intake: None,
         }
@@ -190,6 +199,19 @@ impl AppState {
     #[must_use]
     pub fn with_registers(mut self, store: &crate::store::Store) -> Self {
         self.registers = Some(Arc::new(crate::settings::Registers::new(store)));
+        self
+    }
+
+    /// Returns the operator action record, when `[state]` is configured.
+    #[must_use]
+    pub const fn journal(&self) -> Option<&Arc<crate::operator::journal::Journal>> {
+        self.journal.as_ref()
+    }
+
+    /// Returns this state keeping its operator action record in `store`.
+    #[must_use]
+    pub fn with_journal(mut self, store: &crate::store::Store) -> Self {
+        self.journal = Some(Arc::new(crate::operator::journal::Journal::new(store)));
         self
     }
 
@@ -526,6 +548,18 @@ impl AppState {
     #[must_use]
     pub const fn usage_window(&self) -> &Arc<ferrohealth_usage_report::window::Window> {
         &self.usage
+    }
+
+    /// Returns the HL7 v2 face's message record.
+    #[must_use]
+    pub const fn hl7v2_messages(&self) -> &Arc<crate::hl7v2::messages::Messages> {
+        &self.hl7v2_messages
+    }
+
+    /// Returns the FHIR facade's request record.
+    #[must_use]
+    pub const fn facade_requests(&self) -> &Arc<crate::facade::requests::Requests> {
+        &self.facade_requests
     }
 
     /// Returns the traffic record every lane counts into.

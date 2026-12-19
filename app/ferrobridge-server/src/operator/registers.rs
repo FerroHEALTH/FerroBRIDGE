@@ -157,7 +157,8 @@ async fn write(
         response.status(),
         register = register.name(),
         replaces = replaces.unwrap_or(-1),
-    );
+    )
+    .await;
     response
 }
 

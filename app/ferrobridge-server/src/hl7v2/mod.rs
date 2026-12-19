@@ -34,6 +34,7 @@ pub mod edit;
 mod envelope;
 mod failed;
 pub mod intake;
+pub mod messages;
 pub mod origin;
 pub mod plain;
 mod stamped;
@@ -86,6 +87,8 @@ pub struct Face {
     usage: Arc<Window>,
     /// The traffic record each acknowledged message is counted in.
     traffic: Arc<crate::traffic::Traffic>,
+    /// The message record each acknowledged message is counted in by type.
+    messages: Arc<messages::Messages>,
     /// The failures queue each message answered `AE` or `AR` enters, when
     /// the bridge keeps one.
     failures: Option<Arc<crate::failures::queue::Queue>>,
@@ -222,6 +225,7 @@ impl Face {
             lane: Lane::Tls,
             usage: Arc::new(crate::usage_report::window()),
             traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::UTC)),
+            messages: Arc::default(),
             failures: None,
             access_log: None,
             inbox: None,
@@ -255,6 +259,14 @@ impl Face {
     #[must_use]
     pub fn with_traffic(mut self, traffic: Arc<crate::traffic::Traffic>) -> Self {
         self.traffic = traffic;
+        self
+    }
+
+    /// Returns the face counting each acknowledged message by type in
+    /// `messages`.
+    #[must_use]
+    pub fn with_messages(mut self, messages: Arc<messages::Messages>) -> Self {
+        self.messages = messages;
         self
     }
 
@@ -364,6 +376,11 @@ impl Face {
         crate::usage_report::record_message(&self.usage, started.elapsed(), code);
         if let Some(code) = code {
             self.count(code);
+            self.messages.record(
+                header.as_ref().and_then(Header::type_code),
+                code == Code::Accept,
+                &jiff::Timestamp::now(),
+            );
         }
         if let (Some(code @ (Code::Error | Code::Reject)), Some(queue)) =
             (code, self.failures.as_deref())

@@ -36,6 +36,7 @@ use super::{FIXTURES, OMOCL_FILE, OPERATOR, bytes, digest};
 use crate::facade::auth::{Issuer, SigningKey, authority, bearing, ec_key, mint};
 
 mod archive;
+mod record;
 mod replicas;
 mod revisions;
 mod search;
@@ -150,13 +151,13 @@ impl Case {
         Ok(Some(Self::over(&store, Some(postgres)).await?))
     }
 
-    /// Builds the case as [`Self::new`] does over `store`, keeping
+    /// Builds the case as [`Self::new`] does over `state_store`, keeping
     /// `postgres` alive when this case started it.
     async fn over(
-        store: &ferrobridge_server::store::Store,
+        state_store: &ferrobridge_server::store::Store,
         postgres: Option<ferrobridge_testkit::containers::Postgres>,
     ) -> Result<Self, Box<dyn Error>> {
-        let revisions = Revisions::new(store);
+        let revisions = Revisions::new(state_store);
         let tree = tempfile::tempdir()?;
         let provisioned = tree.path().join("mappings");
         std::fs::create_dir_all(&provisioned)?;
@@ -230,7 +231,9 @@ impl Case {
         )
         .with_saving(revisions.clone(), reloader);
         let operator = Arc::new(operator);
-        let state = state.with_operator(Arc::clone(&operator));
+        let state = state
+            .with_operator(Arc::clone(&operator))
+            .with_journal(state_store);
         let app = ferrobridge_server::router(Arc::new(state), &server_settings());
         Ok(Self {
             _tree: tree,

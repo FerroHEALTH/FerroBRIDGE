@@ -154,7 +154,8 @@ async fn reconcile(
         "reconcile",
         StatusCode::ACCEPTED,
         source = source.id.to_string().as_str()
-    );
+    )
+    .await;
     Ok((StatusCode::ACCEPTED, axum::Json(Replayed { items })).into_response())
 }
 
@@ -182,7 +183,8 @@ async fn redeliver(
         "redeliver",
         StatusCode::NO_CONTENT,
         source = source.id.to_string().as_str()
-    );
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -255,7 +257,8 @@ async fn settle(
         decision.as_str(),
         StatusCode::NO_CONTENT,
         source = source.id.to_string().as_str()
-    );
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -294,6 +297,7 @@ async fn replay(
         "replay",
         StatusCode::ACCEPTED,
         source = source.id.to_string().as_str()
-    );
+    )
+    .await;
     Ok((StatusCode::ACCEPTED, axum::Json(Replayed { items })).into_response())
 }

@@ -2499,7 +2499,7 @@ them at start under `sqlx`'s advisory lock, so replicas starting together
 migrate once. The areas take the numbers foundation `0001`, settings `0002`,
 identity `0003`, owned resources `0004`, SHL `0005`, change feed `0006`,
 outbound `0007`, sources `0008`, inbound `0009`, audit `0010`, mappings
-`0011`, grants `0012` and failures `0013`, each file landing with the area
+`0011`, grants `0012`, failures `0013` and operator actions `0014`, each file landing with the area
 that moves onto the store; an area that lands after a release shipped the
 grants follows them, and the default privileges `0012` sets give the reader
 role its tables. A single-consumer lane (a change-feed reader, the outbound lane)
@@ -2769,6 +2769,24 @@ item's, while a facade or HL7 v2 failure, whose body the bridge does not
 keep, waits for its sender to send it again; assignment and notes change
 the queue alone, and each action writes an audit line.
 
+**The operator action record.** No specification governs it: our own
+design. Every change an operator makes through the operator API is kept in
+the state store (`operator_action`, `0014`) where it is taken: the audit
+line of a save, an import, an apply, a reload, a register write, a
+connection check, a run start, a retry, a dismissal, an assignment, a note
+or a source change also writes its row, with the time, the subject of the
+operator's token, the action, the fields of the audit line that name the
+object, the reason the operator gave and the status. A route runs under the
+record through a task-local (`operator::journal`) that the operator API's
+router sets. The console reports an operator's sign-in through
+`POST /operator/audit/sign-in`, recorded under the token's own subject. A
+row names objects by id and digest alone and never carries a clinical value
+or a token. A row that cannot be written is logged and the action stands,
+since its audit line has gone out. The audit lines still reach the
+hospital's audit repository as before the record existed; the record is
+the operator console's read of them, newest first, filtered by date range,
+actor and action.
+
 **Connections.** No specification governs the connections list: our own
 design. Every readiness indicator joins readiness through one watcher
 (`connections::Checks`), which keeps the last six checks of each, the ones
@@ -2788,6 +2806,34 @@ lane whose task made it, a task-local the facade, operations and operator
 routes, the HL7 v2 face, the ETL run, the change-feed consumers and the
 inbound workers set; a call made in a task one of them spawned counts with
 no lane.
+
+**The HL7 v2 message record.** No specification governs it: our own
+design. The face counts each message it acknowledges once
+(`hl7v2::messages`), under the message code and trigger of its MSH-9 and
+nothing else of the message: an `AA` accepted, an `AE` or `AR` refused,
+with the instant of the last, per day in the bridge's zone. A restart
+empties it.
+
+**The OMOP CDM catalogue.** No specification governs it: our own design.
+`GET /operator/omop` and its tables and vocabulary read
+`omop_cdm::catalogue` at each request over the run history's pool, two
+connections opened lazily. Each table's rows are counted exactly in one
+statement over the CDM schema's tables, with the rows whose concept column
+(the first mandatory column referencing `concept`) carries concept 0; the
+vocabulary rows carry their versions and concept counts, and the release
+is the version of the vocabulary `None`. The newest run's rows per table
+come from the run history.
+
+**The facade's request record.** No specification governs it: our own
+design. Two layers count each request under the FHIR base once
+(`facade::requests`). The outer one sits outside the SMART guard, so a
+refusal at the gate counts too, and times the request; the inner one sits
+inside it and names the scopes and the client of the admitted caller. A
+request counts as a read (read, vread, search, history, document,
+capability, discovery) or a write per hour for 24 hours, and today's
+refusals count by status and the code of the `OperationOutcome`'s first
+issue, which `reply::issues` puts on the response. A count carries no
+token, secret or patient identifier, and a restart empties the record.
 
 **One owner per concern (#2148, #2247).** Each concern of the server has
 exactly one module under `app/ferrobridge-server/src` that owns it, named in

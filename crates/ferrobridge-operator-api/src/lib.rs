@@ -26,15 +26,18 @@
 //! surfaces: our own design.
 #![doc(test(attr(deny(warnings))))]
 
+pub mod audit;
 pub mod capability;
 pub mod configuration;
 pub mod connections;
 pub mod etl;
 pub mod events;
+pub mod facade;
 pub mod failures;
 pub mod health;
 pub mod hl7v2;
 pub mod inbound;
+pub mod omop;
 pub mod operator;
 pub mod overview;
 pub mod problem;

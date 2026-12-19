@@ -84,12 +84,10 @@ struct Day {
 /// One operation's calls of a day.
 #[derive(Debug, Default)]
 struct Tally {
-    /// How many calls it made.
-    calls: u64,
     /// How many of them were refused.
     refused: u64,
-    /// The last [`SAMPLES`] latencies, in milliseconds.
-    latencies: Vec<u64>,
+    /// Their latencies.
+    latencies: Latencies,
     /// The lanes that made them.
     lanes: BTreeSet<&'static str>,
 }
@@ -123,7 +121,6 @@ impl Calls {
         // NOTE: a call made outside every lane's scope is legitimately one of
         // no lane, so the task-local's absence becomes `None`.
         let lane = LANE.try_with(|lane| *lane).ok();
-        let latency = u64::try_from(call.latency.as_millis()).unwrap_or(u64::MAX);
         let mut day = self.lock();
         if day.date != Some(date) {
             *day = Day {
@@ -135,12 +132,7 @@ impl Calls {
             .tallies
             .entry((call.connection, call.operation.to_owned()))
             .or_default();
-        let slot = usize::try_from(tally.calls).unwrap_or(usize::MAX) % SAMPLES;
-        match tally.latencies.get_mut(slot) {
-            Some(kept) => *kept = latency,
-            None => tally.latencies.push(latency),
-        }
-        tally.calls = tally.calls.saturating_add(1);
+        tally.latencies.push(call.latency);
         if call.refused {
             tally.refused = tally.refused.saturating_add(1);
         }
@@ -164,8 +156,8 @@ impl Calls {
             .filter(|((counted, _), _)| *counted == connection)
             .map(|((_, operation), tally)| OperationCalls {
                 operation: operation.clone(),
-                calls: tally.calls,
-                p95_ms: p95(&tally.latencies),
+                calls: tally.latencies.seen(),
+                p95_ms: tally.latencies.p95(),
                 refused: tally.refused,
                 lanes: tally.lanes.iter().map(|lane| (*lane).to_owned()).collect(),
             })
@@ -212,6 +204,42 @@ impl ferrobridge_term::client::Observer for Terminology {
             },
             &jiff::Timestamp::now(),
         );
+    }
+}
+
+/// The latencies of a stream of exchanges: how many it saw and the last
+/// [`SAMPLES`] of them, in milliseconds.
+#[derive(Debug, Clone, Default)]
+pub struct Latencies {
+    /// How many it saw.
+    seen: u64,
+    /// The last [`SAMPLES`] it saw, a ring the count indexes.
+    kept: Vec<u64>,
+}
+
+impl Latencies {
+    /// Counts one exchange that took `latency`.
+    pub fn push(&mut self, latency: Duration) {
+        let millis = u64::try_from(latency.as_millis()).unwrap_or(u64::MAX);
+        let slot = usize::try_from(self.seen).unwrap_or(usize::MAX) % SAMPLES;
+        match self.kept.get_mut(slot) {
+            Some(kept) => *kept = millis,
+            None => self.kept.push(millis),
+        }
+        self.seen = self.seen.saturating_add(1);
+    }
+
+    /// Returns how many exchanges it saw.
+    #[must_use]
+    pub const fn seen(&self) -> u64 {
+        self.seen
+    }
+
+    /// Returns the 95th percentile of the kept latencies by the nearest-rank
+    /// method; `0` for none.
+    #[must_use]
+    pub fn p95(&self) -> u64 {
+        p95(&self.kept)
     }
 }
 

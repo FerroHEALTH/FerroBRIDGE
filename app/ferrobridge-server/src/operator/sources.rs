@@ -213,7 +213,8 @@ async fn create(
         "create-source",
         StatusCode::CREATED,
         source = created.id.to_string().as_str()
-    );
+    )
+    .await;
     let mut response = answered(&created, StatusCode::CREATED);
     if let Ok(location) = HeaderValue::from_str(&format!("/operator/sources/{}", created.id)) {
         response.headers_mut().insert(header::LOCATION, location);
@@ -247,7 +248,8 @@ async fn change(
         "change-source",
         StatusCode::OK,
         source = id.to_string().as_str()
-    );
+    )
+    .await;
     Ok(answered(&changed, StatusCode::OK))
 }
 
@@ -275,7 +277,8 @@ async fn remove(
         "delete-source",
         StatusCode::NO_CONTENT,
         source = id.to_string().as_str()
-    );
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

@@ -45,6 +45,7 @@ pub mod programs;
 pub mod references;
 pub mod reply;
 pub mod request;
+pub mod requests;
 pub mod search;
 pub mod status;
 pub mod summary;

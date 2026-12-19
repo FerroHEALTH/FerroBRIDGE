@@ -145,6 +145,25 @@ Runs the connection's check now, keeps it, and answers as
 Runs every check at once and answers as `GET /operator/connections` does,
 with one audit line.
 
+## `GET /operator/facade`
+
+The FHIR facade's requests: `today` (`requests` and `refused`, a status of
+400 or above, since local midnight), `hours` (the reads and the writes of
+each hour of the last 24 that counted one), `p95_ms` over today's last 4096
+requests, `refusals` (today's refusals by `status` and the `OperationOutcome`
+issue `code`, the most frequent first) and `resources` (each resource type a
+mapping serves, with the contexts that serve it). A refusal at the SMART
+gate counts too. The capability is `GET /fhir/metadata`'s and the issuers
+and CORS origins are `GET /operator/configuration`'s. `404` on a bridge
+that mounts no facade.
+
+### `GET /operator/facade/security`
+
+Today's requests by SMART scope: each scope the admitted requests' tokens
+granted, with its `requests`, `refused` and the number of distinct
+`clients`, and `uncredited`, the requests no admitted caller made. No count
+names a token, a client secret or a patient.
+
 ## `GET /operator/events`
 
 The change-feed consumers and the AMQP topology of the
@@ -178,6 +197,30 @@ line of at most 200 characters, and the subject of the operator's token is
 recorded as who decided. A settlement without a reason answers `400`
 [`reason-required`](problems.md#reason-required); a consumer that does not
 run, an event that is not open or another decision answers `404`.
+
+## `GET /operator/omop`
+
+The OMOP CDM the ETL writes, read at each request over the run history's
+connection: its `schema`, the database's `server_version`, the `rows` of
+every CDM table together, the `persons`, the rows at `concept_zero`, the
+`tables_with_rows`, the newest run as `last_run` (`id`, `finished`, the
+`rows` it wrote), the vocabulary `release` and the `concepts` loaded.
+Whether the database answers is the `cdm` connection's last check. A
+table's rows are exact, so the read scans every CDM table once. `404` on a
+bridge with no `[cdm]`, `503` when the CDM or its run history cannot be
+read.
+
+### `GET /operator/omop/tables`
+
+Each table of the CDM schema with its `rows`, the rows the newest run wrote
+(`last_run`), its `concept_column` (its first mandatory column referencing
+`concept`) and the rows at `concept_zero` in it.
+
+### `GET /operator/omop/vocabulary`
+
+The `release` (the version of the vocabulary `None`), the `concepts` and
+each vocabulary of the `vocabulary` table with its `version` and
+`concepts`.
 
 ## `GET /operator/etl/runs`
 
@@ -309,6 +352,41 @@ failure's history and answers `204`.
 
 Each action writes an audit line naming the operator, the action and how
 many failures it selected.
+
+## `GET /operator/audit`
+
+The operator action record, newest first: every change an operator made
+through the operator API (a save, an import, an apply, a reload, a register
+write, a connection check, a run start, a failure retry, dismissal,
+assignment or note, a source change, a parked event's settlement) and every
+console sign-in. An entry names its `id`, the instant `at`, the `actor`
+(the subject of the operator's token), the `action`, the `object` as the
+`name=value` fields of its audit line, the `reason` the operator gave when
+the action takes one, and the `status` it was answered with. It never
+carries a clinical value or a token.
+
+The query takes `from` and `to` (RFC 3339 instants, `to` exclusive),
+`actor`, `action`, `before` and `limit` (50 by default, 10000 at most). The
+answer holds the page as `actions` and `next`, the `before` that reads the
+page after it, `null` on the last. `GET /operator/audit.csv` answers the
+same selection as `text/csv`, at most 10000 rows, with the columns `at`,
+`actor`, `action`, `object`, `reason` and `status`.
+`POST /operator/audit/sign-in` records the sign-in of the operator whose
+token it carries and answers `204`; the console sends it once an operator
+has signed in. The record lives in the state store, so a bridge without
+`[state]` answers `404` on each route. The audit lines still go to the
+hospital's audit repository.
+
+## `GET /operator/hl7v2`
+
+Today's messages on the HL7 v2 face since local midnight: `messages`, the
+ones it acknowledged, `refused`, the ones it answered `AE` or `AR`, and
+`types`, each message type of MSH-9 (`ORU^R01`) with its `accepted`,
+`refused` and the instant of the `last`, the busiest first. A message counts
+once, under its type alone. The listener's address and last check are the
+`hl7v2-listener` connection's, and its settings are
+`GET /operator/configuration`'s `[hl7v2]`. `404` on a bridge that runs no
+face.
 
 ## `GET /operator/hl7v2/concept-maps`
 
