@@ -28,6 +28,7 @@
 
 pub mod capability;
 pub mod configuration;
+pub mod connections;
 pub mod etl;
 pub mod events;
 pub mod failures;

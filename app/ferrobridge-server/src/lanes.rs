@@ -130,24 +130,19 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
             .context("starting the HL7 v2 face")?;
         state = state.with_concept_maps(Arc::clone(started.face.directory()));
         if let Some((_, listening)) = started.tls.as_ref() {
-            state = state.with_hl7v2(listening.clone());
+            state = state.with_hl7v2(listening.clone(), &lane.listen.to_string());
         }
         if let Some(plain) = started.plain.as_ref() {
-            state = state.with_hl7v2_plain(plain.listening.clone());
+            state = state.with_hl7v2_plain(
+                plain.listening.clone(),
+                &lane
+                    .plain
+                    .map_or_else(String::new, |listen| listen.to_string()),
+            );
         }
         face = Some(started);
     }
-    let mut feeds = Vec::new();
-    if let Some(feed_settings) = settings.change_feed.as_ref() {
-        let (started, report) = start_change_feed(settings, feed_settings, &state)
-            .await
-            .context("starting the change-feed consumers")?;
-        for consumer in &started {
-            state = state.with_following(consumer.lane.following.clone());
-        }
-        state = state.with_change_feed(report);
-        feeds = started;
-    }
+    let (state, feeds) = Box::pin(follow_change_feed(settings, state)).await?;
     let workers = inbound::workers(settings, &state);
     Ok(Started {
         state,
@@ -156,6 +151,31 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         feeds,
         workers,
     })
+}
+
+/// Returns `state` with the change-feed consumers `settings` names started,
+/// each reported to readiness and the operator API, and the consumers; none
+/// when no change feed is configured.
+async fn follow_change_feed(
+    settings: &Settings,
+    mut state: AppState,
+) -> anyhow::Result<(AppState, Vec<StartedFeed>)> {
+    use anyhow::Context;
+
+    let Some(feed_settings) = settings.change_feed.as_ref() else {
+        return Ok((state, Vec::new()));
+    };
+    let (started, report) = start_change_feed(settings, feed_settings, &state)
+        .await
+        .context("starting the change-feed consumers")?;
+    let about = crate::connections::About::change_feed(
+        &feed_settings.source,
+        state.cdr().map(cdr::CdrClient::base_url),
+    );
+    for consumer in &started {
+        state = state.with_following(consumer.lane.following.clone(), about.clone());
+    }
+    Ok((state.with_change_feed(report), started))
 }
 
 /// One change-feed consumer, ready to follow its source.

@@ -23,6 +23,7 @@ pub mod change_feed;
 pub mod check;
 pub mod cli;
 pub mod config;
+pub mod connections;
 pub mod consent;
 pub mod credentials;
 pub mod etl;
@@ -545,6 +546,7 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
                 state
                     .store()
                     .map(|store| Arc::new(failures::queue::Queue::new(store.pool().clone()))),
+                state.connections(),
             ));
             routes = routes.merge(operator::registers::routes(
                 state.registers().cloned(),

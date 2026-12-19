@@ -109,6 +109,34 @@ credential, or clinical content. It answers `200` while the bridge is ready
 and `503` otherwise. The operator console reads it, and falls back to the
 open route, which names no detail, while the operator API is off.
 
+## `GET /operator/connections`
+
+Every system the bridge talks to or listens for, one per readiness
+indicator, in the order of their ids: `id` (the indicator's name), `kind`
+(`cdr`, `change-feed`, `hl7v2-listener`, `terminology`, `identity-store`,
+`omop-database` or `state-store`), `address` with no userinfo, query or
+secret, `direction` (`read-write`, `in`, `out` or `lookup`), `lanes`, the
+lanes that reach it, `section`, the part of `GET /operator/configuration`
+that describes it, and `checked`, its last check once one ran: `at`,
+`state` (`up`, `degraded` or `down`), `latency_ms` and, when it was not up,
+`detail`. The bridge keeps the last six checks of each in memory, the ones
+readiness runs and the ones an operator asks for.
+
+### `GET /operator/connections/{id}`
+
+One connection, `connection`, with its last checks, `checks`, the newest
+first; `404` for an id no indicator carries.
+
+### `POST /operator/connections/{id}/check`
+
+Runs the connection's check now, keeps it, and answers as
+`GET /operator/connections/{id}` does. Each check writes an audit line.
+
+### `POST /operator/connections/check`
+
+Runs every check at once and answers as `GET /operator/connections` does,
+with one audit line.
+
 ## `GET /operator/events`
 
 The change-feed consumers and the AMQP topology of the
