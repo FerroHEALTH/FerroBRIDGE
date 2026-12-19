@@ -132,6 +132,11 @@ offices that want openEHR data in an OMOP database; and for vendors and
 integrators that build FHIR applications over an openEHR back end or use its
 FHIR and HL7 v2 libraries on their own.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/book/src/operate/img/console/overview-dark.png">
+  <img src="website/book/src/operate/img/console/overview.png" alt="The overview page of the FerroBRIDGE operator console">
+</picture>
+
 ## What it implements
 
 | Lane | Specifications | What it does |
@@ -147,8 +152,8 @@ FHIR and HL7 v2 libraries on their own.
 covers the model, extension and context files, `ferrobridge mapping check`,
 and the operator API that reloads a running bridge.
 [The operator console](https://ferrobridge.eu/docs/operate/operator-console.html)
-shows the running mapping set, edits and checks a draft, and runs a mapping
-in a playground.
+shows what needs the operator, the records each lane mapped, and the OMOP
+ETL runs, and starts a run or a retry of a run's refused records.
 
 ## Quick start
 

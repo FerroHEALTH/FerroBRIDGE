@@ -44,6 +44,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         };
         let bridge = self.bridge.clone();
         let token = held.and_then(token);
+        let counted = (self.bridge.clone(), token.clone());
         // NOTE: laravel-rust 0.4 inertia.md, "Shared data": a lazy prop resolves when the
         // page renders, so a redirect or a refused request never reads the bridge.
         let status = inertia::lazy(move || async move {
@@ -57,12 +58,22 @@ impl inertia::Middleware for HandleInertiaRequests {
                 None => None,
             }
         });
+        // NOTE: the sidebar's count is a hint beside the Failures page, so a queue that
+        // cannot be read shows no count and the page itself answers the refusal.
+        let failures = inertia::lazy(move || async move {
+            let (bridge, token) = counted;
+            match token {
+                Some(token) => bridge.open_failures(&token).await.ok().flatten(),
+                None => None,
+            }
+        });
         std::future::ready(Ok(props! {
             locale => Locale::of(request),
             site => self.site.clone(),
             operator => operator,
             session => left.map(|left| SessionReport { seconds_left: left.idle.min(left.absolute) }),
             status => status,
+            failures => failures,
             notice => request.session().ok().and_then(|session| session.get::<String>(NOTICE)),
             requestId => request.id().map(str::to_owned),
         }))

@@ -30,6 +30,20 @@ test('the overview', async ({ page }) => {
     await capture(page, 'overview');
 });
 
+test('the runs', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/runs');
+    await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
+    await capture(page, 'runs');
+});
+
+test('a run', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/runs/5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11');
+    await expect(page.getByRole('heading', { level: 1, name: 'Run 5b0c2e94' })).toBeVisible();
+    await capture(page, 'run');
+});
+
 test('the not-found page, signed in', async ({ page }) => {
     await signIn(page);
     await page.goto('/no-such-page');

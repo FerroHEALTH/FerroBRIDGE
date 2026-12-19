@@ -6,7 +6,9 @@
 //! answers its own page.
 
 use ferrobridge_operator_api::health::{Build, Info, Lane};
-use ferrobridge_operator_api::operator::{Counts, EngineState, Omocl};
+use ferrobridge_operator_api::overview::{
+    Attention, AttentionKind, AttentionState, Connections, Counts, Hour, Mappings, Overview,
+};
 use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
@@ -51,22 +53,41 @@ fn info() -> Info {
     }
 }
 
-fn state() -> EngineState {
-    EngineState {
-        contexts: Vec::new(),
-        templates: Vec::new(),
-        omocl: Omocl {
-            files: Vec::new(),
-            valid: true,
+fn overview() -> Overview {
+    let counts = |mapped, refused| Counts {
+        mapped,
+        refused,
+        delivered: mapped,
+    };
+    Overview {
+        at: String::from("2026-12-18T14:00:00Z"),
+        today: counts(1840, 3),
+        yesterday: Some(counts(1734, 5)),
+        lanes: Vec::new(),
+        hours: vec![Hour {
+            start: String::from("2026-12-18T13:00:00Z"),
+            fhir: 120,
+            omop: 40,
+        }],
+        mappings: Mappings {
+            fhirconnect: 12,
+            omocl: 4,
+            errors: 0,
+            warnings: 1,
         },
-        counts: Counts {
-            fhirconnect_files: 30,
-            contexts: 12,
-            programs: 12,
-            templates: 9,
-            omocl_files: 4,
+        connections: Connections {
+            up: 3,
+            total: 3,
+            checked: String::from("2026-12-18T14:00:00Z"),
         },
-        diagnostics: Vec::new(),
+        attention: vec![Attention {
+            kind: AttentionKind::Mapping,
+            state: AttentionState::Warnings,
+            subject: String::from("fhirconnect/lab-result.yml"),
+            count: 1,
+            since: None,
+            resource: String::from("/operator/mappings/fhirconnect/lab-result.yml"),
+        }],
     }
 }
 
@@ -88,8 +109,8 @@ fn readiness(ready: bool) -> Readiness {
     }
 }
 
-/// Mounts the three documents the overview reads, each expecting the
-/// operator's own token.
+/// Mounts the documents the overview and its frame read, each expecting
+/// the operator's own token.
 async fn mount(bridge: &MockServer, ready: bool) {
     let bearer = format!("Bearer {ACCESS}");
     for (at, answer) in [
@@ -98,8 +119,15 @@ async fn mount(bridge: &MockServer, ready: bool) {
             ResponseTemplate::new(200).set_body_json(info()),
         ),
         (
-            "/operator/state",
-            ResponseTemplate::new(200).set_body_json(state()),
+            "/operator/overview",
+            ResponseTemplate::new(200).set_body_json(overview()),
+        ),
+        (
+            "/operator/failures",
+            ResponseTemplate::new(200).set_body_raw(
+                r#"{"failures":[],"total":0,"counts":{"open":7,"resolved":2,"dismissed":1}}"#,
+                "application/json",
+            ),
         ),
         (
             "/operator/readiness",
@@ -127,8 +155,12 @@ async fn the_overview_reads_the_bridge_with_the_operators_token() {
         .equals("overview.mappings.fhirconnect", 12)
         .equals("overview.mappings.omocl", 4)
         .equals("overview.connections.up", 3)
-        .equals("overview.connections.total", 3)
-        .equals("overview.lanes.1.listen", "0.0.0.0:2575")
+        .equals("overview.today.mapped", 1840)
+        .equals("overview.yesterday.mapped", 1734)
+        .equals("overview.hours.0.fhir", 120)
+        .equals("overview.attention.0.state", "warnings")
+        .equals("lanes.1.listen", "0.0.0.0:2575")
+        .equals("failures", 7)
         .equals("status", "up");
 }
 
@@ -141,8 +173,7 @@ async fn a_bridge_that_is_not_ready_still_draws_its_overview() {
     page.assert_ok();
     page.assert_inertia()
         .component("Overview")
-        .equals("overview.connections.up", 2)
-        .equals("overview.connections.checks.0.state", "down")
+        .equals("overview.connections.total", 3)
         .equals("status", "down");
     assert!(
         !page.text().contains("synthetic detail"),
@@ -156,7 +187,7 @@ async fn a_refused_read_answers_its_status_on_the_error_page() {
     let (session, _) = console.sign_in().await.expect("the operator signs in");
     mount(&console.bridge, true).await;
     Mock::given(method("GET"))
-        .and(path("/operator/state"))
+        .and(path("/operator/overview"))
         .respond_with(ResponseTemplate::new(403).set_body_raw(
             r#"{"type":"https://ferrobridge.eu/problems/forbidden","title":"Forbidden","status":403}"#,
             "application/problem+json",
@@ -183,4 +214,22 @@ async fn a_failing_bridge_answers_503() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_status(503);
+}
+
+#[tokio::test]
+async fn a_bridge_without_a_failures_queue_draws_no_count() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(&console.bridge, true).await;
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .mount(&console.bridge)
+        .await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Overview")
+        .equals("failures", serde_json::Value::Null);
 }

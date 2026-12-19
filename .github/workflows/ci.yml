@@ -390,7 +390,7 @@ jobs:
       # laravel-rust pin and the skills of .agents/skills/ name one version
       # (FerroUI's agent kit).
       - name: console-pins
-        run: bash .claude/hooks/versions_guard.sh --all
+        run: bash .claude/hooks/console_pins_guard.sh --all
       # The post-quantum inventory: every row well formed and every location
       # in the tree, and the table in docs/post-quantum.md and the README badge
       # counted from it (#2177).
