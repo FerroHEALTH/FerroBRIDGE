@@ -488,3 +488,55 @@ fn unreadable(error: &crate::walk::Error) -> Response {
     );
     UNREADABLE.into_response()
 }
+
+/// The operator API over `operator`, guarded by `smart`'s operator scope:
+/// every route runs under the operator action record and its calls count
+/// under the `operator` lane.
+pub(crate) fn mounted(
+    state: &crate::state::AppState,
+    operator: &Arc<Operator>,
+    smart: &crate::smart::Smart,
+) -> Router {
+    let record = state.journal().cloned();
+    routes(
+        overview::Sources {
+            operator: Arc::clone(operator),
+            health: state.health().clone(),
+            lifecycle: state.lifecycle().clone(),
+            traffic: Arc::clone(state.traffic()),
+            change_feed: state.change_feed().cloned(),
+            etl_history: state.etl_history().cloned(),
+        },
+        smart,
+        state.concept_maps().cloned(),
+        state.etl_launcher().cloned(),
+        state
+            .store()
+            .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
+        state.connections(),
+    )
+    .merge(registers::routes(state.registers().cloned(), smart))
+    .merge(hl7v2::routes(
+        state
+            .hl7v2_runs()
+            .then(|| Arc::clone(state.hl7v2_messages())),
+        smart,
+    ))
+    .merge(facade::routes(
+        state
+            .facade()
+            .map(|mounted| (Arc::clone(mounted), Arc::clone(state.facade_requests()))),
+        smart,
+    ))
+    .merge(sources::routes(state.sources().cloned(), smart))
+    .merge(inbound::routes(state.intake().cloned(), smart))
+    .merge(audit::routes(record.clone(), smart))
+    .layer(axum::middleware::from_fn_with_state(
+        record,
+        journal::scoped,
+    ))
+    .layer(axum::middleware::from_fn_with_state(
+        "operator",
+        crate::connections::calls::scoped,
+    ))
+}
