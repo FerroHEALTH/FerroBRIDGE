@@ -161,8 +161,8 @@ async fn the_overview_reads_the_bridge_with_the_operators_token() {
         .equals("overview.hours.0.fhir", 120)
         .equals("overview.attention.0.state", "warnings")
         .equals("lanes.1.listen", "0.0.0.0:2575")
-        .equals("failures.open", 7)
-        .equals("failures.newest", "2026-12-18T13:42:00Z")
+        .equals("open_failures.open", 7)
+        .equals("open_failures.newest", "2026-12-18T13:42:00Z")
         .equals("status", "up");
 }
 
@@ -233,7 +233,7 @@ async fn a_bridge_without_a_failures_queue_draws_no_count() {
     page.assert_ok();
     page.assert_inertia()
         .component("Overview")
-        .equals("failures", serde_json::Value::Null);
+        .equals("open_failures", serde_json::Value::Null);
 }
 
 /// Six runs, newest first, the newest writing 12 rows.

@@ -201,12 +201,12 @@ function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words
 export default function Overview({
     overview,
     lanes,
-    failures,
+    open_failures: failures,
     runs,
 }: Readonly<{
     overview: OverviewDocument;
     lanes: Lane[];
-    failures: OpenFailures | null;
+    open_failures: OpenFailures | null;
     runs: RunSummary[] | null;
 }>) {
     const t = useConsoleMessages();

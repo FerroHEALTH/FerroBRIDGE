@@ -39,7 +39,7 @@ pub async fn show(
     let runs = runs.map(|runs| runs.runs.into_iter().take(RECENT).collect::<Vec<_>>());
     Ok(inertia::render(
         "Overview",
-        props! { overview => overview, lanes => lanes(info), failures => failures, runs => runs },
+        props! { overview => overview, lanes => lanes(info), open_failures => failures, runs => runs },
     )
     .into_response())
 }
