@@ -87,7 +87,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
     };
     const last = runs.bars.at(-1);
     const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-    const averageRows = decimal.format(runs.bars.reduce((sum, bar) => sum + bar.rows, 0) / runs.bars.length);
+    const averageRows = format.number(Math.round(runs.bars.reduce((sum, bar) => sum + bar.rows, 0) / runs.bars.length));
     const averageRefused = decimal.format(runs.bars.reduce((sum, bar) => sum + bar.refused, 0) / runs.bars.length);
 
     const columns: DataTableColumn<RunSummary>[] = [
