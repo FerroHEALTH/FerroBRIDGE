@@ -21,6 +21,7 @@
 use std::collections::BTreeSet;
 
 use crate::retry::{Decided, Decision};
+use ferrobridge_operator_api::failures::{Lane, State};
 use serde::Deserialize;
 use serde::Serialize;
 use sqlx::postgres::PgPool;
@@ -183,6 +184,24 @@ impl DeadLetters {
         .fetch_one(&mut *tx)
         .await?;
         uncount(&mut tx, reader, &key).await?;
+        let record = record_of(event);
+        crate::failures::failed(
+            &mut tx,
+            &crate::failures::Failed {
+                lane: Lane::ChangeFeed,
+                record_key: &id.to_string(),
+                record: &record,
+                reason_code: crate::failures::PARKED,
+                reason: cause,
+                mapping: None,
+                place: [None; 3],
+                composition: None,
+                run: None,
+                link: crate::failures::Link::DeadLetter(id),
+                state: State::Parked,
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(id.cast_unsigned())
     }
@@ -220,6 +239,7 @@ impl DeadLetters {
         let Ok(id) = i64::try_from(id) else {
             return Ok(false);
         };
+        let mut tx = self.pool.begin().await?;
         let done = sqlx::query(
             "UPDATE dead_letter SET decision = $3, decided_by = $4, decision_reason = $5, \
              replay_requested_at = CASE WHEN $3 = 'retry' THEN now() END, \
@@ -231,9 +251,14 @@ impl DeadLetters {
         .bind(decided.decision.as_str())
         .bind(&decided.by)
         .bind(&decided.reason)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(done.rows_affected() == 1)
+        let decided_one = done.rows_affected() == 1;
+        if decided_one {
+            crate::failures::decided(&mut tx, (Lane::ChangeFeed, &id.to_string()), decided).await?;
+        }
+        tx.commit().await?;
+        Ok(decided_one)
     }
 
     /// Settles the events `ids` parked for `reader`, whose retry finished,
@@ -253,9 +278,11 @@ impl DeadLetters {
              WHERE reader = $1 AND id = ANY($2)",
         )
         .bind(reader.as_str())
-        .bind(ids)
-        .execute(connection)
+        .bind(&ids)
+        .execute(&mut *connection)
         .await?;
+        let keys: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        crate::failures::resolved(connection, Lane::ChangeFeed, &keys, "replayed").await?;
         Ok(())
     }
 
@@ -283,9 +310,28 @@ impl DeadLetters {
         .bind(cause)
         .execute(&mut *tx)
         .await?;
+        crate::failures::again(
+            &mut tx,
+            (Lane::ChangeFeed, &id.to_string()),
+            cause,
+            State::Parked,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Returns the record a parked `event` names: its first changed object,
+/// else its contribution, else its position.
+fn record_of(event: &Event) -> String {
+    event
+        .versions
+        .iter()
+        .find_map(|version| version.vo_id)
+        .map(|vo_id| vo_id.to_string())
+        .or_else(|| event.contribution_id.as_ref().map(ToString::to_string))
+        .unwrap_or_else(|| event.position.to_string())
 }
 
 /// Forgets the poisoned passes counted for `reader` at the position `key`,

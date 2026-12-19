@@ -10,7 +10,9 @@ use std::error::Error;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_operator_api::sources::{Kind, Write};
+use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::inbound::event::{Change, EventMap, Reading};
 use ferrobridge_server::inbound::store::{
     Accepted, Claimed, InboxStore, Outcome, Replay, Returned, WorkKey,
@@ -540,6 +542,57 @@ async fn a_refusal_parks_at_once() -> Result<(), Box<dyn Error>> {
     let parked = inbox.parked(source.id).await?;
     assert_eq!(1, parked.len());
     assert_eq!(1, parked[0].attempts);
+    Ok(())
+}
+#[tokio::test]
+async fn a_parked_item_enters_the_failures_queue_and_its_settlement_follows()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = replica(postgres.url()).await?;
+    let secrets = tempfile::tempdir()?;
+    let held = Arc::new(sources(&store, secrets.path())?);
+    let source = create(&held, &webhook("ons", &["t1"], 4)).await?;
+    let inbox = InboxStore::new(store.pool().clone());
+    inbox
+        .accept(source.id, "t1", &event("t1", "UPDATE", 7, "a"))
+        .await?;
+    let refusing = Pool::new(
+        inbox.clone(),
+        held,
+        Arc::new(Failing(Failure::Poisoned)),
+        settings(1),
+    );
+    assert!(refusing.step().await?);
+
+    let queue = Queue::new(store.pool().clone());
+    let open = Filter {
+        states: vec![State::Parked, State::WaitingToRetry],
+        limit: 50,
+        ..Filter::default()
+    };
+    let page = queue.page(&open).await?;
+    assert_eq!(1, page.total, "one failure per parked item");
+    let failure = page.failures.first().ok_or("the item is in the queue")?;
+    assert_eq!(
+        (Lane::Inbound, State::Parked, "7"),
+        (failure.lane, failure.state, failure.record.as_str())
+    );
+
+    let key = WorkKey {
+        source_id: source.id,
+        tenant: String::from("t1"),
+        entity: String::from("7"),
+    };
+    assert!(
+        inbox
+            .settle(&key, &decided(Decision::Retry, "the patient was corrected"))
+            .await?
+    );
+    let waiting = queue.one(failure.id).await?.ok_or("the failure is kept")?;
+    assert_eq!(State::WaitingToRetry, waiting.summary.state);
     Ok(())
 }
 

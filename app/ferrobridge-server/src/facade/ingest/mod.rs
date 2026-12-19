@@ -469,6 +469,9 @@ pub struct Ingest<'a> {
     /// The traffic record each unit a facade write maps or refuses is counted
     /// in; `None` for a face that counts its own messages.
     traffic: Option<&'a crate::traffic::Traffic>,
+    /// The failures queue a write the mapping refuses enters; `None` for a
+    /// face that keeps its own.
+    failures: Option<&'a crate::failures::queue::Queue>,
     /// The demographics endpoint every party reference resolves through.
     demographics: &'a dyn Demographics,
     /// Who every CONTRIBUTION of this ingest names as its committer: the
@@ -527,6 +530,7 @@ impl<'a> Ingest<'a> {
             references: &NoReferences,
             usage: None,
             traffic: None,
+            failures: None,
             demographics: &NoDemographics,
             committer,
             originating: None,
@@ -644,6 +648,14 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub const fn with_traffic(mut self, traffic: &'a crate::traffic::Traffic) -> Self {
         self.traffic = Some(traffic);
+        self
+    }
+
+    /// Returns this ingest keeping each write the mapping refuses in the
+    /// failures `queue` as the FHIR facade's.
+    #[must_use]
+    pub const fn with_failures(mut self, queue: &'a crate::failures::queue::Queue) -> Self {
+        self.failures = Some(queue);
         self
     }
 

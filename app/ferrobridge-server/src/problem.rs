@@ -76,6 +76,11 @@ pub enum Kind {
     RunInProgress,
     /// `503`: the lease of an ETL run could not be taken.
     RunLeaseUnavailable,
+    /// `400`: a failures request names a state or a lane the queue does not
+    /// know, selects no failure, or carries an empty or overlong note.
+    BadFailuresRequest,
+    /// `503`: the failures queue could not be read or written.
+    FailuresUnavailable,
     /// `503`: a settings register could not be read or written.
     RegistersUnavailable,
     /// `503`: the inbound sources could not be read or written.
@@ -102,7 +107,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -126,6 +131,8 @@ impl Kind {
         Self::NothingToRetry,
         Self::RunInProgress,
         Self::RunLeaseUnavailable,
+        Self::BadFailuresRequest,
+        Self::FailuresUnavailable,
         Self::RegistersUnavailable,
         Self::SourcesUnavailable,
         Self::Unverified,
@@ -243,6 +250,16 @@ impl Kind {
             Self::RunHistoryUnavailable => (
                 "run-history-unavailable",
                 "The run history could not be read",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::BadFailuresRequest => (
+                "bad-failures-request",
+                "The failures request does not read",
+                StatusCode::BAD_REQUEST,
+            ),
+            Self::FailuresUnavailable => (
+                "failures-unavailable",
+                "The failures queue could not be read or written",
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             Self::NothingToRetry => (

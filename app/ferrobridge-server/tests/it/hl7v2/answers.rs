@@ -8,8 +8,10 @@ use super::{Running, face_settings, oru_r01};
 use crate::facade::EHR_ID;
 use crate::facade::ehr_body;
 use crate::facade::settings;
+use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::programs;
+use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_testkit::stubs::its_rest;
@@ -117,6 +119,48 @@ async fn a_message_no_program_maps_is_answered_ae_naming_each_entry() -> Result<
         running.serving.traffic(),
         "an AE counts as refused"
     );
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_message_answered_ae_enters_the_failures_queue_once() -> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(false);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    for _ in 0..2 {
+        let ack = running.send(&oru_r01(CONTROL_ID)).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+    }
+    let page = queue
+        .page(&Filter {
+            states: vec![State::NeedsMappingChange],
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    assert_eq!(1, page.total, "one failure per message");
+    let failure = page.failures.first().ok_or("the message is in the queue")?;
+    assert_eq!(
+        (Lane::Hl7v2, CONTROL_ID, 2, "message-refused"),
+        (
+            failure.lane,
+            failure.record.as_str(),
+            failure.tries,
+            failure.reason_code.as_str()
+        )
+    );
+    assert_eq!(Some("ORU^R01"), failure.mapping.as_deref());
     running.stop().await
 }
 

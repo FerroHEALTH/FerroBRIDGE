@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The HL7 v2 face's refused messages in the failures queue
+//! (`docs/architecture.md` §7, "The failures queue"). No specification
+//! governs a failures queue: our own design.
+
+use ferrobridge_hl7v2::ack::{Code, Header};
+
+use super::route_of;
+
+/// Keeps the message `bytes` the face answered `code` in the failures
+/// `queue`, named by its sender and MSH-10; a message without a control id
+/// names no record and is left out.
+pub(super) async fn queued(
+    queue: &crate::failures::queue::Queue,
+    bytes: &[u8],
+    header: Option<&Header>,
+    code: Code,
+) {
+    let Some(control_id) = header.and_then(Header::control_id) else {
+        return;
+    };
+    let sender = route_of(bytes).map_or_else(String::new, |(application, facility)| {
+        format!("{application}^{facility}")
+    });
+    let record_key = format!("{sender}/{control_id}");
+    let message_type = header.and_then(Header::type_code);
+    let (reason_code, reason) = match code {
+        Code::Reject => ("message-rejected", "the face rejected the message (AR)"),
+        Code::Error | Code::Accept => (
+            "message-refused",
+            "the face answered the message with an application error (AE)",
+        ),
+    };
+    let failed = crate::failures::Failed {
+        lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
+        record_key: &record_key,
+        record: control_id,
+        reason_code,
+        reason,
+        mapping: message_type.as_deref(),
+        place: [None; 3],
+        composition: None,
+        run: None,
+        link: crate::failures::Link::None,
+        state: ferrobridge_operator_api::failures::State::NeedsMappingChange,
+    };
+    if let Err(error) = queue.record(&failed).await {
+        // NOTE: no specification governs this: our own design; the sender holds the
+        // acknowledgment it was answered, so a queue that cannot keep it is logged.
+        tracing::warn!(reason = %crate::indicators::reason(&error), "a refused HL7 v2 message could not be kept in the failures queue");
+    }
+}

@@ -76,6 +76,8 @@ the process is not ready.
 | [`nothing-to-retry`](#nothing-to-retry) | `422` | The run a retry names refused no composition. |
 | [`run-in-progress`](#run-in-progress) | `409` | An ETL run goes on. |
 | [`run-lease-unavailable`](#run-lease-unavailable) | `503` | The lease of the ETL run could not be taken. |
+| [`bad-failures-request`](#bad-failures-request) | `400` | The failures request does not read. |
+| [`failures-unavailable`](#failures-unavailable) | `503` | The failures queue could not be read or written. |
 | [`registers-unavailable`](#registers-unavailable) | `503` | The settings register could not be read or written. |
 | [`sources-unavailable`](#sources-unavailable) | `503` | The inbound sources could not be read or written. |
 | [`unverified`](#unverified) | `401` | An inbound request does not prove it comes from its source. |
@@ -228,6 +230,18 @@ lease. Nothing starts. Ask again once the run shows in the run history.
 
 `503`. The state store did not answer when the bridge took the
 `omop-etl-run` lease, so no run starts. The server log names the cause.
+
+## bad-failures-request
+
+`400`. A failures request named a state or a lane the queue does not know,
+selected no failure or more than 200, named an assignee longer than one
+short line, or carried an empty note or one longer than 2000 characters.
+Nothing changes.
+
+## failures-unavailable
+
+`503`. The state store did not answer when the failures queue was read or
+an action written, so nothing changes. The server log names the cause.
 
 ## registers-unavailable
 

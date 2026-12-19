@@ -34,6 +34,7 @@ mod facade_e2e;
 mod facade_party_search_e2e;
 mod facade_person_e2e;
 mod facade_professional_e2e;
+mod failures;
 mod hl7v2;
 mod http;
 mod inbound;

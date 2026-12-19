@@ -151,9 +151,11 @@ the testkit tool crate. Beside it:
   share (#725), compiling the in-memory tree of `src/mappings/tree.rs`.
   `src/store/` is the PostgreSQL state store behind `[state]` (#2053): one
   pool, the PostgreSQL 19 floor, the baselines under `migrations/state/`
-  (`NNNN_baseline_<area>.sql`, grants last) run at start under the advisory
-  lock, the `lane_lease` lease with its fencing generation, the `LISTEN`
-  session apart from the pool, and the `[state.seal]` keys.
+  (`NNNN_baseline_<area>.sql`, the grants after the areas they shipped
+  with) run at start under the advisory lock, the `lane_lease` lease with
+  its fencing generation, the `LISTEN` session apart from the pool, and the
+  `[state.seal]` keys. `src/failures/` is the failures queue every lane
+  writes its refusals into (#2840).
 - `app/ferrobridge-console`: the operator console (#599, `docs/architecture.md`
   §4.10), its own binary `ferrobridge-console`: a Laravel for Rust app whose
   Inertia pages are React components drawn with `@ferrohealth/ui` (#2815).

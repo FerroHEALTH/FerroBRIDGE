@@ -31,6 +31,7 @@
 //! the operator surface: our own design.
 
 pub mod etl;
+pub mod failures;
 pub mod guard;
 pub mod inbound;
 mod lane;
@@ -193,13 +194,14 @@ impl Operator {
 }
 
 /// Returns the operator routes over `sources`, the `concept_maps` of the
-/// HL7 v2 face and the ETL `launcher`, every one guarded by the gate of
-/// `smart` and its operator scope.
+/// HL7 v2 face, the ETL `launcher` and the failures `queue`, every one
+/// guarded by the gate of `smart` and its operator scope.
 pub fn routes(
     sources: overview::Sources,
     smart: &crate::smart::Smart,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     launcher: Option<Arc<crate::etl::launch::Launcher>>,
+    queue: Option<Arc<crate::failures::queue::Queue>>,
 ) -> Router {
     let operator = Arc::clone(&sources.operator);
     let change_feed = sources.change_feed.clone();
@@ -217,6 +219,10 @@ pub fn routes(
             post(settle_parked),
         )
         .with_state(change_feed);
+    let failed = failures::routes(failures::Failures {
+        queue,
+        launcher: launcher.clone(),
+    });
     let history = etl::routes(etl::Etl {
         history: etl_history,
         launcher,
@@ -255,6 +261,7 @@ pub fn routes(
         .merge(summary)
         .merge(lane)
         .merge(history)
+        .merge(failed)
         .merge(face)
         .route_layer(guard::layer(smart))
 }

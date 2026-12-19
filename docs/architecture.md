@@ -2493,13 +2493,16 @@ one `sqlx` pool and refuses a server older than PostgreSQL 19, the floor of
 the family. Its migrations ship in the binary under
 `app/ferrobridge-server/migrations/state/`, one baseline file per area,
 `NNNN_baseline_<area>.sql`, each table in its final shape and edited in
-place until the release that ships it, with the grants last; `serve` runs
+place until the release that ships it, the grants after the areas they
+shipped with; `serve` runs
 them at start under `sqlx`'s advisory lock, so replicas starting together
 migrate once. The areas take the numbers foundation `0001`, settings `0002`,
 identity `0003`, owned resources `0004`, SHL `0005`, change feed `0006`,
 outbound `0007`, sources `0008`, inbound `0009`, audit `0010`, mappings
-`0011` and grants `0012`, each file landing with the area that moves onto
-the store. A single-consumer lane (a change-feed reader, the outbound lane)
+`0011`, grants `0012` and failures `0013`, each file landing with the area
+that moves onto the store; an area that lands after a release shipped the
+grants follows them, and the default privileges `0012` sets give the reader
+role its tables. A single-consumer lane (a change-feed reader, the outbound lane)
 has one leader across replicas through a row of `lane_lease`: a replica
 takes a free or expired row and its generation moves on, renews at a third
 of the period, and every cursor write locks the row in its own transaction
@@ -2745,6 +2748,26 @@ engine stays synchronous behind a `Translate` seam: the lane runs it with
 `Engine::transform_blocking` on a blocking thread, where the terminology
 call waits with `Handle::block_on`. `dateOp` and `escape`, which R4 leaves
 undocumented, are refused.
+
+**The failures queue.** No specification governs a failures queue: our
+own design. The operator console reads one queue of every record a lane
+could not map or deliver (`failure`, `0013`): an OMOP ETL refusal of a
+composition, a parked change-feed event, a parked inbound work item, a
+facade write the mapping refused and an HL7 v2 message answered `AE` or
+`AR`, once per lane and record, named by id alone with the lane's reason and
+never a clinical value. A lane writes its row in the transaction that parks
+or settles its own (the dead letter, the work item), and the ETL writes
+its refusals once a run is recorded, so the queue never says what the lane
+does not. A failure is open (needs a mapping change, waiting to retry,
+parked), resolved when a later run of its lane takes the record (a retry
+run, a full run, a replay, an applied work item) or dismissed by an
+operator; a refusal again opens a resolved failure and leaves a dismissed
+one dismissed. `failure_history` keeps every step. An operator's retry or
+dismissal goes through the failure's lane: a retry run of the selected
+compositions under the ETL lease, the dead letter's decision, the work
+item's, while a facade or HL7 v2 failure, whose body the bridge does not
+keep, waits for its sender to send it again; assignment and notes change
+the queue alone, and each action writes an audit line.
 
 **One owner per concern (#2148, #2247).** Each concern of the server has
 exactly one module under `app/ferrobridge-server/src` that owns it, named in
