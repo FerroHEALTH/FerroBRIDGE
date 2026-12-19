@@ -1,0 +1,443 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The failures queue as the operator API reads it, and the operator's
+//! assignment and notes, which no lane takes part in.
+//!
+//! No specification governs a failures queue: our own design.
+
+use ferrobridge_operator_api::failures::{
+    Counts, Entry, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page, Place, State,
+};
+use sqlx::PgConnection;
+use sqlx::postgres::PgPool;
+use uuid::Uuid;
+
+use super::{kind_of, lane_name, lane_of, state_name, state_of};
+use crate::inbound::store::WorkKey;
+
+/// How the queue writes an instant: RFC 3339 in UTC with microseconds, as
+/// the format of `to_char`.
+macro_rules! instant {
+    () => {
+        "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'"
+    };
+}
+
+/// Where a failure failed, its composition and its run, as the store answers
+/// them.
+type DetailRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// The columns a [`SummaryRow`] reads.
+macro_rules! summary {
+    () => {
+        concat!(
+            "id, lane, record, mapping, reason_code, reason, ",
+            "to_char(first_seen AT TIME ZONE 'UTC', ",
+            instant!(),
+            "), to_char(last_seen AT TIME ZONE 'UTC', ",
+            instant!(),
+            "), tries, state, assignee"
+        )
+    };
+}
+
+/// The condition of the failures a [`Filter`] selects, over its states,
+/// lane and mapping as `$1`, `$2` and `$3`.
+macro_rules! selected {
+    () => {
+        "(cardinality($1::text[]) = 0 OR state = ANY($1)) \
+         AND ($2::text IS NULL OR lane = $2) AND ($3::text IS NULL OR mapping = $3)"
+    };
+}
+
+/// The most similar open failures one failure names.
+const SIMILAR: i64 = 20;
+
+/// Which failures a page holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// The states; empty for every one.
+    pub states: Vec<State>,
+    /// The lane, when one.
+    pub lane: Option<Lane>,
+    /// The mapping, when one.
+    pub mapping: Option<String>,
+    /// How many failures the page skips.
+    pub offset: u32,
+    /// How many failures the page holds at most.
+    pub limit: u32,
+}
+
+/// One selected failure, with what its lane needs to settle it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// The failure's number.
+    pub id: u64,
+    /// The lane.
+    pub lane: Lane,
+    /// The lane's own name for the record.
+    pub record_key: String,
+    /// Whether it is still open.
+    pub open: bool,
+    /// The OMOP ETL run that refused it last.
+    pub run: Option<String>,
+    /// The change-feed reader and the dead letter's number.
+    pub dead_letter: Option<(String, u64)>,
+    /// The inbound work item.
+    pub inbound: Option<WorkKey>,
+}
+
+/// The queue in the state store.
+#[derive(Debug, Clone)]
+pub struct Queue {
+    /// The state store's pool.
+    pool: PgPool,
+}
+
+/// A listed failure as the store answers it.
+type SummaryRow = (
+    i64,
+    String,
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    i32,
+    String,
+    Option<String>,
+);
+
+impl Queue {
+    /// Returns the queue the state store behind `pool` keeps.
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Returns the state store's pool, which each lane settles its own row
+    /// through.
+    #[must_use]
+    pub const fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Returns the page `filter` selects, newest seen first, with the counts
+    /// of every lane.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a read fails or a row does not read.
+    pub async fn page(&self, filter: &Filter) -> Result<Page, sqlx::Error> {
+        let states: Vec<&str> = filter
+            .states
+            .iter()
+            .map(|state| state_name(*state))
+            .collect();
+        let lane = filter.lane.map(lane_name);
+        let rows: Vec<SummaryRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            summary!(),
+            " FROM failure WHERE ",
+            selected!(),
+            " ORDER BY last_seen DESC, id DESC LIMIT $4 OFFSET $5"
+        ))
+        .bind(&states)
+        .bind(lane)
+        .bind(filter.mapping.as_deref())
+        .bind(i64::from(filter.limit))
+        .bind(i64::from(filter.offset))
+        .fetch_all(&self.pool)
+        .await?;
+        let total: i64 =
+            sqlx::query_scalar(concat!("SELECT count(*) FROM failure WHERE ", selected!()))
+                .bind(&states)
+                .bind(lane)
+                .bind(filter.mapping.as_deref())
+                .fetch_one(&self.pool)
+                .await?;
+        let (open, resolved, dismissed): (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE state NOT IN ('resolved', 'dismissed')), \
+               count(*) FILTER (WHERE state = 'resolved'), \
+               count(*) FILTER (WHERE state = 'dismissed') FROM failure",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page {
+            failures: rows.into_iter().map(summary).collect::<Result<_, _>>()?,
+            total: total.cast_unsigned(),
+            counts: Counts {
+                open: open.cast_unsigned(),
+                resolved: resolved.cast_unsigned(),
+                dismissed: dismissed.cast_unsigned(),
+            },
+        })
+    }
+
+    /// Returns the failure `id` whole, `None` when no failure has it.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a read fails or a row does not read.
+    pub async fn one(&self, id: u64) -> Result<Option<Failure>, sqlx::Error> {
+        let Ok(id) = i64::try_from(id) else {
+            return Ok(None);
+        };
+        let row: Option<SummaryRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            summary!(),
+            " FROM failure WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let (table, column, element, composition, run): DetailRow = sqlx::query_as(
+            "SELECT cdm_table, cdm_column, element, composition, run FROM failure WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        let summary = summary(row)?;
+        let history: Vec<(String, String, Option<String>, Option<String>)> =
+            sqlx::query_as(concat!(
+                "SELECT to_char(at AT TIME ZONE 'UTC', ",
+                instant!(),
+                "), kind, actor, detail FROM failure_history WHERE failure_id = $1 ORDER BY seq"
+            ))
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?;
+        let similar: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM failure WHERE lane = $1 AND reason = $2 AND id <> $3 \
+             AND state NOT IN ('resolved', 'dismissed') ORDER BY id LIMIT $4",
+        )
+        .bind(lane_name(summary.lane))
+        .bind(&summary.reason)
+        .bind(id)
+        .bind(SIMILAR)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(Some(Failure {
+            summary,
+            place: Place {
+                table,
+                column,
+                element,
+            },
+            composition,
+            run,
+            history: history
+                .into_iter()
+                .map(|(at, kind, by, detail)| {
+                    Ok(Entry {
+                        at,
+                        kind: kind_of(&kind).ok_or_else(|| unreadable("kind", &kind))?,
+                        by,
+                        detail,
+                    })
+                })
+                .collect::<Result<_, sqlx::Error>>()?,
+            similar: similar.into_iter().map(i64::cast_unsigned).collect(),
+        }))
+    }
+
+    /// Returns the failures among `ids` there are, newest seen first, with
+    /// what each lane needs to settle them.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a read fails or a row does not read.
+    pub async fn targets(&self, ids: &[u64]) -> Result<Vec<Target>, sqlx::Error> {
+        type Row = (
+            i64,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<Uuid>,
+            Option<String>,
+            Option<String>,
+        );
+        let ids: Vec<i64> = ids
+            .iter()
+            .filter_map(|id| i64::try_from(*id).ok())
+            .collect();
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT f.id, f.lane, f.record_key, f.state, f.run, d.reader, f.dead_letter_id, \
+               f.inbound_source, f.inbound_tenant, f.inbound_entity \
+             FROM failure f LEFT JOIN dead_letter d ON d.id = f.dead_letter_id \
+             WHERE f.id = ANY($1) ORDER BY f.last_seen DESC, f.id DESC",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(
+                |(
+                    id,
+                    lane,
+                    record_key,
+                    state,
+                    run,
+                    reader,
+                    dead_letter,
+                    source,
+                    tenant,
+                    entity,
+                )| {
+                    let state = state_of(&state).ok_or_else(|| unreadable("state", &state))?;
+                    Ok(Target {
+                        id: id.cast_unsigned(),
+                        lane: lane_of(&lane).ok_or_else(|| unreadable("lane", &lane))?,
+                        record_key,
+                        open: !matches!(state, State::Resolved | State::Dismissed),
+                        run,
+                        dead_letter: reader.zip(dead_letter.map(i64::cast_unsigned)),
+                        inbound: match (source, tenant, entity) {
+                            (Some(source_id), Some(tenant), Some(entity)) => Some(WorkKey {
+                                source_id,
+                                tenant,
+                                entity,
+                            }),
+                            _ => None,
+                        },
+                    })
+                },
+            )
+            .collect()
+    }
+
+    /// Begins a transaction on the queue's store.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when no connection is free.
+    pub async fn begin(&self) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
+    /// Assigns each failure among `ids` to `assignee`, or takes its
+    /// assignment away with `None`, as `by` asked; returns what became of
+    /// each, in the order of `ids`.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a statement fails.
+    pub async fn assign(
+        &self,
+        ids: &[u64],
+        assignee: Option<&str>,
+        by: &str,
+    ) -> Result<Vec<Outcome>, sqlx::Error> {
+        let wanted: Vec<i64> = ids
+            .iter()
+            .filter_map(|id| i64::try_from(*id).ok())
+            .collect();
+        let done: Vec<i64> = sqlx::query_scalar(
+            "WITH done AS (UPDATE failure SET assignee = $2 WHERE id = ANY($1) RETURNING id), \
+             noted AS (INSERT INTO failure_history (failure_id, kind, actor, detail) \
+               SELECT id, 'assigned', $3, $2 FROM done) \
+             SELECT id FROM done",
+        )
+        .bind(&wanted)
+        .bind(assignee)
+        .bind(by)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids
+            .iter()
+            .map(|id| Outcome {
+                id: *id,
+                outcome: if done.contains(&id.cast_signed()) {
+                    OutcomeKind::Done
+                } else {
+                    OutcomeKind::Unknown
+                },
+            })
+            .collect())
+    }
+
+    /// Adds the note `text` of `by` to the failure `id`; `false` when no
+    /// failure has it.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub async fn note(&self, id: u64, text: &str, by: &str) -> Result<bool, sqlx::Error> {
+        let Ok(id) = i64::try_from(id) else {
+            return Ok(false);
+        };
+        let noted = sqlx::query(
+            "INSERT INTO failure_history (failure_id, kind, actor, detail) \
+             SELECT id, 'noted', $2, $3 FROM failure WHERE id = $1",
+        )
+        .bind(id)
+        .bind(by)
+        .bind(text)
+        .execute(&self.pool)
+        .await?;
+        Ok(noted.rows_affected() == 1)
+    }
+}
+
+/// Returns the record keys of the open failures of `lane`, on `connection`.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when the read fails.
+pub async fn open_keys(
+    connection: &mut PgConnection,
+    lane: Lane,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT record_key FROM failure WHERE lane = $1 AND state NOT IN ('resolved', 'dismissed')",
+    )
+    .bind(lane_name(lane))
+    .fetch_all(connection)
+    .await
+}
+
+/// Returns the listed failure `row` reads as.
+fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
+    let (
+        id,
+        lane,
+        record,
+        mapping,
+        reason_code,
+        reason,
+        first_seen,
+        last_seen,
+        tries,
+        state,
+        assignee,
+    ) = row;
+    Ok(FailureSummary {
+        id: id.cast_unsigned(),
+        lane: lane_of(&lane).ok_or_else(|| unreadable("lane", &lane))?,
+        record,
+        mapping,
+        reason_code,
+        reason,
+        first_seen,
+        last_seen,
+        tries: u32::try_from(tries).unwrap_or(u32::MAX),
+        state: state_of(&state).ok_or_else(|| unreadable("state", &state))?,
+        assignee,
+    })
+}
+
+/// Returns the error of a `column` the store wrote as `value`, which names
+/// no value of this release.
+fn unreadable(column: &'static str, value: &str) -> sqlx::Error {
+    sqlx::Error::ColumnDecode {
+        index: column.to_owned(),
+        source: format!("the failures queue holds no {column} {value:?}").into(),
+    }
+}

@@ -24,6 +24,7 @@ use crate::retry::{Decided, Decision};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
 use crate::store::seal::{KeyId, SealKeys};
+use ferrobridge_operator_api::failures::{Lane, State};
 
 /// The entity one work item is about.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -442,12 +443,40 @@ impl InboxStore {
         .bind(item.generation)
         .bind(how)
         .bind(millis(delay))
-        .bind(reason)
+        .bind(reason.as_deref())
         .bind(holder)
         .fetch_optional(&mut *tx)
         .await?;
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;
+            crate::failures::resolved(
+                &mut tx,
+                Lane::Inbound,
+                &[crate::failures::inbound_key(&item.key)],
+                "applied",
+            )
+            .await?;
+        }
+        if same == Some(true)
+            && let Some(reason) = reason.as_deref()
+        {
+            crate::failures::failed(
+                &mut tx,
+                &crate::failures::Failed {
+                    lane: Lane::Inbound,
+                    record_key: &crate::failures::inbound_key(&item.key),
+                    record: &item.key.entity,
+                    reason_code: crate::failures::PARKED,
+                    reason,
+                    mapping: None,
+                    place: [None; 3],
+                    composition: None,
+                    run: None,
+                    link: crate::failures::Link::Inbound(&item.key),
+                    state: State::Parked,
+                },
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(match same {
@@ -571,6 +600,14 @@ impl InboxStore {
         .await?
         .rows_affected()
             > 0;
+        if settled {
+            crate::failures::decided(
+                &mut tx,
+                (Lane::Inbound, &crate::failures::inbound_key(key)),
+                decided,
+            )
+            .await?;
+        }
         if settled && decided.decision == Decision::Retry {
             INBOUND.notify(&mut tx, &key.source_id.to_string()).await?;
         }

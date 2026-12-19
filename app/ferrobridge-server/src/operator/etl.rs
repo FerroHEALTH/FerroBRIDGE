@@ -153,7 +153,7 @@ fn started(started: Started) -> Response {
 }
 
 /// Returns the refusal of a run that did not start, its cause logged.
-fn refused_start(error: &StartError) -> Refused {
+pub(super) fn refused_start(error: &StartError) -> Refused {
     match error {
         StartError::Busy => Refused::Problem(Kind::RunInProgress, "an ETL run goes on"),
         StartError::Lease(_) | StartError::RunId(_) => {

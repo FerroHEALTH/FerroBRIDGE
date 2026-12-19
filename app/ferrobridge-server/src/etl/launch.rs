@@ -57,12 +57,15 @@ pub struct Job {
     /// The store the console's OMOCL files are read from, when they join
     /// the set.
     console: Option<Store>,
+    /// The state store whose failures queue keeps each run's refusals.
+    failures: Option<Store>,
 }
 
 impl Job {
     /// Returns the job over `settings`, reading through `cdr` and, when the
     /// console's files join the OMOCL set, the running revision `store`
-    /// keeps; `None` when `settings` lack a section `etl run` needs.
+    /// keeps, and keeping each run's refusals in the failures queue of `store`;
+    /// `None` when `settings` lack a section `etl run` needs.
     #[must_use]
     pub fn new(settings: &Settings, cdr: &CdrClient, store: Option<&Store>) -> Option<Self> {
         if crate::etl::job::missing_section(settings).is_some() {
@@ -79,6 +82,7 @@ impl Job {
             cdr: cdr.clone(),
             omocl: settings.omocl_directory.clone(),
             console,
+            failures: store.cloned(),
         })
     }
 }
@@ -87,7 +91,10 @@ impl Job {
 impl Execute for Job {
     async fn execute(&self, options: &RunOptions, run_id: RunId) -> Result<RunReport, JobError> {
         let set = crate::etl::job::omocl_read(self.omocl.as_deref(), self.console.as_ref()).await?;
-        crate::etl::job::execute((&self.etl, &self.cdm, &self.cdr), set, options, run_id).await
+        let report =
+            crate::etl::job::execute((&self.etl, &self.cdm, &self.cdr), set, options, run_id)
+                .await?;
+        crate::etl::job::queued(self.failures.as_ref(), report, options).await
     }
 }
 

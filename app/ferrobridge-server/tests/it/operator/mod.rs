@@ -32,6 +32,7 @@ mod configuration;
 mod etl_runs;
 mod etl_start;
 mod events;
+mod failures;
 mod inbound;
 mod overview;
 mod problem;

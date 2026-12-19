@@ -1,0 +1,235 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The failures queue: `GET /operator/failures`, one failure of it, and the
+//! bodies and answers of its retry, assignment, dismissal and note.
+//!
+//! A failure is one record a lane of the bridge could not map or deliver,
+//! once per lane and record: an OMOP ETL refusal of a composition, a parked
+//! change-feed event, a parked inbound work item. It names the record by id
+//! alone and says why in the lane's words; it never carries a clinical
+//! value. No specification governs these documents: our own design.
+
+use serde::{Deserialize, Serialize};
+
+/// The lane a failure happened in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Lane {
+    /// The OMOP ETL refused a composition.
+    OmopEtl,
+    /// The FHIR facade refused a write.
+    FhirFacade,
+    /// The HL7 v2 face refused a message.
+    Hl7v2,
+    /// A change-feed consumer parked an event.
+    ChangeFeed,
+    /// The inbound engine parked a work item.
+    Inbound,
+}
+
+/// Where a failure stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum State {
+    /// The lane refuses the record the same way until a mapping changes.
+    NeedsMappingChange,
+    /// A retry is asked for and its lane has not run it yet.
+    WaitingToRetry,
+    /// The lane gave up after its bound of attempts.
+    Parked,
+    /// A later run of its lane took the record.
+    Resolved,
+    /// An operator settled it without running it again.
+    Dismissed,
+}
+
+/// What `GET /operator/failures` answers with: one page of the failures the
+/// filters select, the newest seen first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    /// The page.
+    pub failures: Vec<FailureSummary>,
+    /// How many failures the filters select over every page.
+    pub total: u64,
+    /// How many failures each group of states holds, over every lane.
+    pub counts: Counts,
+}
+
+/// How many failures each group of states holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Counts {
+    /// Needs a mapping change, waiting to retry or parked.
+    pub open: u64,
+    /// Resolved.
+    pub resolved: u64,
+    /// Dismissed.
+    pub dismissed: u64,
+}
+
+/// One failure as the listing names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FailureSummary {
+    /// The failure's number.
+    pub id: u64,
+    /// The lane.
+    pub lane: Lane,
+    /// The record by id alone, as its lane names it.
+    pub record: String,
+    /// The mapping that refused it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<String>,
+    /// A fixed code of the kind of failure, which names no value.
+    pub reason_code: String,
+    /// Why, in the lane's words.
+    pub reason: String,
+    /// When the lane first failed the record, RFC 3339 UTC.
+    pub first_seen: String,
+    /// When the lane last failed the record, RFC 3339 UTC.
+    pub last_seen: String,
+    /// How often the lane failed the record.
+    pub tries: u32,
+    /// Where it stands.
+    pub state: State,
+    /// Who it is assigned to, the subject of an operator's token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+}
+
+/// What `GET /operator/failures/{id}` answers with: one failure whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Failure {
+    /// What the listing names.
+    #[serde(flatten)]
+    pub summary: FailureSummary,
+    /// Where it failed, as far as its lane knows.
+    pub place: Place,
+    /// The composition version, when the record is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composition: Option<String>,
+    /// The ETL run that refused it last, when the lane is the OMOP ETL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// What happened to it, oldest first.
+    pub history: Vec<Entry>,
+    /// The other open failures of its lane with the same reason.
+    pub similar: Vec<u64>,
+}
+
+/// Where a record failed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    /// The CDM table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// The CDM column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
+    /// The openEHR element, as an RM path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<String>,
+}
+
+/// One step of a failure's history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// When, RFC 3339 UTC.
+    pub at: String,
+    /// What happened.
+    pub kind: EntryKind,
+    /// Who did it, when an operator did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The reason, the note or the assignee the step names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// What one step of a failure's history did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EntryKind {
+    /// The lane failed the record.
+    Refused,
+    /// An operator asked for a retry.
+    RetryRequested,
+    /// A later run of the lane took the record.
+    Resolved,
+    /// An operator assigned it.
+    Assigned,
+    /// An operator dismissed it.
+    Dismissed,
+    /// An operator wrote a note.
+    Noted,
+}
+
+/// The body of `POST /operator/failures/retry` and `/dismiss`: the failures
+/// an operator selected and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settle {
+    /// The selected failures.
+    pub ids: Vec<u64>,
+    /// Why, in the operator's words.
+    pub reason: String,
+}
+
+/// The body of `POST /operator/failures/assign`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Assign {
+    /// The selected failures.
+    pub ids: Vec<u64>,
+    /// Who they go to, the subject of an operator's token; `None` takes the
+    /// assignment away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+}
+
+/// The body of `POST /operator/failures/{id}/notes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    /// The note.
+    pub text: String,
+}
+
+/// What a retry, an assignment or a dismissal answers with: what became of
+/// each selected failure.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settled {
+    /// One outcome per selected failure, in the order of the selection.
+    pub outcomes: Vec<Outcome>,
+    /// The ETL run a retry started, when it retried an OMOP ETL failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+}
+
+/// What became of one selected failure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Outcome {
+    /// The failure's number.
+    pub id: u64,
+    /// What became of it.
+    pub outcome: OutcomeKind,
+}
+
+/// What became of one selected failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OutcomeKind {
+    /// The action is recorded.
+    Done,
+    /// No failure has the number.
+    Unknown,
+    /// The failure is resolved or dismissed already.
+    Closed,
+}

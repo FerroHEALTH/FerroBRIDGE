@@ -197,6 +197,75 @@ hold, and `422` when that run refused no composition
 that named no composition is not retried. The audit line names the
 operator, the run and the run it retries.
 
+## `GET /operator/failures`
+
+The failures queue: one entry per record a lane could not map or deliver,
+newest seen first. An OMOP ETL run adds each composition it refused, a
+change-feed consumer each event it parked, and the inbound engine each
+work item it parked, once per record: a lane that fails the record again
+counts one more try. An entry names its `lane` (`omop-etl`,
+`change-feed`, `inbound`), the `record` by id, the `mapping`, a
+`reason_code` (`mapping-refused`, `parked`) and the lane's `reason`, when
+it was first and last seen, its `tries`, its `state` and its `assignee`. It
+never carries a clinical value. The bridge keeps the queue in the state
+store, so a bridge without `[state]` answers `404`.
+
+The query takes `state` (`open`, the default, for `needs-mapping-change`,
+`waiting-to-retry` and `parked`, or one of those or `resolved` or
+`dismissed`), `lane`, `mapping`, `offset` and `limit` (50 by default, 200
+at most). The answer holds the page, the `total` the filters select and the
+`counts` of open, resolved and dismissed failures over every lane. A state
+or a lane the queue does not know answers `400`
+([`bad-failures-request`](problems.md#bad-failures-request)).
+
+A failure is resolved when a later run of its lane takes the record: a
+retry run or a full `etl run` that does not refuse the composition, a
+replayed event that finishes, a work item that is applied. A resolved
+failure the lane refuses again is open again; a dismissed one stays
+dismissed.
+
+### `GET /operator/failures/{id}`
+
+One failure with where it failed (the CDM `table` and `column` and the
+openEHR `element`, as far as the lane knows), the `composition` version
+and the ETL `run` that refused it last, its `history` (each refusal,
+retry, assignment, dismissal, note and the resolution, with who acted),
+and the numbers of the `similar` open failures of its lane with the same
+reason.
+
+### `POST /operator/failures/retry`
+
+Runs each selected failure again through its lane. The body names the
+`ids` (one to 200) and the `reason`. The OMOP ETL failures of the selection
+go into one retry run of their compositions, which starts as
+[`POST /operator/etl/runs`](#post-operatoretlruns) does and answers `409`
+while a run goes on, retrying nothing; a change-feed failure asks its dead
+letter for a retry, and an inbound failure its work item. Each retried
+failure waits to retry until its lane runs it. The answer names what became
+of each failure (`done`, `unknown`, or `closed` for one already resolved
+or dismissed) and the started `run`. A missing reason answers `400`
+([`reason-required`](problems.md#reason-required)).
+
+### `POST /operator/failures/dismiss`
+
+Settles each selected failure without running it again, through its lane:
+a change-feed failure discards its dead letter and an inbound failure its
+work item. The body and the answer are those of a retry.
+
+### `POST /operator/failures/assign`
+
+Assigns each selected failure (`ids`) to `assignee`, the subject of an
+operator's token, or takes the assignment away when the body names no
+assignee. The answer names what became of each failure.
+
+### `POST /operator/failures/{id}/notes`
+
+Adds the operator's note (`text`, at most 2000 characters) to the
+failure's history and answers `204`.
+
+Each action writes an audit line naming the operator, the action and how
+many failures it selected.
+
 ## `GET /operator/hl7v2/concept-maps`
 
 The [HL7 v2 face](hl7v2-face.md)'s ConceptMap directory, as one JSON

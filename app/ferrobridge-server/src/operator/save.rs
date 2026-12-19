@@ -461,10 +461,18 @@ impl Operator {
 
 /// Returns the reason `headers` name, or `None` for a missing or unusable one.
 pub(crate) fn reason(headers: &HeaderMap) -> Option<String> {
-    let reason = headers
-        .get(REASON)
-        .and_then(|value| value.to_str().ok())
-        .map_or_default(str::trim);
+    reasoned(
+        headers
+            .get(REASON)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default(),
+    )
+}
+
+/// Returns `text` trimmed as an operator's reason, or `None` when it is
+/// empty, longer than one short line or holds a control character.
+pub(crate) fn reasoned(text: &str) -> Option<String> {
+    let reason = text.trim();
     if reason.is_empty()
         || reason.chars().count() > MAX_REASON
         || reason.chars().any(char::is_control)

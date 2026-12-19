@@ -214,27 +214,23 @@ pub(crate) async fn etl_run_command(
 }
 
 /// Prints the report of a finished run as text and as JSON, also when its
-/// record in the run history was refused, and returns the job's outcome.
+/// record in the run history or its refusals in the failures queue were
+/// refused, and returns the job's outcome.
 #[expect(
     clippy::print_stdout,
     reason = "the run report is the job's output, written to stdout for the operator"
 )]
 fn shown(outcome: Result<etl::report::RunReport, etl::job::JobError>) -> anyhow::Result<()> {
-    use anyhow::Context;
-
     let (report, refused) = match outcome {
         Ok(report) => (report, None),
-        Err(etl::job::JobError::Record { report, source }) => (*report, Some(source)),
-        Err(error) => return Err(error.into()),
+        Err(error) => match error.finished() {
+            Some(report) => (report.clone(), Some(error)),
+            None => return Err(error.into()),
+        },
     };
     println!("{report}");
     println!("{}", serde_json::to_string_pretty(&report)?);
-    refused.map_or(Ok(()), Err).with_context(|| {
-        format!(
-            "keeping the report of run {} in the run history",
-            report.run_id
-        )
-    })
+    refused.map_or(Ok(()), |error| Err(error.into()))
 }
 
 /// Runs every ported Data Quality Dashboard check against the configured

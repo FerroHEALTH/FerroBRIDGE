@@ -84,6 +84,28 @@ pub enum JobError {
         #[source]
         source: crate::etl::history::RecordError,
     },
+    /// The run finished and its refusals could not be kept in the failures
+    /// queue; the report is carried so it is still shown.
+    #[error("keeping the refusals of run {} in the failures queue", .report.run_id)]
+    Failures {
+        /// The finished run's report.
+        report: Box<RunReport>,
+        /// Why they could not be kept.
+        #[source]
+        source: sqlx::Error,
+    },
+}
+
+impl JobError {
+    /// Returns the report of the run that finished before the error, which a
+    /// refused record in the run history or the failures queue carries.
+    #[must_use]
+    pub fn finished(&self) -> Option<&RunReport> {
+        match self {
+            Self::Record { report, .. } | Self::Failures { report, .. } => Some(report),
+            _ => None,
+        }
+    }
 }
 
 /// Returns the section `etl run` needs and `settings` lacks, the first
@@ -204,9 +226,43 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
     ) else {
         return Err(missing());
     };
-    let set = omocl_set(settings, None).await?;
+    let store = match settings.state.as_deref() {
+        Some(state) => Some(
+            Box::pin(crate::store::Store::open(state))
+                .await
+                .map_err(JobError::State)?,
+        ),
+        None => None,
+    };
+    let set = omocl_set(settings, store.as_ref()).await?;
     let client = crate::cdr::CdrClient::new(cdr).map_err(JobError::Client)?;
-    execute((etl, cdm, &client), set, options, run_id()?).await
+    let report = Box::pin(execute((etl, cdm, &client), set, options, run_id()?)).await?;
+    queued(store.as_ref(), report, options).await
+}
+
+/// Keeps the refusals of the finished run `report`, read as `options` says,
+/// in the failures queue of `store`, when the bridge keeps one, and returns
+/// the report.
+///
+/// # Errors
+///
+/// Returns [`JobError::Failures`], carrying the report, when the queue
+/// refuses the write.
+pub async fn queued(
+    store: Option<&crate::store::Store>,
+    report: RunReport,
+    options: &RunOptions,
+) -> Result<RunReport, JobError> {
+    let Some(store) = store else {
+        return Ok(report);
+    };
+    match crate::failures::ran(store.pool(), &report, options).await {
+        Ok(()) => Ok(report),
+        Err(source) => Err(JobError::Failures {
+            report: Box::new(report),
+            source,
+        }),
+    }
 }
 
 /// Returns a fresh run identifier, a random version 4 UUID.
