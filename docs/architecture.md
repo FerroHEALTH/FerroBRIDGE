@@ -2499,7 +2499,7 @@ them at start under `sqlx`'s advisory lock, so replicas starting together
 migrate once. The areas take the numbers foundation `0001`, settings `0002`,
 identity `0003`, owned resources `0004`, SHL `0005`, change feed `0006`,
 outbound `0007`, sources `0008`, inbound `0009`, audit `0010`, mappings
-`0011`, grants `0012`, failures `0013` and operator actions `0014`, each file landing with the area
+`0011`, grants `0012`, failures `0013`, operator actions `0014` and notifications `0015`, each file landing with the area
 that moves onto the store; an area that lands after a release shipped the
 grants follows them, and the default privileges `0012` sets give the reader
 role its tables. A single-consumer lane (a change-feed reader, the outbound lane)
@@ -2547,8 +2547,20 @@ default. The first register is `audit-categories`, the Annex II 3.2(c)
 category map; every access record names the revision it was classified under
 as the map digest, a replica refuses to start without the register, and a
 replica that cannot read it later classifies with the newest revision it
-holds and logs a warning naming that revision. The register mechanics and the
-revision field are our own design. `[state.seal]`
+holds and logs a warning naming that revision. The `general` register
+switches the facade, the HL7 v2 face and the change feed on or off (a
+replica that cannot read it keeps them off) and names the bridge; the
+`logging` register raises or lowers the bridge's own log level, `debug`
+for one hour after its commit; the `notifications` register names the
+events the notifier sends and its destinations. A key the file owns is shown
+beside a register and refused on a write, so a register never holds a value
+nothing reads. One replica at a time leads the notifier lane on a lease; it
+reads the failures queue and the connections' checks, mails through
+`[notifications.smtp]` or posts to the webhook, and records each message
+every destination took in `notification_sent` (`0015`), so a message goes
+out once whichever replica leads. A message carries counts, lanes and ids,
+never a clinical value. The register mechanics, the revision field and the
+notifier are our own design. `[state.seal]`
 lists the keys stored bodies are sealed under, each named by the id a sealed
 row carries, the first one sealing, and the lookup key identifier values are
 stored as an HMAC under. The identity map (section 9), the SMART Health Links

@@ -142,6 +142,9 @@ openehr-term = "0.19.0"
 # "rustls"; it carries its own platform verifier and aws-lc-rs provider.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "http2"] }
 backon = "1.6.0"
+# The SMTP client the notifier mails an event with, over TLS with the
+# platform verifier and the aws-lc-rs provider the rest of the tree uses.
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 # The FerroHEALTH family's SMART App Launch and OAuth 2.0 resource-server
 # crate: the token check of the facade and the operator API, the caller read
 # from the token's standard claims, the scopes, the audit line, the client

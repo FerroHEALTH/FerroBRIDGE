@@ -113,19 +113,8 @@ impl AppState {
             })?;
             indicators.push(checks.watch(About::cdm(cdm.url.expose_secret()), Arc::new(probe)));
         }
-        let store = match settings.state.as_ref() {
-            Some(state) => {
-                let store = crate::store::Store::open(state)
-                    .await
-                    .map_err(|source| BuildError::Store { source })?;
-                indicators.push(checks.watch(
-                    About::state_store(),
-                    Arc::new(indicators::State::new(store.clone())),
-                ));
-                Some(store)
-            }
-            None => None,
-        };
+        let store = state_store(settings, &mut indicators, &checks).await?;
+        let (registers, notifier) = settings_lanes(settings, store.as_ref(), &checks)?;
         let programs = crate::mappings::load_configured(settings, cdr.as_ref())
             .await
             .map_err(|source| BuildError::Mappings {
@@ -188,7 +177,8 @@ impl AppState {
             access_log: None,
             links: None,
             pseudonyms: None,
-            registers: store.as_ref().map(|store| Arc::new(Registers::new(store))),
+            registers,
+            notifier,
             journal: store.as_ref().map(|store| Arc::new(Journal::new(store))),
             store,
             sources: None,
@@ -196,6 +186,59 @@ impl AppState {
         })
     }
 }
+
+/// Opens the state store `[state]` names, when it names one, watched by
+/// one indicator in `indicators`.
+///
+/// # Errors
+/// Returns [`BuildError::Store`] when the store cannot be opened or
+/// migrated.
+async fn state_store(
+    settings: &Settings,
+    indicators: &mut Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>>,
+    checks: &Arc<Checks>,
+) -> Result<Option<crate::store::Store>, BuildError> {
+    let Some(state) = settings.state.as_ref() else {
+        return Ok(None);
+    };
+    let store = crate::store::Store::open(state)
+        .await
+        .map_err(|source| BuildError::Store { source })?;
+    indicators.push(checks.watch(
+        About::state_store(),
+        Arc::new(indicators::State::new(store.clone())),
+    ));
+    Ok(Some(store))
+}
+
+/// Returns the runtime settings registers and the notifier over `store`,
+/// when `[state]` is configured.
+///
+/// # Errors
+/// Returns [`BuildError::Notifier`] when the notifier's client cannot be
+/// built.
+fn settings_lanes(
+    settings: &Settings,
+    store: Option<&crate::store::Store>,
+    checks: &Arc<Checks>,
+) -> Result<SettingsLanes, BuildError> {
+    let Some(store) = store else {
+        return Ok((None, None));
+    };
+    let registers =
+        Arc::new(Registers::new(store).with_file(crate::settings::FileOwned::of(settings)));
+    let notifier = crate::notify::Notifier::new(
+        &settings.notifications,
+        store,
+        Arc::clone(&registers),
+        Arc::clone(checks),
+    )?;
+    Ok((Some(registers), Some(Arc::new(notifier))))
+}
+
+/// The runtime settings registers and the notifier, each when `[state]` is
+/// configured.
+type SettingsLanes = (Option<Arc<Registers>>, Option<Arc<crate::notify::Notifier>>);
 
 /// Names at the start the roots the CDR's TLS trusts with no revocation
 /// check (`trust_roots_without_revocation_file`), as the family's split

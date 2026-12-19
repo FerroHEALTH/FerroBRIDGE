@@ -21,6 +21,8 @@ use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
 use ferrobridge_operator_api::audit::{Actions, Entry};
+use ferrobridge_operator_api::operators::{Operator, Operators};
+use ferrohealth_smart::resource::Caller;
 use http::StatusCode;
 use sqlx::PgPool;
 
@@ -183,6 +185,52 @@ impl Journal {
             .collect::<Result<Vec<Entry>, sqlx::Error>>()?;
         let next = more.then(|| actions.last().map(|last| last.id)).flatten();
         Ok(Actions { actions, next })
+    }
+
+    /// Records that `caller` signed in now, with the name and the roles its
+    /// token carries.
+    ///
+    /// # Errors
+    /// Returns the database's error when the row cannot be written.
+    pub async fn seen(&self, caller: &Caller) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO operator_seen (subject, name, roles, last_sign_in) \
+             VALUES ($1, $2, $3, now()) \
+             ON CONFLICT (subject) DO UPDATE SET name = EXCLUDED.name, \
+               roles = EXCLUDED.roles, last_sign_in = EXCLUDED.last_sign_in",
+        )
+        .bind(caller.subject())
+        .bind(caller.claim_text("name"))
+        .bind(caller.roles())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Returns each operator who signed in, the most recent sign-in first.
+    ///
+    /// # Errors
+    /// Returns the database's error when the rows cannot be read.
+    pub async fn operators(&self) -> Result<Operators, sqlx::Error> {
+        let rows: Vec<(String, Option<String>, Vec<String>, String)> = sqlx::query_as(
+            "SELECT subject, name, roles, \
+             to_char(last_sign_in AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') \
+             FROM operator_seen ORDER BY last_sign_in DESC, subject LIMIT $1",
+        )
+        .bind(i64::from(MOST))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(Operators {
+            operators: rows
+                .into_iter()
+                .map(|(subject, name, roles, last_sign_in)| Operator {
+                    subject,
+                    name,
+                    roles,
+                    last_sign_in,
+                })
+                .collect(),
+        })
     }
 }
 

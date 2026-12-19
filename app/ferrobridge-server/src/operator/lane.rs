@@ -92,6 +92,13 @@ impl Optional for crate::sources::Sources {
     );
 }
 
+impl Optional for crate::notify::Notifier {
+    const OFF: Refused = Refused::Problem(
+        Kind::NotConfigured,
+        "no [state] is configured, so the bridge keeps no notifications register",
+    );
+}
+
 impl Optional for crate::operator::journal::Journal {
     const OFF: Refused = Refused::Problem(
         Kind::NotFound,

@@ -40,6 +40,7 @@ pub mod hl7v2;
 pub mod inbound;
 pub mod journal;
 mod lane;
+pub mod notifications;
 pub mod omop;
 pub mod overview;
 mod refused;
@@ -531,6 +532,7 @@ pub(crate) fn mounted(
     .merge(sources::routes(state.sources().cloned(), smart))
     .merge(inbound::routes(state.intake().cloned(), smart))
     .merge(audit::routes(record.clone(), smart))
+    .merge(notifications::routes(state.notifier().cloned(), smart))
     .layer(axum::middleware::from_fn_with_state(
         record,
         journal::scoped,

@@ -17,6 +17,7 @@ pub mod hl7v2;
 pub mod identity_source;
 pub mod inbound;
 pub mod mappings;
+pub mod notifications;
 pub mod omop_incremental;
 pub mod operations;
 pub mod operator;

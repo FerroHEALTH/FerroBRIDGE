@@ -166,6 +166,8 @@ pub struct Config {
     pub shl: Shl,
     /// The inbound intake, off until its section turns it on.
     pub inbound: Inbound,
+    /// The mail server the notifier mails through, when one is configured.
+    pub notifications: section::notifications::Notifications,
     /// The bounds every FHIRPath evaluation of the bridge runs within.
     pub fhirpath: Fhirpath,
     /// Where each key came from, which the load records and no file states.
@@ -429,6 +431,8 @@ impl Config {
             usage_report: self.usage_report.clone(),
             operator: resolve::operator::resolve(self)?,
             audit: resolve::audit::resolve(self)?,
+            notifications: resolve::notifications::resolve(self)?,
+            log_filter: None,
             configuration: if serves && self.operator.enabled {
                 Some(
                     document::document(self, jiff::Timestamp::now())
@@ -580,6 +584,11 @@ pub struct Settings {
     /// The running configuration the operator API answers, when it is
     /// mounted.
     pub configuration: Option<ferrobridge_operator_api::configuration::Configuration>,
+    /// The notifier's mail server.
+    pub notifications: crate::notify::Settings,
+    /// The handle that replaces the console filter, once the process has
+    /// installed its subscriber.
+    pub log_filter: Option<ferrohealth_telemetry::telemetry::FilterHandle>,
 }
 
 /// The OMOP CDM database, resolved.

@@ -72,6 +72,7 @@ async fn follow_until(
         polling: quick(),
         parking: None,
         following: following.clone(),
+        switches: None,
     };
     let follower = follow(
         &feed,
@@ -249,6 +250,7 @@ async fn follow_for(feed: &Clocked, max_idle: Duration, duration: Duration) {
         polling,
         parking: None,
         following,
+        switches: None,
     };
     let follower = follow(
         feed,
@@ -333,6 +335,7 @@ async fn an_empty_outbox_feed_is_read_in_both_domains_less_often_over_time()
         },
         parking: None,
         following: Following::new("change-feed-test"),
+        switches: None,
     };
     let follower = follow(
         &feed,

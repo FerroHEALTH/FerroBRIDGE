@@ -152,6 +152,9 @@ pub enum State {
     Following,
     /// The last pass failed; the events wait at the source.
     Stalled,
+    /// The `general` register switches the change feed off; the events
+    /// wait at the source.
+    SwitchedOff,
 }
 
 /// One failed pass.

@@ -16,6 +16,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use ferrobridge_server::check::Report;
+use ferrobridge_server::notify::Notifier;
 use ferrobridge_server::operator::Operator;
 use ferrobridge_server::operator::snapshot::Snapshot;
 use ferrobridge_server::settings::{Register, Registers, Written};
@@ -67,7 +68,17 @@ impl Surface {
             .with_auth(authority(issuer.settings()).await)
             .with_operator(Arc::new(operator));
         let state = match store {
-            Some(store) => state.with_registers(store),
+            Some(store) => {
+                let state = state.with_registers(store);
+                let registers = Arc::clone(state.registers().ok_or("the registers are kept")?);
+                let notifier = Notifier::new(
+                    &ferrobridge_server::notify::Settings::default(),
+                    store,
+                    registers,
+                    Arc::default(),
+                )?;
+                state.with_notifier(Arc::new(notifier))
+            }
             None => state,
         };
         let app = ferrobridge_server::router(Arc::new(state), &crate::support::settings());
@@ -90,7 +101,21 @@ impl Surface {
         if_match: Option<&str>,
         document: &serde_json::Value,
     ) -> Result<http::Response<Body>, Box<dyn Error>> {
-        let mut request = Request::put("/operator/registers/audit-categories")
+        self.put_to("audit-categories", if_match, document).await
+    }
+
+    /// Writes `document` to `register` naming `if_match`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    async fn put_to(
+        &self,
+        register: &str,
+        if_match: Option<&str>,
+        document: &serde_json::Value,
+    ) -> Result<http::Response<Body>, Box<dyn Error>> {
+        let mut request = Request::put(format!("/operator/registers/{register}"))
             .header(header::CONTENT_TYPE, "application/json");
         if let Some(tag) = if_match {
             request = request.header(header::IF_MATCH, tag);
@@ -230,6 +255,141 @@ async fn a_replica_whose_listener_is_down_reads_the_register_on_every_request()
         1,
         reader.current(Register::AuditCategories).await?.number,
         "no notification is needed while the listener is down"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_a_state_store_the_notifier_test_answers_409() -> Result<(), Box<dyn Error>> {
+    let surface = Surface::new(None).await?;
+    let response = surface
+        .send(Request::post("/operator/notifications/test").body(Body::empty())?)
+        .await?;
+    assert_eq!(StatusCode::CONFLICT, response.status());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_key_the_file_owns_is_refused_and_a_lane_switch_commits() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = crate::store::store().await? else {
+        return Ok(());
+    };
+    let surface = Surface::new(Some(&store)).await?;
+    for register in ["general", "logging", "notifications"] {
+        let read = surface
+            .send(Request::get(format!("/operator/registers/{register}")).body(Body::empty())?)
+            .await?;
+        assert_eq!(StatusCode::OK, read.status(), "{register}");
+        assert_eq!(Some("\"0\""), etag(&read), "{register}");
+    }
+    let owned = surface
+        .put_to(
+            "general",
+            Some("\"0\""),
+            &serde_json::json!({"display_name": "Ward bridge", "bridge_url": "https://bridge.example.org"}),
+        )
+        .await?;
+    assert_eq!(StatusCode::BAD_REQUEST, owned.status());
+    let problem: serde_json::Value = serde_json::from_slice(&bytes(owned).await?)?;
+    assert_eq!(
+        format!("{}bad-register", ferrobridge_operator_api::problem::BASE),
+        problem["type"]
+    );
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("bridge_url")),
+        "{problem}"
+    );
+    let switched = surface
+        .put_to(
+            "general",
+            Some("\"0\""),
+            &serde_json::json!({"display_name": "Ward bridge", "lanes": {"facade": false}}),
+        )
+        .await?;
+    assert_eq!(StatusCode::OK, switched.status());
+    let answered: serde_json::Value = serde_json::from_slice(&bytes(switched).await?)?;
+    assert_eq!(
+        Some(false),
+        answered["document"]["lanes"]["facade"].as_bool()
+    );
+    let mail_without_server = surface
+        .put_to(
+            "notifications",
+            Some("\"0\""),
+            &serde_json::json!({"email": ["ops@example.org"]}),
+        )
+        .await?;
+    assert_eq!(StatusCode::BAD_REQUEST, mail_without_server.status());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_notifier_test_reaches_the_webhook_and_a_refusal_is_notification_failed()
+-> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = crate::store::store().await? else {
+        return Ok(());
+    };
+    let surface = Surface::new(Some(&store)).await?;
+    let test = || Request::post("/operator/notifications/test").body(Body::empty());
+    let nowhere = surface.send(test()?).await?;
+    assert_eq!(StatusCode::CONFLICT, nowhere.status());
+
+    let hook = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::path("/ok"))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&hook)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::path("/down"))
+        .respond_with(wiremock::ResponseTemplate::new(500))
+        .mount(&hook)
+        .await;
+    let named = surface
+        .put_to(
+            "notifications",
+            Some("\"0\""),
+            &serde_json::json!({"webhook": format!("{}/ok", hook.uri())}),
+        )
+        .await?;
+    assert_eq!(StatusCode::OK, named.status());
+    let sent = surface.send(test()?).await?;
+    assert_eq!(StatusCode::OK, sent.status());
+    let answered: serde_json::Value = serde_json::from_slice(&bytes(sent).await?)?;
+    assert_eq!(serde_json::json!({"destinations": ["webhook"]}), answered);
+
+    let renamed = surface
+        .put_to(
+            "notifications",
+            Some("\"1\""),
+            &serde_json::json!({"webhook": format!("{}/down", hook.uri())}),
+        )
+        .await?;
+    assert_eq!(StatusCode::OK, renamed.status());
+    let failed = surface.send(test()?).await?;
+    assert_eq!(StatusCode::BAD_GATEWAY, failed.status());
+    let problem: serde_json::Value = serde_json::from_slice(&bytes(failed).await?)?;
+    assert_eq!(
+        format!(
+            "{}notification-failed",
+            ferrobridge_operator_api::problem::BASE
+        ),
+        problem["type"]
+    );
+    assert!(
+        !problem["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(&hook.uri())),
+        "the detail never names the webhook's URL: {problem}"
     );
     Ok(())
 }

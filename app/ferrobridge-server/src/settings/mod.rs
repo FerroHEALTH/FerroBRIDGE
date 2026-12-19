@@ -12,6 +12,11 @@
 //! reads the store on every request while the listener is down. A register
 //! with no version holds its default. No specification governs the register
 //! mechanics: our own design on family precedent.
+//!
+//! Beside `audit-categories`, the [`general`], [`logging`] and
+//! [`notifications`] registers hold what the console's Settings change. A
+//! key the configuration file owns is answered beside a register's document
+//! ([`FileOwned`]) and refused on a write.
 
 #![expect(
     clippy::disallowed_types,
@@ -27,23 +32,53 @@ use sqlx::postgres::{PgPool, PgRow};
 
 use crate::store::listen::{Dropping, Listened, SETTINGS, Subscriber};
 
+pub mod general;
+pub mod logging;
+pub mod notifications;
+
 /// A runtime settings register.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Register {
     /// The category of the data under each template and archetype, Regulation
     /// (EU) 2025/327 Annex II 3.2(c).
     AuditCategories,
+    /// What the bridge is called and which configured lanes take work.
+    General,
+    /// The level of the bridge's own log lines.
+    Logging,
+    /// Which events are sent, and where.
+    Notifications,
 }
 
 impl Register {
     /// Every register.
-    pub const ALL: [Self; 1] = [Self::AuditCategories];
+    pub const ALL: [Self; 4] = [
+        Self::AuditCategories,
+        Self::General,
+        Self::Logging,
+        Self::Notifications,
+    ];
 
     /// Returns the name the API and the store know the register by.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::AuditCategories => "audit-categories",
+            Self::General => "general",
+            Self::Logging => "logging",
+            Self::Notifications => "notifications",
+        }
+    }
+
+    /// Returns the keys the configuration file owns that the register's
+    /// view shows beside its document, which a write may not name.
+    #[must_use]
+    pub const fn file_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::AuditCategories => &[],
+            Self::General => &general::FILE_KEYS,
+            Self::Logging => &logging::FILE_KEYS,
+            Self::Notifications => &notifications::FILE_KEYS,
         }
     }
 
@@ -64,6 +99,9 @@ impl Register {
                 "templates": {},
                 "archetypes": {},
             }),
+            Self::General => as_document(&general::General::default()),
+            Self::Logging => as_document(&logging::Logging::default()),
+            Self::Notifications => as_document(&notifications::Notifications::default()),
         }
     }
 
@@ -71,13 +109,70 @@ impl Register {
     ///
     /// # Errors
     ///
-    /// Returns [`RegisterError::Shape`] for a document of another shape and
-    /// [`RegisterError::Categories`] for a category map that does not hold.
+    /// Returns [`RegisterError::FileOwned`] for a document that names a key
+    /// the configuration file owns, [`RegisterError::Shape`] for a document
+    /// of another shape, [`RegisterError::Categories`] for a category map
+    /// that does not hold and [`RegisterError::Rule`] for a value its
+    /// register's rules refuse.
     pub fn check(self, document: &serde_json::Value) -> Result<(), RegisterError> {
+        if let Some(key) = self
+            .file_keys()
+            .iter()
+            .copied()
+            .find(|key| document.get(key).is_some())
+        {
+            return Err(RegisterError::FileOwned { key });
+        }
         match self {
             Self::AuditCategories => category_map(document).map(|_map| ()),
+            Self::General => general::General::of(document).map(|_general| ()),
+            Self::Logging => logging::Logging::of(document).map(|_logging| ()),
+            Self::Notifications => {
+                notifications::Notifications::of(document).map(|_notifications| ())
+            }
         }
     }
+}
+
+/// What the configuration file sets that a register's view shows beside
+/// its document, by register and key.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileOwned(BTreeMap<Register, BTreeMap<&'static str, serde_json::Value>>);
+
+impl FileOwned {
+    /// Returns what `settings` set of each register's file keys.
+    #[must_use]
+    pub fn of(settings: &crate::config::Settings) -> Self {
+        Self(BTreeMap::from([
+            (Register::General, general::file_values(settings)),
+            (Register::Logging, logging::file_values(settings)),
+            (
+                Register::Notifications,
+                notifications::file_values(settings),
+            ),
+        ]))
+    }
+
+    /// Returns the file's values of `register`'s file keys, empty for a
+    /// register the file owns no key of.
+    #[must_use]
+    pub fn of_register(&self, register: Register) -> BTreeMap<&'static str, serde_json::Value> {
+        self.0.get(&register).cloned().unwrap_or_default()
+    }
+}
+
+/// Returns `value` as the JSON document a register holds.
+#[expect(
+    clippy::expect_used,
+    reason = "a register document is a plain struct of strings, booleans, numbers and lists, which serializes; every_register_is_known_by_its_name_and_its_default_holds builds each"
+)]
+fn as_document<T: serde::Serialize>(value: &T) -> serde_json::Value {
+    serde_json::to_value(value).expect("a register document should serialize")
+}
+
+/// Reads `document` as the register document `T`, refusing another shape.
+fn read<T: serde::de::DeserializeOwned>(document: &serde_json::Value) -> Result<T, RegisterError> {
+    serde_json::from_value(document.clone()).map_err(RegisterError::Shape)
 }
 
 /// The `audit-categories` document (Annex II 3.2(c)): each template id and
@@ -204,6 +299,15 @@ pub enum RegisterError {
     /// The category map does not compile.
     #[error("the category map does not hold")]
     Categories(#[source] ehds_logging::map::MapErrors),
+    /// The document names a key the configuration file owns.
+    #[error("{key} is set in the configuration file, never in the register")]
+    FileOwned {
+        /// The key.
+        key: &'static str,
+    },
+    /// A value breaks a rule of its register.
+    #[error("{0}")]
+    Rule(&'static str),
     /// A stored document is not JSON this version reads.
     #[error("the register {register} holds version {version} this version cannot read")]
     Record {
@@ -229,6 +333,8 @@ pub struct Registers {
     listened: Arc<Listened>,
     /// The copy of the newest version of each register.
     copy: Arc<Copy>,
+    /// What the configuration file sets of each register's file keys.
+    file: FileOwned,
 }
 
 /// This replica's copy of the newest version of each register.
@@ -283,7 +389,21 @@ impl Registers {
                 Arc::<Copy>::clone(&copy),
             )),
             copy,
+            file: FileOwned::default(),
         }
+    }
+
+    /// Returns these registers showing `file` beside their documents.
+    #[must_use]
+    pub fn with_file(mut self, file: FileOwned) -> Self {
+        self.file = file;
+        self
+    }
+
+    /// Returns the file's values of `register`'s file keys.
+    #[must_use]
+    pub fn file(&self, register: Register) -> BTreeMap<&'static str, serde_json::Value> {
+        self.file.of_register(register)
     }
 
     /// Returns the listener state of [`SETTINGS`], for the replica's `LISTEN`
@@ -379,6 +499,17 @@ impl Registers {
         committer: &str,
     ) -> Result<Written, RegisterError> {
         register.check(document)?;
+        if register == Register::Notifications
+            && !notifications::Notifications::of(document)?.email.is_empty()
+            && self
+                .file(Register::Notifications)
+                .get("smtp_host")
+                .is_none_or(serde_json::Value::is_null)
+        {
+            return Err(RegisterError::Rule(
+                "an email address needs [notifications.smtp] in the configuration file",
+            ));
+        }
         let mut transaction = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('ferrobridge_settings:' || $1))")
             .bind(register.name())
@@ -427,6 +558,27 @@ fn version(register: Register, row: &PgRow) -> Result<Version, RegisterError> {
         committer: Some(row.try_get("committer")?),
         committed_at: Some(row.try_get("committed_at")?),
     })
+}
+
+#[cfg(test)]
+impl Registers {
+    /// Registers over a database no server answers.
+    pub(crate) fn unreachable() -> Self {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(300))
+            .connect_lazy("postgres://bridge@127.0.0.1:1/state?sslmode=disable")
+            .expect("a lazy pool");
+        let copy = Arc::new(Copy::default());
+        Self {
+            pool,
+            listened: Arc::new(Listened::with_subscriber(
+                SETTINGS.name(),
+                Arc::<Copy>::clone(&copy),
+            )),
+            copy,
+            file: FileOwned::default(),
+        }
+    }
 }
 
 #[cfg(test)]

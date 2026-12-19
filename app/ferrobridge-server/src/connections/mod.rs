@@ -212,6 +212,29 @@ impl Checks {
         self.lock().keys().copied().collect()
     }
 
+    /// Returns each indicator whose newest `in_a_row` checks were all down,
+    /// with `true`, and each whose newest check was not down, with `false`,
+    /// in the order of their names; an indicator with fewer checks than
+    /// that and none up is left out.
+    pub fn outages(&self, in_a_row: usize) -> Vec<(&'static str, bool)> {
+        self.lock()
+            .iter()
+            .filter_map(|(name, watched)| {
+                let newest = watched.kept.front()?;
+                if newest.state != State::Down {
+                    return Some((*name, false));
+                }
+                let down = watched.kept.len() >= in_a_row
+                    && watched
+                        .kept
+                        .iter()
+                        .take(in_a_row)
+                        .all(|check| check.state == State::Down);
+                down.then_some((*name, true))
+            })
+            .collect()
+    }
+
     /// Keeps `check` as the newest of `name`, dropping the oldest past
     /// [`KEPT`].
     fn keep(&self, name: &str, check: Check) {
@@ -489,6 +512,23 @@ mod tests {
                 .checked
                 .as_ref()
                 .map(|check| (check.state, check.detail.as_deref())),
+        );
+    }
+
+    #[tokio::test]
+    async fn an_outage_is_the_newest_checks_down_in_a_row_and_an_up_check_ends_it() {
+        let checks = Arc::new(Checks::default());
+        let down = checks.watch(about(), Arc::new(Fixed("cdr", Outcome::down("refused"))));
+        let up = checks.watch(about(), Arc::new(Fixed("terminology", Outcome::up())));
+        let _up = up.check().await;
+        for _ in 0..2 {
+            let _down = down.check().await;
+        }
+        assert_eq!(vec![("terminology", false)], checks.outages(3));
+        let _down = down.check().await;
+        assert_eq!(
+            vec![("cdr", true), ("terminology", false)],
+            checks.outages(3)
         );
     }
 

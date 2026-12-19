@@ -17,7 +17,9 @@
 //! `ConceptMap` directory; [`revisions`] holds `GET /operator/revisions`
 //! and one revision with its diff against the running one, the mapping-set
 //! history; [`sources`] holds `GET /operator/sources`, the inbound sources
-//! with their versions; [`capability`] holds
+//! with their versions; [`notifications`] holds what the notifier's test
+//! answers; [`operators`] holds `GET /operator/operators`, who signed in to
+//! the console; [`capability`] holds
 //! the facade's `CapabilityStatement` reduced to what the console draws;
 //! [`problem`] holds the RFC 9457 problem details every operator refusal
 //! answers with. A change to a document is a compile error on both sides,
@@ -37,8 +39,10 @@ pub mod failures;
 pub mod health;
 pub mod hl7v2;
 pub mod inbound;
+pub mod notifications;
 pub mod omop;
 pub mod operator;
+pub mod operators;
 pub mod overview;
 pub mod problem;
 pub mod revisions;

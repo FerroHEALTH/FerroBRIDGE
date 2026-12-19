@@ -36,6 +36,9 @@ pub enum BuildError {
         #[source]
         source: Box<crate::mappings::Error>,
     },
+    /// The notifier could not be built.
+    #[error("the notifier could not be built")]
+    Notifier(#[from] crate::notify::BuildError),
 }
 
 /// Whether each HL7 v2 listener accepts: the TLS one and the plain one, each
@@ -111,6 +114,8 @@ pub struct AppState {
     store: Option<crate::store::Store>,
     /// The runtime settings registers of the state store.
     registers: Option<Arc<crate::settings::Registers>>,
+    /// The notifier, when the state store holds its register.
+    notifier: Option<Arc<crate::notify::Notifier>>,
     /// The operator action record of the state store.
     journal: Option<Arc<crate::operator::journal::Journal>>,
     /// The inbound sources, when `[state]` is configured.
@@ -156,6 +161,7 @@ impl AppState {
             pseudonyms: None,
             store: None,
             registers: None,
+            notifier: None,
             journal: None,
             sources: None,
             intake: None,
@@ -195,10 +201,29 @@ impl AppState {
         self.registers.as_ref()
     }
 
+    /// Returns the notifier, when `[state]` is configured.
+    #[must_use]
+    pub const fn notifier(&self) -> Option<&Arc<crate::notify::Notifier>> {
+        self.notifier.as_ref()
+    }
+
+    /// Returns the last checks of every indicator.
+    #[must_use]
+    pub const fn checks(&self) -> &Arc<Checks> {
+        &self.checks
+    }
+
     /// Returns this state keeping its runtime settings registers in `store`.
     #[must_use]
     pub fn with_registers(mut self, store: &crate::store::Store) -> Self {
         self.registers = Some(Arc::new(crate::settings::Registers::new(store)));
+        self
+    }
+
+    /// Returns this state sending its notifications through `notifier`.
+    #[must_use]
+    pub fn with_notifier(mut self, notifier: Arc<crate::notify::Notifier>) -> Self {
+        self.notifier = Some(notifier);
         self
     }
 

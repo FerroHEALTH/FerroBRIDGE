@@ -493,6 +493,9 @@ pub struct Lane {
     pub parking: Option<Parking>,
     /// What readiness reports for the consumer.
     pub following: Following,
+    /// The change feed's switch in the `general` register, when the bridge
+    /// keeps one; a follower switched off reads nothing and moves no cursor.
+    pub switches: Option<crate::settings::general::Switches>,
 }
 
 /// Follows the feed of `reader` with `consumer` while this replica leads the
@@ -605,6 +608,17 @@ async fn lead(
     loop {
         if *stop.borrow() || leader.is_lost() {
             break;
+        }
+        if let Some(switches) = lane.switches.as_ref()
+            && !switches
+                .is_on(crate::settings::general::Lane::ChangeFeed)
+                .await
+        {
+            lane.following.switched_off();
+            if !pause(stop, lane.polling.max_idle).await {
+                break;
+            }
+            continue;
         }
         let passed = pass(feed, reader, consumer, lane.polling.page_size, cursor, term).await;
         let positions: Vec<Position> = cursor.acknowledged.values().cloned().collect();

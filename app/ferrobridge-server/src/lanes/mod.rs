@@ -218,6 +218,11 @@ async fn start_hl7v2(
                 .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
         )
         .with_access_log(state.access_log().cloned(), lane.listen)
+        .with_switches(
+            state
+                .registers()
+                .map(|registers| crate::settings::general::Switches::new(Arc::clone(registers))),
+        )
         .with_inbox(settings.inbound.and(state.store()).map(|store| {
             crate::inbound::store::InboxStore::new(store.pool().clone())
                 .with_seal(store.seal().cloned())

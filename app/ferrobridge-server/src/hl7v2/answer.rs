@@ -35,6 +35,8 @@ pub enum Settled {
     Unmapped(MapError),
     /// MSH-10 is empty, so the message cannot key the identity map.
     Unkeyed,
+    /// The face is switched off in the `general` register.
+    SwitchedOff,
     /// MSH-4 names a sending facility the face does not accept.
     Sender,
     /// The connection's client certificate does not name the sender MSH-4
@@ -184,6 +186,14 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             None,
             ErrorCode::Application,
             String::from("the receiver's routes could not be read; send the message again"),
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
+        // unrelated to its content, so AR, and the sender resends it once it is on.
+        Settled::SwitchedOff => one(
+            Code::Reject,
+            None,
+            ErrorCode::Application,
+            String::from("the receiver is switched off; send the message again later"),
         ),
         Settled::Unrecorded => one(
             Code::Reject,
@@ -456,6 +466,13 @@ mod tests {
             .and_then(|error| error.location.as_ref())
             .expect("the field is named");
         assert_eq!("MSH^1^4", location.erl('^'));
+    }
+
+    #[test]
+    fn a_face_switched_off_is_ar_so_the_sender_resends() {
+        let (code, errors) = acknowledgment(&Settled::SwitchedOff);
+        assert_eq!(Code::Reject, code);
+        assert_eq!(1, errors.len());
     }
 
     #[test]
