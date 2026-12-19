@@ -93,9 +93,14 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let (mounted, counts) = build_facade(settings, &lane, &state)
             .await
             .context("starting the FHIR facade")?;
-        let mounted = mounted
+        let mut mounted = mounted
             .with_usage(Arc::clone(state.usage_window()))
             .with_traffic(Arc::clone(state.traffic()));
+        if let Some(store) = state.store() {
+            mounted = mounted.with_failures(Arc::new(crate::failures::queue::Queue::new(
+                store.pool().clone(),
+            )));
+        }
         state = state.with_facade(Arc::new(mounted));
         set_counts(&mut lanes, "facade", counts);
     }
@@ -517,6 +522,11 @@ async fn start_hl7v2(
     let face = hl7v2::Face::new(facade, terminology, routes)
         .with_usage(Arc::clone(state.usage_window()))
         .with_traffic(Arc::clone(state.traffic()))
+        .with_failures(
+            state
+                .store()
+                .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
+        )
         .with_access_log(state.access_log().cloned(), lane.listen)
         .with_inbox(settings.inbound.and(state.store()).map(|store| {
             crate::inbound::store::InboxStore::new(store.pool().clone())

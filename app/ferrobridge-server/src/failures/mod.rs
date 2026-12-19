@@ -5,8 +5,9 @@
 //! one row per record a lane could not map or deliver, in the state store.
 //!
 //! A lane writes here in the transaction that parks or settles its own row:
-//! the change feed's dead letters, the inbound engine's work items, and the
-//! OMOP ETL once a run is recorded. [`queue`] reads the rows and records an
+//! the change feed's dead letters, the inbound engine's work items, the
+//! OMOP ETL once a run is recorded, and the facade and the HL7 v2 face as
+//! they answer a refusal. [`queue`] reads the rows and records an
 //! operator's actions for the operator API. A row names its record by id
 //! alone and never carries a clinical value. No specification governs a
 //! failures queue: our own design.

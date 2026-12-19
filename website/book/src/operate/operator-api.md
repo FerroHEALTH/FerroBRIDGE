@@ -201,11 +201,16 @@ operator, the run and the run it retries.
 
 The failures queue: one entry per record a lane could not map or deliver,
 newest seen first. An OMOP ETL run adds each composition it refused, a
-change-feed consumer each event it parked, and the inbound engine each
-work item it parked, once per record: a lane that fails the record again
-counts one more try. An entry names its `lane` (`omop-etl`,
+change-feed consumer each event it parked, the inbound engine each work
+item it parked, the FHIR facade each write its mapping refused (by
+`Type/id`, or by type, mapping and cause when the resource has no id), and
+the HL7 v2 face each message it answered `AE` or `AR` (by sender and
+MSH-10), once per record: a lane that fails the record again counts one
+more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`), the `record` by id, the `mapping`, a
-`reason_code` (`mapping-refused`, `parked`) and the lane's `reason`, when
+`reason_code` (`mapping-refused`, `parked`, `reference-unfetched`,
+`terminology-failed`, `message-refused`, `message-rejected`) and the
+lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. It
 never carries a clinical value. The bridge keeps the queue in the state
 store, so a bridge without `[state]` answers `404`.
@@ -241,9 +246,11 @@ go into one retry run of their compositions, which starts as
 [`POST /operator/etl/runs`](#post-operatoretlruns) does and answers `409`
 while a run goes on, retrying nothing; a change-feed failure asks its dead
 letter for a retry, and an inbound failure its work item. Each retried
-failure waits to retry until its lane runs it. The answer names what became
-of each failure (`done`, `unknown`, or `closed` for one already resolved
-or dismissed) and the started `run`. A missing reason answers `400`
+failure waits to retry until its lane runs it. The facade and the HL7 v2
+face keep no copy of a record, so only its sender can send it again: such
+a failure answers `sender-resends` and nothing changes. The answer names
+what became of each failure (`done`, `unknown`, `closed` for one already
+resolved or dismissed, or `sender-resends`) and the started `run`. A missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
 ### `POST /operator/failures/dismiss`

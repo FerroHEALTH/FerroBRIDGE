@@ -9,7 +9,8 @@
 //! with its history and the similar open ones. `POST /operator/failures/retry`
 //! and `/dismiss` settle a selection through each failure's lane: an OMOP
 //! ETL failure by a retry run of its compositions, a change-feed failure by
-//! its dead letter's decision, an inbound failure by its work item's.
+//! its dead letter's decision, an inbound failure by its work item's; a
+//! facade or HL7 v2 failure is sent again by its sender alone.
 //! `POST /operator/failures/assign` and `/{id}/notes` change the queue alone.
 //! Every action writes an audit line. Each route answers `404` when the
 //! bridge has no `[state]`. No specification governs the operator surface:
@@ -347,7 +348,8 @@ async fn settled(
 }
 
 /// Settles the open failure `target` as `decided` says through its own
-/// lane's row.
+/// lane's row; a retry of a lane that keeps no copy of the record changes
+/// nothing, since only its sender can send it again.
 ///
 /// # Errors
 /// Returns the refusal of a store that could not be written.
@@ -373,6 +375,11 @@ async fn lane_settled(
             .settle(key, decided)
             .await
             .map_err(|error| unavailable(&error))?,
+        (failures::Lane::FhirFacade | failures::Lane::Hl7v2, _, _)
+            if decided.decision == Decision::Retry =>
+        {
+            return Ok(OutcomeKind::SenderResends);
+        }
         (failures::Lane::FhirFacade | failures::Lane::Hl7v2, _, _) => {
             let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
             crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)

@@ -278,6 +278,8 @@ pub(crate) struct Lane {
     /// The inbound intake an ADT patient trigger is stored in, when one is
     /// given.
     pub(crate) inbox: Option<ferrobridge_server::inbound::store::InboxStore>,
+    /// The failures queue each refused message enters, when one is given.
+    pub(crate) failures: Option<Arc<ferrobridge_server::failures::queue::Queue>>,
 }
 
 impl Lane {
@@ -377,6 +379,7 @@ pub(crate) fn face_settings(claim: bool) -> Lane {
             "log_outcomes": true,
         })],
         inbox: None,
+        failures: None,
     }
 }
 
@@ -386,6 +389,7 @@ pub(crate) type Wiring = (
     Hl7v2Settings,
     Arc<dyn Routes>,
     Option<ferrobridge_server::inbound::store::InboxStore>,
+    Option<Arc<ferrobridge_server::failures::queue::Queue>>,
 );
 
 /// A face serving on an ephemeral port, with its terminology stub.
@@ -417,7 +421,12 @@ impl Serving {
         log: Option<Arc<AccessLog>>,
     ) -> Result<Self, Box<dyn Error>> {
         let routes = lane.routes()?;
-        Self::start_routed(facade, (lane.listeners, routes, lane.inbox), log).await
+        Self::start_routed(
+            facade,
+            (lane.listeners, routes, lane.inbox, lane.failures),
+            log,
+        )
+        .await
     }
 
     /// Starts the face over `facade` on `listeners`, routing each message
@@ -425,7 +434,7 @@ impl Serving {
     /// given.
     async fn start_routed(
         facade: Arc<Facade>,
-        (listeners, routes, inbox): Wiring,
+        (listeners, routes, inbox, failures): Wiring,
         log: Option<Arc<AccessLog>>,
     ) -> Result<Self, Box<dyn Error>> {
         let (terminology_server, terminology) = terminology_stub().await;
@@ -443,7 +452,8 @@ impl Serving {
         .with_usage(Arc::clone(&usage))
         .with_traffic(Arc::clone(&traffic))
         .with_access_log(log, listeners.listen)
-        .with_inbox(inbox);
+        .with_inbox(inbox)
+        .with_failures(failures);
         // A configured plain listener is the one the case drives.
         let face = Arc::new(match listeners.plain {
             Some(bind) => face.on_plain(bind),
@@ -564,7 +574,7 @@ impl Running {
     ) -> Result<Self, Box<dyn Error>> {
         let routes = lane.routes()?;
         Box::pin(Self::start_wired(
-            (lane.listeners, routes, lane.inbox),
+            (lane.listeners, routes, lane.inbox, lane.failures),
             lookup,
             log,
             opt,
@@ -582,7 +592,7 @@ impl Running {
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
         Box::pin(Self::start_wired(
-            (listeners, routes, None),
+            (listeners, routes, None, None),
             lookup,
             log,
             opt,

@@ -2752,8 +2752,9 @@ undocumented, are refused.
 **The failures queue.** No specification governs a failures queue: our
 own design. The operator console reads one queue of every record a lane
 could not map or deliver (`failure`, `0013`): an OMOP ETL refusal of a
-composition, a parked change-feed event and a parked inbound work item,
-once per lane and record, named by id alone with the lane's reason and
+composition, a parked change-feed event, a parked inbound work item, a
+facade write the mapping refused and an HL7 v2 message answered `AE` or
+`AR`, once per lane and record, named by id alone with the lane's reason and
 never a clinical value. A lane writes its row in the transaction that parks
 or settles its own (the dead letter, the work item), and the ETL writes
 its refusals once a run is recorded, so the queue never says what the lane
@@ -2764,8 +2765,9 @@ operator; a refusal again opens a resolved failure and leaves a dismissed
 one dismissed. `failure_history` keeps every step. An operator's retry or
 dismissal goes through the failure's lane: a retry run of the selected
 compositions under the ETL lease, the dead letter's decision, the work
-item's; assignment and notes change the queue alone, and each action
-writes an audit line.
+item's, while a facade or HL7 v2 failure, whose body the bridge does not
+keep, waits for its sender to send it again; assignment and notes change
+the queue alone, and each action writes an audit line.
 
 **One owner per concern (#2148, #2247).** Each concern of the server has
 exactly one module under `app/ferrobridge-server/src` that owns it, named in

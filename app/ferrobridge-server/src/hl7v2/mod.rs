@@ -32,6 +32,7 @@ pub mod authorities;
 pub mod directory;
 pub mod edit;
 mod envelope;
+mod failed;
 pub mod intake;
 pub mod origin;
 pub mod plain;
@@ -85,6 +86,9 @@ pub struct Face {
     usage: Arc<Window>,
     /// The traffic record each acknowledged message is counted in.
     traffic: Arc<crate::traffic::Traffic>,
+    /// The failures queue each message answered `AE` or `AR` enters, when
+    /// the bridge keeps one.
+    failures: Option<Arc<crate::failures::queue::Queue>>,
     /// The access-record lane each committed message is recorded through,
     /// with the address the face listens at.
     access_log: Option<(Arc<AccessLog>, SocketAddr)>,
@@ -218,6 +222,7 @@ impl Face {
             lane: Lane::Tls,
             usage: Arc::new(crate::usage_report::window()),
             traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::UTC)),
+            failures: None,
             access_log: None,
             inbox: None,
         }
@@ -250,6 +255,14 @@ impl Face {
     #[must_use]
     pub fn with_traffic(mut self, traffic: Arc<crate::traffic::Traffic>) -> Self {
         self.traffic = traffic;
+        self
+    }
+
+    /// Returns the face keeping each message it answers `AE` or `AR` in the
+    /// failures `queue`, when there is one.
+    #[must_use]
+    pub fn with_failures(mut self, queue: Option<Arc<crate::failures::queue::Queue>>) -> Self {
+        self.failures = queue;
         self
     }
 
@@ -347,6 +360,11 @@ impl Face {
         crate::usage_report::record_message(&self.usage, started.elapsed(), code);
         if let Some(code) = code {
             self.count(code);
+        }
+        if let (Some(code @ (Code::Error | Code::Reject)), Some(queue)) =
+            (code, self.failures.as_deref())
+        {
+            failed::queued(queue, message, header.as_ref(), code).await;
         }
         answered.map(|(_, reply)| reply)
     }

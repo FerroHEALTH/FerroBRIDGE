@@ -317,6 +317,15 @@ impl Queue {
             .collect()
     }
 
+    /// Keeps `failed` in the queue on a connection of its own.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when no connection is free or the write fails.
+    pub async fn record(&self, failed: &super::Failed<'_>) -> Result<(), sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        super::failed(&mut connection, failed).await
+    }
+
     /// Begins a transaction on the queue's store.
     ///
     /// # Errors

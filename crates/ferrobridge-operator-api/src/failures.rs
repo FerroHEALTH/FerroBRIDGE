@@ -232,4 +232,7 @@ pub enum OutcomeKind {
     Unknown,
     /// The failure is resolved or dismissed already.
     Closed,
+    /// The lane keeps no copy of the record, so only its sender can send it
+    /// again; nothing changes.
+    SenderResends,
 }
