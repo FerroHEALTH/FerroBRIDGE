@@ -2799,6 +2799,19 @@ hospital's audit repository as before the record existed; the record is
 the operator console's read of them, newest first, filtered by date range,
 actor and action.
 
+**What a mapping compiled to.** No specification governs it: our own
+design over FHIRconnect v1.0.0's and OMOCL v1.0.0's constructs.
+`GET /operator/programs/{path}` reads a file's program from the running
+load and names each step by one of six operations (select, read, look up,
+set, check, write) with its paths: a FHIRconnect context's whole compiled
+program, a model's or an extension's own methods, and an OMOCL file's
+entries as the load validated them, which the ETL binds to a template at
+its run. Its `/graph` draws the same steps as nodes from the templates
+through the mappings to the targets. A count comes from where the bridge
+keeps one: the traffic record counts each FHIRconnect context's records of
+today at the facade, and the run history keeps the newest run's rows per
+CDM table; the failures queue names the mapping a failure is charged to.
+
 **Connections.** No specification governs the connections list: our own
 design. Every readiness indicator joins readiness through one watcher
 (`connections::Checks`), which keeps the last six checks of each, the ones

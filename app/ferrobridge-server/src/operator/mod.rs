@@ -7,8 +7,9 @@
 //! The API is mounted under `/operator` when `[operator] enabled` is true,
 //! which the configuration refuses without `[auth]`, and every route passes
 //! the layer of [`guard::layer`]. `GET /operator/state` answers what the running load
-//! compiled, `GET /operator/mappings` every mapping file with its digest and
-//! owner, `GET /operator/mappings/{path}` one file's verbatim bytes with its
+//! compiled, `GET /operator/mappings` every mapping file with its digest, owner,
+//! state and counts and `GET /operator/programs/{path}` what one compiled to
+//! ([`programs`]), `GET /operator/mappings/{path}` one file's verbatim bytes with its
 //! digest as the `ETag`, and `GET /operator/configuration` the configuration
 //! the bridge started on, every secret by reference alone
 //! ([`crate::config::document`]), `GET /operator/etl/runs` the OMOP ETL runs the bridge
@@ -43,6 +44,7 @@ mod lane;
 pub mod notifications;
 pub mod omop;
 pub mod overview;
+pub mod programs;
 mod refused;
 pub mod registers;
 pub mod reload;
@@ -215,6 +217,12 @@ pub fn routes(
     let operator = Arc::clone(&sources.operator);
     let change_feed = sources.change_feed.clone();
     let etl_history = sources.etl_history.clone();
+    let compiled = programs::routes(programs::Programs {
+        operator: Arc::clone(&operator),
+        traffic: Arc::clone(&sources.traffic),
+        etl_history: etl_history.clone(),
+        queue: queue.clone(),
+    });
     let readiness = Router::new()
         .route("/operator/readiness", get(readiness))
         .with_state((sources.health.clone(), sources.lifecycle.clone()));
@@ -243,7 +251,6 @@ pub fn routes(
     Router::new()
         .route("/operator/state", get(state))
         .route("/operator/configuration", get(running_configuration))
-        .route("/operator/mappings", get(mappings))
         .route("/operator/mappings/check", post(save::check))
         .route("/operator/mappings/{*path}", get(mapping).put(save::save))
         .route("/operator/reload", post(save::reload))
@@ -273,6 +280,7 @@ pub fn routes(
         .merge(history)
         .merge(failed)
         .merge(face)
+        .merge(compiled)
         .merge(connections::routes(connections))
         .merge(cdm)
         .route_layer(guard::layer(smart))
@@ -396,15 +404,6 @@ async fn running_configuration(State(operator): State<Arc<Operator>>) -> Respons
         )
         .into_response(),
     }
-}
-
-/// `GET /operator/mappings`: every mapping file with its digest and owner.
-async fn mappings(State(operator): State<Arc<Operator>>) -> Response {
-    blocking(move || match operator.snapshot().listing(&operator.roots) {
-        Ok(listing) => axum::Json(listing).into_response(),
-        Err(error) => unreadable(&error),
-    })
-    .await
 }
 
 /// `GET /operator/mappings/{path}`: one file's verbatim bytes.

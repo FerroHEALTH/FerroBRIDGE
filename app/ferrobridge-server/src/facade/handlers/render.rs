@@ -411,6 +411,7 @@ async fn produce(
             1,
             &jiff::Timestamp::now(),
         );
+        traffic.record_context(program.context().as_str(), outcome, &jiff::Timestamp::now());
     }
     let produced = produced?;
     if origin.standing.is_none() {

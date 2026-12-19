@@ -185,6 +185,42 @@ pub struct Listed {
     pub read_only: bool,
     /// The diagnostics the running load raised about it.
     pub diagnostics: Vec<Diagnostic>,
+    /// The `metadata.name` its header declares; absent for a file the
+    /// running load did not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// How the running load took it.
+    pub state: MappingState,
+    /// The templates it runs on.
+    pub templates: Vec<String>,
+    /// What it writes: FHIR resource types or CDM tables.
+    pub targets: Vec<String>,
+    /// The contexts that run it, for a FHIRconnect model or extension, and
+    /// the context itself for a context file.
+    pub used_by: Vec<String>,
+    /// The records its contexts mapped today, for a FHIRconnect file the
+    /// running load compiled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records_today: Option<u64>,
+    /// The rows the newest ETL run wrote into its tables, for an OMOCL file
+    /// when the bridge keeps a run history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows_last_run: Option<u64>,
+}
+
+/// How the running load took a mapping file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MappingState {
+    /// It compiled with no diagnostic and runs.
+    Running,
+    /// It compiled and runs, with warnings.
+    Warnings,
+    /// The load raised an error about it, so it does not run.
+    Errors,
+    /// The load read it into no program, such as a search declaration or a
+    /// file no context names.
+    Unused,
 }
 
 /// What a check, a save and a reload answer with: whether the set compiled,

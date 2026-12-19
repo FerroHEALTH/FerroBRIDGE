@@ -408,7 +408,7 @@ const UNAVAILABLE: &str = "the failures queue could not be read or written";
 
 /// Returns the refusal of a queue that could not be read or written, its
 /// cause logged.
-fn unavailable(error: &sqlx::Error) -> Refused {
+pub(super) fn unavailable(error: &sqlx::Error) -> Refused {
     tracing::warn!(reason = %crate::indicators::reason(error), "the failures queue could not be read or written");
     Refused::Problem(Kind::FailuresUnavailable, UNAVAILABLE)
 }

@@ -287,6 +287,11 @@ impl Ingest<'_> {
                 1,
                 &jiff::Timestamp::now(),
             );
+            traffic.record_context(
+                program.program().context().as_str(),
+                outcome,
+                &jiff::Timestamp::now(),
+            );
         }
         if let (Err(error), Some(queue)) = (&built, self.failures) {
             super::refusal::queued(queue, program, inbound, error).await;
