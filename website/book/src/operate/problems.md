@@ -73,6 +73,9 @@ the process is not ready.
 | [`dead-letters-unavailable`](#dead-letters-unavailable) | `500` | The dead-letter store could not be read or written. |
 | [`reload-unavailable`](#reload-unavailable) | `503` | The mapping set could not be reloaded. |
 | [`run-history-unavailable`](#run-history-unavailable) | `503` | The run history could not be read. |
+| [`nothing-to-retry`](#nothing-to-retry) | `422` | The run a retry names refused no composition. |
+| [`run-in-progress`](#run-in-progress) | `409` | An ETL run goes on. |
+| [`run-lease-unavailable`](#run-lease-unavailable) | `503` | The lease of the ETL run could not be taken. |
 | [`registers-unavailable`](#registers-unavailable) | `503` | The settings register could not be read or written. |
 | [`sources-unavailable`](#sources-unavailable) | `503` | The inbound sources could not be read or written. |
 | [`unverified`](#unverified) | `401` | An inbound request does not prove it comes from its source. |
@@ -208,6 +211,23 @@ the upstream answers.
 not be read, because the CDM database did not answer or holds no run table.
 The server log names the cause. `ferrobridge cdm init` creates a missing
 run table and leaves every other table as it is.
+
+## nothing-to-retry
+
+`422`. The run a retry names refused no composition, so there is nothing
+to map again. A refusal of a row that named no composition cannot be
+retried; correct the query or the CDR and run again.
+
+## run-in-progress
+
+`409`. Run now or a retry was asked while an ETL run goes on, on this
+replica or, with `[state]`, on another one holding the `omop-etl-run`
+lease. Nothing starts. Ask again once the run shows in the run history.
+
+## run-lease-unavailable
+
+`503`. The state store did not answer when the bridge took the
+`omop-etl-run` lease, so no run starts. The server log names the cause.
 
 ## registers-unavailable
 

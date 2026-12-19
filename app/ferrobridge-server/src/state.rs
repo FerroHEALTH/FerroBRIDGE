@@ -73,8 +73,9 @@ pub struct AppState {
     lanes: Vec<crate::startup::Lane>,
     /// Whether the HL7 v2 listeners accept, when the face runs.
     hl7v2: Option<Hl7v2Listeners>,
-    /// The OMOP ETL run history the operator API reads, when `[cdm]` is set.
-    etl_history: Option<Arc<crate::etl::history::Store>>,
+    /// The OMOP ETL run history the operator API reads, when `[cdm]` is set,
+    /// and the launcher of its runs, when the bridge can run one.
+    etl: crate::operator::etl::Etl,
     /// The HL7 v2 face's `ConceptMap` directory, when the face runs.
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     /// The resource server, when inbound authentication is on.
@@ -227,7 +228,7 @@ impl AppState {
             },
             lanes: Vec::new(),
             hl7v2: None,
-            etl_history: None,
+            etl: crate::operator::etl::Etl::default(),
             concept_maps: None,
             auth: None,
             usage,
@@ -262,7 +263,7 @@ impl AppState {
             operations_off: OperationsOff::default(),
             lanes: Vec::new(),
             hl7v2: None,
-            etl_history: None,
+            etl: crate::operator::etl::Etl::default(),
             concept_maps: None,
             auth: None,
             usage: Arc::new(crate::usage_report::window()),
@@ -429,14 +430,28 @@ impl AppState {
     /// the operator API.
     #[must_use]
     pub fn with_etl_history(mut self, history: Arc<crate::etl::history::Store>) -> Self {
-        self.etl_history = Some(history);
+        self.etl.history = Some(history);
         self
     }
 
     /// Returns the OMOP ETL run history, when the bridge has a CDM database.
     #[must_use]
     pub const fn etl_history(&self) -> Option<&Arc<crate::etl::history::Store>> {
-        self.etl_history.as_ref()
+        self.etl.history.as_ref()
+    }
+
+    /// Returns this state starting the operator's ETL runs through `launcher`.
+    #[must_use]
+    pub fn with_etl_launcher(mut self, launcher: Arc<crate::etl::launch::Launcher>) -> Self {
+        self.etl.launcher = Some(launcher);
+        self
+    }
+
+    /// Returns the launcher of the operator's ETL runs, when the bridge can
+    /// run one.
+    #[must_use]
+    pub const fn etl_launcher(&self) -> Option<&Arc<crate::etl::launch::Launcher>> {
+        self.etl.launcher.as_ref()
     }
 
     /// Returns this state answering the HL7 v2 face's `ConceptMap`

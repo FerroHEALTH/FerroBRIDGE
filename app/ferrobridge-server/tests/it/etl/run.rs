@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The run over the stub mapper: a rerun that changes nothing, a refusal and
-//! its resume, a missing required date, the visits and the derived tables.
+//! The run over the stub mapper: a rerun that changes nothing, a refusal, its
+//! resume and its retry, a missing required date, the visits and the derived
+//! tables.
 
+use ferrobridge_operator_api::etl::SweepMode;
 use ferrobridge_server::etl::report::RunReport;
-use ferrobridge_server::etl::{RunOptions, run};
+use ferrobridge_server::etl::{Retry, RunOptions, run};
 use ferrobridge_testkit::containers::{self};
 use omop_cdm::writer::input::RunId;
+use std::collections::BTreeSet;
 use std::error::Error;
 
 use super::Behaviour;
@@ -32,6 +35,7 @@ async fn run_once(
     let options = RunOptions {
         resume,
         since: None,
+        retry: None,
     };
     Ok(run(
         &settings(visits)?,
@@ -167,6 +171,52 @@ async fn a_refused_composition_writes_nothing_and_a_resumed_run_finishes_it()
     let resumed = run_once(&mut harness, &MAP_ALL, false, true, "run-2").await?;
     assert_eq!(2, resumed.compositions.skipped);
     assert_eq!(1, resumed.compositions.committed);
+    assert_eq!(
+        9,
+        count(&harness.postgres, "SELECT count(*) FROM cdm.measurement").await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_retry_maps_only_the_refused_composition_and_sweeps_nothing() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = harness().await?;
+    let refusing = Laboratory {
+        behaviours: [
+            Behaviour::Map,
+            Behaviour::RefuseSecondAnalyte,
+            Behaviour::Map,
+        ],
+        visit: false,
+    };
+    let first = run_once(&mut harness, &refusing, false, false, "run-1").await?;
+    assert_eq!(1, first.compositions.refused);
+
+    let options = RunOptions {
+        retry: Some(Retry {
+            of: first.run_id.clone(),
+            compositions: BTreeSet::from([COMPOSITIONS_UIDS[1].to_owned()]),
+        }),
+        ..RunOptions::default()
+    };
+    let retried = run(
+        &settings(false)?,
+        &options,
+        &client(&harness.cdr)?,
+        &mut harness.writer,
+        &MAP_ALL,
+        &RunId::new("run-2")?,
+    )
+    .await?;
+    assert_eq!(1, retried.compositions.committed, "{retried}");
+    assert_eq!(2, retried.compositions.skipped, "{retried}");
+    assert_eq!(Some(first.run_id.as_str()), retried.retries.as_deref());
+    assert_eq!(SweepMode::SkippedRetry, retried.deletions.mode);
+    assert_eq!(0, retried.deletions.checked, "a retry checks no deletion");
     assert_eq!(
         9,
         count(&harness.postgres, "SELECT count(*) FROM cdm.measurement").await?

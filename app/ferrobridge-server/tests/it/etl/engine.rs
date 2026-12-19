@@ -156,6 +156,7 @@ async fn engine_run(
     let options = RunOptions {
         resume,
         since: None,
+        retry: None,
     };
     Ok(run(
         &settings(false)?,

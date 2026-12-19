@@ -31,6 +31,7 @@ pub mod fhir;
 pub mod history;
 pub mod incremental;
 pub mod job;
+pub mod launch;
 pub mod ledger;
 pub mod mapper;
 pub mod report;
@@ -118,6 +119,35 @@ pub struct RunOptions {
     pub resume: bool,
     /// The value bound to the composition query's `$since` parameter.
     pub since: Option<String>,
+    /// The earlier run whose refused compositions this run maps again, and
+    /// only those.
+    pub retry: Option<Retry>,
+}
+
+/// The compositions a retry maps again: the ones an earlier run refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Retry {
+    /// The run whose refusals are retried.
+    pub of: String,
+    /// The versioned object ids of its refused compositions.
+    pub compositions: BTreeSet<String>,
+}
+
+impl Retry {
+    /// Returns the retry of the run `run`: every composition it refused.
+    #[must_use]
+    pub fn of(run: &ferrobridge_operator_api::etl::Run) -> Self {
+        Self {
+            of: run.id.clone(),
+            // NOTE: no specification governs this: our own design; a refused row that
+            // named no composition holds nothing a retry could read again.
+            compositions: run
+                .refusals
+                .iter()
+                .filter_map(|refusal| refusal.composition.clone())
+                .collect(),
+        }
+    }
 }
 
 /// A run that could not go on.
@@ -333,6 +363,7 @@ pub async fn run<M: Mapper>(
         _ => {}
     }
     let mut report = RunReport::new(run_id.as_str());
+    report.retries = options.retry.as_ref().map(|retry| retry.of.clone());
     let visited = read_visits(settings, cdr, writer, &mut report, VisitScope::All).await?;
     let windows = visited.as_ref().map(|visited| &visited.windows);
 
@@ -351,6 +382,7 @@ pub async fn run<M: Mapper>(
     let batch = Batch {
         query,
         resume: options.resume,
+        retry: options.retry.as_ref(),
         context,
         windows,
         step: Step {
@@ -381,9 +413,11 @@ pub async fn run<M: Mapper>(
         }
     }
 
-    // NOTE: no specification governs this: our own design; an incremental run reads only
-    // the changed compositions, so every other watermark would look missing.
-    if options.since.is_some() {
+    // NOTE: no specification governs this: our own design; an incremental run or a retry
+    // reads only some compositions, so every other watermark would look missing.
+    if options.retry.is_some() {
+        report.deletions.mode = SweepMode::SkippedRetry;
+    } else if options.since.is_some() {
         report.deletions.mode = SweepMode::SkippedIncremental;
     } else {
         let sweep = Sweep {
@@ -406,6 +440,8 @@ struct Batch<'a, M> {
     query: &'a CheckedQuery,
     /// Whether a composition whose watermark names its version is skipped.
     resume: bool,
+    /// The compositions a retry maps again, every other one skipped.
+    retry: Option<&'a Retry>,
     /// The configured context.
     context: MappingContext,
     /// The derived visits, when the run derives them.
@@ -479,6 +515,13 @@ async fn compositions<M: Mapper>(
         };
         let id = source.versioned_object_uid().value();
         seen.insert(id.to_owned());
+        if batch
+            .retry
+            .is_some_and(|retry| !retry.compositions.contains(id))
+        {
+            report.compositions.skipped = report.compositions.skipped.saturating_add(1);
+            continue;
+        }
         if batch.resume && committed.get(id) == Some(source.version_uid()) {
             report.compositions.skipped = report.compositions.skipped.saturating_add(1);
             continue;

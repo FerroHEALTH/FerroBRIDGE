@@ -30,6 +30,7 @@ use ferrohealth_smart::jws::algorithm::Algorithm as Verified;
 mod concept_maps;
 mod configuration;
 mod etl_runs;
+mod etl_start;
 mod events;
 mod inbound;
 mod overview;
@@ -90,7 +91,7 @@ impl Case {
             Signer::default(),
             configuration,
             None,
-            (None, None),
+            (None, None, None),
             (None, None),
         )
         .await
@@ -105,7 +106,7 @@ impl Case {
             Signer::default(),
             None,
             Some(report),
-            (None, None),
+            (None, None, None),
             (None, None),
         )
         .await
@@ -120,7 +121,24 @@ impl Case {
             Signer::default(),
             None,
             None,
-            (Some(history), None),
+            (Some(history), None, None),
+            (None, None),
+        )
+        .await
+    }
+
+    /// Builds the tree, the issuer and the router, the operator API keeping
+    /// the run history `history`, when given, and starting runs through
+    /// `launcher`.
+    async fn launching(
+        history: Option<Arc<ferrobridge_server::etl::history::Store>>,
+        launcher: Arc<ferrobridge_server::etl::launch::Launcher>,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::build(
+            Signer::default(),
+            None,
+            None,
+            (history, None, Some(launcher)),
             (None, None),
         )
         .await
@@ -135,7 +153,7 @@ impl Case {
             Signer::default(),
             None,
             None,
-            (None, Some(directory)),
+            (None, Some(directory), None),
             (None, None),
         )
         .await
@@ -150,7 +168,7 @@ impl Case {
             Signer::default(),
             None,
             None,
-            (None, None),
+            (None, None, None),
             (Some(sources), None),
         )
         .await
@@ -166,23 +184,20 @@ impl Case {
             Signer::default(),
             None,
             None,
-            (None, None),
+            (None, None, None),
             (Some(sources), Some(intake)),
         )
         .await
     }
 
     /// Builds the case, its tokens signed by `signer`'s key, over `configuration`, `consumers`, the run history
-    /// `history`, the HL7 v2 face's `concept_maps` and the inbound
+    /// `history`, the ETL `launcher`, the HL7 v2 face's `concept_maps` and the inbound
     /// `sources` and the `intake`.
     async fn build(
         signer: Signer,
         configuration: Option<ferrobridge_operator_api::configuration::Configuration>,
         consumers: Option<ferrobridge_server::change_feed::report::Report>,
-        (history, concept_maps): (
-            Option<Arc<ferrobridge_server::etl::history::Store>>,
-            Option<Arc<ferrobridge_server::hl7v2::directory::Directory>>,
-        ),
+        (history, concept_maps, launcher): Lanes,
         (sources, intake): (
             Option<Arc<ferrobridge_server::sources::Sources>>,
             Option<Arc<ferrobridge_server::inbound::intake::Intake>>,
@@ -247,6 +262,10 @@ impl Case {
         };
         let state = match history {
             Some(history) => state.with_etl_history(history),
+            None => state,
+        };
+        let state = match launcher {
+            Some(launcher) => state.with_etl_launcher(launcher),
             None => state,
         };
         let state = match concept_maps {
@@ -370,6 +389,14 @@ fn digest(bytes: &[u8]) -> String {
         })
 }
 
+/// The run history, the HL7 v2 face's `ConceptMap` directory and the ETL
+/// launcher a case serves, each when given.
+type Lanes = (
+    Option<Arc<ferrobridge_server::etl::history::Store>>,
+    Option<Arc<ferrobridge_server::hl7v2::directory::Directory>>,
+    Option<Arc<ferrobridge_server::etl::launch::Launcher>>,
+);
+
 /// The read-only operator routes, as a client calls them.
 const ROUTES: [&str; 9] = [
     "/operator/state",
@@ -419,7 +446,14 @@ async fn every_route_answers_403_without_the_operator_scope() -> Result<(), Box<
 // (§3) reaches the operator API as an ECDSA one does.
 #[tokio::test]
 async fn an_ml_dsa_token_reaches_the_operator_api() -> Result<(), Box<dyn Error>> {
-    let case = Case::build(Signer::MlDsa65, None, None, (None, None), (None, None)).await?;
+    let case = Case::build(
+        Signer::MlDsa65,
+        None,
+        None,
+        (None, None, None),
+        (None, None),
+    )
+    .await?;
     let response = case.get("/operator/state", Some(OPERATOR)).await?;
     assert_eq!(StatusCode::OK, response.status());
     let response = case

@@ -113,12 +113,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         )
         .await
         .context("starting the operator API")?;
-        state = state.with_operator(Arc::new(operator));
-        if let Some(cdm) = settings.cdm.as_ref() {
-            let history = crate::etl::history::Store::new(cdm)
-                .context("preparing the connection the run history is read through")?;
-            state = state.with_etl_history(Arc::new(history));
-        }
+        state = etl_lanes(settings, state.with_operator(Arc::new(operator)))?;
     }
     if let Some(operations) = state.operations() {
         set_counts(&mut lanes, "operations", operation_counts(operations));
@@ -951,6 +946,31 @@ fn guarded_surfaces(facade: bool, operator: bool, operations: bool) -> Vec<&'sta
     .into_iter()
     .filter_map(|(runs, name)| runs.then_some(name))
     .collect()
+}
+
+/// Returns `state` with the operator's OMOP ETL lanes: the run history when
+/// `[cdm]` is set, and the launcher of its runs when the bridge can run the
+/// ETL.
+///
+/// # Errors
+///
+/// Fails when the run history's connection cannot be prepared or the
+/// launcher's lease lane is refused.
+fn etl_lanes(settings: &Settings, mut state: AppState) -> anyhow::Result<AppState> {
+    use anyhow::Context as _;
+    if let Some(cdm) = settings.cdm.as_ref() {
+        let history = crate::etl::history::Store::new(cdm)
+            .context("preparing the connection the run history is read through")?;
+        state = state.with_etl_history(Arc::new(history));
+    }
+    if let Some(cdr) = state.cdr()
+        && let Some(job) = crate::etl::launch::Job::new(settings, cdr, state.store())
+    {
+        let launcher = crate::etl::launch::Launcher::new(Arc::new(job), state.store())
+            .context("preparing the launcher of the operator's ETL runs")?;
+        state = state.with_etl_launcher(Arc::new(launcher));
+    }
+    Ok(state)
 }
 
 #[cfg(test)]
