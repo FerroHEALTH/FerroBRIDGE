@@ -151,13 +151,13 @@ async fn the_open_tab_reads_its_page_of_the_queue_with_the_operators() {
     shown
         .assert_inertia()
         .component("Failures/Index")
-        .equals("failures.tab", "open")
-        .equals("failures.total", 7)
-        .equals("failures.counts.resolved", 12)
-        .equals("failures.rows.0.id", 41)
-        .equals("failures.rows.0.state", "needs-mapping-change")
-        .equals("failures.assignees.0.name", "Sam Example")
-        .equals("failures.filters.size", 25);
+        .equals("queue.tab", "open")
+        .equals("queue.total", 7)
+        .equals("queue.counts.resolved", 12)
+        .equals("queue.rows.0.id", 41)
+        .equals("queue.rows.0.state", "needs-mapping-change")
+        .equals("queue.assignees.0.name", "Sam Example")
+        .equals("queue.filters.size", 25);
 }
 
 #[tokio::test]
@@ -193,10 +193,10 @@ async fn a_closed_tab_reads_its_state_and_lane_from_the_address() {
     shown
         .assert_inertia()
         .component("Failures/Index")
-        .equals("failures.tab", "resolved")
-        .equals("failures.rows.0.state", "resolved")
-        .equals("failures.filters.lane", "hl7v2")
-        .equals("failures.assignees", Vec::<String>::new());
+        .equals("queue.tab", "resolved")
+        .equals("queue.rows.0.state", "resolved")
+        .equals("queue.filters.lane", "hl7v2")
+        .equals("queue.assignees", Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -226,7 +226,7 @@ async fn a_bridge_without_a_failures_queue_draws_the_page_without_a_list() {
     shown
         .assert_inertia()
         .component("Failures/Index")
-        .equals("failures", serde_json::Value::Null);
+        .equals("queue", serde_json::Value::Null);
 }
 
 #[tokio::test]

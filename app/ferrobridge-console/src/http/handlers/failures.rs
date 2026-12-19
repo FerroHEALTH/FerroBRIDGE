@@ -156,7 +156,7 @@ pub async fn index(
         filters,
         assignees,
     });
-    Ok(inertia::render("Failures/Index", props! { failures => failures }).into_response())
+    Ok(inertia::render("Failures/Index", props! { queue => failures }).into_response())
 }
 
 /// `GET /failures/{failure}`: one failure with its history.

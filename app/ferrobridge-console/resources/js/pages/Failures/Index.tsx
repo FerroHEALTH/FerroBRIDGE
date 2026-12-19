@@ -96,16 +96,16 @@ function Selection({
 }
 
 /** The failures queue: every record a lane could not map or deliver, by tab, newest seen first. */
-export default function FailuresIndex({ failures }: Readonly<{ failures: FailuresPage | null }>) {
+export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage | null }>) {
     const t = useConsoleMessages().failures;
     const format = useFormat();
     const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
-    const tab = failures?.tab ?? 'open';
+    const tab = queue?.tab ?? 'open';
     setLayoutProps({
         crumbs: tab === 'open' ? [{ title: t.title }] : [{ title: t.title, href: '/failures' }, { title: t.tabs[tab] }],
     });
 
-    if (failures === null) {
+    if (queue === null) {
         return (
             <>
                 <Head title={t.title} />
@@ -115,12 +115,12 @@ export default function FailuresIndex({ failures }: Readonly<{ failures: Failure
         );
     }
 
-    const { filters, counts } = failures;
+    const { filters, counts } = queue;
     const visit = (next: Partial<Filters>) => {
         const [href, query] = address(tab, { ...filters, ...next });
         router.get(href, query, { preserveState: true });
     };
-    const selected = failures.rows.filter((row) => chosen.has(row.id)).map((row) => row.id);
+    const selected = queue.rows.filter((row) => chosen.has(row.id)).map((row) => row.id);
     const choose = (ids: readonly number[], on: boolean) => {
         const next = new Set(chosen);
         for (const id of ids) {
@@ -132,7 +132,7 @@ export default function FailuresIndex({ failures }: Readonly<{ failures: Failure
         }
         setChosen(next);
     };
-    const pageIds = failures.rows.map((row) => row.id);
+    const pageIds = queue.rows.map((row) => row.id);
     const allChosen = pageIds.length > 0 && selected.length === pageIds.length;
 
     const selectColumn: DataTableColumn<FailureSummary> = {
@@ -205,7 +205,7 @@ export default function FailuresIndex({ failures }: Readonly<{ failures: Failure
             id: 'assignee',
             header: t.assignee,
             enableSorting: false,
-            cell: ({ row }) => (row.original.assignee ? assigneeName(row.original.assignee, failures.assignees) : ''),
+            cell: ({ row }) => (row.original.assignee ? assigneeName(row.original.assignee, queue.assignees) : ''),
         },
         {
             id: 'state',
@@ -232,11 +232,11 @@ export default function FailuresIndex({ failures }: Readonly<{ failures: Failure
                 }))}
             />
             <DataTable
-                caption={t.caption(format.number(failures.total))}
+                caption={t.caption(format.number(queue.total))}
                 columns={columns}
-                rows={failures.rows}
+                rows={queue.rows}
                 rowId={(row) => String(row.id)}
-                page={{ index: filters.page - 1, size: filters.size, total: failures.total }}
+                page={{ index: filters.page - 1, size: filters.size, total: queue.total }}
                 sorting={[]}
                 onSortingChange={() => undefined}
                 onPageChange={({ index, size }) => {
@@ -273,7 +273,7 @@ export default function FailuresIndex({ failures }: Readonly<{ failures: Failure
                             />
                         ) : null}
                         {selected.length > 0 ? (
-                            <Selection ids={selected} page={failures} onDone={() => setChosen(new Set())} />
+                            <Selection ids={selected} page={queue} onDone={() => setChosen(new Set())} />
                         ) : null}
                     </div>
                 }
