@@ -165,6 +165,37 @@ and `unknown` compositions by versioned object id, and the `rows` removed by
 table). A run the history does not hold answers `404`. A run names
 compositions by their versioned object id and never carries a clinical
 value.
+A retry names the run it `retries`, and its `deletions` carry the mode
+`skipped_retry`.
+
+### `GET /operator/etl/runs/{run_id}/report`
+
+The same document as a file to keep, with `Content-Disposition: attachment`
+and the name `ferrobridge-run-<id>.json`.
+
+### `POST /operator/etl/runs`
+
+Run now: starts the `etl run` job in the server's process, over the
+configured `[etl]` query and the OMOCL set of the running revision, and
+answers `202` with `{"id": "<run id>"}` at once. The run shows in the
+listing once it finished. A second start while a run goes on answers `409`
+([`run-in-progress`](problems.md#run-in-progress)); with `[state]` the run
+holds the `omop-etl-run` lease, so no other replica starts one beside it,
+and a lease the state store cannot give answers `503`
+([`run-lease-unavailable`](problems.md#run-lease-unavailable)). A bridge
+that lacks `[etl]`, `[cdm]`, `[cdr]` or an OMOCL set answers `404`. The
+audit line names the operator and the run.
+
+### `POST /operator/etl/runs/{run_id}/retry`
+
+Starts a run that reads the configured query and maps again only the
+compositions the run `run_id` refused, under the running revision, skipping
+every other one and checking no deletion. It answers `202` with the started
+run's `id` and the run it `retries`, `404` for a run the history does not
+hold, and `422` when that run refused no composition
+([`nothing-to-retry`](problems.md#nothing-to-retry)). A refusal of a row
+that named no composition is not retried. The audit line names the
+operator, the run and the run it retries.
 
 ## `GET /operator/hl7v2/concept-maps`
 

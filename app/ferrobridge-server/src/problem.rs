@@ -70,6 +70,12 @@ pub enum Kind {
     ReloadUnavailable,
     /// `503`: the run history of the bridge schema could not be read.
     RunHistoryUnavailable,
+    /// `422`: the run a retry names refused no composition.
+    NothingToRetry,
+    /// `409`: an ETL run goes on, on this replica or another.
+    RunInProgress,
+    /// `503`: the lease of an ETL run could not be taken.
+    RunLeaseUnavailable,
     /// `503`: a settings register could not be read or written.
     RegistersUnavailable,
     /// `503`: the inbound sources could not be read or written.
@@ -96,7 +102,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 34] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -117,6 +123,9 @@ impl Kind {
         Self::DeadLettersUnavailable,
         Self::ReloadUnavailable,
         Self::RunHistoryUnavailable,
+        Self::NothingToRetry,
+        Self::RunInProgress,
+        Self::RunLeaseUnavailable,
         Self::RegistersUnavailable,
         Self::SourcesUnavailable,
         Self::Unverified,
@@ -234,6 +243,21 @@ impl Kind {
             Self::RunHistoryUnavailable => (
                 "run-history-unavailable",
                 "The run history could not be read",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::NothingToRetry => (
+                "nothing-to-retry",
+                "The run refused no composition",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            Self::RunInProgress => (
+                "run-in-progress",
+                "An ETL run goes on",
+                StatusCode::CONFLICT,
+            ),
+            Self::RunLeaseUnavailable => (
+                "run-lease-unavailable",
+                "The lease of the ETL run could not be taken",
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             Self::RegistersUnavailable => (

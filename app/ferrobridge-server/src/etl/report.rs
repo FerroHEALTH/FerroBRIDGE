@@ -183,6 +183,10 @@ pub struct RunReport {
     /// an `etl run`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ledger: Vec<crate::etl::ledger::ResourceLedger>,
+    /// The run whose refused compositions this run retried, when it is a
+    /// retry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retries: Option<String>,
 }
 
 impl RunReport {
@@ -406,6 +410,7 @@ impl fmt::Display for Deletions {
             match self.mode {
                 SweepMode::Swept => "swept",
                 SweepMode::SkippedIncremental => "skipped, an incremental run",
+                SweepMode::SkippedRetry => "skipped, a retry",
             },
             self.checked,
             self.extant,

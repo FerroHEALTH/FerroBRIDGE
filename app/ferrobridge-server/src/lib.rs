@@ -278,6 +278,7 @@ impl Job {
             } => Job::EtlRun(etl::RunOptions {
                 resume: *resume,
                 since: since.clone(),
+                retry: None,
             }),
             cli::Command::Vocab {
                 command: cli::Vocab::Load { directory, schema },
@@ -539,6 +540,7 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
                 },
                 smart,
                 state.concept_maps().cloned(),
+                state.etl_launcher().cloned(),
             ));
             routes = routes.merge(operator::registers::routes(
                 state.registers().cloned(),

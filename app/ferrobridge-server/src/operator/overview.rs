@@ -76,7 +76,7 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
         let runs = history
             .runs()
             .await
-            .map_err(|error| super::history_unavailable(&error).into_response())?;
+            .map_err(|error| super::etl::history_unavailable(&error).into_response())?;
         attention.extend(refusing_runs(&runs));
         counted.extend(run_counts(&runs)?);
     }

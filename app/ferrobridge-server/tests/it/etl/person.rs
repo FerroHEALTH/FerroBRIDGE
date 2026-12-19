@@ -151,6 +151,7 @@ async fn run_person(
     let options = RunOptions {
         resume: false,
         since: None,
+        retry: None,
     };
     let mut etl = settings(false)?;
     etl.aliases = aliases;
