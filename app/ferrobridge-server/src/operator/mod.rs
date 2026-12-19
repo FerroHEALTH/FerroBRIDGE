@@ -32,6 +32,7 @@
 
 mod connections;
 pub mod etl;
+pub mod facade;
 pub mod failures;
 pub mod guard;
 pub mod inbound;

@@ -31,6 +31,7 @@ pub mod configuration;
 pub mod connections;
 pub mod etl;
 pub mod events;
+pub mod facade;
 pub mod failures;
 pub mod health;
 pub mod hl7v2;

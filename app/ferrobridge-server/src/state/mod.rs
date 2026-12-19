@@ -57,6 +57,8 @@ pub struct AppState {
     checks: Arc<Checks>,
     /// Today's calls to the CDR and the terminology server.
     calls: Arc<crate::connections::calls::Calls>,
+    /// The FHIR facade's requests, refusals and scopes.
+    facade_requests: Arc<crate::facade::requests::Requests>,
     /// Where the process is in its life: booting, serving or draining.
     lifecycle: Lifecycle,
     /// The query parameter names whose values may reach the request log.
@@ -126,6 +128,7 @@ impl AppState {
             calls: Arc::new(crate::connections::calls::Calls::new(
                 jiff::tz::TimeZone::system(),
             )),
+            facade_requests: Arc::default(),
             lifecycle: Lifecycle::default(),
             logged_query_parameters: Vec::new(),
             facade: None,
@@ -526,6 +529,12 @@ impl AppState {
     #[must_use]
     pub const fn usage_window(&self) -> &Arc<ferrohealth_usage_report::window::Window> {
         &self.usage
+    }
+
+    /// Returns the FHIR facade's request record.
+    #[must_use]
+    pub const fn facade_requests(&self) -> &Arc<crate::facade::requests::Requests> {
+        &self.facade_requests
     }
 
     /// Returns the traffic record every lane counts into.

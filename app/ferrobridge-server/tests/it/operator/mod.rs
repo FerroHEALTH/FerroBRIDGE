@@ -33,6 +33,7 @@ mod connections;
 mod etl_runs;
 mod etl_start;
 mod events;
+mod facade;
 mod failures;
 mod inbound;
 mod overview;
@@ -420,9 +421,10 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 10] = [
+const ROUTES: [&str; 11] = [
     "/operator/state",
     "/operator/connections",
+    "/operator/facade",
     "/operator/overview",
     "/operator/etl/runs",
     "/operator/events",

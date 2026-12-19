@@ -30,6 +30,7 @@ mod routes;
 mod scope;
 mod search;
 mod token;
+mod traffic;
 
 use std::sync::Arc;
 use std::time::Duration;

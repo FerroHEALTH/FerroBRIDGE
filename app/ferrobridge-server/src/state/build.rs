@@ -160,6 +160,7 @@ impl AppState {
             health: Registry::new(indicators),
             checks,
             calls,
+            facade_requests: Arc::default(),
             lifecycle: Lifecycle::default(),
             logged_query_parameters: settings.telemetry.logged_query_parameters.clone(),
             facade: None,

@@ -145,6 +145,25 @@ Runs the connection's check now, keeps it, and answers as
 Runs every check at once and answers as `GET /operator/connections` does,
 with one audit line.
 
+## `GET /operator/facade`
+
+The FHIR facade's requests: `today` (`requests` and `refused`, a status of
+400 or above, since local midnight), `hours` (the reads and the writes of
+each hour of the last 24 that counted one), `p95_ms` over today's last 4096
+requests, `refusals` (today's refusals by `status` and the `OperationOutcome`
+issue `code`, the most frequent first) and `resources` (each resource type a
+mapping serves, with the contexts that serve it). A refusal at the SMART
+gate counts too. The capability is `GET /fhir/metadata`'s and the issuers
+and CORS origins are `GET /operator/configuration`'s. `404` on a bridge
+that mounts no facade.
+
+### `GET /operator/facade/security`
+
+Today's requests by SMART scope: each scope the admitted requests' tokens
+granted, with its `requests`, `refused` and the number of distinct
+`clients`, and `uncredited`, the requests no admitted caller made. No count
+names a token, a client secret or a patient.
+
 ## `GET /operator/events`
 
 The change-feed consumers and the AMQP topology of the

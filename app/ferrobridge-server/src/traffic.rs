@@ -193,7 +193,7 @@ impl Held {
 }
 
 /// Returns the instant the hour of `at` starts.
-fn hour_of(at: &ZonedDateTime) -> Timestamp {
+pub(crate) fn hour_of(at: &ZonedDateTime) -> Timestamp {
     at.round(
         jiff::ZonedDateTimeRound::new()
             .smallest(Unit::Hour)

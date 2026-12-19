@@ -561,33 +561,18 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
                 state.registers().cloned(),
                 smart,
             ));
+            routes = routes.merge(operator::facade::routes(
+                state
+                    .facade()
+                    .map(|mounted| (Arc::clone(mounted), Arc::clone(state.facade_requests()))),
+                smart,
+            ));
             routes = routes.merge(operator::sources::routes(state.sources().cloned(), smart));
             routes = routes.merge(operator::inbound::routes(state.intake().cloned(), smart));
         }
     }
     if let Some(mounted) = state.facade() {
-        let shape = facade::capability::Shape {
-            operations: if state.operations().is_some() {
-                facade::capability::Operations::Served
-            } else {
-                facade::capability::Operations::Absent
-            },
-            hl7v2: if state.hl7v2_runs() {
-                facade::capability::Hl7v2::Configured
-            } else {
-                facade::capability::Hl7v2::Absent
-            },
-            security: state.auth().map(|smart| smart.security()),
-            links: state
-                .links()
-                .map(|links| format!("{}{}", links.settings().base_url, shl::BASE)),
-        };
-        let operator = facade::guard::OperatorScope(
-            state.auth().map(|smart| smart.operator_scope().to_owned()),
-        );
-        routes = routes.merge(facade::routes(Arc::clone(mounted), shape, operator).layer(
-            axum::middleware::from_fn_with_state("facade", connections::calls::scoped),
-        ));
+        routes = routes.merge(facade_routes(&state, mounted));
     }
     if let (Some(log), Some(mounted)) = (state.access_log(), state.facade()) {
         let recording = facade::audit::Recording::new(Arc::clone(log), Arc::clone(mounted));
@@ -603,6 +588,10 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
         ));
     }
     let routes = routes.layer(facade::guard::layer(state.auth().map(AsRef::as_ref)));
+    let routes = routes.layer(axum::middleware::from_fn_with_state(
+        Arc::clone(state.facade_requests()),
+        facade::requests::count,
+    ));
     let cors = state
         .facade()
         .map_or_else(facade::cors::Cors::default, |mounted| {
@@ -613,6 +602,36 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
         facade::cors::apply,
     ));
     with_middleware(routes, state, server)
+}
+
+/// Returns the facade's routes over `mounted`, with the shape its
+/// `CapabilityStatement` declares, each request's caller named to the
+/// request record and its calls counted under the lane `facade`.
+fn facade_routes(state: &AppState, mounted: &Arc<facade::Facade>) -> Router {
+    let shape = facade::capability::Shape {
+        operations: if state.operations().is_some() {
+            facade::capability::Operations::Served
+        } else {
+            facade::capability::Operations::Absent
+        },
+        hl7v2: if state.hl7v2_runs() {
+            facade::capability::Hl7v2::Configured
+        } else {
+            facade::capability::Hl7v2::Absent
+        },
+        security: state.auth().map(|smart| smart.security()),
+        links: state
+            .links()
+            .map(|links| format!("{}{}", links.settings().base_url, shl::BASE)),
+    };
+    let operator =
+        facade::guard::OperatorScope(state.auth().map(|smart| smart.operator_scope().to_owned()));
+    facade::routes(Arc::clone(mounted), shape, operator)
+        .layer(axum::middleware::from_fn(facade::requests::credit))
+        .layer(axum::middleware::from_fn_with_state(
+            "facade",
+            connections::calls::scoped,
+        ))
 }
 
 /// Wraps `product` in the stack every FerroBRIDGE surface carries.

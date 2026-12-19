@@ -2789,6 +2789,17 @@ routes, the HL7 v2 face, the ETL run, the change-feed consumers and the
 inbound workers set; a call made in a task one of them spawned counts with
 no lane.
 
+**The facade's request record.** No specification governs it: our own
+design. Two layers count each request under the FHIR base once
+(`facade::requests`). The outer one sits outside the SMART guard, so a
+refusal at the gate counts too, and times the request; the inner one sits
+inside it and names the scopes and the client of the admitted caller. A
+request counts as a read (read, vread, search, history, document,
+capability, discovery) or a write per hour for 24 hours, and today's
+refusals count by status and the code of the `OperationOutcome`'s first
+issue, which `reply::issues` puts on the response. A count carries no
+token, secret or patient identifier, and a restart empties the record.
+
 **One owner per concern (#2148, #2247).** Each concern of the server has
 exactly one module under `app/ferrobridge-server/src` that owns it, named in
 that module's doc. The book's architecture page lists each owner with its
