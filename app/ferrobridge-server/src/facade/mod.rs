@@ -199,6 +199,9 @@ pub struct Facade {
     /// The traffic record a write through this facade and a read or search
     /// count each resource in.
     traffic: Arc<crate::traffic::Traffic>,
+    /// The failures queue a write the mapping refuses enters, when the
+    /// bridge keeps one.
+    failures: Option<Arc<crate::failures::queue::Queue>>,
     /// The demographics endpoint every run resolves a party reference
     /// through: the ids of this FHIR server.
     demographics: Arc<dyn Demographics>,
@@ -260,6 +263,7 @@ impl Facade {
             references: references::Policy::default(),
             usage: Arc::new(crate::usage_report::window()),
             traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::UTC)),
+            failures: None,
             consent: None,
             app_state: None,
             launch_tasks: None,
@@ -417,6 +421,14 @@ impl Facade {
         self
     }
 
+    /// Returns this facade keeping each write the mapping refuses in the
+    /// failures `queue`.
+    #[must_use]
+    pub fn with_failures(mut self, queue: Arc<crate::failures::queue::Queue>) -> Self {
+        self.failures = Some(queue);
+        self
+    }
+
     /// Returns this facade translating every `conceptmap` code through
     /// `translator`, on every read, write and `$validate` and on the HL7 v2
     /// face that writes through it.
@@ -434,6 +446,12 @@ impl Facade {
     #[must_use]
     pub fn usage(&self) -> &Window {
         &self.usage
+    }
+
+    /// Returns the failures queue a refused write enters, when there is one.
+    #[must_use]
+    pub fn failures(&self) -> Option<&crate::failures::queue::Queue> {
+        self.failures.as_deref()
     }
 
     /// Returns the traffic record the facade counts each resource in.

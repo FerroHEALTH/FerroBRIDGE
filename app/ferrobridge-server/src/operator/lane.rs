@@ -56,6 +56,13 @@ impl Optional for crate::etl::launch::Launcher {
     );
 }
 
+impl Optional for crate::failures::queue::Queue {
+    const OFF: Refused = Refused::Problem(
+        Kind::NotFound,
+        "this bridge keeps no failures queue: it lacks [state]",
+    );
+}
+
 impl Optional for crate::hl7v2::directory::Directory {
     const OFF: Refused = Refused::Problem(Kind::NotFound, "this bridge runs no HL7 v2 face");
 }

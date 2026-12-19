@@ -11,7 +11,9 @@
 //! configuration with every secret by reference alone; [`events`] holds
 //! `GET /operator/events`, the change-feed consumers and the AMQP topology;
 //! [`etl`] holds `GET /operator/etl/runs` and one run of it, the OMOP ETL
-//! runs the bridge schema keeps; [`hl7v2`] holds `GET /operator/hl7v2/concept-maps`, the HL7 v2 face's
+//! runs the bridge schema keeps, with Run now and a retry; [`failures`] holds
+//! `GET /operator/failures`, the one queue of every record a lane could not
+//! map or deliver; [`hl7v2`] holds `GET /operator/hl7v2/concept-maps`, the HL7 v2 face's
 //! `ConceptMap` directory; [`revisions`] holds `GET /operator/revisions`
 //! and one revision with its diff against the running one, the mapping-set
 //! history; [`sources`] holds `GET /operator/sources`, the inbound sources
@@ -28,6 +30,7 @@ pub mod capability;
 pub mod configuration;
 pub mod etl;
 pub mod events;
+pub mod failures;
 pub mod health;
 pub mod hl7v2;
 pub mod inbound;

@@ -157,29 +157,119 @@ pub(super) fn unbound(contribution: &ContributionUid, why: &str) -> Refused {
 /// upstream status the failure names.
 #[must_use]
 pub(crate) fn engine_refusal(error: &EngineError) -> Refused {
-    let row = status::UPSTREAM;
-    if crate::facade::references::unfetched(error).is_some() {
-        return Refused::new(
-            row.status(),
-            Issue::error(row.issue())
-                .diagnosing(chain(error))
-                .detailing("a resource the mapping reads could not be fetched"),
-        );
-    }
-    if crate::terminology::failed_upstream(error) {
-        return Refused::new(
-            row.status(),
-            Issue::error(row.issue())
-                .diagnosing(chain(error))
-                .detailing("the terminology server failed while the mapping ran"),
-        );
-    }
+    let cause = EngineCause::of(error);
+    let (status, issue) = match cause {
+        EngineCause::Unfetched | EngineCause::Terminology => {
+            (status::UPSTREAM.status(), status::UPSTREAM.issue())
+        }
+        EngineCause::Mapping => (StatusCode::UNPROCESSABLE_ENTITY, IssueType::Processing),
+    };
     Refused::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Issue::error(IssueType::Processing)
+        status,
+        Issue::error(issue)
             .diagnosing(chain(error))
-            .detailing("the mapping refused this resource"),
+            .detailing(cause.detail()),
     )
+}
+
+/// Keeps the write of `inbound` that `program` refused with `error` in the
+/// failures `queue`, named by the resource's type and id, or by its type,
+/// mapping and cause when it carries no id.
+pub(crate) async fn queued(
+    queue: &crate::failures::queue::Queue,
+    program: &crate::facade::programs::Loaded,
+    inbound: &crate::facade::request::Inbound,
+    error: &EngineError,
+) {
+    let cause = EngineCause::of(error);
+    let mapping = program
+        .program()
+        .operational()
+        .first()
+        .map(|name| name.as_str().to_owned());
+    let resource_type = inbound.resource_type();
+    let (record_key, record) = match inbound.id() {
+        Some(id) => {
+            let named = format!("{resource_type}/{id}");
+            (named.clone(), named)
+        }
+        None => (
+            format!(
+                "{resource_type}#{}#{}",
+                mapping.as_deref().unwrap_or("-"),
+                cause.code()
+            ),
+            format!("{resource_type} without an id"),
+        ),
+    };
+    let failed = crate::failures::Failed {
+        lane: ferrobridge_operator_api::failures::Lane::FhirFacade,
+        record_key: &record_key,
+        record: &record,
+        reason_code: cause.code(),
+        reason: cause.detail(),
+        mapping: mapping.as_deref(),
+        place: [None; 3],
+        composition: None,
+        run: None,
+        link: crate::failures::Link::None,
+        state: match cause {
+            EngineCause::Mapping => ferrobridge_operator_api::failures::State::NeedsMappingChange,
+            EngineCause::Unfetched | EngineCause::Terminology => {
+                ferrobridge_operator_api::failures::State::WaitingToRetry
+            }
+        },
+    };
+    if let Err(error) = queue.record(&failed).await {
+        // NOTE: no specification governs this: our own design; the sender holds the
+        // refusal it was answered, so a queue that cannot keep it is logged.
+        tracing::warn!(reason = %crate::indicators::reason(&error), "a refused facade write could not be kept in the failures queue");
+    }
+}
+
+/// Why the engine refused a run, as far as the facade tells the causes apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EngineCause {
+    /// A resource the mapping reads could not be fetched.
+    Unfetched,
+    /// The terminology server failed while the mapping ran.
+    Terminology,
+    /// The mapping refused the resource.
+    Mapping,
+}
+
+impl EngineCause {
+    /// Returns the cause of `error`.
+    #[must_use]
+    pub(crate) fn of(error: &EngineError) -> Self {
+        if crate::facade::references::unfetched(error).is_some() {
+            Self::Unfetched
+        } else if crate::terminology::failed_upstream(error) {
+            Self::Terminology
+        } else {
+            Self::Mapping
+        }
+    }
+
+    /// Returns the fixed detail of the cause, which names no value.
+    #[must_use]
+    pub(crate) const fn detail(self) -> &'static str {
+        match self {
+            Self::Unfetched => "a resource the mapping reads could not be fetched",
+            Self::Terminology => "the terminology server failed while the mapping ran",
+            Self::Mapping => "the mapping refused this resource",
+        }
+    }
+
+    /// Returns the reason code the failures queue keeps for the cause.
+    #[must_use]
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::Unfetched => "reference-unfetched",
+            Self::Terminology => "terminology-failed",
+            Self::Mapping => crate::failures::MAPPING_REFUSED,
+        }
+    }
 }
 
 /// Returns the refusal an identity-store failure renders as.

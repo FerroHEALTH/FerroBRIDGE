@@ -288,6 +288,9 @@ impl Ingest<'_> {
                 &jiff::Timestamp::now(),
             );
         }
+        if let (Err(error), Some(queue)) = (&built, self.failures) {
+            super::refusal::queued(queue, program, inbound, error).await;
+        }
         let built = built.inspect_err(|_| {
             if let Some(usage) = self.usage {
                 crate::usage_report::record_mapping_failure(usage);

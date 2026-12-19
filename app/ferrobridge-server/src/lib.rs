@@ -28,6 +28,7 @@ pub mod credentials;
 pub mod etl;
 pub mod events;
 pub mod facade;
+pub mod failures;
 pub mod hl7v2;
 pub mod identity;
 pub mod identity_source;
@@ -541,6 +542,9 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
                 smart,
                 state.concept_maps().cloned(),
                 state.etl_launcher().cloned(),
+                state
+                    .store()
+                    .map(|store| Arc::new(failures::queue::Queue::new(store.pool().clone()))),
             ));
             routes = routes.merge(operator::registers::routes(
                 state.registers().cloned(),
