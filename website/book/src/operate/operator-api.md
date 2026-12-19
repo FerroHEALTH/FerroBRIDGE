@@ -198,6 +198,30 @@ recorded as who decided. A settlement without a reason answers `400`
 [`reason-required`](problems.md#reason-required); a consumer that does not
 run, an event that is not open or another decision answers `404`.
 
+## `GET /operator/omop`
+
+The OMOP CDM the ETL writes, read at each request over the run history's
+connection: its `schema`, the database's `server_version`, the `rows` of
+every CDM table together, the `persons`, the rows at `concept_zero`, the
+`tables_with_rows`, the newest run as `last_run` (`id`, `finished`, the
+`rows` it wrote), the vocabulary `release` and the `concepts` loaded.
+Whether the database answers is the `cdm` connection's last check. A
+table's rows are exact, so the read scans every CDM table once. `404` on a
+bridge with no `[cdm]`, `503` when the CDM or its run history cannot be
+read.
+
+### `GET /operator/omop/tables`
+
+Each table of the CDM schema with its `rows`, the rows the newest run wrote
+(`last_run`), its `concept_column` (its first mandatory column referencing
+`concept`) and the rows at `concept_zero` in it.
+
+### `GET /operator/omop/vocabulary`
+
+The `release` (the version of the vocabulary `None`), the `concepts` and
+each vocabulary of the `vocabulary` table with its `version` and
+`concepts`.
+
 ## `GET /operator/etl/runs`
 
 The newest 50 [OMOP ETL](../integrate/omop-etl.md#the-run-history) runs the

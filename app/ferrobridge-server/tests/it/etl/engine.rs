@@ -217,6 +217,48 @@ async fn the_omocl_engine_writes_the_laboratory_compositions_and_a_rerun_changes
     Ok(())
 }
 
+#[tokio::test]
+async fn the_catalogue_counts_the_rows_the_engine_wrote() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = laboratory_harness().await?;
+    let run = engine_run(&mut harness, false, "run-1").await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(harness.postgres.url())
+        .await?;
+
+    let catalogue = omop_cdm::catalogue::read(&pool, &SchemaName::new("cdm")?).await?;
+    for (table, rows) in &run.rows {
+        assert_eq!(
+            Some(*rows),
+            catalogue
+                .tables
+                .get(table.as_str())
+                .map(|counted| counted.rows),
+            "{table} holds the rows the run wrote"
+        );
+    }
+    let zero = count(
+        &harness.postgres,
+        "SELECT count(*) FROM cdm.measurement WHERE measurement_concept_id = 0",
+    )
+    .await?;
+    assert_eq!(
+        Some(u64::try_from(zero)?),
+        catalogue
+            .tables
+            .get("measurement")
+            .and_then(|counted| counted.concept_zero),
+    );
+    assert_eq!(
+        Some(0),
+        catalogue.tables.get("death").map(|counted| counted.rows)
+    );
+    Ok(())
+}
+
 #[test]
 fn the_laboratory_mappings_load_for_the_engine() -> Result<(), Box<dyn Error>> {
     let mappings = laboratory_mappings()?;

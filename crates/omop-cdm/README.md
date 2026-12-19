@@ -47,6 +47,9 @@ With the `database` feature, on by default:
 - `derived`: `OBSERVATION_PERIOD`, and `CONDITION_ERA` and `DRUG_ERA` through
   the PostgreSQL form of the scripts the CDM publishes, under `sql/` with the
   Apache License 2.0 of their source (`sql/PROVENANCE.md`).
+- `catalogue`: the rows of each CDM table and its rows at concept 0, the
+  vocabularies loaded with their versions and concepts, and the release,
+  read in aggregate so no row leaves the database.
 
 A consumer that reads only the metadata and the record graph depends on the
 crate with `default-features = false` and builds no database client.

@@ -28,6 +28,8 @@
 #[cfg(feature = "database")]
 pub mod athena;
 #[cfg(feature = "database")]
+pub mod catalogue;
+#[cfg(feature = "database")]
 pub mod connection;
 #[cfg(feature = "database")]
 pub mod database;

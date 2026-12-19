@@ -37,6 +37,7 @@ pub mod failures;
 pub mod guard;
 pub mod inbound;
 mod lane;
+pub mod omop;
 pub mod overview;
 mod refused;
 pub mod registers;
@@ -227,6 +228,7 @@ pub fn routes(
         queue,
         launcher: launcher.clone(),
     });
+    let cdm = omop::routes(etl_history.clone());
     let history = etl::routes(etl::Etl {
         history: etl_history,
         launcher,
@@ -268,6 +270,7 @@ pub fn routes(
         .merge(failed)
         .merge(face)
         .merge(connections::routes(connections))
+        .merge(cdm)
         .route_layer(guard::layer(smart))
 }
 

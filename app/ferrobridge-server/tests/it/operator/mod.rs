@@ -36,6 +36,7 @@ mod events;
 mod facade;
 mod failures;
 mod inbound;
+mod omop;
 mod overview;
 mod problem;
 mod registers;
@@ -421,10 +422,11 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 11] = [
+const ROUTES: [&str; 12] = [
     "/operator/state",
     "/operator/connections",
     "/operator/facade",
+    "/operator/omop",
     "/operator/overview",
     "/operator/etl/runs",
     "/operator/events",

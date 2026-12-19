@@ -36,6 +36,7 @@ pub mod failures;
 pub mod health;
 pub mod hl7v2;
 pub mod inbound;
+pub mod omop;
 pub mod operator;
 pub mod overview;
 pub mod problem;

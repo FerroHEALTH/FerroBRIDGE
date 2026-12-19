@@ -2789,6 +2789,16 @@ routes, the HL7 v2 face, the ETL run, the change-feed consumers and the
 inbound workers set; a call made in a task one of them spawned counts with
 no lane.
 
+**The OMOP CDM catalogue.** No specification governs it: our own design.
+`GET /operator/omop` and its tables and vocabulary read
+`omop_cdm::catalogue` at each request over the run history's pool, two
+connections opened lazily. Each table's rows are counted exactly in one
+statement over the CDM schema's tables, with the rows whose concept column
+(the first mandatory column referencing `concept`) carries concept 0; the
+vocabulary rows carry their versions and concept counts, and the release
+is the version of the vocabulary `None`. The newest run's rows per table
+come from the run history.
+
 **The facade's request record.** No specification governs it: our own
 design. Two layers count each request under the FHIR base once
 (`facade::requests`). The outer one sits outside the SMART guard, so a
