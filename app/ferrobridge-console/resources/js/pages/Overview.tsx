@@ -3,30 +3,31 @@
 
 import {
     AppLink,
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-    ChartCard,
-    NeedsAttention,
-    PageHeader,
-    StatCards,
+    OverviewPage,
     StatusBadge,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
     buttonVariants,
     useFormat,
     useLocale,
     type AttentionItem,
-    type Stat,
+    type OverviewStat,
     type Tone,
 } from '@ferrohealth/ui';
 import { Head, setLayoutProps } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { shortId } from '@/lib/runs';
-import type { AttentionState, Lane, Overview as OverviewDocument } from '@/types/overview';
+import { runState, shortId } from '@/lib/runs';
+import type { AttentionState, Lane, OpenFailures, Overview as OverviewDocument } from '@/types/overview';
+import type { RunSummary } from '@/types/runs';
 
 type Words = ReturnType<typeof useConsoleMessages>;
+type Format = ReturnType<typeof useFormat>;
 
 /** The tone of each state an item can be in. */
 const tones: Record<AttentionState, Tone> = {
@@ -96,19 +97,125 @@ function laneState(lane: Lane, words: Words['laneStates']): { tone: Tone; word: 
 /** The hours the chart offers, the first the default. */
 const periods = [24, 12, 6] as const;
 
-/** The overview: what needs the operator, the lanes, the day's records and the records mapped per hour. */
+/** The open failures as their stat card draws them, or the queue this bridge does not keep. */
+function failuresStat(failures: OpenFailures | null, o: Words['overview'], format: Format): OverviewStat {
+    if (failures === null) {
+        return { id: 'failures', label: o.openFailures, value: o.failuresOff, line: o.failuresOffLine };
+    }
+    return {
+        id: 'failures',
+        label: o.openFailures,
+        value: format.number(failures.open),
+        line: failures.newest ? o.failuresNewest(format.moment(failures.newest)) : o.failuresNone,
+    };
+}
+
+/** The records of today as their stat card draws them, against yesterday when the bridge kept it. */
+function recordsStat(overview: OverviewDocument, o: Words['overview'], format: Format, locale: string): OverviewStat {
+    const { today, yesterday } = overview;
+    const records: OverviewStat = {
+        id: 'records',
+        label: o.recordsToday,
+        value: format.number(today.mapped),
+        line: yesterday
+            ? o.recordsAgainst(format.number(today.refused), format.number(yesterday.mapped))
+            : o.recordsLine(format.number(today.refused)),
+    };
+    if (yesterday && yesterday.mapped > 0 && today.mapped !== yesterday.mapped) {
+        const change = Math.abs(today.mapped - yesterday.mapped) / yesterday.mapped;
+        const percent = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(change * 100);
+        records.trend =
+            today.mapped > yesterday.mapped
+                ? { direction: 'up', label: o.trendUp(percent) }
+                : { direction: 'down', label: o.trendDown(percent) };
+    }
+    return records;
+}
+
+/** The lanes this deployment configures, each with its state. */
+function LanesList({ lanes, t }: Readonly<{ lanes: Lane[]; t: Words }>) {
+    return (
+        <ul className="divide-y">
+            {lanes.map((lane) => {
+                const words = t.lanes[lane.name] ?? { name: lane.name, line: '' };
+                const state = laneState(lane, t.laneStates);
+                return (
+                    <li key={lane.name} className="flex items-center gap-3 py-3">
+                        <div className="mr-auto flex min-w-0 flex-col">
+                            <span className="text-sm font-medium">{words.name}</span>
+                            <span className="text-sm text-muted-foreground">
+                                {lane.listen ? t.laneStates.listening(lane.listen) : words.line}
+                            </span>
+                        </div>
+                        <StatusBadge tone={state.tone}>{state.word}</StatusBadge>
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+/** The newest runs, each with when it started, the rows it wrote and how it ended. */
+function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words; format: Format }>) {
+    const r = t.runs;
+    if (runs.length === 0) {
+        return <p className="text-sm text-muted-foreground">{t.overview.noRuns}</p>;
+    }
+    return (
+        <Table>
+            <TableHeader>
+                <TableRow>
+                    <TableHead>{r.run}</TableHead>
+                    <TableHead>{r.started}</TableHead>
+                    <TableHead className="text-right">{r.rows}</TableHead>
+                    <TableHead>{r.state}</TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {runs.map((run) => {
+                    const state = runState(run);
+                    return (
+                        <TableRow key={run.id}>
+                            <TableCell>
+                                <AppLink
+                                    href={`/runs/${run.id}`}
+                                    className="font-mono text-link underline-offset-4 hover:underline"
+                                >
+                                    {shortId(run.id)}
+                                </AppLink>
+                            </TableCell>
+                            <TableCell>{format.moment(run.started)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{format.number(run.rows)}</TableCell>
+                            <TableCell>
+                                <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{r.states[state]}</StatusBadge>
+                            </TableCell>
+                        </TableRow>
+                    );
+                })}
+            </TableBody>
+        </Table>
+    );
+}
+
+/** The overview: four figures, what needs the operator, the records mapped per hour, the lanes and the newest runs. */
 export default function Overview({
     overview,
     lanes,
     failures,
-}: Readonly<{ overview: OverviewDocument; lanes: Lane[]; failures: number | null }>) {
+    runs,
+}: Readonly<{
+    overview: OverviewDocument;
+    lanes: Lane[];
+    failures: OpenFailures | null;
+    runs: RunSummary[] | null;
+}>) {
     const t = useConsoleMessages();
     const o = t.overview;
     const format = useFormat();
     const locale = useLocale();
     const [hours, setHours] = useState<number>(24);
     setLayoutProps({ crumbs: [{ title: o.title }] });
-    const { mappings, connections, today, yesterday } = overview;
+    const { mappings, connections } = overview;
     const attention = overview.attention.map((item, index) => attentionItem(item, index, t, format.moment));
     const line = [
         attention.length > 0 ? o.attention(attention.length) : null,
@@ -118,63 +225,16 @@ export default function Overview({
         .join(' ');
     const shown = overview.hours.slice(-hours);
     const hour = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
-    const records: Stat = {
-        id: 'records',
-        label: o.recordsToday,
-        value: format.number(today.mapped),
-        line: o.recordsLine(format.number(today.refused)),
-    };
-    if (yesterday) {
-        records.line = o.recordsAgainst(format.number(today.refused), format.number(yesterday.mapped));
-    }
-    if (yesterday && yesterday.mapped > 0 && today.mapped !== yesterday.mapped) {
-        const change = Math.abs(today.mapped - yesterday.mapped) / yesterday.mapped;
-        const percent = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(change * 100);
-        records.trend =
-            today.mapped > yesterday.mapped
-                ? { direction: 'up', label: o.trendUp(percent) }
-                : { direction: 'down', label: o.trendDown(percent) };
-    }
     return (
         <>
             <Head title={o.title} />
-            <PageHeader
-                title={o.title}
+            <OverviewPage
                 description={line}
                 primary={
                     <AppLink href="/failures" className={buttonVariants()}>
                         {o.reviewFailures}
                     </AppLink>
                 }
-            />
-            <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-                <NeedsAttention items={attention} title={o.needsAttention} />
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{o.lanes}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <ul className="divide-y">
-                            {lanes.map((lane) => {
-                                const words = t.lanes[lane.name] ?? { name: lane.name, line: '' };
-                                const state = laneState(lane, t.laneStates);
-                                return (
-                                    <li key={lane.name} className="flex items-center gap-3 py-3">
-                                        <div className="mr-auto flex min-w-0 flex-col">
-                                            <span className="text-sm font-medium">{words.name}</span>
-                                            <span className="text-sm text-muted-foreground">
-                                                {lane.listen ? t.laneStates.listening(lane.listen) : words.line}
-                                            </span>
-                                        </div>
-                                        <StatusBadge tone={state.tone}>{state.word}</StatusBadge>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </CardContent>
-                </Card>
-            </div>
-            <StatCards
                 stats={[
                     {
                         id: 'mappings',
@@ -182,10 +242,8 @@ export default function Overview({
                         value: format.number(mappings.fhirconnect + mappings.omocl),
                         line: o.mappingsLine(format.number(mappings.fhirconnect), format.number(mappings.omocl)),
                     },
-                    records,
-                    ...(failures === null
-                        ? []
-                        : [{ id: 'failures', label: o.openFailures, value: format.number(failures) }]),
+                    recordsStat(overview, o, format, locale),
+                    failuresStat(failures, o, format),
                     {
                         id: 'connections',
                         label: o.connectionsUp,
@@ -193,24 +251,38 @@ export default function Overview({
                         line: o.checkedAt(format.time(connections.checked)),
                     },
                 ]}
-            />
-            <ChartCard
-                title={o.perHour}
-                data={shown}
-                xKey="start"
-                series={[
-                    { key: 'fhir', label: 'FHIR' },
-                    { key: 'omop', label: 'OMOP' },
+                attention={{ items: attention, empty: o.quiet }}
+                charts={[
+                    {
+                        title: o.perHour,
+                        data: shown,
+                        xKey: 'start',
+                        series: [
+                            { key: 'fhir', label: 'FHIR' },
+                            { key: 'omop', label: 'OMOP' },
+                        ],
+                        summary: o.perHourSummary(
+                            hours,
+                            format.number(shown.reduce((sum, point) => sum + point.fhir, 0)),
+                            format.number(shown.reduce((sum, point) => sum + point.omop, 0)),
+                        ),
+                        periods: periods.map((count) => ({ value: String(count), label: o.hours(count) })),
+                        period: String(hours),
+                        onPeriodChange: (value) => setHours(Number(value)),
+                        formatX: (start) => hour.format(new Date(start)),
+                    },
                 ]}
-                summary={o.perHourSummary(
-                    hours,
-                    format.number(shown.reduce((sum, point) => sum + point.fhir, 0)),
-                    format.number(shown.reduce((sum, point) => sum + point.omop, 0)),
-                )}
-                periods={periods.map((count) => ({ value: String(count), label: o.hours(count) }))}
-                period={String(hours)}
-                onPeriodChange={(value) => setHours(Number(value))}
-                formatX={(start) => hour.format(new Date(start))}
+                details={{
+                    status: { title: o.lanes, children: <LanesList lanes={lanes} t={t} /> },
+                    table:
+                        runs === null
+                            ? undefined
+                            : {
+                                  title: o.recentRuns,
+                                  link: { label: o.viewAllRuns, href: '/runs' },
+                                  children: <RecentRuns runs={runs} t={t} format={format} />,
+                              },
+                }}
             />
         </>
     );

@@ -63,7 +63,12 @@ impl inertia::Middleware for HandleInertiaRequests {
         let failures = inertia::lazy(move || async move {
             let (bridge, token) = counted;
             match token {
-                Some(token) => bridge.open_failures(&token).await.ok().flatten(),
+                Some(token) => bridge
+                    .open_failures(&token)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|failures| failures.open),
                 None => None,
             }
         });

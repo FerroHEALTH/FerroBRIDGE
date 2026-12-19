@@ -82,14 +82,11 @@ pub async fn index(
         kind: filter_word::<RunKind>(query.kind.as_deref())?,
         page: query.page.max(1),
     };
-    let runs = match bridge
-        .read::<Runs>(&token, &["operator", "etl", "runs"], &[])
+    let runs = bridge
+        .read_kept::<Runs>(&token, &["operator", "etl", "runs"], &[])
         .await
-    {
-        Ok(runs) => Some(RunsPage::of(runs.runs, filters)),
-        Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => None,
-        Err(error) => return Err(refused(&error)),
-    };
+        .map_err(|error| refused(&error))?
+        .map(|runs| RunsPage::of(runs.runs, filters));
     Ok(inertia::render("Runs/Index", props! { runs => runs }).into_response())
 }
 

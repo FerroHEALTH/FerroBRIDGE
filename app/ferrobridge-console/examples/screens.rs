@@ -410,7 +410,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         (
             String::from("/operator/failures"),
             ResponseTemplate::new(200).set_body_raw(
-                r#"{"failures":[],"total":0,"counts":{"open":7,"resolved":12,"dismissed":3}}"#,
+                r#"{"failures":[{"id":41,"lane":"omop-etl","record":"composition 3","mapping":"omocl/body-temperature.yml","reason_code":"mapping-refused","reason":"no concept for the unit","first_seen":"2026-12-18T11:20:00Z","last_seen":"2026-12-18T13:42:00Z","tries":2,"state":"needs-mapping-change"}],"total":7,"counts":{"open":7,"resolved":12,"dismissed":3}}"#,
                 "application/json",
             ),
         ),
