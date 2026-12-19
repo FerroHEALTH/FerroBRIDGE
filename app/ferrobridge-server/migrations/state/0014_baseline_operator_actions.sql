@@ -29,3 +29,18 @@ CREATE TABLE operator_action (
 CREATE INDEX operator_action_at ON operator_action (at);
 
 COMMENT ON TABLE operator_action IS 'Every operator change and console sign-in, newest first by id. Our own design.';
+
+-- operator_seen holds one row per operator who signed in to the console:
+-- the subject of the token, the name it carries, the roles its issuer
+-- granted (the FerroSMART groups) and the last sign-in. The console's
+-- Settings list who has access from it; the roles are the issuer's, never
+-- set here.
+
+CREATE TABLE operator_seen (
+    subject text PRIMARY KEY CONSTRAINT operator_seen_subject_check CHECK (subject <> ''),
+    name text,
+    roles text[] NOT NULL DEFAULT '{}',
+    last_sign_in timestamptz NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE operator_seen IS 'Each operator who signed in to the console, with the roles of the last token. Our own design.';

@@ -106,6 +106,23 @@ pub(crate) fn spawn_followers(
     if let Some(running) = state.pseudonyms() {
         followers.push(running.holder.clone().spawn(&stop.subscribe()));
     }
+    if let (Some(registers), Some(filter)) = (state.registers(), settings.log_filter.clone()) {
+        followers.push(crate::settings::logging::spawn_applier(
+            Arc::clone(registers),
+            filter,
+            settings.telemetry.filter.as_str().to_owned(),
+            &stop.subscribe(),
+        ));
+    }
+    if let (Some(notifier), Some(store)) = (state.notifier(), state.store()) {
+        match notifier.spawn(store, &stop.subscribe()) {
+            Ok(notifying) => followers.push(notifying),
+            Err(error) => tracing::warn!(
+                reason = %crate::indicators::reason(&error),
+                "the notifier lane could not start"
+            ),
+        }
+    }
     followers
 }
 
@@ -227,8 +244,16 @@ async fn start_change_feed(
     for consumer in FeedConsumer::all(settings) {
         let (name, reader, section) = consumer.named();
         let following = follower(&feed, feed_settings, reader, name, section).await?;
-        let (lease, lane) =
-            follower_lane(&store, feed_settings, &parking, reader, following.clone())?;
+        let (lease, lane) = follower_lane(
+            &store,
+            feed_settings,
+            &parking,
+            reader,
+            following.clone(),
+            state
+                .registers()
+                .map(|registers| crate::settings::general::Switches::new(Arc::clone(registers))),
+        )?;
         let started_consumer = consumer
             .start(settings, state, &client, following.clone())
             .await?;
@@ -259,6 +284,7 @@ fn follower_lane(
     parking: &change_feed::follow::Parking,
     reader: &change_feed::ReaderName,
     following: change_feed::health::Following,
+    switches: Option<crate::settings::general::Switches>,
 ) -> anyhow::Result<(crate::store::lease::Lease, change_feed::follow::Lane)> {
     let name = crate::store::lease::Lane::new(format!("change-feed:{reader}"))?;
     Ok((
@@ -267,6 +293,7 @@ fn follower_lane(
             polling: feed_settings.polling,
             parking: Some(parking.clone()),
             following,
+            switches,
         },
     ))
 }

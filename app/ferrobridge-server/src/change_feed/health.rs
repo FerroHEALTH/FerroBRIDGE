@@ -45,6 +45,8 @@ pub enum State {
     Following,
     /// The last pass failed, for the reason held.
     Stalled(String),
+    /// The `general` register switches the change feed off.
+    SwitchedOff,
 }
 
 /// A failed pass: when, and the failure with its causes in one line.
@@ -91,6 +93,11 @@ impl Following {
     /// Records that another replica leads the consumer's reader.
     pub fn standby(&self) {
         self.with(|status| status.state = State::Standby);
+    }
+
+    /// Records that the `general` register switches the change feed off.
+    pub fn switched_off(&self) {
+        self.with(|status| status.state = State::SwitchedOff);
     }
 
     /// Records a pass that completed.
@@ -143,6 +150,9 @@ impl Following {
     pub fn outcome(&self) -> Outcome {
         match self.status().state {
             State::Following | State::Standby => Outcome::up(),
+            State::SwitchedOff => {
+                Outcome::degraded("the change feed is switched off in the bridge's settings")
+            }
             State::Starting => Outcome::degraded("the consumer has not read its feed yet"),
             State::Stalled(reason) => Outcome::degraded(reason),
         }

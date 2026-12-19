@@ -143,6 +143,7 @@ impl Report {
                 State::Standby => document::State::Standby,
                 State::Following => document::State::Following,
                 State::Stalled(_) => document::State::Stalled,
+                State::SwitchedOff => document::State::SwitchedOff,
             },
             published: status.delivered,
             last_published: status.last_delivered.map(|at| at.to_string()),

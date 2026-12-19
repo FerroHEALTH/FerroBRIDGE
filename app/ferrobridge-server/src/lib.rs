@@ -39,6 +39,7 @@ mod jobs;
 mod lanes;
 pub mod mappings;
 pub mod mount;
+pub mod notify;
 pub mod operations;
 pub mod operator;
 pub mod outbound;
@@ -146,7 +147,7 @@ async fn dispatch(cli: Cli) -> ExitCode {
         Job::Serve => config.resolve(Process::Server),
         _ => config.resolve(Process::Job),
     };
-    let settings = match resolved {
+    let mut settings = match resolved {
         Ok(settings) => settings,
         Err(error) => {
             eprintln!("ferrobridge: cannot start: {}", chain(&error));
@@ -179,9 +180,12 @@ async fn dispatch(cli: Cli) -> ExitCode {
                 return ExitCode::from(EXIT_CONFIG.get());
             }
         };
-    if let Err(error) = telemetry.install(&settings.telemetry, &console) {
-        eprintln!("ferrobridge: cannot start: {}", chain(&error));
-        return ExitCode::from(EXIT_CONFIG.get());
+    match telemetry.install(&settings.telemetry, &console) {
+        Ok(filter) => settings.log_filter = Some(filter),
+        Err(error) => {
+            eprintln!("ferrobridge: cannot start: {}", chain(&error));
+            return ExitCode::from(EXIT_CONFIG.get());
+        }
     }
     ferrohealth_telemetry::panic::install_hook();
     for unverified in &settings.unverified_transport {
@@ -592,7 +596,15 @@ fn facade_routes(state: &AppState, mounted: &Arc<facade::Facade>) -> Router {
     };
     let operator =
         facade::guard::OperatorScope(state.auth().map(|smart| smart.operator_scope().to_owned()));
-    facade::routes(Arc::clone(mounted), shape, operator)
+    let routes = facade::routes(Arc::clone(mounted), shape, operator);
+    let routes = match state.registers() {
+        Some(registers) => routes.layer(axum::middleware::from_fn_with_state(
+            settings::general::Switches::new(Arc::clone(registers)),
+            facade::switch::gate,
+        )),
+        None => routes,
+    };
+    routes
         .layer(axum::middleware::from_fn(facade::requests::credit))
         .layer(axum::middleware::from_fn_with_state(
             "facade",

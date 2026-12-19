@@ -105,11 +105,13 @@ pub enum Kind {
     RecoveryFailed,
     /// `503`: the access token could not be checked.
     AuthorizationUnavailable,
+    /// `502`: a destination of the notifier did not take its message.
+    NotificationFailed,
 }
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -147,6 +149,7 @@ impl Kind {
         Self::RecoveryLeased,
         Self::RecoveryFailed,
         Self::AuthorizationUnavailable,
+        Self::NotificationFailed,
     ];
 
     /// The slug, the fragment of the type under [`BASE`], its title and
@@ -339,6 +342,11 @@ impl Kind {
                 "authorization-unavailable",
                 "The access token could not be checked",
                 StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::NotificationFailed => (
+                "notification-failed",
+                "A destination of the notifier did not take the message",
+                StatusCode::BAD_GATEWAY,
             ),
         }
     }

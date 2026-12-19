@@ -97,6 +97,9 @@ pub struct Face {
     access_log: Option<(Arc<AccessLog>, SocketAddr)>,
     /// The inbound intake an ADT patient trigger's patient is stored in.
     inbox: Option<crate::inbound::store::InboxStore>,
+    /// The face's switch in the `general` register, when the bridge keeps
+    /// one.
+    switches: Option<crate::settings::general::Switches>,
 }
 
 impl Sender {
@@ -229,7 +232,16 @@ impl Face {
             failures: None,
             access_log: None,
             inbox: None,
+            switches: None,
         }
+    }
+
+    /// Returns the face that takes no message while `switches` switch it
+    /// off, when the bridge keeps the register.
+    #[must_use]
+    pub fn with_switches(mut self, switches: Option<crate::settings::general::Switches>) -> Self {
+        self.switches = switches;
+        self
     }
 
     /// Returns the face storing each ADT patient trigger's patient in
@@ -333,6 +345,17 @@ impl Face {
                     Some((code, reply))
                 }
                 Received::Parsed(inbound) => {
+                    if let Some(switches) = self.switches.as_ref()
+                        && !switches.is_on(crate::settings::general::Lane::Hl7v2).await
+                    {
+                        return Self::acknowledge(
+                            &inbound,
+                            &Settled::SwitchedOff,
+                            &Tally::default(),
+                            &stamped,
+                            false,
+                        );
+                    }
                     let routed = match routed {
                         Ok(Some(routed)) => routed,
                         Ok(None) => {

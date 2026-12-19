@@ -90,6 +90,7 @@ the process is not ready.
 | [`recovery-leased`](#recovery-leased) | `409` | Another replica runs the source's recovery. |
 | [`recovery-failed`](#recovery-failed) | `502` | The source refused or failed a recovery call. |
 | [`authorization-unavailable`](#authorization-unavailable) | `503` | The token could not be checked. |
+| [`notification-failed`](#notification-failed) | `502` | A destination of the notifier did not take the message. |
 
 ## invalid-request
 
@@ -315,3 +316,13 @@ step and the status, and never a value of a record.
 `503`. The server could not check the access token, because the
 authorization server's keys could not be read. Send the request again once
 the authorization server answers.
+
+## notification-failed
+
+`502`. A destination of the notifier did not take the test message: the
+webhook answered a status other than `2xx`, could not be reached within 10
+seconds, or the mail server refused the message or is not configured. The
+detail names each destination and the kind of failure, never the webhook's
+URL or the mail server's answer. Fix the destination in the
+`notifications` register or the file's `[notifications.smtp]`, then send
+the test again.

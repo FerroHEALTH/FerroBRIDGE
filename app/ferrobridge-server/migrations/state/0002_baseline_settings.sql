@@ -15,7 +15,7 @@
 
 CREATE TABLE settings_register (
     register text NOT NULL CONSTRAINT settings_register_register_check
-        CHECK (register IN ('audit-categories')),
+        CHECK (register IN ('audit-categories', 'general', 'logging', 'notifications')),
     version bigint NOT NULL CONSTRAINT settings_register_version_check CHECK (version > 0),
     document jsonb NOT NULL,
     committer text NOT NULL,

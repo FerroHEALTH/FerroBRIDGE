@@ -1298,6 +1298,26 @@ Where the mapping files are read from.
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 
+## `[notifications]`
+
+The mail server the notifier mails through, when one is configured.
+
+The table holds only the tables below it.
+
+## `[notifications.smtp]`
+
+The mail server, when the notifier mails. Optional.
+
+| Key | Type | Default | Environment variable | Description |
+|---|---|---|---|---|
+| `from` | string | `""` | `FERROBRIDGE__NOTIFICATIONS__SMTP__FROM` | The sender every message names, an address with an optional display name, such as `FerroBRIDGE <bridge@example.org>`. |
+| `host` | string | `""` | `FERROBRIDGE__NOTIFICATIONS__SMTP__HOST` | The server's host name. |
+| `password` | string, optional | none | `FERROBRIDGE__NOTIFICATIONS__SMTP__PASSWORD` | The password the server takes. |
+| `password_file` | string, optional | none | `FERROBRIDGE__NOTIFICATIONS__SMTP__PASSWORD_FILE` | A file holding the password, read once at boot. |
+| `port` | integer | `587` | `FERROBRIDGE__NOTIFICATIONS__SMTP__PORT` | The server's port: 587 for `starttls`, 465 for `implicit` by convention. |
+| `tls` | string | `"starttls"` | `FERROBRIDGE__NOTIFICATIONS__SMTP__TLS` | How the connection is secured: `starttls` (RFC 3207), refusing a server that does not offer it, or `implicit` TLS (RFC 8314 §3.3). |
+| `username` | string, optional | none | `FERROBRIDGE__NOTIFICATIONS__SMTP__USERNAME` | The user name the server takes, when it asks for one. |
+
 ## `[omop_incremental]`
 
 The incremental OMOP load, off until its section turns it on.

@@ -77,7 +77,11 @@ impl Surface {
 #[tokio::test]
 async fn without_a_state_store_the_record_answers_404() -> Result<(), Box<dyn Error>> {
     let surface = Surface::new(None).await?;
-    for uri in ["/operator/audit", "/operator/audit.csv"] {
+    for uri in [
+        "/operator/audit",
+        "/operator/audit.csv",
+        "/operator/operators",
+    ] {
         let (response, _token) = surface.send(Request::get(uri).body(Body::empty())?).await?;
         assert_eq!(StatusCode::NOT_FOUND, response.status(), "{uri}");
     }
@@ -184,5 +188,34 @@ async fn every_change_is_kept_with_its_actor_and_the_read_filters_and_pages()
     );
     let text = format!("{all}{csv}");
     assert!(!text.contains(&token), "the record carries the token");
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_sign_in_keeps_the_operator_with_the_roles_of_the_token() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = crate::store::store().await? else {
+        return Ok(());
+    };
+    let surface = Surface::new(Some(&store)).await?;
+    let empty: serde_json::Value =
+        serde_json::from_str(&surface.read("/operator/operators").await?)?;
+    assert_eq!(serde_json::json!({"operators": []}), empty);
+    for _ in 0..2 {
+        let (response, _token) = surface
+            .send(Request::post("/operator/audit/sign-in").body(Body::empty())?)
+            .await?;
+        assert_eq!(StatusCode::NO_CONTENT, response.status());
+    }
+    let listed: serde_json::Value =
+        serde_json::from_str(&surface.read("/operator/operators").await?)?;
+    let operators = listed["operators"].as_array().ok_or("a list")?;
+    assert_eq!(1, operators.len(), "one row per operator: {listed}");
+    assert_eq!("synthetic-client-sub", operators[0]["subject"]);
+    assert!(operators[0]["roles"].is_array(), "{listed}");
+    assert!(operators[0]["last_sign_in"].is_string(), "{listed}");
     Ok(())
 }

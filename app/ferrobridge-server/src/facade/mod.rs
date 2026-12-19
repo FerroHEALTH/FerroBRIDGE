@@ -49,6 +49,7 @@ pub mod requests;
 pub mod search;
 pub mod status;
 pub mod summary;
+pub mod switch;
 
 use std::sync::Arc;
 

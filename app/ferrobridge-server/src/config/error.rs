@@ -253,6 +253,16 @@ pub enum Error {
         #[source]
         source: crate::store::seal::KeyError,
     },
+    /// A key of `[notifications.smtp]` holds a value it does not read.
+    #[error("{key} is `{value}`; {reason}")]
+    Smtp {
+        /// The key that holds it.
+        key: String,
+        /// The value it holds.
+        value: String,
+        /// Why it is refused.
+        reason: &'static str,
+    },
     /// The person policy names neither of the two values.
     #[error("{key} is `{value}`; the policies are create_on_first_sight and existing")]
     PersonPolicy {

@@ -1388,6 +1388,24 @@ saves the console's mapping files as revisions in the state store; without
 it, it checks and saves nothing. The [operator API](operator-api.md) page
 has the routes and the scope.
 
+### `[notifications]`
+
+The mail server the notifier mails through. Which events are sent, and to
+which addresses and webhook, is the `notifications` register's, changed at
+runtime through the [operator API](operator-api.md#settings-registers);
+the server is the file's, so the register shows it and refuses a write of
+it. Without `[notifications.smtp]` the notifier posts to a webhook alone,
+and the register refuses an email address.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `smtp.host` | none | The mail server's host name |
+| `smtp.port` | `587` | Its port, `465` by convention for `implicit` |
+| `smtp.tls` | `starttls` | `starttls` (RFC 3207), refusing a server that does not offer it, or `implicit` TLS (RFC 8314 §3.3); never in the clear |
+| `smtp.from` | none | The sender every message names, such as `FerroBRIDGE <bridge@example.org>` |
+| `smtp.username` | none | The user name the server takes, set with a password |
+| `smtp.password`, `smtp.password_file` | none | Its password, inline or from a file |
+
 ### `[operations]`
 
 The `$tofhir` and `$toopenehr` lane. Both operations are pure transformations
@@ -1423,6 +1441,7 @@ floor for a collector that cannot speak TLS 1.3.
 | `FERROBRIDGE__STATE__URL` | `FERROBRIDGE__STATE__URL_FILE` |
 | `FERROBRIDGE__STATE__SEAL__LOOKUP_KEY` | `FERROBRIDGE__STATE__SEAL__LOOKUP_KEY_FILE` |
 | `FERROBRIDGE__EVENTS__URL` | `FERROBRIDGE__EVENTS__URL_FILE` |
+| `FERROBRIDGE__NOTIFICATIONS__SMTP__PASSWORD` | `FERROBRIDGE__NOTIFICATIONS__SMTP__PASSWORD_FILE` |
 | `FERROBRIDGE__FHIR_OUTBOUND__ENDPOINT__CREDENTIALS__PASSWORD` | `FERROBRIDGE__FHIR_OUTBOUND__ENDPOINT__CREDENTIALS__PASSWORD_FILE` |
 | `FERROBRIDGE__FHIR_OUTBOUND__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_SECRET` | `FERROBRIDGE__FHIR_OUTBOUND__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_SECRET_FILE` |
 | `FERROBRIDGE__AUDIT__ENDPOINT__CREDENTIALS__PASSWORD` | `FERROBRIDGE__AUDIT__ENDPOINT__CREDENTIALS__PASSWORD_FILE` |

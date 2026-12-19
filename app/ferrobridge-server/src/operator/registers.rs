@@ -17,6 +17,7 @@
     reason = "this module handles JSON documents whose members take any JSON type at its wire"
 )]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -48,17 +49,23 @@ pub struct Answered {
     pub committer: Option<String>,
     /// When it was committed, RFC 3339 UTC; absent for the default.
     pub committed_at: Option<String>,
+    /// What the configuration file sets of the register's keys it owns,
+    /// absent for a register the file owns no key of.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub file: BTreeMap<&'static str, serde_json::Value>,
 }
 
 impl Answered {
-    /// Returns `version` of `register` as the API answers it.
-    fn of(register: Register, version: &Version) -> Self {
+    /// Returns `version` of `register` as the API answers it, with the
+    /// file's values `registers` hold.
+    fn of(registers: &Registers, register: Register, version: &Version) -> Self {
         Self {
             register: register.name(),
             version: version.number,
             document: version.document.clone(),
             committer: version.committer.clone(),
             committed_at: version.committed_at.clone(),
+            file: registers.file(register),
         }
     }
 }
@@ -100,7 +107,7 @@ impl FromRequestParts<Option<Arc<Registers>>> for Named {
 /// `GET /operator/registers/{register}`: the version in force.
 async fn read(Named(registers, register): Named) -> Response {
     match registers.current(register).await {
-        Ok(version) => answer(StatusCode::OK, register, &version),
+        Ok(version) => answer(StatusCode::OK, &registers, register, &version),
         Err(error) => unavailable(&error),
     }
 }
@@ -112,7 +119,7 @@ async fn history(Named(registers, register): Named) -> Response {
         Ok(versions) => axum::Json(
             versions
                 .iter()
-                .map(|version| Answered::of(register, version))
+                .map(|version| Answered::of(&registers, register, version))
                 .collect::<Vec<_>>(),
         )
         .into_response(),
@@ -181,7 +188,7 @@ async fn committed(
         .write(register, replaces, &document, subject)
         .await
     {
-        Ok(Written::Committed(version)) => answer(StatusCode::OK, register, &version),
+        Ok(Written::Committed(version)) => answer(StatusCode::OK, registers, register, &version),
         Ok(Written::Stale { .. }) => Refused::Problem(
             Kind::PreconditionFailed,
             "the register changed since the version If-Match names",
@@ -192,6 +199,9 @@ async fn committed(
             "the document is not the register's shape, or its rules do not hold",
         )
         .into_response(),
+        Err(refused @ (RegisterError::FileOwned { .. } | RegisterError::Rule(_))) => {
+            Refused::Detailed(Kind::BadRegister, refused.to_string()).into_response()
+        }
         Err(error) => unavailable(&error),
     }
 }
@@ -209,11 +219,16 @@ fn replaced(headers: &HeaderMap) -> Option<i64> {
 
 /// Answers `version` of `register` with `status` and the version as the
 /// `ETag`.
-fn answer(status: StatusCode, register: Register, version: &Version) -> Response {
+fn answer(
+    status: StatusCode,
+    registers: &Registers,
+    register: Register,
+    version: &Version,
+) -> Response {
     (
         status,
         [(header::ETAG, format!("\"{}\"", version.number))],
-        axum::Json(Answered::of(register, version)),
+        axum::Json(Answered::of(registers, register, version)),
     )
         .into_response()
 }

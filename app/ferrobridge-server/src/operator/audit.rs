@@ -8,8 +8,10 @@
 //! /operator/audit.csv` answers the same selection as CSV, at most
 //! [`MOST`] rows. `POST /operator/audit/sign-in` is how the console reports
 //! an operator's sign-in, recorded under the subject of the operator's own
-//! token. Every route answers `404` on a bridge without a state store. No
-//! specification governs the operator surface: our own design.
+//! token, which also keeps the operator, with the roles of that token, in
+//! the list `GET /operator/operators` answers. Every route answers `404` on
+//! a bridge without a state store. No specification governs the operator
+//! surface: our own design.
 
 use std::sync::Arc;
 
@@ -38,6 +40,7 @@ pub fn routes(journal: Option<Arc<Journal>>, smart: &crate::smart::Smart) -> Rou
         .route("/operator/audit", get(page))
         .route("/operator/audit.csv", get(export))
         .route("/operator/audit/sign-in", post(sign_in))
+        .route("/operator/operators", get(operators))
         .with_state(journal)
         .route_layer(crate::operator::guard::layer(smart))
 }
@@ -118,10 +121,26 @@ async fn export(
 }
 
 /// `POST /operator/audit/sign-in`: records the console's sign-in of the
-/// operator whose token the request carries.
-async fn sign_in(Lane(_journal): Lane<Journal>, access: Access) -> Response {
+/// operator whose token the request carries, and keeps the operator with
+/// the token's roles.
+async fn sign_in(Lane(journal): Lane<Journal>, access: Access) -> Response {
+    if let Some(caller) = access.caller()
+        && let Err(error) = journal.seen(caller).await
+    {
+        return unreadable(&error).into_response();
+    }
     audited!(subject_of(&access), "sign-in", StatusCode::NO_CONTENT).await;
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// `GET /operator/operators`: each operator who signed in, the most recent
+/// first, with the roles of the token they signed in with.
+async fn operators(Lane(journal): Lane<Journal>) -> Result<Response, Refused> {
+    let operators = journal
+        .operators()
+        .await
+        .map_err(|error| unreadable(&error))?;
+    Ok(axum::Json(operators).into_response())
 }
 
 /// Returns the refusal of a record that could not be read, its cause logged.

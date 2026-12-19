@@ -378,6 +378,17 @@ has signed in. The record lives in the state store, so a bridge without
 answer is `503` (`audit-unavailable`). The audit lines still go to the
 hospital's audit repository.
 
+### `GET /operator/operators`
+
+Each operator who signed in to the console, the most recent sign-in first:
+`subject` (the subject of the token), `name` (the token's `name` claim,
+when it carries one), `roles` (the roles the token carried, as the
+authorization server named them, such as the FerroSMART groups) and
+`last_sign_in`. A sign-in updates the operator's row. The bridge sets no
+role of its own: who may operate is the authorization server's grant of
+the operator scope. A read the state store does not answer is `503`
+(`audit-unavailable`).
+
 ## `GET /operator/hl7v2`
 
 Today's messages on the HL7 v2 face since local midnight: `messages`, the
@@ -653,12 +664,22 @@ restart. A register with no version holds its default, version `0`. Without
 | Register | Document |
 |---|---|
 | `audit-categories` | The category of the data under each template and archetype (Regulation (EU) 2025/327 Annex II 3.2(c)): `national`, the national categories the map may name, each `<system>\|<code>`, and `templates` and `archetypes`, each id to its Art 14(1) categories or `none`. The default maps nothing |
+| `general` | `display_name`, the name notifications and the console show the bridge by (one line, at most 80 characters, `FerroBRIDGE` by default), and `lanes`, the switches `facade`, `hl7v2` and `change_feed`, each `true` by default. A facade switched off answers `503` with a `transient` `OperationOutcome`; an HL7 v2 face switched off answers `AR`, so the sender sends again; a change feed switched off reads nothing and moves no cursor, and its consumer reads `switched_off`. A replica that cannot read the register keeps the lanes off |
+| `logging` | `level`: `null` (the file's `[telemetry] filter` alone), `error`, `warn`, `info` or `debug`, applied to the bridge's own targets within 15 seconds. `debug` holds for one hour after its commit and then reads as `info`. The audit target stays at `info` |
+| `notifications` | `events`: `mapping_refusals` (a mapping refused more than 10 records within an hour), `parked` (an event or an item parked after its last try), `run_refusals` (an OMOP ETL run ended with refusals) and `connection_down` (a connection failed its last 3 checks), each `false` by default; `email`, at most 20 addresses, mailed through [`[notifications.smtp]`](configuration.md#notifications), refused while no server is configured; `webhook`, an `https` URL (or `http` to a loopback address) the message is posted to as JSON. A message names its event, the bridge, counts, lanes and ids, never a clinical value |
+
+A key the configuration file owns is shown beside the register in `file`
+and refused on a write (`bad-register`): the bridge's URL, the retry limits
+of the change feed and the inbound intake, and the usage report in
+`general`; the filter, the format and the OTLP export in `logging`; the
+mail server and its sender in `notifications`.
 
 ### `GET /operator/registers/{register}`
 
 The version in force: `register`, `version`, `document`, `committer` and
-`committed_at` (both absent for the default), with the version as the
-`ETag`. A name no register has answers `404`.
+`committed_at` (both absent for the default), and `file`, the values of the
+keys the configuration file owns (absent when it owns none), with the
+version as the `ETag`. A name no register has answers `404`.
 
 ### `PUT /operator/registers/{register}`
 
@@ -669,7 +690,7 @@ The body is the whole new document, as JSON. The write names, in
 | Answer | When |
 |---|---|
 | `200` | The version is committed and every replica classifies by it from its next request on. The body is the new version and the `ETag` its number |
-| `400` | The document is no JSON, is not the register's shape, or breaks its rules (`bad-register`); the version in force stays |
+| `400` | The document is no JSON, is not the register's shape, names a key the file owns, or breaks its rules (`bad-register`); the version in force stays |
 | `404` | No register has the name |
 | `409` | No `[state]` is configured |
 | `412` | The register changed since the version `If-Match` names: read it again |
@@ -684,6 +705,22 @@ lost notification never leaves an old version in force.
 ### `GET /operator/registers/{register}/history`
 
 Every committed version, newest first.
+
+### `POST /operator/notifications/test`
+
+Sends a test message to every destination the `notifications` register
+names, now, whether or not an event is on.
+
+| Answer | When |
+|---|---|
+| `200` | Every destination took the message; `destinations` names each (`webhook`, `email`) |
+| `409` | No `[state]` is configured, or the register names no destination (`not-configured`) |
+| `502` | A destination did not take it (`notification-failed`); the detail names the destination and the kind of failure, never the webhook's URL or the mail server's answer |
+| `503` | The register could not be read (`registers-unavailable`) |
+
+A webhook took the message when it answered `2xx` within 10 seconds; a
+redirect is not followed. The test is recorded in the operator action
+record.
 
 ## Inbound sources
 
