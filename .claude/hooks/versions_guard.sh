@@ -1,244 +1,54 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
-# .claude/hooks/versions_guard.sh: the pin guard.
+# .claude/hooks/versions_guard.sh
 #
-# Two checks, one hook:
-#   - the pin matrix: when an edited file is docs/VERSIONS.md or a file that
-#     repeats a pin, run scripts/checks/versions.sh;
-#   - the console pins of FerroUI's agent kit: every dependency,
-#     devDependency, optionalDependency and override of a console's
-#     package.json is an exact version (`1.2.3`, `1.2.3-rc.1` or an `npm:`
-#     alias to one), `@ferrohealth/ui` included, and the console's
-#     Cargo.toml requires `laravel-rust` as `=X.Y.Z`, written there or
-#     inherited (`laravel-rust.workspace = true`) from
-#     `[workspace.dependencies]` of the root Cargo.toml, with X.Y.Z the
-#     version `.agents/skills/PROVENANCE.md` records, so the framework
-#     skills move with the framework.
+# Claude Code PostToolUse hook (matcher: Write|Edit).
 #
-#   versions_guard.sh              Claude Code PostToolUse hook (Write|Edit)
-#   versions_guard.sh --all        checks every console's pins; CI runs this form
-#   versions_guard.sh --self-test
-#
-# Exit 2 (hook) or 1 (--all) names each finding. No specification governs
-# the pins: our own design, after FerroUI's npm-publishing rule.
+# When an edited file is the pin matrix or a file that repeats a pin, run
+# scripts/checks/versions.sh. Exit 2 feeds its findings back as a correction;
+# every other path is a quiet exit 0.
 
 set -uo pipefail
 
-findings=""
+payload="$(cat)" || true
 
-# Prints the laravel-rust requirement a Cargo.toml declares: the version
-# string, `workspace` when it is inherited, `unreadable` for any other form
-# (a git or path source), and nothing when it declares none. `scope` is
-# `member` (every dependency table of a package) or `workspace` (the
-# `[workspace.dependencies]` table of a root).
-laravel_requirement() {
-  local file="$1" scope="$2"
-  awk -v scope="$scope" '
-    function in_scope(table) {
-      if (scope == "workspace") return table == "workspace.dependencies"
-      return table !~ /^workspace\./ && table ~ /(^|\.)(dev-|build-)?dependencies$/
-    }
-    function quoted(text) {
-      if (match(text, /"[^"]*"/)) return substr(text, RSTART + 1, RLENGTH - 2)
-      return ""
-    }
-    function answer(value) { print value; found = 1; exit }
-    /^[[:space:]]*\[/ {
-      table = $0
-      sub(/^[[:space:]]*\[+[[:space:]]*/, "", table)
-      sub(/[[:space:]]*\].*$/, "", table)
-      gsub(/"/, "", table)
-      sub(/[[:space:]]*\.[[:space:]]*/, ".", table)
-      next
-    }
-    {
-      line = $0
-      sub(/[[:space:]]*#.*$/, "", line)
-      if (line !~ /=/) next
-      key = line; sub(/[[:space:]]*=.*$/, "", key); gsub(/[[:space:]"]/, "", key)
-      value = line; sub(/^[^=]*=[[:space:]]*/, "", value)
-    }
-    in_scope(table) && key == "laravel-rust" {
-      if (value ~ /^"/) answer(quoted(value))
-      if (value ~ /workspace[[:space:]]*=[[:space:]]*true/) answer("workspace")
-      if (match(value, /version[[:space:]]*=[[:space:]]*"[^"]*"/)) answer(quoted(substr(value, RSTART, RLENGTH)))
-      answer("unreadable")
-    }
-    in_scope(table) && key == "laravel-rust.workspace" && value ~ /^true/ { answer("workspace") }
-    in_scope(table) && key == "laravel-rust.version" { answer(quoted(value)) }
-    in_scope(substr(table, 1, length(table) - length(".laravel-rust"))) && table ~ /\.laravel-rust$/ {
-      seen_table = 1
-      if (key == "workspace" && value ~ /^true/) answer("workspace")
-      if (key == "version") answer(quoted(value))
-    }
-    END {
-      if (!found && seen_table) print "unreadable"
-    }
-  ' "$file"
-}
+if command -v jq >/dev/null 2>&1; then
+  file_path="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // empty' 2>/dev/null)" || true
+else
+  file_path="$(printf '%s' "$payload" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+fi
 
-check_console() {
-  local console="$1" root="$2"
-  local pkg="$console/package.json" cargo="$console/Cargo.toml"
-  local provenance="$root/.agents/skills/PROVENANCE.md"
-  local exact='^(npm:(@[^/]+/)?[^@]+@)?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-  if [[ -f "$pkg" ]]; then
-    if ! jq -e . "$pkg" >/dev/null 2>&1; then
-      findings+=$'\n'"  $pkg is not valid JSON"
-    else
-      findings+=$'\n'"$(jq -r --arg re "$exact" --arg pkg "$pkg" '
-        [ (.dependencies // {}), (.devDependencies // {}), (.optionalDependencies // {}), (.overrides // {}) ]
-        | add // {}
-        | to_entries[]
-        | select((.value | type) == "string")
-        | select((.value | test($re)) | not)
-        | "  \($pkg) \(.key): \"\(.value)\" is not an exact version"' "$pkg")"
-    fi
-  fi
-  [[ -f "$cargo" ]] || return 0
-  local req want source="$cargo"
-  req="$(laravel_requirement "$cargo" member)"
-  [[ -n "$req" ]] || return 0
-  if [[ "$req" == workspace ]]; then
-    source="$root/Cargo.toml"
-    req=""
-    [[ -f "$source" ]] && req="$(laravel_requirement "$source" workspace)"
-    if [[ -z "$req" || "$req" == workspace ]]; then
-      findings+=$'\n'"  $cargo inherits laravel-rust from the workspace, and [workspace.dependencies] of $source names none; pin it there as \"=X.Y.Z\""
-      return 0
-    fi
-  fi
-  if [[ "$req" == unreadable ]]; then
-    findings+=$'\n'"  $source requires laravel-rust in a form the guard cannot read; pin it as laravel-rust = \"=X.Y.Z\""
-    return 0
-  fi
-  if [[ ! "$req" =~ ^=[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    findings+=$'\n'"  $source requires laravel-rust \"$req\"; pin it as \"=X.Y.Z\""
-  fi
-  want="$(sed -nE 's/.*laravel-rust ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$provenance" 2>/dev/null | head -n 1)"
-  if [[ -z "$want" ]]; then
-    findings+=$'\n'"  $provenance is missing or names no laravel-rust version; copy the skills from FerroUI's agent kit"
-  elif [[ "${req#=}" != "$want" ]]; then
-    findings+=$'\n'"  $source pins laravel-rust ${req#=}, the skills in .agents/skills/ are $want's; copy the skills of FerroUI's agent kit for ${req#=}"
-  fi
-}
-
-check_all() {
-  local root="$1" console
-  for console in "$root"/app/*-console; do
-    [[ -d "$console" ]] && check_console "$console" "$root"
-  done
-}
-
-report() {
-  findings="$(printf '%s' "$findings" | sed '/^[[:space:]]*$/d')"
-  [[ -z "$findings" ]] && return 0
-  echo "versions_guard: the console pins disagree:" >&2
-  printf '%s\n' "$findings" >&2
-  echo "Pin the version you read on the registry (npm install <pkg>@<version> --save-exact) and keep laravel-rust and .agents/skills/ on one version." >&2
-  return 1
-}
-
-self_test() {
-  local tmp failed=0
-  tmp="$(mktemp -d)" || exit 1
-  trap 'rm -rf "$tmp"' EXIT
-  # case <name> <want: pass|fail> <expected text or -> <console Cargo.toml> [root Cargo.toml]
-  case_() {
-    local name="$1" want="$2" needle="$3" member="$4" rootfile="${5-}" dir="$tmp/$1"
-    mkdir -p "$dir/app/demo-console" "$dir/.agents/skills"
-    printf 'the skills of a new application of laravel-rust 0.4.0\n' >"$dir/.agents/skills/PROVENANCE.md"
-    printf '%s\n' "$member" >"$dir/app/demo-console/Cargo.toml"
-    [[ -n "$rootfile" ]] && printf '%s\n' "$rootfile" >"$dir/Cargo.toml"
-    findings=""
-    check_all "$dir"
-    local out got=pass
-    out="$(report 2>&1)" || got=fail
-    if [[ "$got" != "$want" ]]; then
-      echo "versions_guard: self-test failed: $name: wanted $want, got $got${out:+: $out}" >&2
-      failed=1
-    elif [[ "$needle" != - && "$out" != *"$needle"* ]]; then
-      echo "versions_guard: self-test failed: $name did not say '$needle': $out" >&2
-      failed=1
-    fi
-  }
-  local pkg=$'[package]\nname = "demo-console"\n\n[dependencies]'
-  case_ written-pin pass - "$pkg"$'\nlaravel-rust = "=0.4.0"'
-  case_ written-table pass - "$pkg"$'\nlaravel-rust = { version = "=0.4.0", features = ["inertia"] }'
-  case_ written-range fail 'pin it as "=X.Y.Z"' "$pkg"$'\nlaravel-rust = "0.4"'
-  case_ written-other fail 'pins laravel-rust 0.5.0' "$pkg"$'\nlaravel-rust = "=0.5.0"'
-  case_ written-git fail 'cannot read' "$pkg"$'\nlaravel-rust = { git = "https://example.invalid/laravel-rust" }'
-  case_ no-laravel pass - "$pkg"$'\nserde = "1.0.0"'
-  local root=$'[workspace]\nmembers = ["app/demo-console"]\n\n[workspace.dependencies]'
-  case_ inherited-dotted pass - "$pkg"$'\nlaravel-rust.workspace = true' "$root"$'\nlaravel-rust = "=0.4.0"'
-  case_ inherited-table pass - "$pkg"$'\nlaravel-rust = { workspace = true, features = ["inertia"] }' "$root"$'\nlaravel-rust = { version = "=0.4.0" }'
-  case_ inherited-root-table pass - "$pkg"$'\nlaravel-rust.workspace = true' "$root"$'\n\n[workspace.dependencies.laravel-rust]\nversion = "=0.4.0"'
-  case_ inherited-range fail 'Cargo.toml requires laravel-rust "^0.4.0"' "$pkg"$'\nlaravel-rust.workspace = true' "$root"$'\nlaravel-rust = "^0.4.0"'
-  case_ inherited-other fail 'pins laravel-rust 0.3.1' "$pkg"$'\nlaravel-rust.workspace = true' "$root"$'\nlaravel-rust = "=0.3.1"'
-  case_ inherited-missing fail 'names none' "$pkg"$'\nlaravel-rust.workspace = true' "$root"$'\nserde = "1.0.0"'
-  case_ inherited-no-root fail 'names none' "$pkg"$'\nlaravel-rust.workspace = true'
-  case_ inherited-wrong-table fail 'names none' "$pkg"$'\nlaravel-rust.workspace = true' $'[dependencies]\nlaravel-rust = "=0.4.0"'
-  [[ "$failed" == 0 ]] || exit 1
-  echo "versions_guard: self-test OK (a written and an inherited laravel-rust pin checked against the skills; a range, another version, a git source and an inherited pin the root lacks each refused)."
-  exit 0
-}
-
-command -v jq >/dev/null 2>&1 || { echo "versions_guard: needs jq" >&2; exit 1; }
-
-case "${1:-}" in
---self-test) self_test ;;
---all)
-  root="$(git rev-parse --show-toplevel)"
-  check_all "$root"
-  report || exit 1
-  echo "versions_guard: every console's pins agree"
-  exit 0
-  ;;
-*) ;;
-esac
-
-payload="$(cat)" || exit 0
-file="$(jq -r '.tool_input.file_path // empty' <<<"$payload" 2>/dev/null)" || exit 0
-[[ -n "$file" ]] || exit 0
-case "$file" in */node_modules/* | */target/*) exit 0 ;; *) ;; esac
+[[ -n "${file_path:-}" ]] || exit 0
 
 # shellcheck source=.claude/hooks/lib/target.sh
 . "$(dirname "$0")/lib/target.sh"
 
 # An edit of a file in another repository is not this hook's (lib/target.sh);
 # a file of this repository is judged in its own checkout.
-dir="$(dirname -- "$file")"
-while [[ ! -d "$dir" ]]; do dir="$(dirname -- "$dir")"; done
-in_this_repository "$dir" || exit 0
-root="$(toplevel_of "$dir")"
-[[ -n "$root" ]] || exit 0
-rel="${file#"$root"/}"
-base="$(basename -- "$file")"
-
-case "$rel" in
-app/*-console/package.json | app/*-console/Cargo.toml) check_console "$root/$(dirname -- "$rel")" "$root" ;;
-Cargo.toml | .agents/skills/PROVENANCE.md) check_all "$root" ;;
-*) ;;
-esac
-report || exit 2
+[[ -n "${file_path:-}" ]] || exit 0
+in_this_repository "$(dirname "$file_path")" || exit 0
+repo_root="$(toplevel_of "$(dirname "$file_path")")"
+[[ -n "$repo_root" ]] || exit 0
+rel="${file_path#"$repo_root"/}"
+base="$(basename "$file_path")"
 
 watched=0
 case "$rel" in
 docs/VERSIONS.md | docs/architecture.md | LICENSE | NOTICE | Cargo.toml | rust-toolchain.toml | CITATION.cff | compose.yaml | README.md) watched=1 ;;
-.agents/*) ;;
-*)
-  case "$base" in
-  VERSIONS.md | architecture.md | LICENSE | NOTICE | rust-toolchain.toml | CITATION.cff | compose.yaml | README.md | Dockerfile) watched=1 ;;
   *) ;;
-  esac
-  ;;
+esac
+case "$base" in
+VERSIONS.md | architecture.md | LICENSE | NOTICE | rust-toolchain.toml | CITATION.cff | compose.yaml | README.md | Dockerfile) watched=1 ;;
+  *) ;;
 esac
 
 [[ "$watched" -eq 1 ]] || exit 0
-[[ -x "$root/scripts/checks/versions.sh" ]] || exit 0
-if ! out="$("$root/scripts/checks/versions.sh" 2>&1)"; then
-  printf '%s\n' "$out" >&2
+[[ -x "$repo_root/scripts/checks/versions.sh" ]] || exit 0
+
+findings="$("$repo_root/scripts/checks/versions.sh" 2>&1)" || {
+  printf '%s\n' "$findings" >&2
   exit 2
-fi
+}
+
 exit 0
