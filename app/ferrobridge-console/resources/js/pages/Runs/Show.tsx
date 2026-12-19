@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import {
+    AppLink,
+    Button,
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+    DefinitionList,
+    PageHeader,
+    StatusBadge,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+    buttonVariants,
+    useFormat,
+} from '@ferrohealth/ui';
+import { Head, router, setLayoutProps } from '@inertiajs/react';
+import { DownloadIcon, RotateCcwIcon } from 'lucide-react';
+import { useState } from 'react';
+
+import { useConsoleMessages } from '@/lang';
+import { runState, shortId, took } from '@/lib/runs';
+import type { Run } from '@/types/runs';
+
+/** The retry of the run's refused records, which goes back to the runs list with a notice. */
+function Retry({ run }: Readonly<{ run: Run }>) {
+    const t = useConsoleMessages().run;
+    const [starting, setStarting] = useState(false);
+    return (
+        <Button
+            disabled={starting}
+            onClick={() =>
+                router.post(
+                    `/runs/${run.id}/retry`,
+                    {},
+                    { onStart: () => setStarting(true), onFinish: () => setStarting(false) },
+                )
+            }
+        >
+            <RotateCcwIcon aria-hidden="true" />
+            {t.retry(run.compositions.refused)}
+        </Button>
+    );
+}
+
+/** One run whole: its facts, the records it refused first, the rows per table and the deletion check. */
+export default function RunsShow({ run }: Readonly<{ run: Run }>) {
+    const t = useConsoleMessages();
+    const r = t.run;
+    const format = useFormat();
+    const title = r.title(shortId(run.id));
+    setLayoutProps({ crumbs: [{ title: t.runs.title, href: '/runs' }, { title }] });
+    const state = runState(run);
+    const written = Object.values(run.rows).reduce((sum, rows) => sum + rows, 0);
+    const tables = [...new Set([...Object.keys(run.rows), ...Object.keys(run.deletions.rows)])].sort();
+    const n = format.number;
+    return (
+        <>
+            <Head title={title} />
+            <PageHeader
+                title={title}
+                description={r.description(
+                    t.runs.kinds[run.kind],
+                    format.moment(run.started),
+                    format.time(run.finished),
+                )}
+                primary={run.compositions.refused > 0 ? <Retry run={run} /> : undefined}
+                secondary={
+                    <a href={`/runs/${run.id}/report`} className={buttonVariants({ variant: 'outline' })} download>
+                        <DownloadIcon aria-hidden="true" />
+                        {r.report}
+                    </a>
+                }
+            />
+            <Card>
+                <CardHeader>
+                    <CardTitle>
+                        <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{t.runs.states[state]}</StatusBadge>
+                    </CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <DefinitionList
+                        items={[
+                            { id: 'read', label: r.read, value: n(run.compositions.read) },
+                            { id: 'rows', label: r.rows, value: n(written) },
+                            { id: 'skipped', label: r.skipped, value: n(run.compositions.skipped) },
+                            { id: 'refused', label: r.refused, value: n(run.compositions.refused) },
+                            { id: 'concept-zero', label: r.conceptZero, value: n(run.concept_zero) },
+                            { id: 'took', label: r.took, value: took(run, format.duration) },
+                            ...(run.retries
+                                ? [
+                                      {
+                                          id: 'retries',
+                                          label: r.retries,
+                                          value: (
+                                              <AppLink href={`/runs/${run.retries}`} className="font-mono underline">
+                                                  {shortId(run.retries)}
+                                              </AppLink>
+                                          ),
+                                      },
+                                  ]
+                                : []),
+                        ]}
+                    />
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader>
+                    <CardTitle>{r.refusals}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    {run.refusals.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">{r.noRefusals}</p>
+                    ) : (
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>{r.reason}</TableHead>
+                                    <TableHead>{r.composition}</TableHead>
+                                    <TableHead>{r.mapping}</TableHead>
+                                    <TableHead>{r.column}</TableHead>
+                                    <TableHead>{r.element}</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {run.refusals.map((refusal, index) => (
+                                    <TableRow key={`${refusal.composition ?? ''}-${index}`}>
+                                        <TableCell>{refusal.reason}</TableCell>
+                                        <TableCell className="font-mono">{refusal.composition ?? ''}</TableCell>
+                                        <TableCell>{refusal.mapping ?? ''}</TableCell>
+                                        <TableCell className="font-mono">
+                                            {[refusal.table, refusal.column].filter(Boolean).join('.')}
+                                        </TableCell>
+                                        <TableCell className="font-mono">{refusal.element ?? ''}</TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    )}
+                </CardContent>
+            </Card>
+            <div className="grid gap-4 lg:grid-cols-2">
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{r.tables}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        {tables.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">{r.noRows}</p>
+                        ) : (
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>{r.table}</TableHead>
+                                        <TableHead className="text-right">{r.rows}</TableHead>
+                                        <TableHead className="text-right">{r.removed}</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {tables.map((table) => (
+                                        <TableRow key={table}>
+                                            <TableCell className="font-mono">{table}</TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(run.rows[table] ?? 0)}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(run.deletions.rows[table] ?? 0)}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        )}
+                    </CardContent>
+                </Card>
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{r.deletions}</CardTitle>
+                        <CardDescription>{r.modes[run.deletions.mode]}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        {run.deletions.mode === 'swept' ? (
+                            <DefinitionList
+                                items={[
+                                    { id: 'checked', label: r.checked, value: n(run.deletions.checked) },
+                                    { id: 'extant', label: r.extant, value: n(run.deletions.extant) },
+                                    { id: 'kept', label: r.kept, value: n(run.deletions.kept.length) },
+                                    {
+                                        id: 'removed',
+                                        label: r.removedCompositions,
+                                        value: n(run.deletions.removed.length),
+                                    },
+                                    { id: 'unknown', label: r.unknown, value: n(run.deletions.unknown.length) },
+                                ]}
+                            />
+                        ) : null}
+                    </CardContent>
+                </Card>
+            </div>
+        </>
+    );
+}

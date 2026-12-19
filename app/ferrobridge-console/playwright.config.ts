@@ -16,6 +16,10 @@ export default defineConfig({
     projects: [
         { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
         { name: 'phone', use: { ...devices['Pixel 7'] } },
+        {
+            name: 'desktop-dark',
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, colorScheme: 'dark' },
+        },
     ],
     webServer: {
         command: 'cargo run --locked --example screens',

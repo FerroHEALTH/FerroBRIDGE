@@ -173,22 +173,35 @@ never shows a page after its session ended. Every answer carries
 loads a page ahead of a click.
 
 - **Overview** (`/`): what needs the operator (a connection whose readiness
-  check is not up, and the errors and warnings of the running mapping set),
-  the mappings running (the FHIRconnect contexts that compiled and the
-  OMOCL files), the connections up out of the readiness checks, and each
-  lane with its state (`GET /health/info`, `GET /operator/state` and
-  `GET /operator/readiness`, which needs `[operator] enabled = true` and an
-  operator token that carries the operator scope).
+  check is not up, a mapping file with errors or warnings, a change-feed
+  consumer holding parked events, a run that refused records and a revision
+  waiting to be applied), each lane with its state, the mappings running,
+  today's records against yesterday's, the connections up, and the records
+  mapped per hour to FHIR and to the OMOP CDM over the last 24, 12 or 6
+  hours (`GET /operator/overview` and `GET /health/info`, which need
+  `[operator] enabled = true` and an operator token that carries the
+  operator scope). Review failures leads to the failures queue.
+- **Runs** (`/runs`): the OMOP ETL runs the bridge keeps, newest first, with
+  the rows each wrote and the records it refused as a chart, a table that
+  filters by state and kind, and Run now (`GET` and `POST
+  /operator/etl/runs`). A bridge without an OMOP ETL says so. A start goes
+  back to the list with a notice, since a run shows there once it finished,
+  and a run that is going on already is a notice too.
+- **A run** (`/runs/{run}`): its facts, the records it refused (reason,
+  composition, mapping, column and element), the rows it wrote and removed
+  per table, the deletion check, Download report
+  (`/runs/{run}/report`, the run's document as a file) and Retry of its
+  refused records (`GET /operator/etl/runs/{run_id}` and `POST
+  /operator/etl/runs/{run_id}/retry`).
 
-![The Overview with a degraded OMOP database](img/console/overview.png)
+![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The pages of the approved design that read what the operator API does not
-serve yet (the traffic of the last day, the connections, the failures
-queue, the runs, the mapping flow, the test pages, the audit trail and the
-settings registers) are built in that order on the tracker (#2815), each
-once the bridge serves its data.
+The other pages of the approved design (the connections, the failures
+queue, the mapping flow, the test pages, the audit trail and the settings
+registers) are built in that order on the tracker (#2815), each once the
+bridge serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's

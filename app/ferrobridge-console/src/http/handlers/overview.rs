@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `GET /`: the overview. Its props are names, states and counts: the
-//! lanes, the mappings of the running load and the readiness checks.
+//! `GET /`: the overview. Its props are the bridge's overview document,
+//! which carries counts, states and names, and the lanes it runs.
 
 use axum::extract::Extension;
 use ferrobridge_operator_api::health::Info;
-use ferrobridge_operator_api::operator::EngineState;
+use ferrobridge_operator_api::overview::Overview;
 use ferrohealth_session::record::Held;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
@@ -14,7 +14,7 @@ use laravel::prelude::*;
 use crate::bridge::Bridge;
 use crate::http::handlers::refused;
 use crate::views::operator::token;
-use crate::views::overview::Overview;
+use crate::views::overview::lanes;
 
 /// The overview page.
 ///
@@ -26,12 +26,14 @@ pub async fn show(
     Extension(held): Extension<Held>,
 ) -> laravel::Result<Response> {
     let token = token(&held).or_abort(401)?;
-    let (info, state, readiness) = tokio::try_join!(
+    let (overview, info) = tokio::try_join!(
+        bridge.read::<Overview>(&token, &["operator", "overview"], &[]),
         bridge.read::<Info>(&token, &["health", "info"], &[]),
-        bridge.read::<EngineState>(&token, &["operator", "state"], &[]),
-        bridge.readiness(&token),
     )
     .map_err(|error| refused(&error))?;
-    let overview = Overview::of(info, &state, readiness);
-    Ok(inertia::render("Overview", props! { overview => overview }).into_response())
+    Ok(inertia::render(
+        "Overview",
+        props! { overview => overview, lanes => lanes(info) },
+    )
+    .into_response())
 }
