@@ -4,7 +4,9 @@
 //! The signed-in operator as every page shows them: a name, never a token
 //! or a scope list.
 
+use axum::extract::FromRequestParts;
 use ferrohealth_session::record::{Credential, Held};
+use http::request::Parts;
 use serde::Serialize;
 
 use crate::bridge::AccessToken;
@@ -39,5 +41,28 @@ pub fn token(held: &Held) -> Option<AccessToken> {
             Credential::Basic { .. } => None,
         },
         Held::TokenExpired | Held::Ended | Held::Absent => None,
+    }
+}
+
+/// The signed-in operator's access token, as a handler's argument: a
+/// request whose session holds none answers `401`.
+#[derive(Debug, Clone)]
+pub struct OperatorToken(pub AccessToken);
+
+impl<S: Send + Sync> FromRequestParts<S> for OperatorToken {
+    type Rejection = laravel::Error;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        std::future::ready(
+            parts
+                .extensions
+                .get::<Held>()
+                .and_then(token)
+                .map(Self)
+                .ok_or_else(|| laravel::abort(401)),
+        )
     }
 }

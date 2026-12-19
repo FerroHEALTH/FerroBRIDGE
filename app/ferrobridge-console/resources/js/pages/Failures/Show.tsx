@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+    AppLink,
+    Badge,
+    Button,
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
+    DefinitionList,
+    JsonBlock,
+    Label,
+    PageHeader,
+    StatusBadge,
+    Textarea,
+    useFormat,
+    type Definition,
+} from '@ferrohealth/ui';
+import { Head, router, setLayoutProps } from '@inertiajs/react';
+import { CircleAlertIcon, RotateCcwIcon } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+
+import { useConsoleMessages } from '@/lang';
+import { AssignDialog, SettleDialog, assigneeName, failureLabel, isOpen, stateTones } from '@/lib/failures';
+import { shortId } from '@/lib/runs';
+import type { Assignee, Failure } from '@/types/failures';
+
+/** The note an operator leaves on the failure for the next one. */
+function NoteForm({ id }: Readonly<{ id: number }>) {
+    const t = useConsoleMessages().failure;
+    const [text, setText] = useState('');
+    const [processing, setProcessing] = useState(false);
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        router.post(
+            `/failures/${id}/notes`,
+            { text: text.trim() },
+            {
+                preserveScroll: true,
+                onStart: () => setProcessing(true),
+                onFinish: () => setProcessing(false),
+                onSuccess: () => setText(''),
+            },
+        );
+    };
+    return (
+        <form onSubmit={submit} className="flex flex-col gap-3">
+            <Label htmlFor="failure-note">{t.noteLabel}</Label>
+            <Textarea
+                id="failure-note"
+                value={text}
+                maxLength={2000}
+                required
+                onChange={(event) => setText(event.target.value)}
+            />
+            <div>
+                <Button type="submit" variant="outline" disabled={processing || text.trim() === ''}>
+                    {t.addNote}
+                </Button>
+            </div>
+        </form>
+    );
+}
+
+/** One failure whole: why, what to do, where it failed, the record by id, the history and the note. */
+export default function FailuresShow({ failure, assignees }: Readonly<{ failure: Failure; assignees: Assignee[] }>) {
+    const m = useConsoleMessages();
+    const t = m.failure;
+    const f = m.failures;
+    const format = useFormat();
+    const [open, setOpen] = useState<'retry' | 'assign' | 'dismiss' | null>(null);
+    const toggle = (action: 'retry' | 'assign' | 'dismiss') => (next: boolean) => setOpen(next ? action : null);
+    const label = failureLabel(failure.id);
+    setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
+    const lane = f.lanes[failure.lane];
+    const live = isOpen(failure.state);
+    const name = (subject: string) => assigneeName(subject, assignees);
+    const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
+    const where: Definition[] = [
+        ...(failure.mapping ? [{ id: 'mapping', label: t.mapping, value: <code>{failure.mapping}</code> }] : []),
+        ...(column ? [{ id: 'column', label: t.column, value: <code>{column}</code> }] : []),
+        ...(failure.place.element
+            ? [{ id: 'element', label: t.element, value: <code className="break-all">{failure.place.element}</code> }]
+            : []),
+    ];
+    const record: Definition[] = [
+        { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
+        ...(failure.composition
+            ? [
+                  {
+                      id: 'composition',
+                      label: t.composition,
+                      value: <code className="break-all">{failure.composition}</code>,
+                  },
+              ]
+            : []),
+        ...(failure.run
+            ? [
+                  {
+                      id: 'run',
+                      label: t.run,
+                      value: (
+                          <AppLink href={`/runs/${failure.run}`} className="font-mono underline">
+                              {shortId(failure.run)}
+                          </AppLink>
+                      ),
+                  },
+              ]
+            : []),
+    ];
+    const history = [...failure.history].reverse();
+
+    return (
+        <>
+            <Head title={`${label}: ${failure.reason}`} />
+            <PageHeader
+                title={failure.reason}
+                description={failure.run ? t.refusedIn(label, lane, shortId(failure.run)) : t.refused(label, lane)}
+                primary={
+                    live ? (
+                        <Button onClick={() => setOpen('retry')}>
+                            <RotateCcwIcon aria-hidden="true" />
+                            {f.retry}
+                        </Button>
+                    ) : undefined
+                }
+                more={
+                    live
+                        ? [
+                              { id: 'assign', label: `${f.assign}…`, onSelect: () => setOpen('assign') },
+                              {
+                                  id: 'dismiss',
+                                  label: `${f.dismiss}…`,
+                                  destructive: true,
+                                  onSelect: () => setOpen('dismiss'),
+                              },
+                          ]
+                        : undefined
+                }
+            >
+                <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge tone={stateTones[failure.state]}>{f.states[failure.state]}</StatusBadge>
+                    <Badge variant="outline">{lane}</Badge>
+                    <Badge variant="outline">{t.tries(failure.tries)}</Badge>
+                    {failure.assignee ? <Badge variant="outline">{t.assignedTo(name(failure.assignee))}</Badge> : null}
+                </div>
+            </PageHeader>
+            <Alert variant={failure.state === 'needs-mapping-change' ? 'destructive' : 'default'}>
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertTitle>{f.states[failure.state]}</AlertTitle>
+                <AlertDescription>{t.fix[failure.state]}</AlertDescription>
+            </Alert>
+            <div className="grid gap-4 lg:grid-cols-2">
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t.where}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        {where.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">{t.nowhere}</p>
+                        ) : (
+                            <DefinitionList items={where} />
+                        )}
+                    </CardContent>
+                </Card>
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t.theRecord}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-3">
+                        <DefinitionList items={record} />
+                        <p className="text-sm text-muted-foreground">{t.noValues}</p>
+                    </CardContent>
+                </Card>
+            </div>
+            <Card>
+                <CardHeader>
+                    <CardTitle>{t.diagnostic}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <JsonBlock label={t.diagnostic} text={`${failure.reason_code}: ${failure.reason}`} />
+                </CardContent>
+            </Card>
+            <div className="grid gap-4 lg:grid-cols-2">
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t.similar}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        {failure.similar.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">{t.similarNone}</p>
+                        ) : (
+                            <p className="text-sm">
+                                {t.similarLine(failure.similar.length)}{' '}
+                                {failure.similar.map((id, index) => (
+                                    <span key={id}>
+                                        {index > 0 ? ', ' : null}
+                                        <AppLink href={`/failures/${id}`} className="font-mono underline">
+                                            {failureLabel(id)}
+                                        </AppLink>
+                                    </span>
+                                ))}
+                            </p>
+                        )}
+                    </CardContent>
+                </Card>
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t.note}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <NoteForm id={failure.id} />
+                    </CardContent>
+                </Card>
+            </div>
+            <Card>
+                <CardHeader>
+                    <CardTitle>{t.history}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <ol className="flex flex-col gap-3">
+                        {history.map((entry, index) => {
+                            const detail =
+                                entry.kind === 'assigned'
+                                    ? entry.detail
+                                        ? t.assignedTo(name(entry.detail))
+                                        : t.unassigned
+                                    : entry.detail;
+                            const at = format.moment(entry.at);
+                            return (
+                                <li key={`${entry.at}-${index}`} className="flex flex-col gap-0.5 text-sm">
+                                    <span className="font-medium">
+                                        {t.kinds[entry.kind]}
+                                        {detail ? <span className="font-normal">: {detail}</span> : null}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        {entry.by ? t.by(at, name(entry.by)) : at}
+                                    </span>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                </CardContent>
+            </Card>
+            {live ? (
+                <>
+                    <SettleDialog
+                        action="retry"
+                        ids={[failure.id]}
+                        open={open === 'retry'}
+                        onOpenChange={toggle('retry')}
+                    />
+                    <AssignDialog
+                        ids={[failure.id]}
+                        assignees={assignees}
+                        current={failure.assignee}
+                        open={open === 'assign'}
+                        onOpenChange={toggle('assign')}
+                    />
+                    <SettleDialog
+                        action="dismiss"
+                        ids={[failure.id]}
+                        open={open === 'dismiss'}
+                        onOpenChange={toggle('dismiss')}
+                    />
+                </>
+            ) : null}
+        </>
+    );
+}

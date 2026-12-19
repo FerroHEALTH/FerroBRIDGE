@@ -17,6 +17,10 @@ use crate::views::status::Status;
 /// The session key of the notice a page shows once, such as an expired form.
 pub const NOTICE: &str = "notice";
 
+/// The session key of the number a notice names, such as the failures a
+/// retry reached.
+pub const NOTICE_COUNT: &str = "notice_count";
+
 /// What the session has left, for the page's session watch.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +84,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             status => status,
             failures => failures,
             notice => request.session().ok().and_then(|session| session.get::<String>(NOTICE)),
+            noticeCount => request.session().ok().and_then(|session| session.get::<u64>(NOTICE_COUNT)),
             requestId => request.id().map(str::to_owned),
         }))
     }

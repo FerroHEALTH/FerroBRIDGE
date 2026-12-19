@@ -148,6 +148,22 @@ impl Bridge {
         Self::answer(token, request, &[]).await
     }
 
+    /// Sends `body` with `method` to `segments`, for a call the server
+    /// answers with no document, such as `204`.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of the call.
+    pub async fn send_empty<B: Serialize + Sync>(
+        &self,
+        method: Method,
+        token: &AccessToken,
+        segments: &[&str],
+        body: &B,
+    ) -> Result<(), BridgeError> {
+        let request = self.http.request(method, self.url(segments)).json(body);
+        Self::call(token, request, &[]).await.map(drop)
+    }
+
     /// Reads the bridge's readiness with each indicator's detail, which it
     /// answers with `200` while ready and `503` while not.
     ///
@@ -212,18 +228,31 @@ impl Bridge {
         url
     }
 
-    /// Sends `request` with the operator's token and a fresh request id, and
-    /// reads the answer as `T`, on a success or on a status of `document`, or
-    /// as the refusal it is.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a request id is no key: random v4 needs no index locality"
-    )]
+    /// Sends `request` as [`Bridge::call`] does and reads the answer as `T`.
     async fn answer<T: DeserializeOwned>(
         token: &AccessToken,
         request: reqwest::RequestBuilder,
         document: &[StatusCode],
     ) -> Result<T, BridgeError> {
+        Self::call(token, request, document)
+            .await?
+            .json::<T>()
+            .await
+            .map_err(BridgeError::Decode)
+    }
+
+    /// Sends `request` with the operator's token and a fresh request id, and
+    /// hands back the answer on a success or on a status of `document`, or
+    /// the refusal it is.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a request id is no key: random v4 needs no index locality"
+    )]
+    async fn call(
+        token: &AccessToken,
+        request: reqwest::RequestBuilder,
+        document: &[StatusCode],
+    ) -> Result<reqwest::Response, BridgeError> {
         let response = request
             .bearer_auth(token.0.expose())
             .header(REQUEST_ID, uuid::Uuid::new_v4().to_string())
@@ -235,7 +264,7 @@ impl Bridge {
             })?;
         let status = response.status();
         if status.is_success() || document.contains(&status) {
-            return response.json::<T>().await.map_err(BridgeError::Decode);
+            return Ok(response);
         }
         // NOTE: RFC 9457 §3.1.1: only the problem's type is kept, never its detail or
         // the body, which may quote what the request named.

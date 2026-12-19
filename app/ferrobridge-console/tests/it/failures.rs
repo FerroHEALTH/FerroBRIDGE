@@ -1,0 +1,606 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The failures queue over a `wiremock` bridge: each tab reads its page of
+//! the queue with the operator's own token, one failure shows whole, every
+//! action reaches the bridge with what the operator chose and goes back with
+//! a notice, and each refusal answers its own page.
+
+use ferrobridge_operator_api::failures::{
+    Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Note, Outcome, OutcomeKind,
+    Page, Place, Settle, Settled, State,
+};
+use ferrobridge_operator_api::operators::{Operator, Operators};
+use laravel::testing::MakesHttpRequests as _;
+use wiremock::matchers::{body_json, header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
+
+fn summary(id: u64, lane: Lane, state: State) -> FailureSummary {
+    FailureSummary {
+        id,
+        lane,
+        record: format!("composition {id}"),
+        mapping: Some(String::from("omocl/body-temperature.yml")),
+        reason_code: String::from("mapping-refused"),
+        reason: String::from("no concept for the unit"),
+        first_seen: String::from("2026-12-18T11:20:00Z"),
+        last_seen: String::from("2026-12-18T13:42:00Z"),
+        tries: 2,
+        state,
+        assignee: Some(String::from("operator-1")),
+    }
+}
+
+fn page(failures: Vec<FailureSummary>) -> Page {
+    Page {
+        total: 7,
+        failures,
+        counts: Counts {
+            open: 7,
+            resolved: 12,
+            dismissed: 3,
+        },
+    }
+}
+
+fn settle(ids: &[u64], reason: &str) -> Settle {
+    Settle {
+        ids: ids.to_vec(),
+        reason: reason.to_owned(),
+    }
+}
+
+fn assign(ids: &[u64], assignee: Option<&str>) -> Assign {
+    Assign {
+        ids: ids.to_vec(),
+        assignee: assignee.map(str::to_owned),
+    }
+}
+
+/// A selection the console refuses: no failure, or no reason where one is due.
+#[derive(serde::Serialize)]
+struct Selection {
+    ids: Vec<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+}
+
+fn operators() -> Operators {
+    Operators {
+        operators: vec![Operator {
+            subject: String::from("operator-1"),
+            name: Some(String::from("Sam Example")),
+            roles: vec![String::from("bridge-operators")],
+            last_sign_in: String::from("2026-12-19T10:00:00Z"),
+        }],
+    }
+}
+
+fn settled(outcomes: &[(u64, OutcomeKind)]) -> Settled {
+    Settled {
+        outcomes: outcomes
+            .iter()
+            .map(|&(id, outcome)| Outcome { id, outcome })
+            .collect(),
+        run: None,
+    }
+}
+
+/// Mounts `answer` for `verb` at `at`, expecting the operator's own token.
+async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTemplate) {
+    Mock::given(method(verb))
+        .and(path(at))
+        .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
+        .respond_with(answer)
+        .mount(bridge)
+        .await;
+}
+
+fn problem(status: u16, kind: &str) -> ResponseTemplate {
+    ResponseTemplate::new(status).set_body_raw(
+        format!(r#"{{"type":"https://ferrobridge.eu/problems/{kind}","title":"Refused","status":{status}}}"#),
+        "application/problem+json",
+    )
+}
+
+/// How many calls reached the bridge's failures queue, leaving out the
+/// sidebar's count of open failures, which every page of the frame reads.
+async fn queue_calls(bridge: &MockServer) -> usize {
+    bridge
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|call| call.url.path().starts_with("/operator/failures"))
+        .filter(|call| call.url.query() != Some("limit=1"))
+        .count()
+}
+
+#[tokio::test]
+async fn the_open_tab_reads_its_page_of_the_queue_with_the_operators() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .and(query_param("state", "open"))
+        .and(query_param("offset", "0"))
+        .and(query_param("limit", "25"))
+        .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(vec![summary(
+            41,
+            Lane::OmopEtl,
+            State::NeedsMappingChange,
+        )])))
+        .mount(&console.bridge)
+        .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    let shown = console
+        .app
+        .get("/failures")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    shown.assert_ok();
+    shown
+        .assert_inertia()
+        .component("Failures/Index")
+        .equals("failures.tab", "open")
+        .equals("failures.total", 7)
+        .equals("failures.counts.resolved", 12)
+        .equals("failures.rows.0.id", 41)
+        .equals("failures.rows.0.state", "needs-mapping-change")
+        .equals("failures.assignees.0.name", "Sam Example")
+        .equals("failures.filters.size", 25);
+}
+
+#[tokio::test]
+async fn a_closed_tab_reads_its_state_and_lane_from_the_address() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .and(query_param("state", "resolved"))
+        .and(query_param("lane", "hl7v2"))
+        .and(query_param("offset", "50"))
+        .and(query_param("limit", "50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(vec![summary(
+            9,
+            Lane::Hl7v2,
+            State::Resolved,
+        )])))
+        .mount(&console.bridge)
+        .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        problem(404, "not-found"),
+    )
+    .await;
+    let shown = console
+        .app
+        .get("/failures?tab=resolved&lane=hl7v2&page=2&size=50")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    shown.assert_ok();
+    shown
+        .assert_inertia()
+        .component("Failures/Index")
+        .equals("failures.tab", "resolved")
+        .equals("failures.rows.0.state", "resolved")
+        .equals("failures.filters.lane", "hl7v2")
+        .equals("failures.assignees", Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_bridge_without_a_failures_queue_draws_the_page_without_a_list() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/failures",
+        problem(404, "not-found"),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    let shown = console
+        .app
+        .get("/failures")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    shown.assert_ok();
+    shown
+        .assert_inertia()
+        .component("Failures/Index")
+        .equals("failures", serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_refused_listing_answers_its_page_never_an_empty_list() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/failures",
+        problem(403, "forbidden"),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    console
+        .app
+        .get("/failures")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn a_failing_queue_answers_unavailable() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/failures",
+        problem(503, "failures-unavailable"),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    console
+        .app
+        .get("/failures")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(503);
+}
+
+#[tokio::test]
+async fn an_unknown_tab_lane_state_or_size_is_refused_without_a_call() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for address in [
+        "/failures?tab=lost",
+        "/failures?lane=fax",
+        "/failures?state=resolved",
+        "/failures?size=10",
+    ] {
+        console
+            .app
+            .get(address)
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(422);
+    }
+    assert_eq!(
+        0,
+        queue_calls(&console.bridge).await,
+        "no call reaches the bridge"
+    );
+}
+
+#[tokio::test]
+async fn a_failure_shows_whole_with_its_history() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let failure = Failure {
+        summary: summary(41, Lane::OmopEtl, State::NeedsMappingChange),
+        place: Place {
+            table: Some(String::from("measurement")),
+            column: Some(String::from("unit_concept_id")),
+            element: Some(String::from("/data[at0002]/events[at0003]")),
+        },
+        composition: Some(String::from(
+            "8c1f02aa-0000-4000-8000-000000000001::bridge::1",
+        )),
+        run: Some(String::from("5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11")),
+        history: vec![Entry {
+            at: String::from("2026-12-18T11:20:00Z"),
+            kind: EntryKind::Refused,
+            by: None,
+            detail: Some(String::from("no concept for the unit")),
+        }],
+        similar: vec![40],
+    };
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/failures/41",
+        ResponseTemplate::new(200).set_body_json(failure),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    let shown = console
+        .app
+        .get("/failures/41")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    shown.assert_ok();
+    shown
+        .assert_inertia()
+        .component("Failures/Show")
+        .equals("failure.id", 41)
+        .equals("failure.place.column", "unit_concept_id")
+        .equals("failure.history.0.kind", "refused")
+        .equals("failure.similar.0", 40)
+        .equals("assignees.0.subject", "operator-1");
+}
+
+#[tokio::test]
+async fn a_failure_the_bridge_does_not_hold_is_not_found() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/failures/99",
+        problem(404, "not-found"),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    console
+        .app
+        .get("/failures/99")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_not_found();
+}
+
+#[tokio::test]
+async fn a_path_that_is_no_failure_number_answers_not_found_without_a_call() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    console
+        .app
+        .get("/failures/not-a-number")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_not_found();
+    assert_eq!(
+        0,
+        queue_calls(&console.bridge).await,
+        "no call reaches the bridge"
+    );
+}
+
+#[tokio::test]
+async fn a_retry_sends_the_selection_and_its_reason_and_tells_how_many_it_reached() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/failures/retry"))
+        .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
+        .and(body_json(settle(&[41, 40], "mapping fixed")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(settled(&[(41, OutcomeKind::Done), (40, OutcomeKind::Done)])),
+        )
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    let retried = console
+        .app
+        .post("/failures/retry")
+        .json(settle(&[41, 40], "mapping fixed"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    retried.assert_status(303);
+    retried.assert_session_has("notice", "failures-retried");
+    retried.assert_session_has("notice_count", 2);
+}
+
+#[tokio::test]
+async fn a_retry_that_leaves_some_alone_says_so() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "POST",
+        "/operator/failures/retry",
+        ResponseTemplate::new(200).set_body_json(settled(&[
+            (41, OutcomeKind::Done),
+            (38, OutcomeKind::SenderResends),
+        ])),
+    )
+    .await;
+    let retried = console
+        .app
+        .post("/failures/retry")
+        .json(settle(&[41, 38], "mapping fixed"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    retried.assert_session_has("notice", "failures-retried-some");
+    retried.assert_session_has("notice_count", 1);
+}
+
+#[tokio::test]
+async fn a_retry_while_a_run_goes_on_is_a_notice() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "POST",
+        "/operator/failures/retry",
+        problem(409, "run-in-progress"),
+    )
+    .await;
+    console
+        .app
+        .post("/failures/retry")
+        .json(settle(&[41], "mapping fixed"))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_session_has("notice", "run-in-progress");
+}
+
+#[tokio::test]
+async fn a_settlement_without_a_reason_or_a_selection_is_refused_without_a_call() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for (to, ids, reason) in [
+        ("/failures/retry", vec![41], Some("")),
+        ("/failures/dismiss", vec![41], None),
+        ("/failures/retry", vec![], Some("mapping fixed")),
+        ("/failures/assign", vec![], None),
+    ] {
+        let body = Selection { ids, reason };
+        console
+            .app
+            .post(to)
+            .json(body)
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(422);
+    }
+    assert_eq!(
+        0,
+        queue_calls(&console.bridge).await,
+        "no call reaches the bridge"
+    );
+}
+
+#[tokio::test]
+async fn a_dismissal_sends_the_selection_and_its_reason() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/failures/dismiss"))
+        .and(body_json(settle(&[41], "test data")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(settled(&[(41, OutcomeKind::Done)])))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    let dismissed = console
+        .app
+        .post("/failures/dismiss")
+        .json(settle(&[41], "test data"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    dismissed.assert_session_has("notice", "failures-dismissed");
+    dismissed.assert_session_has("notice_count", 1);
+}
+
+#[tokio::test]
+async fn an_assignment_sends_the_assignee_and_nobody_takes_it_away() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/failures/assign"))
+        .and(body_json(assign(&[41], Some("operator-1"))))
+        .respond_with(ResponseTemplate::new(200).set_body_json(settled(&[(41, OutcomeKind::Done)])))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/operator/failures/assign"))
+        .and(body_json(assign(&[41], None)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(settled(&[(41, OutcomeKind::Done)])))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    console
+        .app
+        .post("/failures/assign")
+        .json(assign(&[41], Some("operator-1")))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_session_has("notice", "failures-assigned");
+    console
+        .app
+        .post("/failures/assign")
+        .json(assign(&[41], None))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_session_has("notice", "failures-assigned");
+}
+
+#[tokio::test]
+async fn a_note_reaches_the_failure_and_an_empty_one_is_refused() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/failures/41/notes"))
+        .and(body_json(Note {
+            text: String::from("waiting on the new unit map"),
+        }))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    console
+        .app
+        .post("/failures/41/notes")
+        .json(Note {
+            text: String::from("waiting on the new unit map"),
+        })
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_session_has("notice", "note-added");
+    console
+        .app
+        .post("/failures/41/notes")
+        .json(Note {
+            text: String::new(),
+        })
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(422);
+}
+
+#[tokio::test]
+async fn an_action_the_operator_may_not_take_answers_its_page() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(
+        &console.bridge,
+        "POST",
+        "/operator/failures/dismiss",
+        problem(403, "forbidden"),
+    )
+    .await;
+    console
+        .app
+        .post("/failures/dismiss")
+        .json(settle(&[41], "test data"))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_forbidden();
+}

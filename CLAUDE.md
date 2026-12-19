@@ -169,7 +169,7 @@ the testkit tool crate. Beside it:
   `ferrobridge-operator-api` of the workspace, held by `tests/it/boundary.rs`
   (`.claude/rules/console-ui.md`). FerroUI (`@ferrohealth/ui`, pinned
   exactly) leads its UI, and a missing part is a FerroUI issue, never a
-  local copy. `examples/screens.rs` serves it over invented data for the
+  local copy. `examples/screens/` serves it over invented data for the
   Playwright screens of the `console` CI job.
 
 - `crates/fhir-types`: the generated FHIR model, MIT OR Apache-2.0, emitted whole by

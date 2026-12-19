@@ -3,7 +3,7 @@
 
 import { defineConfig, devices } from '@playwright/test';
 
-// The console over invented data (`examples/screens.rs`), run in CI only: no browser runs on a
+// The console over invented data (`examples/screens/`), run in CI only: no browser runs on a
 // shared machine. The screenshots under `screens/` are the pages a reviewer checks against the design.
 export default defineConfig({
     testDir: 'tests/e2e',

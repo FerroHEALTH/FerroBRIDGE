@@ -127,9 +127,10 @@ function useStatus(status: BridgeStatus | null | undefined): ShellStatus | undef
 /** The console frame around every signed-in page. */
 export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Crumb[]; children: ReactNode }>) {
     const page = usePage();
-    const { operator, session, site, locale, status, notice, failures } = page.props;
+    const { operator, session, site, locale, status, notice, noticeCount, failures } = page.props;
     const t = useConsoleMessages();
-    const told = notice ? t.notices[notice] : undefined;
+    const counted = notice ? t.countedNotices[notice] : undefined;
+    const told = notice ? (counted ? counted(noticeCount ?? 0) : t.notices[notice]) : undefined;
     useEffect(() => {
         if (told) {
             toast(told);

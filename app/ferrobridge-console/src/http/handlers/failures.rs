@@ -1,0 +1,318 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The failures queue: a tab of the list, one failure, and the retry, the
+//! dismissal, the assignment and the note that act on the bridge.
+//!
+//! `GET /failures` pages one tab of the queue (`open`, `resolved` or
+//! `dismissed`) and `GET /failures/{failure}` shows one failure whole. Each
+//! action posts to the bridge, which records it in its audit trail, and goes
+//! back to the page it came from with a notice of what became of the
+//! selection.
+//!
+//! Every route here sits behind the `signed_in` group of `crate::routes`, so
+//! an input lets anyone who reached the handler submit it, and the bridge
+//! checks the operator's token for the scope each action needs.
+
+use ferrobridge_operator_api::failures::{
+    Assign, Failure, Lane, Note, OutcomeKind, Page, Settle, Settled, State,
+};
+use ferrobridge_operator_api::operators::Operators;
+use http::{Method, StatusCode};
+use laravel::inertia::{self, props};
+use laravel::prelude::*;
+use laravel::validation::{Valid, ValidRequest};
+
+use crate::bridge::{AccessToken, Bridge, BridgeError};
+use crate::http::handlers::{filter_word, refused};
+use crate::http::middleware::handle_inertia_requests::{NOTICE, NOTICE_COUNT};
+use crate::views::failures::{Assignee, FailuresPage, Filters, SIZES, Tab, assignees};
+use crate::views::operator::OperatorToken;
+
+/// The filters of the failures list, from the address.
+#[laravel::query]
+#[derive(Debug)]
+pub struct FailuresQuery {
+    /// The tab: `open`, `resolved` or `dismissed`; `open` when absent.
+    pub tab: Option<String>,
+    /// The lane, as the operator API spells it.
+    pub lane: Option<String>,
+    /// One open state, as the operator API spells it.
+    pub state: Option<String>,
+    /// The page, from 1.
+    #[default = 1]
+    pub page: u32,
+    /// The failures one page holds.
+    #[default = 25]
+    pub size: u32,
+}
+
+/// A retry or a dismissal of the failures an operator selected.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Settling {
+    /// The selected failures.
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<u64>,
+    /// Why, in one short line.
+    #[validate(required, max_length(200))]
+    pub reason: String,
+}
+
+impl From<Settling> for Settle {
+    fn from(settling: Settling) -> Self {
+        Self {
+            ids: settling.ids,
+            reason: settling.reason,
+        }
+    }
+}
+
+/// An assignment of the failures an operator selected.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Assigning {
+    /// The selected failures.
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<u64>,
+    /// The subject of the operator they go to; none takes the assignment
+    /// away.
+    #[validate(max_length(200))]
+    pub assignee: Option<String>,
+}
+
+/// An operator's note on one failure.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Noting {
+    /// The note.
+    #[validate(required, max_length(2000))]
+    pub text: String,
+}
+
+/// The failure number of the address.
+///
+/// # Errors
+/// Fails with `404` for a path that is no failure number.
+fn failure_id(request: &Request) -> laravel::Result<String> {
+    request
+        .route("failure")
+        // NOTE: the bridge numbers its failures, so other text names no failure and answers 404.
+        .and_then(|id| id.parse::<u64>().ok())
+        .map(|id| id.to_string())
+        .or_abort(404)
+}
+
+/// The operators the bridge keeps, as an assignment names them.
+async fn operators(bridge: &Bridge, token: &AccessToken) -> Result<Vec<Assignee>, BridgeError> {
+    bridge
+        .read_kept::<Operators>(token, &["operator", "operators"], &[])
+        .await
+        .map(assignees)
+}
+
+/// `GET /failures`: one page of a tab of the queue, newest seen first. A
+/// bridge without a failures queue draws the page with no list.
+///
+/// # Errors
+/// Fails with `422` for an unknown tab, lane, state or page size, and with
+/// the status of a refused read.
+pub async fn index(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let query: FailuresQuery = request.query().await?;
+    let tab = filter_word::<Tab>(query.tab.as_deref())?.unwrap_or(Tab::Open);
+    if !SIZES.contains(&query.size) {
+        return Err(laravel::abort(422));
+    }
+    let filters = Filters {
+        lane: filter_word::<Lane>(query.lane.as_deref())?,
+        state: match filter_word::<State>(query.state.as_deref())? {
+            Some(State::Resolved | State::Dismissed) => return Err(laravel::abort(422)),
+            state => state,
+        },
+        page: query.page.max(1),
+        size: query.size,
+    };
+    let mut asked = filters.query(tab);
+    if let (Some(_), Some(word)) = (filters.lane, query.lane) {
+        asked.push(("lane", word));
+    }
+    let (page, assignees) = tokio::try_join!(
+        bridge.read_kept::<Page>(&token, &["operator", "failures"], &asked),
+        operators(&bridge, &token),
+    )
+    .map_err(|error| refused(&error))?;
+    let failures = page.map(|page| FailuresPage {
+        tab,
+        rows: page.failures,
+        total: page.total,
+        counts: page.counts,
+        filters,
+        assignees,
+    });
+    Ok(inertia::render("Failures/Index", props! { failures => failures }).into_response())
+}
+
+/// `GET /failures/{failure}`: one failure with its history.
+///
+/// # Errors
+/// Fails with `404` for a path that is no failure number or a failure the
+/// bridge does not hold, and with the status of a refused read.
+pub async fn show(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let id = failure_id(&request)?;
+    let at = ["operator", "failures", id.as_str()];
+    let (failure, assignees) = tokio::try_join!(
+        bridge.read::<Failure>(&token, &at, &[]),
+        operators(&bridge, &token),
+    )
+    .map_err(|error| refused(&error))?;
+    Ok(inertia::render(
+        "Failures/Show",
+        props! { failure => failure, assignees => assignees },
+    )
+    .into_response())
+}
+
+/// The notice of a retry, a dismissal or an assignment: `done` when the
+/// bridge did it to every selected failure, `some` when it left some alone
+/// (closed already, unknown, or only their sender can send them again), each
+/// with how many it did.
+fn settled_notice(settled: &Settled, done: &'static str, some: &'static str) -> Response {
+    let count = settled
+        .outcomes
+        .iter()
+        .filter(|outcome| outcome.outcome == OutcomeKind::Done)
+        .count();
+    let notice = if count == settled.outcomes.len() {
+        done
+    } else {
+        some
+    };
+    Redirect::back()
+        .status(303)
+        .with(NOTICE, notice)
+        .with(NOTICE_COUNT, count)
+        .into_response()
+}
+
+/// `POST /failures/retry`: runs each selected failure again through its
+/// lane.
+///
+/// # Errors
+/// Fails with the status of a refusal other than an ETL run in progress.
+pub async fn retry(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(settling): Valid<Settling>,
+) -> laravel::Result<Response> {
+    let body = Settle::from(settling);
+    let at = ["operator", "failures", "retry"];
+    match bridge
+        .send::<_, Settled>(Method::POST, &token, &at, &body)
+        .await
+    {
+        Ok(settled) => Ok(settled_notice(
+            &settled,
+            "failures-retried",
+            "failures-retried-some",
+        )),
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::CONFLICT => {
+            Ok(Redirect::back()
+                .status(303)
+                .with(NOTICE, "run-in-progress")
+                .into_response())
+        }
+        Err(error) => Err(refused(&error)),
+    }
+}
+
+/// `POST /failures/dismiss`: settles each selected failure without running
+/// it again.
+///
+/// # Errors
+/// Fails with the status of a refusal.
+pub async fn dismiss(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(settling): Valid<Settling>,
+) -> laravel::Result<Response> {
+    let body = Settle::from(settling);
+    let at = ["operator", "failures", "dismiss"];
+    let settled = bridge
+        .send::<_, Settled>(Method::POST, &token, &at, &body)
+        .await
+        .map_err(|error| refused(&error))?;
+    Ok(settled_notice(
+        &settled,
+        "failures-dismissed",
+        "failures-dismissed-some",
+    ))
+}
+
+/// `POST /failures/assign`: assigns each selected failure, or takes its
+/// assignment away.
+///
+/// # Errors
+/// Fails with the status of a refusal.
+pub async fn assign(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(assigning): Valid<Assigning>,
+) -> laravel::Result<Response> {
+    let body = Assign {
+        ids: assigning.ids,
+        assignee: assigning.assignee,
+    };
+    let settled = bridge
+        .send::<_, Settled>(
+            Method::POST,
+            &token,
+            &["operator", "failures", "assign"],
+            &body,
+        )
+        .await
+        .map_err(|error| refused(&error))?;
+    Ok(settled_notice(
+        &settled,
+        "failures-assigned",
+        "failures-assigned-some",
+    ))
+}
+
+/// `POST /failures/{failure}/notes`: adds a note to one failure.
+///
+/// # Errors
+/// Fails with `404` for a path that is no failure number or a failure the
+/// bridge does not hold, and with the status of a refusal.
+pub async fn note(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    noting: ValidRequest<Noting>,
+) -> laravel::Result<Response> {
+    let (noting, request) = noting.into_parts();
+    let id = failure_id(&request)?;
+    let body = Note { text: noting.text };
+    bridge
+        .send_empty(
+            Method::POST,
+            &token,
+            &["operator", "failures", &id, "notes"],
+            &body,
+        )
+        .await
+        .map_err(|error| refused(&error))?;
+    Ok(Redirect::back()
+        .status(303)
+        .with(NOTICE, "note-added")
+        .into_response())
+}

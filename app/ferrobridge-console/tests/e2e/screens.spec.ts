@@ -44,6 +44,50 @@ test('a run', async ({ page }) => {
     await capture(page, 'run');
 });
 
+test('the failures queue', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures');
+    await expect(page.getByRole('heading', { level: 1, name: 'Failures' })).toBeVisible();
+    await capture(page, 'failures');
+});
+
+test('the resolved failures', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures?tab=resolved');
+    await expect(page.locator('[aria-current="page"]', { hasText: 'Resolved' })).toBeVisible();
+    await capture(page, 'failures-resolved');
+});
+
+test('the dismissed failures', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures?tab=dismissed');
+    await expect(page.locator('[aria-current="page"]', { hasText: 'Dismissed' })).toBeVisible();
+    await capture(page, 'failures-dismissed');
+});
+
+test('a retry of the selected failures tells how many it reached', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures');
+    for (const failure of ['F-3102', 'F-3095', 'F-3090']) {
+        await page.getByRole('checkbox', { name: `Select ${failure}` }).click();
+    }
+    await page.getByRole('group', { name: '3 selected' }).getByRole('button', { name: 'Retry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByLabel('Reason').fill('Terminology server is back');
+    await dialog.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText('Retry asked for 3 failures. Their lanes run them again.')).toBeVisible();
+    await capture(page, 'failures-toast');
+});
+
+test('a failure', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3108');
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'unit_concept_id is required and the record has no unit' }),
+    ).toBeVisible();
+    await capture(page, 'failure');
+});
+
 test('the not-found page, signed in', async ({ page }) => {
     await signIn(page);
     await page.goto('/no-such-page');

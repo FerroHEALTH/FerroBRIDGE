@@ -9,19 +9,17 @@
 //! /runs` and `POST /runs/{run}/retry` start a run on the bridge and go back
 //! to the list with a notice, since a run shows there once it finished.
 
-use axum::extract::Extension;
 use ferrobridge_operator_api::etl::{Run, RunKind, Runs};
-use ferrohealth_session::record::Held;
 use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
-use serde::de::{DeserializeOwned, IgnoredAny, IntoDeserializer as _};
+use serde::de::IgnoredAny;
 use uuid::Uuid;
 
 use crate::bridge::{Bridge, BridgeError};
-use crate::http::handlers::refused;
+use crate::http::handlers::{filter_word, refused};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
-use crate::views::operator::token;
+use crate::views::operator::OperatorToken;
 use crate::views::runs::{Filters, RunState, RunsPage};
 
 /// The filters of the runs list, from the address.
@@ -35,20 +33,6 @@ pub struct RunsQuery {
     /// The page, from 1.
     #[default = 1]
     pub page: usize,
-}
-
-/// The filter value `word`, read as the operator API spells it; no value,
-/// or an empty one, filters nothing.
-///
-/// # Errors
-/// Fails with `422` for a word the filter does not know.
-fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<Option<T>> {
-    match word.filter(|word| !word.is_empty()) {
-        None => Ok(None),
-        Some(word) => T::deserialize(word.into_deserializer())
-            .map(Some)
-            .map_err(|_unknown: serde::de::value::Error| laravel::abort(422)),
-    }
 }
 
 /// The run id of the address, as the bridge mints it.
@@ -72,10 +56,9 @@ fn run_id(request: &Request) -> laravel::Result<String> {
 /// refused read.
 pub async fn index(
     bridge: Inject<Bridge>,
-    Extension(held): Extension<Held>,
+    OperatorToken(token): OperatorToken,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let query: RunsQuery = request.query().await?;
     let filters = Filters {
         state: filter_word::<RunState>(query.state.as_deref())?,
@@ -97,10 +80,9 @@ pub async fn index(
 /// not hold, and with the status of a refused read.
 pub async fn show(
     bridge: Inject<Bridge>,
-    Extension(held): Extension<Held>,
+    OperatorToken(token): OperatorToken,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let id = run_id(&request)?;
     let run = bridge
         .read::<Run>(&token, &["operator", "etl", "runs", &id], &[])
@@ -116,10 +98,9 @@ pub async fn show(
 /// not hold, and with the status of a refused read.
 pub async fn report(
     bridge: Inject<Bridge>,
-    Extension(held): Extension<Held>,
+    OperatorToken(token): OperatorToken,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let id = run_id(&request)?;
     let run = bridge
         .read::<Run>(&token, &["operator", "etl", "runs", &id], &[])
@@ -140,9 +121,8 @@ pub async fn report(
 /// Fails with the status of a refusal other than a run in progress.
 pub async fn start(
     bridge: Inject<Bridge>,
-    Extension(held): Extension<Held>,
+    OperatorToken(token): OperatorToken,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let started = bridge
         .send::<_, IgnoredAny>(
             Method::POST,
@@ -161,10 +141,9 @@ pub async fn start(
 /// refusal other than a run in progress or a run with nothing to retry.
 pub async fn retry(
     bridge: Inject<Bridge>,
-    Extension(held): Extension<Held>,
+    OperatorToken(token): OperatorToken,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let id = run_id(&request)?;
     let started = bridge
         .send::<_, IgnoredAny>(
