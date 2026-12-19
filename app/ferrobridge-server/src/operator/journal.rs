@@ -275,6 +275,19 @@ pub fn csv(actions: &[Entry]) -> String {
 }
 
 #[cfg(test)]
+impl Journal {
+    /// A journal over a database no server answers.
+    pub(crate) fn unreachable() -> Self {
+        Self {
+            pool: sqlx::postgres::PgPoolOptions::new()
+                .acquire_timeout(std::time::Duration::from_millis(300))
+                .connect_lazy("postgres://bridge.0.0.1:1/state?sslmode=disable")
+                .expect("a lazy pool"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use ferrobridge_operator_api::audit::Entry;
 

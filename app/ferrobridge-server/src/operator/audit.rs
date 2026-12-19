@@ -147,7 +147,45 @@ async fn operators(Lane(journal): Lane<Journal>) -> Result<Response, Refused> {
 fn unreadable(error: &sqlx::Error) -> Refused {
     tracing::warn!(reason = %crate::indicators::reason(error), "the operator action record could not be read");
     Refused::Problem(
-        Kind::RegistersUnavailable,
+        Kind::AuditUnavailable,
         "the operator action record could not be read",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::extract::Query;
+    use axum::response::IntoResponse as _;
+    use http::StatusCode;
+
+    use super::{Asked, Journal, Lane, Refused, export, page};
+    use crate::problem::{BASE, Kind};
+
+    /// Asserts that `refused` is the record's `audit-unavailable` problem.
+    fn is_audit_unavailable(refused: Result<axum::response::Response, Refused>) {
+        let Err(refused) = refused else {
+            panic!("a record no store answers is refused");
+        };
+        assert!(
+            matches!(refused, Refused::Problem(Kind::AuditUnavailable, _)),
+            "{refused:?}"
+        );
+        assert_eq!(
+            StatusCode::SERVICE_UNAVAILABLE,
+            refused.into_response().status()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_record_no_store_answers_is_audit_unavailable_on_the_page_and_the_csv() {
+        let journal = Arc::new(Journal::unreachable());
+        is_audit_unavailable(page(Lane(Arc::clone(&journal)), Query(Asked::default())).await);
+        is_audit_unavailable(export(Lane(journal), Query(Asked::default())).await);
+        assert_eq!(
+            format!("{BASE}audit-unavailable"),
+            Kind::AuditUnavailable.problem_type().uri()
+        );
+    }
 }

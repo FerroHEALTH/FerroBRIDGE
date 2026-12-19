@@ -80,6 +80,7 @@ the process is not ready.
 | [`failures-unavailable`](#failures-unavailable) | `503` | The failures queue could not be read or written. |
 | [`registers-unavailable`](#registers-unavailable) | `503` | The settings register could not be read or written. |
 | [`sources-unavailable`](#sources-unavailable) | `503` | The inbound sources could not be read or written. |
+| [`audit-unavailable`](#audit-unavailable) | `503` | The operator action record could not be read. |
 | [`unverified`](#unverified) | `401` | An inbound request does not prove it comes from its source. |
 | [`unreadable-event`](#unreadable-event) | `400` | An inbound body is no event the source's map reads. |
 | [`unknown-source`](#unknown-source) | `404` | No enabled webhook source has the name. |
@@ -255,6 +256,12 @@ force stays.
 `503`. The state store could not read or write the inbound sources, or a
 secret a source names cannot be read at runtime, so the source fails closed.
 The server log names the cause, and the secret by its name alone.
+
+## audit-unavailable
+
+`503`. The state store did not answer when the operator action record was
+read, so `GET /operator/audit` and `GET /operator/audit.csv` answer no
+page. The server log names the cause.
 
 ## unverified
 
