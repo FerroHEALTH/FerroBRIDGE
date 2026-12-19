@@ -61,3 +61,44 @@ async fn the_example_route_needs_the_operator_scope() -> Result<(), Box<dyn Erro
     assert_eq!(StatusCode::UNAUTHORIZED, response.status());
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_list_names_each_template_with_its_source_archetypes_contexts_and_state()
+-> Result<(), Box<dyn Error>> {
+    let case = Case::new().await?;
+    let response = case.get("/operator/templates", Some(OPERATOR)).await?;
+    assert_eq!(StatusCode::OK, response.status());
+    let templates: serde_json::Value = serde_json::from_slice(&bytes(response).await?)?;
+    let list = templates.as_array().ok_or("a template array")?;
+    assert_eq!(1, list.len(), "{templates}");
+    let template = list.first().ok_or("one template")?;
+    assert_eq!("ferrobridge.diagnose.v1", template["id"]);
+    assert_eq!("directory", template["source"]);
+    assert_eq!("diagnose.opt", template["file"]);
+    assert_eq!("compiled", template["state"]);
+    assert_eq!(
+        serde_json::json!(["ferrobridge_facade.context"]),
+        template["contexts"]
+    );
+    let archetypes = template["archetypes"].as_array().ok_or("the archetypes")?;
+    assert!(
+        archetypes
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .any(|archetype| archetype.starts_with("openEHR-EHR-COMPOSITION.")),
+        "{template}"
+    );
+    assert!(
+        archetypes
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .all(|archetype| archetype.starts_with("openEHR-")),
+        "an at-code is no archetype: {template}"
+    );
+    assert_eq!(serde_json::json!([]), template["mappings"]);
+    Ok(())
+}

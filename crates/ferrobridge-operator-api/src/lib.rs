@@ -17,7 +17,8 @@
 //! `ConceptMap` directory; [`revisions`] holds `GET /operator/revisions`
 //! and one revision with its diff against the running one, the mapping-set
 //! history; [`sources`] holds `GET /operator/sources`, the inbound sources
-//! with their versions; [`notifications`] holds what the notifier's test
+//! with their versions; [`templates`] holds `GET /operator/templates`, the
+//! operational templates of the running set; [`notifications`] holds what the notifier's test
 //! answers; [`operators`] holds `GET /operator/operators`, who signed in to
 //! the console; [`capability`] holds
 //! the facade's `CapabilityStatement` reduced to what the console draws;
@@ -49,3 +50,4 @@ pub mod problem;
 pub mod programs;
 pub mod revisions;
 pub mod sources;
+pub mod templates;
