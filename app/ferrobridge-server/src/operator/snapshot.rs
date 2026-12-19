@@ -199,6 +199,17 @@ impl Snapshot {
                 .filter(|diagnostic| diagnostic.file() == located.path())
                 .map(|diagnostic| crate::check::shown_diagnostic(diagnostic, located.wire()))
                 .collect();
+            let described = crate::operator::programs::described(
+                &self.report,
+                located.language(),
+                located.path(),
+            );
+            let state = crate::operator::programs::state_of(
+                &self.report,
+                located.path(),
+                described.is_some(),
+            );
+            let described = described.unwrap_or_default();
             listed.push(Listed {
                 path: located.wire().to_owned(),
                 language: located.language().into(),
@@ -207,6 +218,13 @@ impl Snapshot {
                 owner: located.owner().into(),
                 read_only: located.owner() == Owner::Provisioned,
                 diagnostics,
+                name: (!described.name.is_empty()).then_some(described.name),
+                state,
+                templates: described.templates,
+                targets: described.targets,
+                used_by: described.used_by,
+                records_today: None,
+                rows_last_run: None,
             });
         }
         Ok(listed)

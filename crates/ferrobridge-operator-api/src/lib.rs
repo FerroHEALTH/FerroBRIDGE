@@ -21,7 +21,8 @@
 //! answers; [`operators`] holds `GET /operator/operators`, who signed in to
 //! the console; [`capability`] holds
 //! the facade's `CapabilityStatement` reduced to what the console draws;
-//! [`problem`] holds the RFC 9457 problem details every operator refusal
+//! [`programs`] holds `GET /operator/programs/{path}` and its graph, what one
+//! mapping file compiled to; [`problem`] holds the RFC 9457 problem details every operator refusal
 //! answers with. A change to a document is a compile error on both sides,
 //! never a field one side reads by a name the other stopped writing. The
 //! crate holds types and nothing else. No specification governs these
@@ -45,5 +46,6 @@ pub mod operator;
 pub mod operators;
 pub mod overview;
 pub mod problem;
+pub mod programs;
 pub mod revisions;
 pub mod sources;

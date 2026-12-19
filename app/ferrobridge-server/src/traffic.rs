@@ -5,6 +5,9 @@
 //! delivered, per hour for the last 24 hours and per day for today and
 //! yesterday, in the bridge's own time zone.
 //!
+//! It also holds the records each FHIRconnect context mapped or refused
+//! today, which the operator API's mapping list reads.
+//!
 //! Every lane counts here once, at its boundary: the FHIR facade per
 //! resource it writes or renders, the OMOP ETL per run, the HL7 v2 face per
 //! message it acknowledges and the change feed per event it publishes or
@@ -13,7 +16,7 @@
 //! restart empties it. No specification governs it: our own design
 //! (`docs/architecture.md` section 4.10).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
 use ferrobridge_operator_api::overview::{Counts, Hour, Target, TrafficLane};
@@ -128,6 +131,8 @@ struct Held {
     today: Option<(Date, Lanes)>,
     /// The day before today, with its counts.
     yesterday: Option<(Date, Lanes)>,
+    /// Today's counts of each FHIRconnect context, by its name.
+    contexts: Option<(Date, BTreeMap<String, Tally>)>,
 }
 
 impl Held {
@@ -247,6 +252,37 @@ impl Traffic {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.roll(&at);
         held.add(&at, (lane, outcome, count), &at);
+    }
+
+    /// Counts one record the FHIRconnect context `context` mapped or refused
+    /// at `at`, into its count of the day `at` falls in.
+    pub fn record_context(&self, context: &str, outcome: Outcome, at: &Timestamp) {
+        let date = at.to_zoned_datetime(self.zone.clone()).date();
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let contexts = match held.contexts.as_mut() {
+            Some((day, contexts)) if *day == date => contexts,
+            Some((day, _)) if *day > date => return,
+            _ => &mut held.contexts.insert((date, BTreeMap::new())).1,
+        };
+        contexts
+            .entry(context.to_owned())
+            .or_default()
+            .add(outcome, 1);
+    }
+
+    /// Returns the records each FHIRconnect context counted on the day `at`
+    /// falls in, by its name.
+    #[must_use]
+    pub fn contexts_today(&self, at: &Timestamp) -> BTreeMap<String, Counts> {
+        let date = at.to_zoned_datetime(self.zone.clone()).date();
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        match held.contexts.as_ref() {
+            Some((day, contexts)) if *day == date => contexts
+                .iter()
+                .map(|(context, tally)| (context.clone(), Tally::sum([*tally])))
+                .collect(),
+            _ => BTreeMap::new(),
+        }
     }
 
     /// Returns what the record holds at `at`, with the records `counted`
@@ -463,6 +499,41 @@ mod tests {
         assert_eq!(
             (0, None),
             (reading.today.mapped, reading.yesterday.map(|c| c.mapped))
+        );
+    }
+
+    #[test]
+    fn each_context_counts_its_records_of_today_and_starts_again_the_next_day() {
+        let traffic = record();
+        let morning = at("2026-12-18T08:00:00Z");
+        traffic.record_context("vital_signs.context", Outcome::Mapped, &morning);
+        traffic.record_context("vital_signs.context", Outcome::Refused, &morning);
+        traffic.record_context("lab.context", Outcome::Mapped, &morning);
+        let today = traffic.contexts_today(&at("2026-12-18T20:00:00Z"));
+        let vital = today
+            .get("vital_signs.context")
+            .copied()
+            .unwrap_or_default();
+        assert_eq!((1, 1), (vital.mapped, vital.refused));
+        assert_eq!(
+            Some(1),
+            today.get("lab.context").map(|counts| counts.mapped)
+        );
+        assert!(
+            traffic
+                .contexts_today(&at("2026-12-19T08:00:00Z"))
+                .is_empty(),
+            "a new day reads no count of the day before"
+        );
+        traffic.record_context("lab.context", Outcome::Mapped, &at("2026-12-19T08:00:00Z"));
+        traffic.record_context("lab.context", Outcome::Mapped, &morning);
+        assert_eq!(
+            Some(1),
+            traffic
+                .contexts_today(&at("2026-12-19T09:00:00Z"))
+                .get("lab.context")
+                .map(|counts| counts.mapped),
+            "a record of an earlier day counts in no later day"
         );
     }
 }

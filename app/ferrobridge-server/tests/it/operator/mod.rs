@@ -40,6 +40,7 @@ mod inbound;
 mod omop;
 mod overview;
 mod problem;
+mod programs;
 mod registers;
 mod save;
 mod sources;
@@ -423,7 +424,7 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 14] = [
+const ROUTES: [&str; 16] = [
     "/operator/state",
     "/operator/audit",
     "/operator/connections",
@@ -438,6 +439,8 @@ const ROUTES: [&str; 14] = [
     "/operator/configuration",
     "/operator/mappings",
     "/operator/mappings/fhirconnect/ferrobridge_facade.yml",
+    "/operator/programs/fhirconnect/ferrobridge_facade.context.yml",
+    "/operator/programs/fhirconnect/ferrobridge_facade.context.yml/graph",
 ];
 
 #[tokio::test]

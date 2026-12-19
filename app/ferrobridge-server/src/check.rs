@@ -112,6 +112,8 @@ pub struct Report {
     templates: Vec<TemplateEntry>,
     /// The OMOCL files read.
     omocl_files: Vec<PathBuf>,
+    /// The OMOCL set, when it loaded.
+    omocl_set: Option<Arc<omocl::model::load::MappingSet>>,
     /// The FHIR Mapping Language files read.
     structuremap_files: Vec<PathBuf>,
     /// The maps and logical models they read into, when every one read.
@@ -161,6 +163,12 @@ impl Report {
     #[must_use]
     pub fn omocl_files(&self) -> &[PathBuf] {
         &self.omocl_files
+    }
+
+    /// Returns the OMOCL set, when it loaded.
+    #[must_use]
+    pub fn omocl_set(&self) -> Option<&omocl::model::load::MappingSet> {
+        self.omocl_set.as_deref()
     }
 
     /// Returns the FHIR Mapping Language files read.
@@ -381,8 +389,9 @@ pub async fn check_files(
     }
     if let Some(tree) = omocl {
         report.counts.omocl_files = tree.len();
-        if let Err(mut diagnostics) = crate::mappings::tree::omocl_set(tree) {
-            report.diagnostics.append(&mut diagnostics);
+        match crate::mappings::tree::omocl_set(tree) {
+            Ok(set) => report.omocl_set = Some(Arc::new(set)),
+            Err(mut diagnostics) => report.diagnostics.append(&mut diagnostics),
         }
         report.omocl_files = tree.paths().map(Path::to_path_buf).collect();
     }

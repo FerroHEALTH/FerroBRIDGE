@@ -181,6 +181,25 @@ impl Queue {
         })
     }
 
+    /// Returns how many open failures each mapping that refused one holds.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the read fails.
+    pub async fn open_by_mapping(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, u64>, sqlx::Error> {
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT mapping, count(*) FROM failure WHERE mapping IS NOT NULL \
+               AND state NOT IN ('resolved', 'dismissed') GROUP BY mapping",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(mapping, count)| (mapping, count.cast_unsigned()))
+            .collect())
+    }
+
     /// Returns the failure `id` whole, `None` when no failure has it.
     ///
     /// # Errors
