@@ -424,7 +424,7 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 16] = [
+const ROUTES: [&str; 17] = [
     "/operator/state",
     "/operator/audit",
     "/operator/connections",
@@ -441,6 +441,7 @@ const ROUTES: [&str; 16] = [
     "/operator/mappings/fhirconnect/ferrobridge_facade.yml",
     "/operator/programs/fhirconnect/ferrobridge_facade.context.yml",
     "/operator/programs/fhirconnect/ferrobridge_facade.context.yml/graph",
+    "/operator/templates",
 ];
 
 #[tokio::test]

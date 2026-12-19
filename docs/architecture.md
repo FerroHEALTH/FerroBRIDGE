@@ -2811,6 +2811,10 @@ through the mappings to the targets. A count comes from where the bridge
 keeps one: the traffic record counts each FHIRconnect context's records of
 today at the facade, and the run history keeps the newest run's rows per
 CDM table; the failures queue names the mapping a failure is charged to.
+`GET /operator/templates` lists the templates the load compiled against and
+the ones a context names, each with its archetypes, the contexts and OMOCL
+files that map it and its state; the load keeps no template between loads,
+so fetching them from the CDR again is a reload.
 
 **Connections.** No specification governs the connections list: our own
 design. Every readiness indicator joins readiness through one watcher
