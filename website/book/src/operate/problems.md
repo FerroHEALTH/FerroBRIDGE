@@ -91,6 +91,12 @@ the process is not ready.
 | [`recovery-failed`](#recovery-failed) | `502` | The source refused or failed a recovery call. |
 | [`authorization-unavailable`](#authorization-unavailable) | `503` | The token could not be checked. |
 | [`notification-failed`](#notification-failed) | `502` | A destination of the notifier did not take the message. |
+| [`bad-sample`](#bad-sample) | `400` | The sample does not read. |
+| [`dry-run-unavailable`](#dry-run-unavailable) | `503` | The OMOP vocabulary could not be reached. |
+| [`profile-unreadable`](#profile-unreadable) | `500` | The profile could not be read. |
+| [`bad-test-case`](#bad-test-case) | `400` | The test case does not read. |
+| [`test-cases-unavailable`](#test-cases-unavailable) | `503` | The test cases could not be read or written. |
+| [`test-run-failed`](#test-run-failed) | `502` | A service the test run needs did not answer. |
 
 ## invalid-request
 
@@ -326,3 +332,38 @@ detail names each destination and the kind of failure, never the webhook's
 URL or the mail server's answer. Fix the destination in the
 `notifications` register or the file's `[notifications.smtp]`, then send
 the test again.
+
+## bad-sample
+
+`400`. The body of an OMOP dry run or a validation is no JSON object, or a
+validation names no profile in its `profile` query parameter. Send the
+sample as one JSON object.
+
+## dry-run-unavailable
+
+`503`. The OMOP dry run could not reach the vocabulary of the CDM database
+(`[cdm]`) it resolves concepts through. The server log names the cause, and
+the CDM connection check on the console says why. Nothing was written.
+
+## profile-unreadable
+
+`500`. The profile a validation names, or a definition it reaches, is in
+the package set of `[facade] packages` and could not be read: it carries no
+snapshot, or a pattern or a regular expression in it does not compile. The
+server log names the definition.
+
+## bad-test-case
+
+`400`. A test case names no name or no target, or a name longer than 200
+characters. Name it and its template or profile, then save it again.
+
+## test-cases-unavailable
+
+`503`. The test cases in the state store (`[state]`) could not be read or
+written. The server log names the cause.
+
+## test-run-failed
+
+`502`. A service a test case's run needs did not answer: the terminology
+server a `conceptmap` translates through, or the CDM vocabulary of an OMOP
+dry run. The run compared nothing; run it again once the service answers.

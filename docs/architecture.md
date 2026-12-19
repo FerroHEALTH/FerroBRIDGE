@@ -2816,6 +2816,17 @@ the ones a context names, each with its archetypes, the contexts and OMOCL
 files that map it and its state; the load keeps no template between loads,
 so fetching them from the CDR again is a reload.
 
+**Samples and test cases.** No specification governs them: our own design.
+An OMOP dry run maps one posted composition with the running OMOCL set as
+the ETL maps one, its concepts resolved over the `[cdm]` vocabulary through
+a pool opened on the first dry run, and reaches no writer, so nothing is
+kept. A validation holds a posted resource to a profile of the package set
+`[facade] packages` names, the set the patient summary validates over, read
+once at boot. A test case keeps a synthetic sample, its direction, its
+template or profile and its expected output in the state store; a run maps
+or validates the sample again and compares the output as JSON, and a
+refused mapping's `OperationOutcome` is an output a case can expect.
+
 **Connections.** No specification governs the connections list: our own
 design. Every readiness indicator joins readiness through one watcher
 (`connections::Checks`), which keeps the last six checks of each, the ones

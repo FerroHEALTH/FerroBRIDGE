@@ -485,6 +485,50 @@ fn refused(usage: &Window, error: &OperationError) -> Response {
     outcome(status_of(error), &error.outcome())
 }
 
+/// Runs `$tofhir` over the composition `sample` pinned to `template`, as
+/// the direct form runs it, for an operator's test case.
+///
+/// # Errors
+///
+/// Returns the [`OperationError`] of a refused run.
+pub(crate) async fn sample_to_fhir(
+    lane: &OperationsLane,
+    template: &str,
+    sample: &str,
+) -> Result<Resource, OperationError> {
+    let request = with_query(
+        ToFhirRequest::new(CompositionPayload::parse(sample)?),
+        &pinned(template),
+    );
+    let response = run_to_fhir(lane, &lane.settings(), &request).await?;
+    Ok(Resource::Bundle(Box::new(response.into_bundle())))
+}
+
+/// Runs `$toopenehr` over the FHIR `sample` pinned to `template`, as the
+/// direct form runs it, for an operator's test case, and answers the
+/// composition's text.
+///
+/// # Errors
+///
+/// Returns the [`OperationError`] of a refused run.
+pub(crate) async fn sample_to_openehr(
+    lane: &OperationsLane,
+    template: &str,
+    sample: &str,
+) -> Result<String, OperationError> {
+    let request = toopenehr_request(sample, &pinned(template))?;
+    let response = run_to_openehr(lane, &lane.settings(), &request).await?;
+    Ok(String::from(response.composition()))
+}
+
+/// Returns the query that pins `template` and sets nothing else.
+fn pinned(template: &str) -> OperationQuery {
+    OperationQuery {
+        template_id: Some(template.to_owned()),
+        ..OperationQuery::default()
+    }
+}
+
 /// Returns the outcome of a run the terminology server failed.
 ///
 /// The issue keeps the refusal's rendered cause chain and takes the type
@@ -580,13 +624,21 @@ fn outcome(status: StatusCode, reported: &OperationOutcome) -> Response {
     )
 }
 
-/// Renders a FHIR resource as `application/fhir+json`.
-fn fhir_resource(status: StatusCode, resource: &Resource) -> Response {
-    let rendered = Json::to_json(resource)
+/// Returns `resource` as JSON, `None` when the codec cannot render it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the JSON form of a resource is the wire seam the routes write"
+)]
+pub(crate) fn resource_json(resource: &Resource) -> Option<serde_json::Value> {
+    Json::to_json(resource)
         .ok()
         .map(fhir_types::codec::Value::Object)
         .and_then(|value| value.to_serde_json(&mut Path::root("Resource")).ok())
-        .map(|value| value.to_string());
+}
+
+/// Renders a FHIR resource as `application/fhir+json`.
+fn fhir_resource(status: StatusCode, resource: &Resource) -> Response {
+    let rendered = resource_json(resource).map(|value| value.to_string());
     match rendered {
         Some(body) => (status, [(CONTENT_TYPE, FHIR_JSON)], body).into_response(),
         // NOTE: no specification governs this: our own design, a resource the

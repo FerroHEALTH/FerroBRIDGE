@@ -380,19 +380,34 @@ async fn keep(
 }
 
 /// Returns the OMOCL mapper over `set`, its concept resolver connected to
-/// the `[cdm]` database over the TLS the configuration settled, and the
-/// resolver's pool.
+/// the `[cdm]` database ([`vocabulary`]), and the resolver's pool.
 ///
 /// # Errors
 ///
-/// Returns [`JobError::Connection`] and [`JobError::Resolver`] when the
-/// resolver's connection cannot be prepared or opened, and
-/// [`JobError::Session`] when the database does not hold its session settings.
+/// As [`vocabulary`].
 pub(crate) async fn mapper(
     etl: &crate::config::EtlSettings,
     cdm: &crate::config::CdmSettings,
     set: omocl::model::load::MappingSet,
 ) -> Result<(OmoclMapper<CdmVocabulary>, CdmPool), JobError> {
+    let pool = vocabulary(cdm).await?;
+    let mapper = OmoclMapper::new(
+        set,
+        CdmVocabulary::new(ConceptResolver::new(pool.clone())),
+        etl.aliases.clone(),
+    );
+    Ok((mapper, pool))
+}
+
+/// Returns the pool the concept resolver reads the `[cdm]` database's
+/// vocabulary through, over the TLS the configuration settled.
+///
+/// # Errors
+///
+/// Returns [`JobError::Connection`] and [`JobError::Resolver`] when the
+/// connection cannot be prepared or opened, and [`JobError::Session`] when
+/// the database does not hold its session settings.
+pub(crate) async fn vocabulary(cdm: &crate::config::CdmSettings) -> Result<CdmPool, JobError> {
     let session = cdm.connection.session();
     let pool = CdmPool::connect(
         sqlx::postgres::PgPoolOptions::new()
@@ -410,12 +425,7 @@ pub(crate) async fn mapper(
         .held_by(pool.pool())
         .await
         .map_err(JobError::Session)?;
-    let mapper = OmoclMapper::new(
-        set,
-        CdmVocabulary::new(ConceptResolver::new(pool.clone())),
-        etl.aliases.clone(),
-    );
-    Ok((mapper, pool))
+    Ok(pool)
 }
 
 /// Counts the rows of the CDM tables the writer assigns the ids of that no

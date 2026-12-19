@@ -107,11 +107,23 @@ pub enum Kind {
     AuthorizationUnavailable,
     /// `502`: a destination of the notifier did not take its message.
     NotificationFailed,
+    /// `400`: a sample is no JSON object, or a validation names no profile.
+    BadSample,
+    /// `503`: the OMOP vocabulary a dry run reads could not be reached.
+    DryRunUnavailable,
+    /// `500`: the profile a validation names could not be read.
+    ProfileUnreadable,
+    /// `400`: a test case names no name or target, or an overlong one.
+    BadTestCase,
+    /// `503`: the test cases could not be read or written.
+    TestCasesUnavailable,
+    /// `502`: a service a test run needs did not answer.
+    TestRunFailed,
 }
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 44] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -150,6 +162,12 @@ impl Kind {
         Self::RecoveryFailed,
         Self::AuthorizationUnavailable,
         Self::NotificationFailed,
+        Self::BadSample,
+        Self::DryRunUnavailable,
+        Self::ProfileUnreadable,
+        Self::BadTestCase,
+        Self::TestCasesUnavailable,
+        Self::TestRunFailed,
     ];
 
     /// The slug, the fragment of the type under [`BASE`], its title and
@@ -346,6 +364,36 @@ impl Kind {
             Self::NotificationFailed => (
                 "notification-failed",
                 "A destination of the notifier did not take the message",
+                StatusCode::BAD_GATEWAY,
+            ),
+            Self::BadSample => (
+                "bad-sample",
+                "The sample does not read",
+                StatusCode::BAD_REQUEST,
+            ),
+            Self::DryRunUnavailable => (
+                "dry-run-unavailable",
+                "The OMOP vocabulary could not be reached",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::ProfileUnreadable => (
+                "profile-unreadable",
+                "The profile could not be read",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            Self::BadTestCase => (
+                "bad-test-case",
+                "The test case does not read",
+                StatusCode::BAD_REQUEST,
+            ),
+            Self::TestCasesUnavailable => (
+                "test-cases-unavailable",
+                "The test cases could not be read or written",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::TestRunFailed => (
+                "test-run-failed",
+                "A service the test run needs did not answer",
                 StatusCode::BAD_GATEWAY,
             ),
         }

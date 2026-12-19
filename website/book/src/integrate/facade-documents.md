@@ -132,7 +132,7 @@ Bundle generated on demand from the latest information the CDR holds.
   keeps its recorded codes and is counted in the log. Any other profile, and
   the `identifier` input, answer `400` with `not-supported`.
 - Before it is served, the document is validated in process against the
-  `Bundle` profile of its form over the packages `[facade.summary] packages`
+  `Bundle` profile of its form over the packages `[facade] packages`
   names. A document that breaks it answers `422` with the validator's
   issues and is never served.
 - The CDR is read as the caller: under `[cdr.endpoint.credentials.onward]`

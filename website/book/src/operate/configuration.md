@@ -763,6 +763,14 @@ composition/document information", and HL7 Europe EU Health Data API
 `EehrxfMhdDocumentReference` requires `DocumentReference.custodian`. An
 enabled facade refuses to start without each of the three keys.
 
+`packages` names the FHIR packages the facade validates over:
+`hl7.fhir.r4.core` and the dependency closure of every profile it validates
+against, each a `.tgz` or an unpacked directory. The server reads them once
+at boot, and a set with a dependency missing refuses the start. The patient
+summary validates each document over them, and the operator API validates a
+resource against one of their profiles (`POST /operator/validate`). Empty, the
+facade validates nothing.
+
 The facade finds an EHR with `GET /ehr?subject_id=&subject_namespace=`, and
 every subject is the patient's pseudonym that [`[identity_source]`](#identity_source)
 holds, so the facade keeps no patient identity of its own. The `Patient`
@@ -947,9 +955,9 @@ The patient summary, `GET /fhir/Patient/{id}/$summary` (HL7 IPS 2.0.1,
 `OperationDefinition/summary`; the Integrate page,
 [Patient summary](../integrate/facade-documents.md#patientsummary-writes-the-patient-summary)).
 On, the server needs `[cdr] demographic` and a loaded `Patient` party
-context, fetches the `eehrxf` patient summary template from the CDR and
-reads the packages at boot; a template the CDR does not hold, or a package
-set with a dependency missing, refuses the start.
+context and `[facade] packages`, and fetches the `eehrxf` patient summary
+template from the CDR at boot; a template the CDR does not hold refuses the
+start.
 
 Each key is settable as `FERROBRIDGE__FACADE__SUMMARY__<KEY>`.
 

@@ -386,8 +386,8 @@ fn bridge_config(config: &BridgeConfig<'_>) -> Result<String, Box<dyn Error>> {
          [identity_source]\npseudonym_domain = {NAMESPACE:?}\nsource_domains = [{SUBJECT_SYSTEM:?}]\n\
          endpoint.url = {identity:?}\n\n\
          [facade]\nenabled = true\nbase_url = \"{origin}/fhir\"\n\
-         composition_language = \"en\"\ncomposition_territory = \"NL\"\ncustodian.name = \"Synthetic Hospital\"\ncustodian.identifier_system = \"urn:oid:2.999.1.1\"\ncustodian.identifier_value = \"synthetic-hospital\"\n\n\
-         [facade.summary]\nenabled = true\noperator = \"Synthetic operator\"\npackages = [{packages}]\n\n\
+         composition_language = \"en\"\ncomposition_territory = \"NL\"\ncustodian.name = \"Synthetic Hospital\"\ncustodian.identifier_system = \"urn:oid:2.999.1.1\"\ncustodian.identifier_value = \"synthetic-hospital\"\npackages = [{packages}]\n\n\
+         [facade.summary]\nenabled = true\noperator = \"Synthetic operator\"\n\n\
          [auth.issuer.ferrosmart]\nissuer = {smart:?}\n\n\
          [[auth.basic.users]]\nuser = {OPERATOR:?}\npassword_hash = {operator:?}\n\n\
          [basic_grants.{OPERATOR}]\nscopes = [\"__ferrobridge.operator\"]\n\n\

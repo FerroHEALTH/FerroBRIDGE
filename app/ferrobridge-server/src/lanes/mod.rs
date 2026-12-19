@@ -91,6 +91,9 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
             state = state.with_access_log(Arc::new(log));
         }
         state = subjects::cached(&mut lane, state)?;
+        if let Some(packages) = packages(&lane.packages).await? {
+            state = state.with_packages(packages);
+        }
         let (mounted, counts) = build_facade(settings, &lane, &state)
             .await
             .context("starting the FHIR facade")?;
@@ -532,13 +535,16 @@ async fn build_facade(
     let owned = |on: bool| on.then(|| Arc::new(facade::owned::OwnedStore::open(state)));
     let app_state = owned(lane.app_state);
     let launch_tasks = owned(lane.launch_task);
-    let summary = match lane.summary.as_ref() {
-        Some(summary) => Some(
-            build_summary(summary, &programs, &client)
+    let summary = match (lane.summary.as_ref(), app.packages()) {
+        (Some(summary), Some(packages)) => Some(
+            build_summary(summary, Arc::clone(packages), &programs, &client)
                 .await
                 .context("building the patient summary of [facade.summary]")?,
         ),
-        None => None,
+        (Some(_), None) => anyhow::bail!(
+            "the patient summary validates each document over [facade] packages, and none is set"
+        ),
+        (None, _) => None,
     };
     let built = facade::Facade::new(programs, Arc::new(store), client, lane.settings.clone())
         .with_translator(
@@ -565,12 +571,31 @@ async fn build_facade(
     ))
 }
 
+/// Reads the FHIR packages of `[facade] packages` once at boot, `None` when
+/// the list is empty, so a package set that does not read refuses the start.
+async fn packages(
+    paths: &[std::path::PathBuf],
+) -> anyhow::Result<Option<Arc<ferrobridge_validator::set::PackageSet>>> {
+    use anyhow::Context;
+
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let paths = paths.to_vec();
+    let packages =
+        tokio::task::spawn_blocking(move || ferrobridge_validator::set::PackageSet::load(paths))
+            .await
+            .context("reading the profile packages")?
+            .context("reading the profile packages of [facade] packages")?;
+    Ok(Some(Arc::new(packages)))
+}
+
 /// Builds the patient summary `summary` configures: the EPS project compiled
-/// against the patient summary template the CDR serves, over the profile
-/// packages read once at boot, so a template or a package set that cannot
-/// serve refuses the start.
+/// against the patient summary template the CDR serves, over `packages`, so
+/// a template that cannot serve refuses the start.
 async fn build_summary(
     summary: &config::SummarySettings,
+    packages: Arc<ferrobridge_validator::set::PackageSet>,
     programs: &facade::programs::Programs,
     client: &cdr::CdrClient,
 ) -> anyhow::Result<facade::summary::Summary> {
@@ -600,12 +625,6 @@ async fn build_summary(
             )
         }
     };
-    let paths = summary.packages.clone();
-    let packages =
-        tokio::task::spawn_blocking(move || ferrobridge_validator::set::PackageSet::load(paths))
-            .await
-            .context("reading the profile packages")?
-            .context("reading the profile packages of [facade.summary] packages")?;
     facade::summary::Summary::new(&template, packages, summary.operator.clone())
         .with_context(|| format!("compiling the patient summary project against {id}"))
 }
@@ -654,8 +673,8 @@ fn guarded_surfaces(facade: bool, operator: bool, operations: bool) -> Vec<&'sta
 }
 
 /// Returns `state` with the operator's OMOP ETL lanes: the run history when
-/// `[cdm]` is set, and the launcher of its runs when the bridge can run the
-/// ETL.
+/// `[cdm]` is set, the dry run when `[etl]` is set beside it, and the
+/// launcher of its runs when the bridge can run the ETL.
 ///
 /// # Errors
 ///
@@ -667,6 +686,12 @@ fn etl_lanes(settings: &Settings, mut state: AppState) -> anyhow::Result<AppStat
         let history = crate::etl::history::Store::new(cdm)
             .context("preparing the connection the run history is read through")?;
         state = state.with_etl_history(Arc::new(history));
+        if let Some(etl) = settings.etl.as_ref() {
+            state = state.with_dry_run(Arc::new(crate::etl::dry_run::DryRun::new(
+                etl.clone(),
+                cdm.clone(),
+            )));
+        }
     }
     if let Some(cdr) = state.cdr()
         && let Some(job) = crate::etl::launch::Job::new(settings, cdr, state.store())

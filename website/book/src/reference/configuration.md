@@ -781,6 +781,7 @@ The FHIR facade, off until its section turns it on.
 | `ehr_policy` | string | `"existing"` | `FERROBRIDGE__FACADE__EHR_POLICY` | The EHR policy: `existing` or `create_on_first_write`. |
 | `ehr_status_identifier_system` | string | `""` | `FERROBRIDGE__FACADE__EHR_STATUS_IDENTIFIER_SYSTEM` | The `Identifier.system` whose identifier a run that offers the subject of the EHR writes as `EHR_STATUS.subject.external_ref`; empty names none. |
 | `enabled` | boolean | `false` | `FERROBRIDGE__FACADE__ENABLED` | Whether the facade routes are mounted. |
+| `packages` | array of string | `[]` | `FERROBRIDGE__FACADE__PACKAGES` | The FHIR packages the facade validates over: a patient summary document before it is served, and a resource the operator API validates against one of their profiles. `hl7.fhir.r4.core` and the dependency closure of every profile named, each a `.tgz` or an unpacked directory; empty validates nothing. |
 | `search_count` | integer | `20` | `FERROBRIDGE__FACADE__SEARCH_COUNT` | The page size of a search that names no `_count`. |
 | `search_count_max` | integer | `100` | `FERROBRIDGE__FACADE__SEARCH_COUNT_MAX` | The largest page one search answers; a larger `_count` is answered with this many. |
 | `search_total_rows_max` | integer | `1000` | `FERROBRIDGE__FACADE__SEARCH_TOTAL_ROWS_MAX` | The most CDR rows a count reads for `Bundle.total`; a count that would read more leaves the total out. |
@@ -894,7 +895,6 @@ The patient summary, `Patient/[id]/$summary`.
 |---|---|---|---|---|
 | `enabled` | boolean | `false` | `FERROBRIDGE__FACADE__SUMMARY__ENABLED` | Whether `Patient/[id]/$summary` is served. |
 | `operator` | string | `""` | `FERROBRIDGE__FACADE__SUMMARY__OPERATOR` | The name of the organisation that operates this server, which each document names as an author. |
-| `packages` | array of string | `[]` | `FERROBRIDGE__FACADE__SUMMARY__PACKAGES` | The FHIR packages each document is validated over: `hl7.fhir.r4.core` and the dependency closure of IPS 2.0.1 and of the HL7 Europe Patient Summary, each a `.tgz` or an unpacked directory. |
 
 ## `[fhir_outbound]`
 
