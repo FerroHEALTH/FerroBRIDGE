@@ -374,7 +374,8 @@ same selection as `text/csv`, at most 10000 rows, with the columns `at`,
 `POST /operator/audit/sign-in` records the sign-in of the operator whose
 token it carries and answers `204`; the console sends it once an operator
 has signed in. The record lives in the state store, so a bridge without
-`[state]` answers `404` on each route. The audit lines still go to the
+`[state]` answers `404` on each route. A read the state store does not
+answer is `503` (`audit-unavailable`). The audit lines still go to the
 hospital's audit repository.
 
 ## `GET /operator/hl7v2`
