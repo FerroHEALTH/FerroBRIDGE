@@ -51,11 +51,11 @@ mod tests {
     async fn a_register_the_store_cannot_answer_keeps_the_facade_off() {
         let switches = Switches::new(Arc::new(Registers::unreachable()));
         let app = Router::new()
-            .route("/fhir/Patient", get(|| async { "served" }))
+            .route("/gated", get(|| async { "served" }))
             .layer(axum::middleware::from_fn_with_state(switches, super::gate));
         let answer = app
             .oneshot(
-                Request::get("/fhir/Patient")
+                Request::get("/gated")
                     .body(Body::empty())
                     .expect("a request"),
             )
