@@ -12,7 +12,7 @@
 //! digest as the `ETag`, and `GET /operator/configuration` the configuration
 //! the bridge started on, every secret by reference alone
 //! ([`crate::config::document`]), `GET /operator/etl/runs` the OMOP ETL runs the bridge
-//! schema keeps and `GET /operator/etl/runs/{run_id}` one of them,
+//! schema keeps, one of them, its report, and Run now and a retry ([`etl`]),
 //! `GET /operator/templates/{id}/example` a synthetic example composition
 //! of a template ([`templates`]),
 //! `GET /operator/hl7v2/concept-maps` the HL7 v2 face's `ConceptMap`

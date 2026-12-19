@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The OMOP ETL runs `GET /operator/etl/runs` and
-//! `GET /operator/etl/runs/{run_id}` answer.
+//! `GET /operator/etl/runs/{run_id}` answer, and the run `POST
+//! /operator/etl/runs` and its retry start.
 //!
 //! Each `etl run` and `etl fhir` keeps its report in the bridge schema once it
 //! finished. The listing names each run with when it started and finished
