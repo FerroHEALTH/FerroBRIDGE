@@ -97,7 +97,11 @@ function laneState(lane: Lane, words: Words['laneStates']): { tone: Tone; word: 
 const periods = [24, 12, 6] as const;
 
 /** The overview: what needs the operator, the lanes, the day's records and the records mapped per hour. */
-export default function Overview({ overview, lanes }: Readonly<{ overview: OverviewDocument; lanes: Lane[] }>) {
+export default function Overview({
+    overview,
+    lanes,
+    failures,
+}: Readonly<{ overview: OverviewDocument; lanes: Lane[]; failures: number | null }>) {
     const t = useConsoleMessages();
     const o = t.overview;
     const format = useFormat();
@@ -176,6 +180,9 @@ export default function Overview({ overview, lanes }: Readonly<{ overview: Overv
                         line: o.mappingsLine(format.number(mappings.fhirconnect), format.number(mappings.omocl)),
                     },
                     records,
+                    ...(failures === null
+                        ? []
+                        : [{ id: 'failures', label: o.openFailures, value: format.number(failures) }]),
                     {
                         id: 'connections',
                         label: o.connectionsUp,

@@ -160,7 +160,8 @@ A signed-in operator reads a sidebar and a top bar. The sidebar groups
 Bridge (Overview and Connections), Mapping (Mappings, Templates, Test and
 Versions) and Operations (Runs, Failures and Audit trail), with Settings and
 Help at its foot and the user menu below them: Profile, Preferences, the
-language and the theme, Keyboard shortcuts and Log out. On a phone the
+language and the theme, Keyboard shortcuts and Log out. Failures carries
+the count of open failures when the bridge keeps a queue. On a phone the
 sidebar is a menu sheet. The top bar holds the breadcrumb, the bridge's
 status and ⌘K, which opens every page by its title. The status is a word as
 well as a colour, from the bridge's readiness document: `Bridge up`,
@@ -176,11 +177,12 @@ loads a page ahead of a click.
   check is not up, a mapping file with errors or warnings, a change-feed
   consumer holding parked events, a run that refused records and a revision
   waiting to be applied), each lane with its state, the mappings running,
-  today's records against yesterday's, the connections up, and the records
-  mapped per hour to FHIR and to the OMOP CDM over the last 24, 12 or 6
-  hours (`GET /operator/overview` and `GET /health/info`, which need
-  `[operator] enabled = true` and an operator token that carries the
-  operator scope). Review failures leads to the failures queue.
+  today's records against yesterday's, the open failures, the connections
+  up, and the records mapped per hour to FHIR and to the OMOP CDM over the
+  last 24, 12 or 6 hours (`GET /operator/overview`, `GET /health/info` and
+  `GET /operator/failures`, which need `[operator] enabled = true` and an
+  operator token that carries the operator scope). Review failures leads to
+  the failures queue.
 - **Runs** (`/runs`): the OMOP ETL runs the bridge keeps, newest first, with
   the rows each wrote and the records it refused as a chart, a table that
   filters by state and kind, and Run now (`GET` and `POST

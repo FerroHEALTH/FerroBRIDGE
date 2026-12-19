@@ -66,6 +66,7 @@ export const nl: ConsoleMessages = {
         mappingsLine: (fhirconnect, omocl) => `${fhirconnect} FHIRconnect, ${omocl} OMOCL`,
         recordsToday: 'Records vandaag',
         recordsLine: (refused) => `${refused} geweigerd`,
+        openFailures: 'Open fouten',
         trendUp: (percent) => `${percent}% meer dan gisteren`,
         trendDown: (percent) => `${percent}% minder dan gisteren`,
         connectionsUp: 'Verbindingen actief',

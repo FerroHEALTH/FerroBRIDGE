@@ -14,6 +14,7 @@ export type SharedProps = {
     operator: { name: string | null } | null;
     session: { secondsLeft: number } | null;
     status: BridgeStatus | null;
+    failures: number | null;
     notice: string | null;
     requestId: string | null;
 };

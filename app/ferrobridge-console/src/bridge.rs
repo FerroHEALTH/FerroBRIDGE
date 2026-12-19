@@ -157,6 +157,26 @@ impl Bridge {
         Self::answer(token, request, &[StatusCode::SERVICE_UNAVAILABLE]).await
     }
 
+    /// Reads how many failures the bridge's queue holds open; `None` for a
+    /// bridge that keeps no failures queue, which answers `404`.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of any other refusal.
+    pub async fn open_failures(&self, token: &AccessToken) -> Result<Option<u64>, BridgeError> {
+        let page = self
+            .read::<ferrobridge_operator_api::failures::Page>(
+                token,
+                &["operator", "failures"],
+                &[("limit", String::from("1"))],
+            )
+            .await;
+        match page {
+            Ok(page) => Ok(Some(page.counts.open)),
+            Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The address of `segments` under the server's root.
     fn url(&self, segments: &[&str]) -> Url {
         let mut url = self.base.clone();

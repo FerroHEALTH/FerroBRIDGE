@@ -64,6 +64,7 @@ export const en = {
         mappingsLine: (fhirconnect: string, omocl: string) => `${fhirconnect} FHIRconnect, ${omocl} OMOCL`,
         recordsToday: 'Records today',
         recordsLine: (refused: string) => `${refused} refused`,
+        openFailures: 'Open failures',
         trendUp: (percent: string) => `Up ${percent}% on yesterday`,
         trendDown: (percent: string) => `Down ${percent}% on yesterday`,
         connectionsUp: 'Connections up',

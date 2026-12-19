@@ -123,6 +123,13 @@ async fn mount(bridge: &MockServer, ready: bool) {
             ResponseTemplate::new(200).set_body_json(overview()),
         ),
         (
+            "/operator/failures",
+            ResponseTemplate::new(200).set_body_raw(
+                r#"{"failures":[],"total":0,"counts":{"open":7,"resolved":2,"dismissed":1}}"#,
+                "application/json",
+            ),
+        ),
+        (
             "/operator/readiness",
             ResponseTemplate::new(if ready { 200 } else { 503 }).set_body_json(readiness(ready)),
         ),
@@ -153,6 +160,7 @@ async fn the_overview_reads_the_bridge_with_the_operators_token() {
         .equals("overview.hours.0.fhir", 120)
         .equals("overview.attention.0.state", "warnings")
         .equals("lanes.1.listen", "0.0.0.0:2575")
+        .equals("failures", 7)
         .equals("status", "up");
 }
 
@@ -206,4 +214,22 @@ async fn a_failing_bridge_answers_503() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_status(503);
+}
+
+#[tokio::test]
+async fn a_bridge_without_a_failures_queue_draws_no_count() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount(&console.bridge, true).await;
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .mount(&console.bridge)
+        .await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Overview")
+        .equals("failures", serde_json::Value::Null);
 }

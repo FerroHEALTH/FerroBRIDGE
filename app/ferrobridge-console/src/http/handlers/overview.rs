@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `GET /`: the overview. Its props are the bridge's overview document,
-//! which carries counts, states and names, and the lanes it runs.
+//! which carries counts, states and names, the lanes it runs and the
+//! failures its queue holds open.
 
 use axum::extract::Extension;
 use ferrobridge_operator_api::health::Info;
@@ -26,14 +27,15 @@ pub async fn show(
     Extension(held): Extension<Held>,
 ) -> laravel::Result<Response> {
     let token = token(&held).or_abort(401)?;
-    let (overview, info) = tokio::try_join!(
+    let (overview, info, failures) = tokio::try_join!(
         bridge.read::<Overview>(&token, &["operator", "overview"], &[]),
         bridge.read::<Info>(&token, &["health", "info"], &[]),
+        bridge.open_failures(&token),
     )
     .map_err(|error| refused(&error))?;
     Ok(inertia::render(
         "Overview",
-        props! { overview => overview, lanes => lanes(info) },
+        props! { overview => overview, lanes => lanes(info), failures => failures },
     )
     .into_response())
 }

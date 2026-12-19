@@ -408,6 +408,13 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
             ResponseTemplate::new(200).set_body_json(run()),
         ),
         (
+            String::from("/operator/failures"),
+            ResponseTemplate::new(200).set_body_raw(
+                r#"{"failures":[],"total":0,"counts":{"open":7,"resolved":12,"dismissed":3}}"#,
+                "application/json",
+            ),
+        ),
+        (
             String::from("/operator/readiness"),
             ResponseTemplate::new(200).set_body_json(readiness()),
         ),

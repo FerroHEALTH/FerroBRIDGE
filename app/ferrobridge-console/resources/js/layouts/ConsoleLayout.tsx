@@ -44,7 +44,7 @@ function within(url: string, href: string): boolean {
 }
 
 /** The sidebar of the design: Bridge, Mapping and Operations. */
-function useNav(url: string): NavGroup[] {
+function useNav(url: string, failures: number | null | undefined): NavGroup[] {
     const t = useConsoleMessages().nav;
     const item = (title: string, href: string, icon: ReactNode) => ({ title, href, icon, isActive: within(url, href) });
     const sub = (title: string, href: string, exact = false) => ({
@@ -85,7 +85,10 @@ function useNav(url: string): NavGroup[] {
             label: t.operations,
             items: [
                 item(t.runs, '/runs', <ClockIcon aria-hidden="true" />),
-                item(t.failures, '/failures', <CircleAlertIcon aria-hidden="true" />),
+                {
+                    ...item(t.failures, '/failures', <CircleAlertIcon aria-hidden="true" />),
+                    ...(failures ? { count: failures } : {}),
+                },
                 item(t.audit, '/audit', <ShieldCheckIcon aria-hidden="true" />),
             ],
         },
@@ -124,7 +127,7 @@ function useStatus(status: BridgeStatus | null | undefined): ShellStatus | undef
 /** The console frame around every signed-in page. */
 export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Crumb[]; children: ReactNode }>) {
     const page = usePage();
-    const { operator, session, site, locale, status, notice } = page.props;
+    const { operator, session, site, locale, status, notice, failures } = page.props;
     const t = useConsoleMessages();
     const told = notice ? t.notices[notice] : undefined;
     useEffect(() => {
@@ -132,7 +135,7 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
             toast(told);
         }
     }, [told, page]);
-    const nav = useNav(page.url);
+    const nav = useNav(page.url, failures);
     const shortcuts: ShortcutGroup[] = [];
     useSessionWatch({
         session: session ?? null,
