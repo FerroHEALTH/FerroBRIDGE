@@ -6,16 +6,14 @@
 
 use std::sync::Arc;
 
-use fhirconnect::engine::demographics::Demographics;
-use fhirconnect::engine::demographics::IssuerDemographics;
-use fhirconnect::engine::demographics::NoDemographics;
-
-use crate::config::Settings;
 use crate::indicators;
 use crate::operations::lane::{OperationsLane, OperationsOff};
-use crate::terminology::Translator;
 use ferrohealth_health::lifecycle::Lifecycle;
-use ferrohealth_health::registry::Registry;
+use ferrohealth_health::registry::{HealthIndicator, Registry};
+
+use crate::connections::{About, Checks};
+
+mod build;
 
 /// Why the lanes could not be built from the resolved settings.
 #[derive(Debug, thiserror::Error)]
@@ -55,6 +53,10 @@ struct Hl7v2Listeners {
 pub struct AppState {
     /// The indicators readiness runs.
     health: Registry,
+    /// The last checks of every indicator, which the connections list reads.
+    checks: Arc<Checks>,
+    /// Today's calls to the CDR and the terminology server.
+    calls: Arc<crate::connections::calls::Calls>,
     /// Where the process is in its life: booting, serving or draining.
     lifecycle: Lifecycle,
     /// The query parameter names whose values may reach the request log.
@@ -113,149 +115,17 @@ pub struct AppState {
     pseudonyms: Option<Arc<crate::identity_source::Running>>,
 }
 
-/// Returns the client of the `[terminology]` server, with its readiness
-/// indicator added to `indicators`, and the answers every lane shares when
-/// `[terminology.cache]` keeps them, counted in `usage`.
-fn terminology_lane(
-    settings: &Settings,
-    usage: &Arc<ferrohealth_usage_report::window::Window>,
-    indicators: &mut Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>>,
-) -> (
-    Option<ferrobridge_term::client::Client>,
-    Option<Arc<crate::terminology::cache::Cache>>,
-) {
-    let Some(client) = settings.terminology.clone() else {
-        return (None, None);
-    };
-    indicators.push(Arc::new(indicators::Terminology::new(client.clone())));
-    let cache =
-        crate::terminology::cache::Cache::new(settings.terminology_cache, Some(Arc::clone(usage)))
-            .map(Arc::new);
-    (Some(client), cache)
-}
-
 impl AppState {
-    /// Returns the state `settings` describes, with one indicator per
-    /// configured upstream.
-    ///
-    /// The operations lane compiles its mapping set here, against the
-    /// templates [`crate::mappings::load_configured`] takes from the template
-    /// directory or the CDR, so a template the CDR does not serve refuses the
-    /// start.
-    ///
-    /// # Errors
-    /// Returns [`BuildError::Config`] over [`crate::config::error::Error::Client`]
-    /// when an upstream client refuses the configuration it was handed, and
-    /// [`BuildError::Mappings`] when the mapping set does not load.
-    pub async fn build(settings: &Settings) -> Result<Self, BuildError> {
-        let mut indicators: Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>> =
-            Vec::new();
-        let mut cdr = None;
-        if let Some(config) = settings.cdr.as_ref() {
-            name_unchecked_roots(config);
-            let client = crate::cdr::CdrClient::new(config).map_err(|source| {
-                crate::config::error::Error::Client {
-                    upstream: "cdr",
-                    source: Box::new(source),
-                }
-            })?;
-            indicators.push(Arc::new(indicators::Cdr::new(client.clone())));
-            cdr = Some(client);
-        }
-        let usage = Arc::new(crate::usage_report::window());
-        let (terminology, terminology_cache) = terminology_lane(settings, &usage, &mut indicators);
-        if let Some(cdm) = settings.cdm.as_ref() {
-            let probe = indicators::Cdm::new(&cdm.connection).map_err(|source| {
-                crate::config::error::Error::CdmConnection {
-                    key: String::from("cdm.url"),
-                    source,
-                }
-            })?;
-            indicators.push(Arc::new(probe));
-        }
-        let store = match settings.state.as_ref() {
-            Some(state) => {
-                let store = crate::store::Store::open(state)
-                    .await
-                    .map_err(|source| BuildError::Store { source })?;
-                indicators.push(Arc::new(indicators::State::new(store.clone())));
-                Some(store)
-            }
-            None => None,
-        };
-        let programs = crate::mappings::load_configured(settings, cdr.as_ref())
-            .await
-            .map_err(|source| BuildError::Mappings {
-                source: Box::new(source),
-            })?;
-        // NOTE: engine/demographics.adoc falls back to "the IDs maintained by the FHIRconnect
-        // engine's FHIR-server"; with no facade there is none, so a party reference refuses.
-        let demographics: Arc<dyn Demographics> = match settings.facade.as_ref() {
-            Some(facade) => Arc::new(IssuerDemographics::new(&facade.settings.base_url).map_err(
-                |source| crate::config::error::Error::DemographicsIssuer {
-                    key: String::from("facade.base_url"),
-                    source: Box::new(source),
-                },
-            )?),
-            None => Arc::new(NoDemographics),
-        };
-        let operations = programs.map(|programs| {
-            Arc::new(
-                OperationsLane::new(programs, settings.operations.device_reference.as_str())
-                    .with_composition_defaults(
-                        settings.operations.composer.as_str(),
-                        settings.operations.composition_language.clone(),
-                        settings.operations.composition_territory.clone(),
-                    )
-                    .with_translator(
-                        Translator::new(terminology.clone())
-                            .with_display_fallback(settings.display_fallback)
-                            .with_cache(terminology_cache.clone()),
-                    )
-                    .with_demographics(Arc::clone(&demographics)),
-            )
-        });
-        Ok(Self {
-            health: Registry::new(indicators),
-            lifecycle: Lifecycle::default(),
-            logged_query_parameters: settings.telemetry.logged_query_parameters.clone(),
-            facade: None,
-            operations,
-            operations_off: if settings.operations.enabled {
-                OperationsOff::NoMappingSet
-            } else {
-                OperationsOff::Disabled
-            },
-            lanes: Vec::new(),
-            hl7v2: None,
-            etl: crate::operator::etl::Etl::default(),
-            concept_maps: None,
-            auth: None,
-            usage,
-            traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::system())),
-            operator: None,
-            cdr,
-            terminology,
-            terminology_cache,
-            change_feed: None,
-            access_log: None,
-            links: None,
-            pseudonyms: None,
-            registers: store
-                .as_ref()
-                .map(|store| Arc::new(crate::settings::Registers::new(store))),
-            store,
-            sources: None,
-            intake: None,
-        })
-    }
-
     /// Returns a state with `health` as its registry and no logged query
     /// parameter.
     #[must_use]
     pub fn with_health(health: Registry) -> Self {
         Self {
             health,
+            checks: Arc::default(),
+            calls: Arc::new(crate::connections::calls::Calls::new(
+                jiff::tz::TimeZone::system(),
+            )),
             lifecycle: Lifecycle::default(),
             logged_query_parameters: Vec::new(),
             facade: None,
@@ -369,6 +239,24 @@ impl AppState {
         self.access_log.as_ref()
     }
 
+    /// Returns this state with `indicator` joining readiness, its checks kept
+    /// as the connection `about` describes.
+    fn probed(mut self, about: About, indicator: Arc<dyn HealthIndicator>) -> Self {
+        self.health = self.health.and(self.checks.watch(about, indicator));
+        self
+    }
+
+    /// Returns the connections: every indicator with its last checks, and
+    /// the lanes that use each.
+    #[must_use]
+    pub fn connections(&self) -> crate::connections::Listing {
+        crate::connections::Listing::new(
+            Arc::clone(&self.checks),
+            Arc::clone(&self.calls),
+            &self.lanes,
+        )
+    }
+
     /// Returns this state with `facade` mounted and its store probed.
     ///
     /// The identity-store indicator joins readiness with the facade, so a
@@ -376,19 +264,24 @@ impl AppState {
     /// has no use for.
     #[must_use]
     pub fn with_facade(mut self, facade: Arc<crate::facade::Facade>) -> Self {
-        self.health = self.health.and(Arc::new(indicators::IdentityStore::new(
-            facade.store_handle(),
-        )));
+        self = self.probed(
+            About::identity_store(),
+            Arc::new(indicators::IdentityStore::new(facade.store_handle())),
+        );
         self.facade = Some(facade);
         self
     }
 
     /// Returns this state with the change-feed consumer `following` reported
-    /// to readiness, degraded and never down while it cannot follow.
+    /// to readiness, degraded and never down while it cannot follow, as the
+    /// connection `about` describes.
     #[must_use]
-    pub fn with_following(mut self, following: crate::change_feed::health::Following) -> Self {
-        self.health = self.health.and(Arc::new(following));
-        self
+    pub fn with_following(
+        self,
+        following: crate::change_feed::health::Following,
+        about: About,
+    ) -> Self {
+        self.probed(about, Arc::new(following))
     }
 
     /// Returns this state with the change-feed consumers `report` reported
@@ -405,23 +298,26 @@ impl AppState {
         self.change_feed.as_ref()
     }
 
-    /// Returns this state with the HL7 v2 listener probed and reported.
+    /// Returns this state with the HL7 v2 listener on `listen` probed and
+    /// reported.
     #[must_use]
-    pub fn with_hl7v2(mut self, listening: crate::hl7v2::Listening) -> Self {
-        self.health = self
-            .health
-            .and(Arc::new(indicators::Hl7v2Listener::new(listening.clone())));
+    pub fn with_hl7v2(mut self, listening: crate::hl7v2::Listening, listen: &str) -> Self {
+        self = self.probed(
+            About::hl7v2_listener(listen),
+            Arc::new(indicators::Hl7v2Listener::new(listening.clone())),
+        );
         self.hl7v2.get_or_insert_default().tls = Some(listening);
         self
     }
 
-    /// Returns this state with the HL7 v2 face's plain listener probed and
-    /// reported.
+    /// Returns this state with the HL7 v2 face's plain listener on `listen`
+    /// probed and reported.
     #[must_use]
-    pub fn with_hl7v2_plain(mut self, listening: crate::hl7v2::Listening) -> Self {
-        self.health = self.health.and(Arc::new(indicators::Hl7v2Listener::plain(
-            listening.clone(),
-        )));
+    pub fn with_hl7v2_plain(mut self, listening: crate::hl7v2::Listening, listen: &str) -> Self {
+        self = self.probed(
+            About::hl7v2_listener(listen),
+            Arc::new(indicators::Hl7v2Listener::plain(listening.clone())),
+        );
         self.hl7v2.get_or_insert_default().plain = Some(listening);
         self
     }
@@ -661,23 +557,6 @@ impl AppState {
     }
 }
 
-/// Names at the start the roots the CDR's TLS trusts with no revocation
-/// check (`trust_roots_without_revocation_file`), as the family's split
-/// outbound verification asks of a product.
-fn name_unchecked_roots(config: &crate::cdr::config::CdrConfig) {
-    if let Some(roots) = config
-        .tls
-        .as_ref()
-        .and_then(ferrohealth_smart::client::PresentedTls::unchecked_roots)
-    {
-        tracing::warn!(
-            lane = "cdr",
-            roots,
-            "the CDR's TLS trusts these roots with no revocation check"
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::AppState;
@@ -704,7 +583,7 @@ mod tests {
     #[test]
     fn the_info_names_every_lane_and_the_hl7v2_listener_state() {
         let state = AppState::with_health(Registry::default())
-            .with_hl7v2(Listening::default())
+            .with_hl7v2(Listening::default(), "127.0.0.1:2575")
             .with_lanes(lanes());
         let document = serde_json::to_value(state.info()).expect("the info serializes");
         let lanes = document["lanes"].as_array().expect("a lanes array");
@@ -720,7 +599,7 @@ mod tests {
     fn a_listener_that_accepts_reads_up_on_the_info() {
         let listening = Listening::default();
         let state = AppState::with_health(Registry::default())
-            .with_hl7v2(listening.clone())
+            .with_hl7v2(listening.clone(), "127.0.0.1:2575")
             .with_lanes(lanes());
         listening.set(true);
         let info = state.info();
@@ -732,8 +611,8 @@ mod tests {
     fn the_info_shows_the_plain_listener() {
         let plain = Listening::default();
         let state = AppState::with_health(Registry::default())
-            .with_hl7v2(Listening::default())
-            .with_hl7v2_plain(plain.clone())
+            .with_hl7v2(Listening::default(), "127.0.0.1:2575")
+            .with_hl7v2_plain(plain.clone(), "10.20.0.5:2576")
             .with_lanes(vec![Lane {
                 name: "hl7v2",
                 enabled: true,
@@ -752,7 +631,7 @@ mod tests {
     async fn a_face_of_plain_devices_alone_shows_only_its_plain_listener() {
         let plain = Listening::default();
         let state = AppState::with_health(Registry::default())
-            .with_hl7v2_plain(plain.clone())
+            .with_hl7v2_plain(plain.clone(), "10.20.0.5:2576")
             .with_lanes(vec![Lane {
                 name: "hl7v2",
                 enabled: true,

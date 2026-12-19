@@ -2769,6 +2769,26 @@ item's, while a facade or HL7 v2 failure, whose body the bridge does not
 keep, waits for its sender to send it again; assignment and notes change
 the queue alone, and each action writes an audit line.
 
+**Connections.** No specification governs the connections list: our own
+design. Every readiness indicator joins readiness through one watcher
+(`connections::Checks`), which keeps the last six checks of each, the ones
+readiness runs and the ones an operator asks for, with their time, state,
+latency and the indicator's reason. A check readiness gives up on is kept
+as down. The list names each indicator as a connection with its kind, its
+address with no userinfo, query or secret, its direction, its section of
+the running configuration and the lanes that reach it, read from the lanes
+the boot summary reports. The checks live in memory, so a restart starts
+the history again.
+Today's calls to the CDR and the terminology server are counted by
+operation (`connections::calls`): the CDR's engine counts each call under
+its ITS-REST method and route template, every segment that is not a
+resource or operation name written `{id}`, and the terminology client
+reports each operation through its `Observer`. Each call counts under the
+lane whose task made it, a task-local the facade, operations and operator
+routes, the HL7 v2 face, the ETL run, the change-feed consumers and the
+inbound workers set; a call made in a task one of them spawned counts with
+no lane.
+
 **One owner per concern (#2148, #2247).** Each concern of the server has
 exactly one module under `app/ferrobridge-server/src` that owns it, named in
 that module's doc. The book's architecture page lists each owner with its

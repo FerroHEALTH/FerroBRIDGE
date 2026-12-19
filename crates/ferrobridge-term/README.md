@@ -178,6 +178,13 @@ reason to pass a source code through under a target system.
 
 The `Client::translate` documentation carries the worked example.
 
+## Counting the calls
+
+`Client::with_observer` hands each operation the client sends to an
+`Observer` once its retries are done: the operation (`ConceptMap/$translate`),
+how long it took and whether it was refused. The report names no URL,
+parameter or answer, so it carries no code.
+
 ## An endpoint table, mutual TLS and private trust roots
 
 Behind the `smart` feature, `Client::from_endpoint` builds the client from a

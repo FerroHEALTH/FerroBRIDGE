@@ -29,6 +29,7 @@ use ferrohealth_smart::jws::algorithm::Algorithm as Verified;
 
 mod concept_maps;
 mod configuration;
+mod connections;
 mod etl_runs;
 mod etl_start;
 mod events;
@@ -93,7 +94,7 @@ impl Case {
             configuration,
             None,
             (None, None, None),
-            (None, None),
+            (None, None, None),
         )
         .await
     }
@@ -108,7 +109,7 @@ impl Case {
             None,
             Some(report),
             (None, None, None),
-            (None, None),
+            (None, None, None),
         )
         .await
     }
@@ -123,7 +124,7 @@ impl Case {
             None,
             None,
             (Some(history), None, None),
-            (None, None),
+            (None, None, None),
         )
         .await
     }
@@ -140,7 +141,7 @@ impl Case {
             None,
             None,
             (history, None, Some(launcher)),
-            (None, None),
+            (None, None, None),
         )
         .await
     }
@@ -155,7 +156,7 @@ impl Case {
             None,
             None,
             (None, Some(directory), None),
-            (None, None),
+            (None, None, None),
         )
         .await
     }
@@ -170,7 +171,7 @@ impl Case {
             None,
             None,
             (None, None, None),
-            (Some(sources), None),
+            (Some(sources), None, None),
         )
         .await
     }
@@ -186,22 +187,38 @@ impl Case {
             None,
             None,
             (None, None, None),
-            (Some(sources), Some(intake)),
+            (Some(sources), Some(intake), None),
+        )
+        .await
+    }
+
+    /// Builds the tree, the issuer and the router, readiness checking the
+    /// HL7 v2 listener `listening`.
+    async fn checking(
+        listening: ferrobridge_server::hl7v2::Listening,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::build(
+            Signer::default(),
+            None,
+            None,
+            (None, None, None),
+            (None, None, Some(listening)),
         )
         .await
     }
 
     /// Builds the case, its tokens signed by `signer`'s key, over `configuration`, `consumers`, the run history
-    /// `history`, the ETL `launcher`, the HL7 v2 face's `concept_maps` and the inbound
-    /// `sources` and the `intake`.
+    /// `history`, the ETL `launcher`, the HL7 v2 face's `concept_maps`, the inbound
+    /// `sources`, the `intake` and the HL7 v2 `listener`.
     async fn build(
         signer: Signer,
         configuration: Option<ferrobridge_operator_api::configuration::Configuration>,
         consumers: Option<ferrobridge_server::change_feed::report::Report>,
         (history, concept_maps, launcher): Lanes,
-        (sources, intake): (
+        (sources, intake, listener): (
             Option<Arc<ferrobridge_server::sources::Sources>>,
             Option<Arc<ferrobridge_server::inbound::intake::Intake>>,
+            Option<ferrobridge_server::hl7v2::Listening>,
         ),
     ) -> Result<Self, Box<dyn Error>> {
         let tree = tempfile::tempdir()?;
@@ -279,6 +296,10 @@ impl Case {
         };
         let state = match intake {
             Some(intake) => state.with_intake(intake),
+            None => state,
+        };
+        let state = match listener {
+            Some(listening) => state.with_hl7v2(listening, "127.0.0.1:2575"),
             None => state,
         };
         // A source document such as a shipped template is larger than 1 KiB.
@@ -399,8 +420,9 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 9] = [
+const ROUTES: [&str; 10] = [
     "/operator/state",
+    "/operator/connections",
     "/operator/overview",
     "/operator/etl/runs",
     "/operator/events",
@@ -452,7 +474,7 @@ async fn an_ml_dsa_token_reaches_the_operator_api() -> Result<(), Box<dyn Error>
         None,
         None,
         (None, None, None),
-        (None, None),
+        (None, None, None),
     )
     .await?;
     let response = case.get("/operator/state", Some(OPERATOR)).await?;

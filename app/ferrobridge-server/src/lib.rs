@@ -23,6 +23,7 @@ pub mod change_feed;
 pub mod check;
 pub mod cli;
 pub mod config;
+pub mod connections;
 pub mod consent;
 pub mod credentials;
 pub mod etl;
@@ -515,9 +516,12 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
     let app_state = state
         .facade()
         .is_some_and(|mounted| mounted.app_state().is_some());
-    let mut routes = Router::new()
-        .route("/", get(root))
-        .merge(operations::router(state.served_operations()));
+    let mut routes = Router::new().route("/", get(root)).merge(
+        operations::router(state.served_operations()).layer(axum::middleware::from_fn_with_state(
+            "operations",
+            connections::calls::scoped,
+        )),
+    );
     if let Some(intake) = state.intake() {
         routes = routes.merge(inbound::intake::routes(Arc::clone(intake)));
     }
@@ -530,22 +534,29 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
             routes = routes.merge(identity_source::feed::routes(running, smart));
         }
         if let Some(operator) = state.operator() {
-            routes = routes.merge(operator::routes(
-                operator::overview::Sources {
-                    operator: Arc::clone(operator),
-                    health: state.health().clone(),
-                    lifecycle: state.lifecycle().clone(),
-                    traffic: Arc::clone(state.traffic()),
-                    change_feed: state.change_feed().cloned(),
-                    etl_history: state.etl_history().cloned(),
-                },
-                smart,
-                state.concept_maps().cloned(),
-                state.etl_launcher().cloned(),
-                state
-                    .store()
-                    .map(|store| Arc::new(failures::queue::Queue::new(store.pool().clone()))),
-            ));
+            routes = routes.merge(
+                operator::routes(
+                    operator::overview::Sources {
+                        operator: Arc::clone(operator),
+                        health: state.health().clone(),
+                        lifecycle: state.lifecycle().clone(),
+                        traffic: Arc::clone(state.traffic()),
+                        change_feed: state.change_feed().cloned(),
+                        etl_history: state.etl_history().cloned(),
+                    },
+                    smart,
+                    state.concept_maps().cloned(),
+                    state.etl_launcher().cloned(),
+                    state
+                        .store()
+                        .map(|store| Arc::new(failures::queue::Queue::new(store.pool().clone()))),
+                    state.connections(),
+                )
+                .layer(axum::middleware::from_fn_with_state(
+                    "operator",
+                    connections::calls::scoped,
+                )),
+            );
             routes = routes.merge(operator::registers::routes(
                 state.registers().cloned(),
                 smart,
@@ -574,7 +585,9 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
         let operator = facade::guard::OperatorScope(
             state.auth().map(|smart| smart.operator_scope().to_owned()),
         );
-        routes = routes.merge(facade::routes(Arc::clone(mounted), shape, operator));
+        routes = routes.merge(facade::routes(Arc::clone(mounted), shape, operator).layer(
+            axum::middleware::from_fn_with_state("facade", connections::calls::scoped),
+        ));
     }
     if let (Some(log), Some(mounted)) = (state.access_log(), state.facade()) {
         let recording = facade::audit::Recording::new(Arc::clone(log), Arc::clone(mounted));

@@ -30,6 +30,7 @@
 //! replica runs the running revision ([`watch`]). No specification governs
 //! the operator surface: our own design.
 
+mod connections;
 pub mod etl;
 pub mod failures;
 pub mod guard;
@@ -194,7 +195,8 @@ impl Operator {
 }
 
 /// Returns the operator routes over `sources`, the `concept_maps` of the
-/// HL7 v2 face, the ETL `launcher` and the failures `queue`, every one
+/// HL7 v2 face, the ETL `launcher`, the failures `queue` and the
+/// `connections`, every one
 /// guarded by the gate of `smart` and its operator scope.
 pub fn routes(
     sources: overview::Sources,
@@ -202,6 +204,7 @@ pub fn routes(
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     launcher: Option<Arc<crate::etl::launch::Launcher>>,
     queue: Option<Arc<crate::failures::queue::Queue>>,
+    connections: crate::connections::Listing,
 ) -> Router {
     let operator = Arc::clone(&sources.operator);
     let change_feed = sources.change_feed.clone();
@@ -263,6 +266,7 @@ pub fn routes(
         .merge(history)
         .merge(failed)
         .merge(face)
+        .merge(connections::routes(connections))
         .route_layer(guard::layer(smart))
 }
 

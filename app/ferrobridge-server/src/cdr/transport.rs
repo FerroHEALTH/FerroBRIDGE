@@ -51,6 +51,9 @@ pub(crate) struct Scoped<'t, T = ReqwestTransport> {
     /// How many `reverse_relationships` entries the last answer's `PARTY`
     /// carried before they were dropped.
     dropped: Mutex<usize>,
+    /// Where each call is counted, with the path of the CDR's base its
+    /// operation is read under, when the calls are counted.
+    counted: Option<(&'t crate::connections::calls::Calls, String)>,
 }
 
 impl<'t, T: Transport> Scoped<'t, T> {
@@ -65,7 +68,19 @@ impl<'t, T: Transport> Scoped<'t, T> {
             refused: Mutex::new(None),
             parties: false,
             dropped: Mutex::new(0),
+            counted: None,
         }
+    }
+
+    /// Returns this engine counting each call in `calls`, when given, under
+    /// its operation below `base`.
+    pub(crate) fn counting(
+        mut self,
+        calls: Option<&'t crate::connections::calls::Calls>,
+        base: &url::Url,
+    ) -> Self {
+        self.counted = calls.map(|calls| (calls, base.path().trim_end_matches('/').to_owned()));
+        self
     }
 
     /// Returns this engine reading every `2xx` body as a Release 1.1.0
@@ -141,6 +156,41 @@ impl<'t, T: Transport> Scoped<'t, T> {
 #[async_trait::async_trait]
 impl<T: Transport> Transport for Scoped<'_, T> {
     async fn send(
+        &self,
+        request: http::Request<Bytes>,
+    ) -> Result<http::Response<Bytes>, TransportError> {
+        let Some((calls, base)) = self.counted.as_ref() else {
+            return self.exchange(request).await;
+        };
+        let operation = crate::connections::calls::its_rest(
+            request.method(),
+            request
+                .uri()
+                .path()
+                .strip_prefix(base.as_str())
+                .unwrap_or_else(|| request.uri().path()),
+        );
+        let started = std::time::Instant::now();
+        let answered = self.exchange(request).await;
+        calls.record(
+            &crate::connections::calls::Call {
+                connection: "cdr",
+                operation: &operation,
+                latency: started.elapsed(),
+                refused: answered
+                    .as_ref()
+                    .map_or(true, |response| !response.status().is_success()),
+            },
+            &jiff::Timestamp::now(),
+        );
+        answered
+    }
+}
+
+impl<T: Transport> Scoped<'_, T> {
+    /// Sends `request` with the extra headers, renews a refused token once,
+    /// and keeps the answer.
+    async fn exchange(
         &self,
         mut request: http::Request<Bytes>,
     ) -> Result<http::Response<Bytes>, TransportError> {
@@ -355,6 +405,44 @@ mod tests {
             body.as_ptr(),
             response.body().as_ptr(),
             "the body was copied"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_counted_call_is_recorded_under_its_route_template() {
+        let inner = Recording::answering([answer(StatusCode::CONFLICT, &Bytes::new())]);
+        let calls = crate::connections::calls::Calls::new(jiff::tz::TimeZone::UTC);
+        let base: url::Url = "http://cdr.example.org/v1/".parse().expect("a URL");
+        let scoped = Scoped::new(&inner, HeaderMap::new(), None).counting(Some(&calls), &base);
+        let mut sent = request(&Bytes::new());
+        *sent.uri_mut() =
+            "http://cdr.example.org/v1/ehr/0b7f6a52-4a14-4c43-9b51-5b4c6c1e2d11/composition"
+                .parse()
+                .expect("a URI");
+
+        let response = crate::connections::calls::LANE
+            .scope("hl7v2", scoped.send(sent))
+            .await
+            .expect("the engine answers");
+
+        assert_eq!(StatusCode::CONFLICT, response.status());
+        let today = calls.today("cdr", &jiff::Timestamp::now());
+        assert_eq!(
+            vec![(
+                String::from("POST /ehr/{id}/composition"),
+                1,
+                1,
+                vec![String::from("hl7v2")]
+            )],
+            today
+                .into_iter()
+                .map(|counted| (
+                    counted.operation,
+                    counted.calls,
+                    counted.refused,
+                    counted.lanes
+                ))
+                .collect::<Vec<_>>(),
         );
     }
 }
