@@ -124,6 +124,9 @@ export default function Overview({
         value: format.number(today.mapped),
         line: o.recordsLine(format.number(today.refused)),
     };
+    if (yesterday) {
+        records.line = o.recordsAgainst(format.number(today.refused), format.number(yesterday.mapped));
+    }
     if (yesterday && yesterday.mapped > 0 && today.mapped !== yesterday.mapped) {
         const change = Math.abs(today.mapped - yesterday.mapped) / yesterday.mapped;
         const percent = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(change * 100);

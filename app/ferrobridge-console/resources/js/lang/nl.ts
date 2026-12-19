@@ -10,7 +10,7 @@ export const nl: ConsoleMessages = {
     signInHint: 'De console bereikt de bridge met uw eigen toegangstoken en toont geen klinische waarde.',
     signedOutLine: 'U bent afgemeld bij de console. Uw FerroSMART-sessie kan nog open zijn.',
     expiredLine:
-        'U deed te lang geen verzoek, daarom heeft de console uw sessie beëindigd. Niets wat u bewaarde is verloren.',
+        'U deed te lang geen verzoek, daarom heeft de console uw sessie beÃ«indigd. Niets wat u bewaarde is verloren.',
     nav: {
         bridge: 'Bridge',
         overview: 'Overzicht',
@@ -67,8 +67,9 @@ export const nl: ConsoleMessages = {
         recordsToday: 'Records vandaag',
         recordsLine: (refused) => `${refused} geweigerd`,
         openFailures: 'Open fouten',
-        trendUp: (percent) => `${percent}% meer dan gisteren`,
-        trendDown: (percent) => `${percent}% minder dan gisteren`,
+        trendUp: (percent) => `+${percent}%`,
+        trendDown: (percent) => `−${percent}%`,
+        recordsAgainst: (refused, yesterday) => `${refused} geweigerd, gisteren ${yesterday}`,
         connectionsUp: 'Verbindingen actief',
         connectionsLine: (up, total) => `${up} van ${total}`,
         checkedAt: (time) => `Gecontroleerd om ${time}`,

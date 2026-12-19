@@ -133,7 +133,9 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                                 {run.refusals.map((refusal, index) => (
                                     <TableRow key={`${refusal.composition ?? ''}-${index}`}>
                                         <TableCell>{refusal.reason}</TableCell>
-                                        <TableCell className="font-mono">{refusal.composition ?? ''}</TableCell>
+                                        <TableCell className="font-mono break-all whitespace-normal">
+                                            {refusal.composition ?? ''}
+                                        </TableCell>
                                         <TableCell>{refusal.mapping ?? ''}</TableCell>
                                         <TableCell className="font-mono">
                                             {[refusal.table, refusal.column].filter(Boolean).join('.')}
