@@ -4,7 +4,7 @@
 //! The operator action record: every change an operator makes through the
 //! operator API, and every console sign-in, kept in the state store.
 //!
-//! [`audited!`](super::guard::audited) writes each action's audit line and
+//! `operator::guard::audited!` writes each action's audit line and
 //! hands it to [`note`], which records it in the journal the request runs
 //! under: [`scoped`] puts the bridge's journal in reach of every route, so an
 //! action is recorded where it is taken. A row carries the time, the subject
@@ -56,7 +56,7 @@ pub struct Filter {
     pub limit: u32,
 }
 
-/// One action as [`audited!`](super::guard::audited) hands it over.
+/// One action as `operator::guard::audited!` hands it over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Noted {
     /// The subject of the operator's token.
