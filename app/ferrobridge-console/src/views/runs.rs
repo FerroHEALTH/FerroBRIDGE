@@ -125,6 +125,7 @@ mod tests {
             rows: 100,
             refusals,
             removed: 0,
+            retries: None,
         }
     }
 

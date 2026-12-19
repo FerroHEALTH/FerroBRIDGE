@@ -38,6 +38,7 @@ fn summary(id: &str, kind: RunKind, refusals: u64) -> RunSummary {
         rows: 540,
         refusals,
         removed: 0,
+        retries: None,
     }
 }
 
@@ -70,6 +71,7 @@ fn run() -> Run {
             unknown: Vec::new(),
             rows: BTreeMap::new(),
         },
+        retries: None,
     }
 }
 

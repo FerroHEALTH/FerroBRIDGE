@@ -259,6 +259,7 @@ fn runs() -> Runs {
                     rows,
                     refusals: refused,
                     removed: 0,
+                    retries: None,
                 },
             )
             .collect(),
@@ -351,6 +352,7 @@ fn run() -> Run {
                 ("person", 0),
             ]),
         },
+        retries: None,
     }
 }
 
