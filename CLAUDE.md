@@ -319,7 +319,9 @@ the testkit tool crate. Beside it:
   profiles over the pinned PostgreSQL, and the `console` profile that runs
   the operator console beside the bridge.
 - `.claude/`: the working discipline. `rules/` (the path-scoped and standing
-  rules), `hooks/`, `skills/`, `agents/`, `memory/`.
+  rules), `hooks/`, `skills/`, `agents/`, `memory/`. `.agents/skills/` holds
+  the Laravel for Rust skills of FerroUI's agent kit, verbatim at the pinned
+  `laravel-rust` version, each symlinked into `.claude/skills/`.
 - `scripts/gh/`: the tracker helpers (`rel.sh`, `project.sh`, `fields.sh`,
   `watch-prs.sh`, `queue-stuck.sh`, `labels.sh`, `migrate-fields.sh`).
 - `scripts/checks/`: the committed guards. `comment-style.sh`; `versions.sh`,
@@ -393,7 +395,8 @@ the testkit tool crate. Beside it:
   lowers a count passes the guard and leaves the baseline alone; each push
   to `main` moves that pull request to the counts measured there, or closes
   it when they no longer hold (#1590).
-- Root markdown: this file, `README.md`, and the community and governance set.
+- Root markdown: this file, `AGENTS.md` (the console section of FerroUI's
+  agent kit), `README.md`, and the community and governance set.
 
 When the workspace lands, each crate carries its own `CLAUDE.md` with
 crate-local discipline, and this section becomes the crate map.
@@ -601,10 +604,10 @@ apply always. Read the relevant one before working in that area.
   the research that fixes the boundary.
 - `.claude/rules/vendored-inputs.md`: every external corpus is fetched by a
   committed `scripts/vendor/*.sh`, vendored verbatim, provenance-stamped.
-- `.claude/rules/console-ui.md`: the operator console's discipline,
-  scoped to `app/ferrobridge-console/**`. FerroUI leads the UI: the rule opens
-  with FerroUI's consumer guide and component rules and keeps only what is
-  particular to this console.
+- `AGENTS.md` and `.claude/rules/console-laravel.md` (FerroUI's agent kit:
+  the Laravel for Rust playbook and skills), then `.claude/rules/console-ui.md`:
+  what is particular to FerroBRIDGE's console (the bridge boundary, no
+  clinical value on a page), scoped to `app/ferrobridge-console/**`.
 - `.claude/rules/ci-cd.md`, `ai-code-review.md`, `crates-publishing.md`: the
   workflow-security discipline, the advisory-analyzer policy (SonarQube Cloud,
   CodeQL), and the crates.io bump and publish rules.
@@ -614,8 +617,10 @@ apply always. Read the relevant one before working in that area.
   `project-board.md`: the tracker work style.
 - Skills: `/spec-lookup` (find the authoritative answer in oracle order),
   `/next-task`, `/phase-done`, `/phase-status` (the issue loop),
-  `/regen-codegen` (regenerate `crates/fhir-types` and check for drift).
-- Agents: `spec-researcher`, `implementer` (both on Opus 5).
+  `/regen-codegen` (regenerate `crates/fhir-types` and check for drift), and the
+  `console-*` and Laravel for Rust skills (the console).
+- Agents: `spec-researcher`, `implementer`, and `ui-implementer` and
+  `ui-reviewer` for the console (all on Opus).
 
 ## Sibling projects
 
