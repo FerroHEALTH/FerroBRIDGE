@@ -250,7 +250,8 @@ failure waits to retry until its lane runs it. The facade and the HL7 v2
 face keep no copy of a record, so only its sender can send it again: such
 a failure answers `sender-resends` and nothing changes. The answer names
 what became of each failure (`done`, `unknown`, `closed` for one already
-resolved or dismissed, or `sender-resends`) and the started `run`. A missing reason answers `400`
+resolved or dismissed, or `sender-resends`) and the started `run`. A
+missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
 ### `POST /operator/failures/dismiss`

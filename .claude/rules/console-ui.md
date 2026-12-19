@@ -5,7 +5,7 @@ paths: ["app/ferrobridge-console/**"]
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
-# Operator console rules (`app/ferrobridge-console`)
+# The FerroBRIDGE console's own rules (`app/ferrobridge-console`)
 
 The console is a Laravel for Rust app (`laravel-rust`, the app's library is
 named `app`) whose pages are React components that Inertia hands their
@@ -16,24 +16,21 @@ of record is the approved 58-screen canvas named on #2815. No specification
 governs the rendering stack: the owner's decision of 2026-12-18 for every
 FerroHEALTH console.
 
+The family's console rules come first and are not repeated here:
+`AGENTS.md`, the playbook `.claude/rules/console-laravel.md`, the skills
+`console-components`, `console-i18n`, `console-props-privacy`,
+`console-sign-in` and `console-screens-in-ci`, and FerroUI's `docs/api.md`
+and component rules at the tag of the pinned version. This file keeps what
+is particular to FerroBRIDGE's console.
+
 ## 1. The library leads the UI
 
-- **The shell, the common pages and every generic block are
-  `@ferrohealth/ui`'s**: `AppShell` (sidebar, top bar with its status pill,
-  ⌘K, the `?` legend, the account menu), the sign-in, signed-out, expired
-  and sign-in-stopped pages, Forbidden, Not found and Unavailable,
-  Preferences, Help, the audit trail, the settings sections, `DataTable`,
-  `PageHeader`, `StatCards`, `NeedsAttention`, `ConfirmDialog`, the flow
-  layer (`@ferrohealth/ui/flow`) and the rest of FerroUI's `docs/api.md`.
-  The console writes its own pages and the parts only FerroBRIDGE has,
-  composed from the library's primitives.
-- **A gap is an issue on FerroHEALTH/FerroUI**, named on the FerroBRIDGE
-  issue that waits on it: never a local copy, a wrapper, a stylesheet
-  override or a second component. Until the release lands, the page uses
-  what exists.
-- **`@ferrohealth/ui` is pinned exactly** in `package.json` at the version
-  of `docs/VERSIONS.md`; `package-lock.json` is committed and CI installs
-  with `npm ci`. A `file:` or git dependency is never committed.
+- **FerroBRIDGE writes its own pages and the parts only it has** (the
+  mapping flow on FerroUI's React Flow layer, the mapping editor, the run
+  report), composed from the library's primitives. Everything else is
+  `@ferrohealth/ui`'s, and a gap is an issue on FerroHEALTH/FerroUI named
+  on the FerroBRIDGE issue that waits on it: never a local copy, a
+  wrapper, a stylesheet override or a second component.
 
 ## 2. The shape
 
@@ -43,37 +40,22 @@ FerroHEALTH console.
   then renders the page component under `resources/js/pages/` with typed
   props. The props are view models of `crate::views` or the operator API's
   own types, never a `serde_json::Value`.
-- **Every word is a message** of `resources/js/lang/<locale>.ts`, English
-  and Dutch, typed by the English catalog and read through
-  `useConsoleMessages()`; the library's own words come from its
-  `I18nProvider`. The locale is a session value set by `PUT /language`.
 - **Pages render in the browser.** There is no server-side rendering and no
   Node runtime in the image: the release ships the Vite bundle under
   `public/build/` and the root view `resources/views/app.html` beside the
   binary (`docker/console/Dockerfile`).
-- **A form is an Inertia form** that posts to the console and is answered
-  with a `303` back to its page, the outcome as a flash notice and a
-  refusal as validation errors. A destructive act goes through
-  `ConfirmDialog`. Log out is the library's real form post to `/logout`
-  with the CSRF token, so the session's redirect to the provider's
-  end-session endpoint is followed.
+- **The locale is a session value** set by `PUT /language`, and every word
+  is a message of `resources/js/lang/<locale>.ts`, English and Dutch.
 
-## 3. Privacy guarantees, each held by a test
+## 3. Privacy, each guarantee held by a test
 
-- **No token in any answer**: the access token, the refresh token, a code
-  and a verifier stay in the server-side session (`ferrohealth-session`).
-  `tests/it/privacy.rs` walks every answer of a sign-in.
-- **`Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every
-  answer**, the global `privacy_headers` middleware (RFC 9111 §5.2.2.5),
-  and Inertia history encryption on every page, cleared on the sign-in
-  pages. No link prefetches.
+- **No token in any answer**: `tests/it/privacy.rs` walks every answer of
+  a sign-in.
 - **No clinical value in a prop, an address or a log line.** The console
   shows mapping files, run reports, counts and states, never a record's
   values. A path carries only ids the bridge mints and file paths of the
   mapping set; a refusal from the bridge is logged by its status and kind
   only, and an indicator's detail never reaches a page.
-- **A nonce-based Content-Security-Policy** (`strict-dynamic`), report-only
-  in debug.
 
 ## 4. The bridge boundary
 
@@ -95,12 +77,8 @@ FerroHEALTH console.
   a `wiremock` bridge: sign-in, the guards, the privacy guarantees, each
   page's props with refusals, and the console's client offering
   X25519MLKEM768.
-- **Browser:** the CI job `console` runs `npm run check`, the type check,
-  the build and `npm audit`, then Playwright (`tests/e2e/`) against
-  `cargo run --example screens`, which serves invented data. Each page is
-  captured on desktop and phone and checked with axe at WCAG 2.2 AA; the
+- **Browser:** the CI job `console` runs Playwright (`tests/e2e/`) against
+  `cargo run --example screens`, which serves invented data; the
   `console-screens` artifact holds the captures.
 - **Every page is checked on its CI screenshots against the approved
   canvas** before its pull request merges, and improved where it differs.
-- Locally: `npm ci`, `npm run check`, `npm run types:check` and
-  `npm run build` in `app/ferrobridge-console`. The browser run is CI's.
