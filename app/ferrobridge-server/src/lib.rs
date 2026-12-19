@@ -561,6 +561,12 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
                 state.registers().cloned(),
                 smart,
             ));
+            routes = routes.merge(operator::hl7v2::routes(
+                state
+                    .hl7v2_runs()
+                    .then(|| Arc::clone(state.hl7v2_messages())),
+                smart,
+            ));
             routes = routes.merge(operator::facade::routes(
                 state
                     .facade()

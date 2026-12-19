@@ -35,6 +35,7 @@ pub mod etl;
 pub mod facade;
 pub mod failures;
 pub mod guard;
+pub mod hl7v2;
 pub mod inbound;
 mod lane;
 pub mod omop;

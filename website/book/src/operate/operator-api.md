@@ -353,6 +353,17 @@ failure's history and answers `204`.
 Each action writes an audit line naming the operator, the action and how
 many failures it selected.
 
+## `GET /operator/hl7v2`
+
+Today's messages on the HL7 v2 face since local midnight: `messages`, the
+ones it acknowledged, `refused`, the ones it answered `AE` or `AR`, and
+`types`, each message type of MSH-9 (`ORU^R01`) with its `accepted`,
+`refused` and the instant of the `last`, the busiest first. A message counts
+once, under its type alone. The listener's address and last check are the
+`hl7v2-listener` connection's, and its settings are
+`GET /operator/configuration`'s `[hl7v2]`. `404` on a bridge that runs no
+face.
+
 ## `GET /operator/hl7v2/concept-maps`
 
 The [HL7 v2 face](hl7v2-face.md)'s ConceptMap directory, as one JSON

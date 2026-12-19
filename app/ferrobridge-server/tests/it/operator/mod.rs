@@ -422,10 +422,11 @@ type Lanes = (
 );
 
 /// The read-only operator routes, as a client calls them.
-const ROUTES: [&str; 12] = [
+const ROUTES: [&str; 13] = [
     "/operator/state",
     "/operator/connections",
     "/operator/facade",
+    "/operator/hl7v2",
     "/operator/omop",
     "/operator/overview",
     "/operator/etl/runs",

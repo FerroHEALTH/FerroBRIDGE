@@ -2789,6 +2789,13 @@ routes, the HL7 v2 face, the ETL run, the change-feed consumers and the
 inbound workers set; a call made in a task one of them spawned counts with
 no lane.
 
+**The HL7 v2 message record.** No specification governs it: our own
+design. The face counts each message it acknowledges once
+(`hl7v2::messages`), under the message code and trigger of its MSH-9 and
+nothing else of the message: an `AA` accepted, an `AE` or `AR` refused,
+with the instant of the last, per day in the bridge's zone. A restart
+empties it.
+
 **The OMOP CDM catalogue.** No specification governs it: our own design.
 `GET /operator/omop` and its tables and vocabulary read
 `omop_cdm::catalogue` at each request over the run history's pool, two

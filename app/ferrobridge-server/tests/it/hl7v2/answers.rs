@@ -57,6 +57,11 @@ async fn a_mapped_message_commits_one_contribution_and_is_answered_aa() -> Resul
         running.serving.traffic(),
         "an AA counts as mapped"
     );
+    assert_eq!(
+        (1, 0),
+        running.serving.messages("ORU^R01"),
+        "an AA counts accepted under its type"
+    );
     running.stop().await
 }
 
@@ -118,6 +123,11 @@ async fn a_message_no_program_maps_is_answered_ae_naming_each_entry() -> Result<
         (0, 1, 0),
         running.serving.traffic(),
         "an AE counts as refused"
+    );
+    assert_eq!(
+        (0, 1),
+        running.serving.messages("ORU^R01"),
+        "an AE counts refused under its type"
     );
     running.stop().await
 }

@@ -161,6 +161,7 @@ impl AppState {
             checks,
             calls,
             facade_requests: Arc::default(),
+            hl7v2_messages: Arc::default(),
             lifecycle: Lifecycle::default(),
             logged_query_parameters: settings.telemetry.logged_query_parameters.clone(),
             facade: None,

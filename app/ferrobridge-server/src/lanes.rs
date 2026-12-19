@@ -543,6 +543,7 @@ async fn start_hl7v2(
     let face = hl7v2::Face::new(facade, terminology, routes)
         .with_usage(Arc::clone(state.usage_window()))
         .with_traffic(Arc::clone(state.traffic()))
+        .with_messages(Arc::clone(state.hl7v2_messages()))
         .with_failures(
             state
                 .store()

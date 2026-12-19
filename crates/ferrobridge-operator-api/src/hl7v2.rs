@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The HL7 v2 face's `ConceptMap` directory `GET /operator/hl7v2/concept-maps`
-//! answers.
+//! What the HL7 v2 face's routes answer: `GET /operator/hl7v2`, today's
+//! messages by type, and the `ConceptMap` directory
+//! `GET /operator/hl7v2/concept-maps`.
 //!
 //! The document names every map the face runs, the v2-to-FHIR guide's
 //! generated maps with FerroBRIDGE's corrections over them: its id,
@@ -12,6 +13,36 @@
 //! content. No specification governs this document: our own design.
 
 use serde::{Deserialize, Serialize};
+
+/// What `GET /operator/hl7v2` answers with: today's messages since local
+/// midnight of the bridge.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Today {
+    /// The instant the bridge read the document, RFC 3339.
+    pub at: String,
+    /// The messages the face acknowledged.
+    pub messages: u64,
+    /// Those it answered `AE` or `AR`.
+    pub refused: u64,
+    /// The messages by type, the type with the most first.
+    pub types: Vec<MessageType>,
+}
+
+/// Today's messages of one type.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageType {
+    /// The message code and trigger event of MSH-9, as `ORU^R01`; `null`
+    /// for a header with none.
+    pub r#type: Option<String>,
+    /// The messages answered `AA`.
+    pub accepted: u64,
+    /// The messages answered `AE` or `AR`.
+    pub refused: u64,
+    /// The instant the last one was answered, RFC 3339.
+    pub last: Option<String>,
+}
 
 /// What `GET /operator/hl7v2/concept-maps` answers with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

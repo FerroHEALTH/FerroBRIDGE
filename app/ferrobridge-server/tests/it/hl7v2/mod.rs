@@ -404,6 +404,9 @@ struct Serving {
     usage: Arc<Window>,
     /// The traffic record the face counts each acknowledged message in.
     traffic: Arc<ferrobridge_server::traffic::Traffic>,
+    /// The message record the face counts each acknowledged message in by
+    /// type.
+    messages: Arc<ferrobridge_server::hl7v2::messages::Messages>,
     /// The face's `ConceptMap` directory.
     directory: Arc<ferrobridge_server::hl7v2::directory::Directory>,
     /// The switch that stops it.
@@ -442,6 +445,9 @@ impl Serving {
         let traffic = Arc::new(ferrobridge_server::traffic::Traffic::new(
             jiff::tz::TimeZone::UTC,
         ));
+        let messages = Arc::new(ferrobridge_server::hl7v2::messages::Messages::new(
+            jiff::tz::TimeZone::UTC,
+        ));
         let face = Face::new(
             facade,
             Some(ferrobridge_hl7v2::map::terminology::Terminology::new(
@@ -451,6 +457,7 @@ impl Serving {
         )
         .with_usage(Arc::clone(&usage))
         .with_traffic(Arc::clone(&traffic))
+        .with_messages(Arc::clone(&messages))
         .with_access_log(log, listeners.listen)
         .with_inbox(inbox)
         .with_failures(failures);
@@ -479,6 +486,7 @@ impl Serving {
             listening,
             usage,
             traffic,
+            messages,
             directory,
             stop: Some(stop),
             task,
@@ -503,6 +511,16 @@ impl Serving {
             &self.traffic,
             ferrobridge_operator_api::overview::TrafficLane::Hl7v2,
         )
+    }
+
+    /// Returns today's accepted and refused messages of `message_type`.
+    fn messages(&self, message_type: &str) -> (u64, u64) {
+        self.messages
+            .document(&jiff::Timestamp::now())
+            .types
+            .iter()
+            .find(|counted| counted.r#type.as_deref() == Some(message_type))
+            .map_or((0, 0), |counted| (counted.accepted, counted.refused))
     }
 
     /// Signals the stop without waiting for the listener to end.
