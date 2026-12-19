@@ -50,6 +50,9 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "MIT",
   "MIT-0",
+  # quoted_printable, which lettre encodes the notifier's mail with: BSD Zero
+  # Clause, OSI approved, with no condition at all.
+  "0BSD",
   "BSD-2-Clause",
   "BSD-3-Clause",
   "BSL-1.0",
