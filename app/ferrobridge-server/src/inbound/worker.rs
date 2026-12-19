@@ -191,7 +191,7 @@ impl Pool {
                 tokio::spawn(async move {
                     while !*stop.borrow() {
                         let woken = pool.wake.armed();
-                        match pool.step().await {
+                        match crate::connections::calls::LANE.scope("inbound", pool.step()).await {
                             Ok(true) => continue,
                             Ok(false) => {}
                             Err(error) => {

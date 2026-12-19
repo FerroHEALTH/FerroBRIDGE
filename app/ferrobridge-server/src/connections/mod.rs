@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+pub mod calls;
+
 use ferrobridge_operator_api::connections::{
     Check, Connection, ConnectionDetail, Connections, Direction, Kind, State,
 };
@@ -185,6 +187,7 @@ impl Checks {
         Some(ConnectionDetail {
             connection: entry.connection(name, lanes),
             checks: entry.kept.iter().cloned().collect(),
+            calls: Vec::new(),
         })
     }
 
@@ -320,16 +323,22 @@ impl Drop for Running<'_> {
 pub struct Listing {
     /// The checks.
     checks: Arc<Checks>,
+    /// Today's calls to the CDR and the terminology server.
+    calls: Arc<calls::Calls>,
     /// The lanes that reach the CDR, the terminology server and the CDM
     /// database, by the names `GET /health/info` gives them.
     reaching: BTreeMap<Kind, Vec<String>>,
 }
 
 impl Listing {
-    /// Returns the connections `checks` keeps, used by the `lanes` the boot
-    /// summary reported.
+    /// Returns the connections `checks` keeps, with the `calls` counted to
+    /// them, used by the `lanes` the boot summary reported.
     #[must_use]
-    pub fn new(checks: Arc<Checks>, lanes: &[crate::startup::Lane]) -> Self {
+    pub fn new(
+        checks: Arc<Checks>,
+        calls: Arc<calls::Calls>,
+        lanes: &[crate::startup::Lane],
+    ) -> Self {
         let reaching = |reaches: fn(&crate::startup::Lane) -> bool| -> Vec<String> {
             lanes
                 .iter()
@@ -347,6 +356,7 @@ impl Listing {
                 (Kind::OmopDatabase, reaching(|lane| lane.cdm_host.is_some())),
             ]),
             checks,
+            calls,
         }
     }
 
@@ -359,11 +369,15 @@ impl Listing {
         }
     }
 
-    /// Returns the connection `id` with its last checks; `None` for an id
-    /// no indicator carries.
+    /// Returns the connection `id` with its last checks and today's calls;
+    /// `None` for an id no indicator carries.
     #[must_use]
     pub fn detail(&self, id: &str) -> Option<ConnectionDetail> {
-        self.checks.detail(id, &|name, kind| self.lanes(name, kind))
+        let mut detail = self
+            .checks
+            .detail(id, &|name, kind| self.lanes(name, kind))?;
+        detail.calls = self.calls.today(id, &jiff::Timestamp::now());
+        Some(detail)
     }
 
     /// Runs the check of `id` now, keeps it and answers the connection with

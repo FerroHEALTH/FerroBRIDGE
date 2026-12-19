@@ -156,6 +156,9 @@ pub struct CdrClient {
     /// The TLS the engine was built with, held so the clearing it carries
     /// keeps the CDR cleared for revocation while the client lives.
     tls: Option<ferrohealth_smart::client::PresentedTls>,
+    /// Today's calls, counted under the connection `cdr` when the operator
+    /// API reads them.
+    calls: Option<std::sync::Arc<crate::connections::calls::Calls>>,
 }
 
 /// The party the CDR authenticates the bridge's own credential as, which a
@@ -230,7 +233,15 @@ impl CdrClient {
             on_behalf: None,
             principal,
             tls: config.tls.clone(),
+            calls: None,
         })
+    }
+
+    /// Returns this client counting each call it sends in `calls`.
+    #[must_use]
+    pub fn with_calls(mut self, calls: std::sync::Arc<crate::connections::calls::Calls>) -> Self {
+        self.calls = Some(calls);
+        self
     }
 
     /// Returns this client with `request_id` echoed into `X-Request-Id`.
@@ -245,6 +256,7 @@ impl CdrClient {
             on_behalf: self.on_behalf.clone(),
             principal: self.principal.clone(),
             tls: self.tls.clone(),
+            calls: self.calls.clone(),
         }
     }
 
@@ -282,6 +294,7 @@ impl CdrClient {
             on_behalf: Some(exchanged.subject),
             principal: self.principal.clone(),
             tls: self.tls.clone(),
+            calls: self.calls.clone(),
         })
     }
 
@@ -351,7 +364,8 @@ impl CdrClient {
             Some(Auth::OAuth(token)) => Some(token.source().clone()),
             Some(Auth::Static(_)) | None => None,
         };
-        let transport = Scoped::new(self.client.transport(), extra, renewal);
+        let transport = Scoped::new(self.client.transport(), extra, renewal)
+            .counting(self.calls.as_deref(), self.client.base());
         let transport = if parties {
             transport.reading_parties()
         } else {

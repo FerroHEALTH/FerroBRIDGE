@@ -16,6 +16,7 @@ use secrecy::ExposeSecret;
 
 use super::{AppState, BuildError};
 use crate::config::Settings;
+use crate::connections::calls::Calls;
 use crate::connections::{About, Checks};
 use crate::indicators;
 use crate::operations::lane::{OperationsLane, OperationsOff};
@@ -50,13 +51,14 @@ fn cdr_client(
 }
 
 /// Returns the client of the `[terminology]` server, with its readiness
-/// indicator added to `indicators` and watched by `checks`, and the answers every lane shares when
+/// indicator added to `indicators` and watched by `checks`, its calls counted
+/// in `calls`, and the answers every lane shares when
 /// `[terminology.cache]` keeps them, counted in `usage`.
 fn terminology_lane(
     settings: &Settings,
     usage: &Arc<ferrohealth_usage_report::window::Window>,
     indicators: &mut Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>>,
-    checks: &Arc<Checks>,
+    (checks, calls): (&Arc<Checks>, &Arc<Calls>),
 ) -> (
     Option<ferrobridge_term::client::Client>,
     Option<Arc<crate::terminology::cache::Cache>>,
@@ -64,6 +66,9 @@ fn terminology_lane(
     let Some(client) = settings.terminology.clone() else {
         return (None, None);
     };
+    let client = client.with_observer(Arc::new(crate::connections::calls::Terminology(
+        Arc::clone(calls),
+    )));
     indicators.push(checks.watch(
         About::terminology(&client),
         Arc::new(indicators::Terminology::new(client.clone())),
@@ -91,10 +96,12 @@ impl AppState {
         let mut indicators: Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>> =
             Vec::new();
         let checks = Arc::new(Checks::default());
-        let cdr = cdr_client(settings, &mut indicators, &checks)?;
+        let calls = Arc::new(Calls::new(jiff::tz::TimeZone::system()));
+        let cdr = cdr_client(settings, &mut indicators, &checks)?
+            .map(|client| client.with_calls(Arc::clone(&calls)));
         let usage = Arc::new(crate::usage_report::window());
         let (terminology, terminology_cache) =
-            terminology_lane(settings, &usage, &mut indicators, &checks);
+            terminology_lane(settings, &usage, &mut indicators, (&checks, &calls));
         if let Some(cdm) = settings.cdm.as_ref() {
             let probe = indicators::Cdm::new(&cdm.connection).map_err(|source| {
                 crate::config::error::Error::CdmConnection {
@@ -152,6 +159,7 @@ impl AppState {
         Ok(Self {
             health: Registry::new(indicators),
             checks,
+            calls,
             lifecycle: Lifecycle::default(),
             logged_query_parameters: settings.telemetry.logged_query_parameters.clone(),
             facade: None,

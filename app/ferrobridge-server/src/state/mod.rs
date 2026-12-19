@@ -55,6 +55,8 @@ pub struct AppState {
     health: Registry,
     /// The last checks of every indicator, which the connections list reads.
     checks: Arc<Checks>,
+    /// Today's calls to the CDR and the terminology server.
+    calls: Arc<crate::connections::calls::Calls>,
     /// Where the process is in its life: booting, serving or draining.
     lifecycle: Lifecycle,
     /// The query parameter names whose values may reach the request log.
@@ -121,6 +123,9 @@ impl AppState {
         Self {
             health,
             checks: Arc::default(),
+            calls: Arc::new(crate::connections::calls::Calls::new(
+                jiff::tz::TimeZone::system(),
+            )),
             lifecycle: Lifecycle::default(),
             logged_query_parameters: Vec::new(),
             facade: None,
@@ -245,7 +250,11 @@ impl AppState {
     /// the lanes that use each.
     #[must_use]
     pub fn connections(&self) -> crate::connections::Listing {
-        crate::connections::Listing::new(Arc::clone(&self.checks), &self.lanes)
+        crate::connections::Listing::new(
+            Arc::clone(&self.checks),
+            Arc::clone(&self.calls),
+            &self.lanes,
+        )
     }
 
     /// Returns this state with `facade` mounted and its store probed.

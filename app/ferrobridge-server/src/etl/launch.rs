@@ -198,7 +198,7 @@ impl Launcher {
         let id = run_id.as_str().to_owned();
         let job = Arc::clone(&self.job);
         let held = self.lease.clone().zip(generation);
-        tokio::spawn(async move {
+        tokio::spawn(crate::connections::calls::LANE.scope("etl", async move {
             let _finished = finished;
             let id = run_id.as_str().to_owned();
             let outcome = match held.as_ref() {
@@ -214,7 +214,7 @@ impl Launcher {
             if let Some((lease, generation)) = held {
                 released(&lease, generation).await;
             }
-        });
+        }));
         Ok(id)
     }
 }

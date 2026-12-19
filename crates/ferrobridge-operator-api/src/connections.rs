@@ -97,6 +97,27 @@ pub struct ConnectionDetail {
     pub connection: Connection,
     /// Its last checks, the newest first.
     pub checks: Vec<Check>,
+    /// Today's calls to it by operation, the ones with the most refused
+    /// first; empty for a connection whose calls the bridge does not count.
+    pub calls: Vec<OperationCalls>,
+}
+
+/// Today's calls of one operation to a connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationCalls {
+    /// The operation: the ITS-REST method and route template, such as
+    /// `GET /ehr/{id}/composition/{id}`, or the FHIR operation, such as
+    /// `ConceptMap/$translate`; never an identifier.
+    pub operation: String,
+    /// How many calls it made today.
+    pub calls: u64,
+    /// The 95th percentile of their latency, in milliseconds.
+    pub p95_ms: u64,
+    /// How many of them failed or were answered outside 2xx.
+    pub refused: u64,
+    /// The lanes that made them, by the names `GET /health/info` gives them.
+    pub lanes: Vec<String>,
 }
 
 /// One check of a connection.

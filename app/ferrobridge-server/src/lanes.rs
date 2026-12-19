@@ -199,7 +199,8 @@ impl StartedFeed {
         stop: &tokio::sync::watch::Sender<bool>,
     ) -> tokio::task::JoinHandle<()> {
         let stopped = stop.subscribe();
-        tokio::spawn(async move {
+        let name = ferrohealth_health::registry::HealthIndicator::name(&self.lane.following);
+        tokio::spawn(crate::connections::calls::LANE.scope(name, async move {
             change_feed::follow::follow(
                 self.feed.as_ref(),
                 &self.reader,
@@ -209,7 +210,7 @@ impl StartedFeed {
                 stopped,
             )
             .await;
-        })
+        }))
     }
 }
 

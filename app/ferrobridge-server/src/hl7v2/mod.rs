@@ -284,9 +284,13 @@ impl Face {
     /// refused on `connection` and is never mapped.
     pub async fn answer(&self, message: &[u8], connection: &Connection) -> Option<Vec<u8>> {
         if ferrobridge_hl7v2::batch::is_batch(message) {
-            return self.answer_batch(message, connection).await;
+            return crate::connections::calls::LANE
+                .scope("hl7v2", self.answer_batch(message, connection))
+                .await;
         }
-        self.answer_message(message, connection).await
+        crate::connections::calls::LANE
+            .scope("hl7v2", self.answer_message(message, connection))
+            .await
     }
 
     /// Answers one message's bytes: the acknowledgment's bytes, or `None`

@@ -125,7 +125,15 @@ readiness runs and the ones an operator asks for.
 ### `GET /operator/connections/{id}`
 
 One connection, `connection`, with its last checks, `checks`, the newest
-first; `404` for an id no indicator carries.
+first, and `calls`, today's calls to it by operation, the ones with the
+most refused first; `404` for an id no indicator carries. The bridge counts
+the calls to the CDR and the terminology server: each entry names its
+`operation` (the ITS-REST method and route template, such as
+`GET /ehr/{id}/composition/{id}`, or the FHIR operation, such as
+`ConceptMap/$translate`, never an identifier), `calls`, `p95_ms` over the
+last 4096 calls, `refused` (failed or answered outside 2xx) and `lanes`, the
+lanes that made them. The day is the traffic record's, and the counts start
+again at midnight and on a restart.
 
 ### `POST /operator/connections/{id}/check`
 

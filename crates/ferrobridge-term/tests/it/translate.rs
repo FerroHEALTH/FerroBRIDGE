@@ -532,3 +532,75 @@ async fn an_answer_carries_the_freshness_its_server_stated()
     }
     Ok(())
 }
+
+/// An observer that keeps what it hears.
+#[derive(Debug, Default)]
+struct Heard(std::sync::Mutex<Vec<(&'static str, bool)>>);
+
+impl ferrobridge_term::client::Observer for Heard {
+    fn sent(&self, sent: &ferrobridge_term::client::Sent) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((sent.operation, sent.refused));
+    }
+}
+
+#[tokio::test]
+async fn an_observer_hears_each_translation_by_its_operation_alone()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        WireVersion::R4,
+        terminology::translate(
+            "equivalent",
+            fixtures::TERM_TARGET_SYSTEM,
+            fixtures::TERM_MEMBER_TARGET_CODE,
+            "Target alpha",
+        ),
+    )
+    .await;
+    let heard = std::sync::Arc::new(Heard::default());
+    let observed =
+        client(&server, WireVersion::R4)?.with_observer(std::sync::Arc::<Heard>::clone(&heard));
+    observed
+        .translate(
+            &Translation::new(fixtures::TERM_SOURCE_SYSTEM, fixtures::TERM_MEMBER_CODE)
+                .with_concept_map(fixtures::TERM_CONCEPT_MAP_URL)
+                .with_target_system(fixtures::TERM_TARGET_SYSTEM),
+        )
+        .await?;
+    let heard = heard
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    assert_eq!(vec![("ConceptMap/$translate", false)], heard);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_observer_hears_a_refused_translation_once_after_its_retries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    mount(&server, WireVersion::R4, ResponseTemplate::new(503)).await;
+    let heard = std::sync::Arc::new(Heard::default());
+    let observed =
+        client(&server, WireVersion::R4)?.with_observer(std::sync::Arc::<Heard>::clone(&heard));
+    let refused = observed
+        .translate(
+            &Translation::new(fixtures::TERM_SOURCE_SYSTEM, fixtures::TERM_MEMBER_CODE)
+                .with_concept_map(fixtures::TERM_CONCEPT_MAP_URL)
+                .with_target_system(fixtures::TERM_TARGET_SYSTEM),
+        )
+        .await;
+    assert!(refused.is_err(), "a 503 is refused");
+    let heard = heard
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    assert_eq!(vec![("ConceptMap/$translate", true)], heard);
+    Ok(())
+}

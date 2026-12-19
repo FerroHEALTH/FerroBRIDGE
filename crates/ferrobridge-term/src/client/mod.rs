@@ -48,6 +48,30 @@ struct Call {
     body: Option<String>,
 }
 
+/// What a client reports of each operation it sends, once its retries are
+/// done: the operation, how long it took and whether the server refused it.
+///
+/// No specification governs this: our own design. The report names the
+/// operation alone (`ConceptMap/$translate`), never its URL, parameters or
+/// answer, so it carries no code and no clinical value.
+pub trait Observer: Send + Sync + std::fmt::Debug {
+    /// Reports one operation, `refused` when it failed or the server
+    /// answered a status outside 2xx.
+    fn sent(&self, sent: &Sent);
+}
+
+/// One operation a client sent, as an [`Observer`] hears of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Sent {
+    /// The operation, as `Resource/$code`, `metadata` or the batch marker.
+    pub operation: &'static str,
+    /// How long it took, its retries included.
+    pub latency: std::time::Duration,
+    /// Whether it failed or the server answered a status outside 2xx.
+    pub refused: bool,
+}
+
 /// A client for one FHIR terminology server.
 ///
 /// The client is cheap to clone: the HTTP stack and the configuration are
@@ -58,6 +82,8 @@ pub struct Client {
     http: reqwest::Client,
     /// The server this client talks to.
     config: Arc<Config>,
+    /// Who hears of each operation, when someone does.
+    observer: Option<Arc<dyn Observer>>,
 }
 
 impl Client {
@@ -84,6 +110,7 @@ impl Client {
         Ok(Self {
             http,
             config: Arc::new(config),
+            observer: None,
         })
     }
 
@@ -150,7 +177,15 @@ impl Client {
         Ok(Self {
             http: outbound.http().clone(),
             config: Arc::new(config),
+            observer: None,
         })
+    }
+
+    /// Returns this client reporting each operation it sends to `observer`.
+    #[must_use]
+    pub fn with_observer(mut self, observer: Arc<dyn Observer>) -> Self {
+        self.observer = Some(observer);
+        self
     }
 
     /// Returns the configuration this client was built from.
@@ -788,10 +823,11 @@ impl Client {
 
     /// Returns the answer to `call`, retrying it when the budget allows.
     async fn execute(&self, call: Call) -> Result<Answer, Error> {
+        let started = std::time::Instant::now();
         let client = self;
         let request = &call;
         let attempt = move || async move { client.attempt(request).await };
-        attempt
+        let answered = attempt
             .retry(self.backoff())
             .when(Error::is_retryable)
             .notify(|error: &Error, delay| {
@@ -801,7 +837,17 @@ impl Client {
                     "retrying a terminology request"
                 );
             })
-            .await
+            .await;
+        if let Some(observer) = &self.observer {
+            observer.sent(&Sent {
+                operation: call.operation,
+                latency: started.elapsed(),
+                refused: answered
+                    .as_ref()
+                    .map_or(true, |answer| !answer.status.is_success()),
+            });
+        }
+        answered
     }
 
     /// Returns the retry schedule the configuration asks for.
