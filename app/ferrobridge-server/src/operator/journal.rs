@@ -20,7 +20,7 @@ use std::sync::Arc;
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
-use ferrobridge_operator_api::audit::{Actions, Entry};
+use ferrobridge_operator_api::audit::{Entry, Page};
 use ferrobridge_operator_api::operators::{Operator, Operators};
 use ferrohealth_smart::resource::Caller;
 use http::StatusCode;
@@ -52,10 +52,20 @@ pub struct Filter {
     pub actor: Option<String>,
     /// The action, when one.
     pub action: Option<String>,
-    /// The rows before this id, for the next page.
-    pub before: Option<u64>,
+    /// How many rows the page skips.
+    pub offset: u32,
     /// How many rows the page holds at most.
     pub limit: u32,
+}
+
+/// The condition of the actions a [`Filter`] selects, over its start, end,
+/// actor and action as `$1` to `$4`.
+macro_rules! selected {
+    () => {
+        "($1::timestamptz IS NULL OR at >= $1::timestamptz) \
+         AND ($2::timestamptz IS NULL OR at < $2::timestamptz) \
+         AND ($3::text IS NULL OR actor = $3) AND ($4::text IS NULL OR action = $4)"
+    };
 }
 
 /// One action as `operator::guard::audited!` hands it over.
@@ -139,37 +149,65 @@ impl Journal {
         }
     }
 
-    /// Returns the actions `filter` selects, newest first, with whether a
-    /// next page exists.
+    /// Returns the page of actions `filter` selects, newest first, with the
+    /// count of the selection and the actors and actions its facets offer.
     ///
     /// # Errors
     ///
-    /// Returns [`sqlx::Error`] when the read fails or a row does not read.
-    pub async fn read(&self, filter: &Filter) -> Result<Actions, sqlx::Error> {
-        let limit = filter.limit.clamp(1, MOST);
-        let rows: Vec<Row> = sqlx::query_as(
+    /// Returns [`sqlx::Error`] when a read fails or a row does not read.
+    pub async fn read(&self, filter: &Filter) -> Result<Page, sqlx::Error> {
+        let from = filter.from.map(|from| from.to_string());
+        let to = filter.to.map(|to| to.to_string());
+        let rows: Vec<Row> = sqlx::query_as(concat!(
             "SELECT id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-             actor, action, object, reason, status FROM operator_action \
-             WHERE ($1::timestamptz IS NULL OR at >= $1::timestamptz) \
-               AND ($2::timestamptz IS NULL OR at < $2::timestamptz) \
-               AND ($3::text IS NULL OR actor = $3) \
-               AND ($4::text IS NULL OR action = $4) \
-               AND ($5::bigint IS NULL OR id < $5) \
-             ORDER BY id DESC LIMIT $6",
-        )
-        .bind(filter.from.map(|from| from.to_string()))
-        .bind(filter.to.map(|to| to.to_string()))
+             actor, action, object, reason, status FROM operator_action WHERE ",
+            selected!(),
+            " ORDER BY id DESC LIMIT $5 OFFSET $6"
+        ))
+        .bind(from.as_deref())
+        .bind(to.as_deref())
         .bind(filter.actor.as_deref())
         .bind(filter.action.as_deref())
-        .bind(filter.before.and_then(|before| i64::try_from(before).ok()))
-        .bind(i64::from(limit) + 1)
+        .bind(i64::from(filter.limit.clamp(1, MOST)))
+        .bind(i64::from(filter.offset))
         .fetch_all(&self.pool)
         .await?;
-        let shown = usize::try_from(limit).unwrap_or(usize::MAX);
-        let more = rows.len() > shown;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM operator_action WHERE ",
+            selected!()
+        ))
+        .bind(from.as_deref())
+        .bind(to.as_deref())
+        .bind(filter.actor.as_deref())
+        .bind(filter.action.as_deref())
+        .fetch_one(&self.pool)
+        .await?;
+        // Each facet leaves its own filter out, so it keeps offering every
+        // value of the rest of the selection while one is picked.
+        let actors: Vec<String> = sqlx::query_scalar(concat!(
+            "SELECT DISTINCT actor FROM operator_action WHERE ",
+            selected!(),
+            " ORDER BY actor"
+        ))
+        .bind(from.as_deref())
+        .bind(to.as_deref())
+        .bind(None::<&str>)
+        .bind(filter.action.as_deref())
+        .fetch_all(&self.pool)
+        .await?;
+        let action_names: Vec<String> = sqlx::query_scalar(concat!(
+            "SELECT DISTINCT action FROM operator_action WHERE ",
+            selected!(),
+            " ORDER BY action"
+        ))
+        .bind(from.as_deref())
+        .bind(to.as_deref())
+        .bind(filter.actor.as_deref())
+        .bind(None::<&str>)
+        .fetch_all(&self.pool)
+        .await?;
         let actions = rows
             .into_iter()
-            .take(shown)
             .map(|(id, at, actor, action, object, reason, status)| {
                 Ok(Entry {
                     id: id.cast_unsigned(),
@@ -183,8 +221,12 @@ impl Journal {
                 })
             })
             .collect::<Result<Vec<Entry>, sqlx::Error>>()?;
-        let next = more.then(|| actions.last().map(|last| last.id)).flatten();
-        Ok(Actions { actions, next })
+        Ok(Page {
+            actions,
+            total: total.cast_unsigned(),
+            actors,
+            action_names,
+        })
     }
 
     /// Records that `caller` signed in now, with the name and the roles its
