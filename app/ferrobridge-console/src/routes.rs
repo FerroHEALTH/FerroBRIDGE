@@ -11,7 +11,7 @@ use http::Method;
 use laravel::routing::Router;
 
 use crate::http::handlers::{
-    auth, connections, errors, failures, fhir, language, omop, overview, runs,
+    auth, connections, errors, failures, fhir, language, mappings, omop, overview, runs, versions,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -51,6 +51,19 @@ pub fn web(route: &mut Router) {
         route.post("/failures/assign", failures::assign);
         route.get("/failures/{failure}", failures::show);
         route.post("/failures/{failure}/notes", failures::note);
+        route.get("/mappings", mappings::index);
+        route.get("/mappings/new", mappings::create);
+        route.post("/mappings/check", mappings::check);
+        route.post("/mappings/save", mappings::save);
+        route.post("/mappings/reload", mappings::reload);
+        route.get("/mappings/source/{*path}", mappings::source);
+        route.get("/mappings/program/{*path}", mappings::program);
+        route.get("/mappings/edit/{*path}", mappings::edit);
+        route.get("/mappings/{tab}", mappings::index);
+        route.get("/versions", versions::show);
+        route.post("/versions/import", versions::import);
+        route.get("/versions/{revision}", versions::show);
+        route.post("/versions/{revision}/apply", versions::apply);
     });
     route.fallback(errors::not_found);
 }

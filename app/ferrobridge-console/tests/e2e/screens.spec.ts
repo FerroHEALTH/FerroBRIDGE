@@ -163,6 +163,61 @@ test('the OMOP vocabulary', async ({ page }) => {
     await capture(page, 'omop-vocabulary');
 });
 
+test('the mappings', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/mappings');
+    await expect(page.getByRole('heading', { level: 1, name: 'Mappings' })).toBeVisible();
+    await capture(page, 'mappings');
+});
+
+for (const [tab, label] of [
+    ['omocl', 'OMOCL'],
+    ['files', 'Files'],
+    ['diagnostics', 'Diagnostics'],
+]) {
+    test(`the mappings ${tab} tab`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(`/mappings/${tab}`);
+        await expect(page.locator('a[aria-current="page"]', { hasText: label })).toBeVisible();
+        await capture(page, `mappings-${tab}`);
+    });
+}
+
+test('a mapping file', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/mappings/source/omocl/body_temperature.yml');
+    await expect(page.getByRole('heading', { level: 1, name: 'body_temperature' })).toBeVisible();
+    await capture(page, 'mapping-source');
+});
+
+test('a mapping program', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/mappings/program/omocl/body_temperature.yml');
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Program' })).toBeVisible();
+    await capture(page, 'mapping-program');
+});
+
+test('the mapping editor', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/mappings/edit/omocl/body_temperature.yml');
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit body_temperature' })).toBeVisible();
+    await capture(page, 'mapping-edit');
+});
+
+test('the versions', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/versions');
+    await expect(page.getByRole('heading', { level: 1, name: 'Versions' })).toBeVisible();
+    await capture(page, 'versions');
+});
+
+test('the import sheet', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/versions?import');
+    await expect(page.getByRole('dialog').getByText('Import a mapping set')).toBeVisible();
+    await capture(page, 'versions-import');
+});
+
 test('the not-found page, signed in', async ({ page }) => {
     await signIn(page);
     await page.goto('/no-such-page');

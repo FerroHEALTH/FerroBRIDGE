@@ -114,6 +114,34 @@ struct ProblemType {
     kind: Option<String>,
 }
 
+/// A call that sends a file or names its precondition and reason in
+/// headers, such as a save of a mapping file or an import of a set.
+#[derive(Debug)]
+pub struct Upload<'a> {
+    /// The method.
+    pub method: Method,
+    /// The path under the server's root.
+    pub segments: &'a [&'a str],
+    /// The query.
+    pub query: &'a [(&'a str, String)],
+    /// The headers beside the token and the request id, by lowercase name.
+    pub headers: &'a [(&'static str, String)],
+    /// The body with its media type; none sends no body.
+    pub body: Option<(&'static str, Vec<u8>)>,
+}
+
+/// What the server answered an [`Upload`]: its status, the `ETag` it
+/// named without its quotes, and its document.
+#[derive(Debug)]
+pub struct Answered<T> {
+    /// The status.
+    pub status: StatusCode,
+    /// The `ETag`, unquoted.
+    pub etag: Option<String>,
+    /// The document.
+    pub document: T,
+}
+
 /// The client of the FerroBRIDGE server.
 #[derive(Debug, Clone)]
 pub struct Bridge {
@@ -180,6 +208,63 @@ impl Bridge {
     ) -> Result<(), BridgeError> {
         let request = self.http.request(method, self.url(segments)).json(body);
         Self::call(token, request, &[]).await.map(drop)
+    }
+
+    /// Reads the file at `segments` as the bytes the server sent, such as a
+    /// mapping file of `GET /operator/mappings/{path}`.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of the call.
+    pub async fn read_bytes(
+        &self,
+        token: &AccessToken,
+        segments: &[&str],
+    ) -> Result<Vec<u8>, BridgeError> {
+        let response = Self::call(token, self.http.get(self.url(segments)), &[]).await?;
+        response
+            .bytes()
+            .await
+            .map(|bytes| bytes.to_vec())
+            .map_err(BridgeError::Decode)
+    }
+
+    /// Sends `upload` and reads the answer as `T`, on a success or on a
+    /// status of `document`, with the `ETag` the server named.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of the call.
+    pub async fn upload<T: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        upload: Upload<'_>,
+        document: &[StatusCode],
+    ) -> Result<Answered<T>, BridgeError> {
+        let mut url = self.url(upload.segments);
+        if !upload.query.is_empty() {
+            url.query_pairs_mut().extend_pairs(upload.query);
+        }
+        let mut request = self.http.request(upload.method, url);
+        for (name, value) in upload.headers {
+            request = request.header(*name, value.as_str());
+        }
+        if let Some((media_type, body)) = upload.body {
+            request = request
+                .header(http::header::CONTENT_TYPE, media_type)
+                .body(body);
+        }
+        let response = Self::call(token, request, document).await?;
+        let status = response.status();
+        let etag = response
+            .headers()
+            .get(http::header::ETAG)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim_matches('"').to_owned());
+        let document = response.json::<T>().await.map_err(BridgeError::Decode)?;
+        Ok(Answered {
+            status,
+            etag,
+            document,
+        })
     }
 
     /// Reads the bridge's readiness with each indicator's detail, which it
