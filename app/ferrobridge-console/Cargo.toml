@@ -22,15 +22,19 @@ path = "src/lib.rs"
 name = "ferrobridge-console"
 path = "src/main.rs"
 
-# Of the workspace's own crates the console links ferrobridge-operator-api
-# and no other (docs/architecture.md section 4.10); tests/it/boundary.rs
-# walks the resolved graph and fails on any other.
+# Of the workspace's own crates the console links ferrobridge-operator-api,
+# openehr-mapping-core and fhir-types and no other (docs/architecture.md
+# section 4.10); tests/it/boundary.rs walks the resolved graph and fails on
+# any other.
 [dependencies]
 # The console app: routing, the web group's cookies and forgery check,
 # Inertia with history encryption, the CSP nonce and the request log.
 laravel-rust.workspace = true
 # The bridge's health and operator documents, as the bridge writes them.
 ferrobridge-operator-api.workspace = true
+# The R4 CapabilityStatement the console reads from `/fhir/metadata` and
+# reduces to the facts the FHIR server page draws.
+fhir-types = { workspace = true, features = ["r4", "terminology"] }
 # The family's readiness document `/operator/readiness` answers.
 ferrohealth-health.workspace = true
 # The sign-in and the session: the code flow with PKCE, the server-side
@@ -50,6 +54,8 @@ http.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The connections list reads each connection's calls at once.
+futures-util.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true

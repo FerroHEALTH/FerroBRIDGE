@@ -59,12 +59,13 @@ is particular to FerroBRIDGE's console.
 
 ## 4. The bridge boundary
 
-- **The console is a client of the bridge's operator API and `/health`
-  documents, and nothing else.** `crate::bridge` is the one place it calls
-  the bridge, and `tests/it/boundary.rs` holds it to
-  `ferrobridge-operator-api` and `openehr-mapping-core` of the workspace's
-  crates. A page that needs what the bridge does not serve gets an operator
-  API issue on the bridge first, linked as blocking the console issue.
+- **The console is a client of the bridge's operator API, its `/health`
+  documents and the facade's `/fhir/metadata`, and nothing else.**
+  `crate::bridge` is the one place it calls the bridge, and
+  `tests/it/boundary.rs` holds it to `ferrobridge-operator-api`,
+  `openehr-mapping-core` and `fhir-types` of the workspace's crates. A
+  page that needs what the bridge does not serve gets an operator API issue
+  on the bridge first, linked as blocking the console issue.
 - **A page never draws data the bridge did not send.** A figure the
   operator API cannot answer yet is left off the page, never filled with a
   placeholder. A refusal is the library's Forbidden or Unavailable page, or

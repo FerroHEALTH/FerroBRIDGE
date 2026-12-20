@@ -1896,6 +1896,8 @@ dependencies = [
  "ferrohealth-server",
  "ferrohealth-session",
  "ferrohealth-smart",
+ "fhir-types",
+ "futures-util",
  "http",
  "laravel-rust",
  "reqwest",

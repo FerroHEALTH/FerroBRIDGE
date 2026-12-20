@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import {
+    Card,
+    CardContent,
+    StatCards,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+    useFormat,
+} from '@ferrohealth/ui';
+
+import { useConsoleMessages } from '@/lang';
+import { FhirFrame, configString } from '@/lib/targets';
+import type { Facts } from '@/types/connections';
+import type { Capability, ServedType } from '@/types/fhir';
+
+/** What the facade's `CapabilityStatement` declares, with the mappings that serve each resource type. */
+export default function FhirCapability({
+    capability,
+    served,
+    facts,
+}: Readonly<{ capability: Capability | null; served: ServedType[] | null; facts: Facts }>) {
+    const t = useConsoleMessages().fhir;
+    const format = useFormat();
+    const resources = capability?.resources ?? [];
+    const operations = [...new Set(resources.flatMap((resource) => resource.operations))].sort();
+    return (
+        <FhirFrame view="capability" base={configString(facts.entries, 'facade.base_url')} off={capability === null}>
+            <StatCards
+                stats={[
+                    { id: 'version', label: t.fhirVersion, value: capability?.fhir_version ?? '' },
+                    { id: 'types', label: t.resourceTypes, value: format.number(resources.length) },
+                    {
+                        id: 'operations',
+                        label: t.operations,
+                        value: format.number(operations.length),
+                        line: operations.map((name) => `$${name}`).join(', '),
+                    },
+                ]}
+            />
+            <Card>
+                <CardContent>
+                    {resources.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">{t.noResources}</p>
+                    ) : (
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>{t.type}</TableHead>
+                                    <TableHead>{t.interactions}</TableHead>
+                                    <TableHead>{t.searchParameters}</TableHead>
+                                    <TableHead className="text-right">{t.profiles}</TableHead>
+                                    <TableHead>{t.mappedBy}</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {resources.map((resource) => (
+                                    <TableRow key={resource.type}>
+                                        <TableCell className="font-medium">{resource.type}</TableCell>
+                                        <TableCell className="whitespace-normal">
+                                            {resource.interactions.join(', ')}
+                                        </TableCell>
+                                        <TableCell className="font-mono whitespace-normal">
+                                            {resource.search_params.join(', ')}
+                                        </TableCell>
+                                        <TableCell className="text-right tabular-nums">
+                                            {format.number(resource.supported_profiles)}
+                                        </TableCell>
+                                        <TableCell className="whitespace-normal">
+                                            {(served ?? [])
+                                                .find((type) => type.type === resource.type)
+                                                ?.mappings.join(', ') ?? ''}
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    )}
+                </CardContent>
+            </Card>
+        </FhirFrame>
+    );
+}

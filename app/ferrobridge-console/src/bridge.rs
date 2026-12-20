@@ -17,6 +17,8 @@ use std::time::Duration;
 use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_health::document::Readiness;
 use ferrohealth_secret::secret::Secret;
+use fhir_types::codec::{DecodeError, Json as _, Path, Value};
+use fhir_types::r4::capability_statement::CapabilityStatement;
 use http::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -28,6 +30,9 @@ use crate::views::overview::OpenFailures;
 
 /// The header that carries the request id to the server.
 pub const REQUEST_ID: &str = "x-request-id";
+
+/// The FHIR JSON media type (FHIR R4 `http.html#mime-type`).
+const FHIR_JSON: &str = "application/fhir+json";
 
 /// The operator's access token, as the session holds it; never rendered.
 #[derive(Clone)]
@@ -72,6 +77,16 @@ pub enum BridgeError {
     /// The server answered with a document the console cannot read.
     #[error("the FerroBRIDGE server answered with a document the console cannot read")]
     Decode(#[source] reqwest::Error),
+    /// The server answered `/fhir/metadata` with a body that is no JSON.
+    #[error("the FHIR facade answered its metadata with a body that is no JSON")]
+    Metadata(#[source] serde_json::Error),
+    /// The server answered `/fhir/metadata` with JSON that is no FHIR R4
+    /// `CapabilityStatement`.
+    #[error("the FHIR facade answered its metadata with no FHIR R4 CapabilityStatement")]
+    Statement(#[source] DecodeError),
+    /// The server answered `/fhir/metadata` with JSON that is no object.
+    #[error("the FHIR facade answered its metadata with JSON that is no object")]
+    NotAnObject,
 }
 
 impl BridgeError {
@@ -82,9 +97,12 @@ impl BridgeError {
     pub fn status(&self) -> StatusCode {
         match self {
             Self::Refused { status, .. } if status.is_client_error() => *status,
-            Self::Refused { .. } | Self::Unreachable { .. } | Self::Decode(_) => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            Self::Refused { .. }
+            | Self::Unreachable { .. }
+            | Self::Decode(_)
+            | Self::Metadata(_)
+            | Self::Statement(_)
+            | Self::NotAnObject => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }
@@ -190,6 +208,39 @@ impl Bridge {
             Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    /// Reads the FHIR facade's `CapabilityStatement`, the capabilities
+    /// interaction of the FHIR R4 REST API (`http.html#capabilities`),
+    /// `None` on a bridge that mounts no facade, which answers `404`.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of any other refusal, and
+    /// [`BridgeError::Metadata`], [`BridgeError::NotAnObject`] or
+    /// [`BridgeError::Statement`] for a body that is no R4
+    /// `CapabilityStatement`.
+    pub async fn capability_statement(
+        &self,
+        token: &AccessToken,
+    ) -> Result<Option<CapabilityStatement>, BridgeError> {
+        let request = self
+            .http
+            .get(self.url(&["fhir", "metadata"]))
+            .header(http::header::ACCEPT, FHIR_JSON);
+        let body = match Self::call(token, request, &[]).await {
+            Ok(response) => response.bytes().await.map_err(BridgeError::Decode)?,
+            Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let json = serde_json::from_slice(&body).map_err(BridgeError::Metadata)?;
+        let Value::Object(object) = Value::from_serde_json(json) else {
+            return Err(BridgeError::NotAnObject);
+        };
+        CapabilityStatement::from_json(&object, &mut Path::root("CapabilityStatement"))
+            .map(Some)
+            .map_err(BridgeError::Statement)
     }
 
     /// Reads how many failures the bridge's queue holds open and when the

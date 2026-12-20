@@ -686,8 +686,8 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     "+ferrobridge-console -ferrobridge-server -ferrobridge-testkit"
   check "the console's rule reaches the console" ".claude/rules/console-ui.md" false \
     "+ferrobridge-console -ferrobridge-server -fhir-types"
-  check "fhir-types does not reach the console, which links no FHIR type" "crates/fhir-types/src/lib.rs" false \
-    "-ferrobridge-console"
+  check "fhir-types reaches the console, which reads the facade's CapabilityStatement" \
+    "crates/fhir-types/src/lib.rs" false "+ferrobridge-console +fhir-types"
   check "the operator contract reaches the server and the console" \
     "crates/ferrobridge-operator-api/src/lib.rs" false \
     "+ferrobridge-operator-api +ferrobridge-server +ferrobridge-console -fhir-types"

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The console's crate boundary, read from the graph Cargo resolves: the
-//! console links `ferrobridge-operator-api` and the `openehr-mapping-core` its
-//! documents carry, and no other workspace crate, so it draws the bridge's
-//! documents from one definition and never compiles or runs a mapping
-//! itself (`docs/architecture.md` section 4.10).
+//! console links `ferrobridge-operator-api`, the `openehr-mapping-core` its
+//! documents carry and the `fhir-types` model of the facade's
+//! `CapabilityStatement`, and no other workspace crate, so it draws the
+//! bridge's documents from one definition and never compiles or runs a
+//! mapping itself (`docs/architecture.md` section 4.10).
 //!
 //! The walk follows normal and build edges from the console through the
 //! whole resolved graph, so a workspace crate reached through a third-party
@@ -26,7 +27,11 @@ use serde_json::{Value, json};
 const CONSOLE: &str = "ferrobridge-console";
 
 /// The workspace crates the console may link.
-const ALLOWED: [&str; 2] = ["ferrobridge-operator-api", "openehr-mapping-core"];
+const ALLOWED: [&str; 3] = [
+    "ferrobridge-operator-api",
+    "fhir-types",
+    "openehr-mapping-core",
+];
 
 /// The resolved graph `cargo metadata` answers for the workspace.
 #[expect(
