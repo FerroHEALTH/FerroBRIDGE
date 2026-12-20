@@ -239,8 +239,13 @@ impl Bridge {
         &self,
         token: &AccessToken,
         segments: &[&str],
+        query: &[(&str, String)],
     ) -> Result<Vec<u8>, BridgeError> {
-        let response = Self::call(token, self.http.get(self.url(segments)), &[]).await?;
+        let mut url = self.url(segments);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let response = Self::call(token, self.http.get(url), &[]).await?;
         response
             .bytes()
             .await

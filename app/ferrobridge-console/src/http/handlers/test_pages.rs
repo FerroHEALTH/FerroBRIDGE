@@ -258,7 +258,11 @@ pub async fn show(
             return Err(laravel::abort(404));
         }
         match bridge
-            .read_bytes(&token, &["operator", "templates", &template, "example"])
+            .read_bytes(
+                &token,
+                &["operator", "templates", &template, "example"],
+                &[],
+            )
             .await
         {
             Ok(example) => Some(Sample {

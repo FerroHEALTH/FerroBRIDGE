@@ -3,6 +3,7 @@
 
 //! The console's handlers, one module per resource.
 
+pub mod audit;
 pub mod auth;
 pub mod change_feed;
 pub mod connections;

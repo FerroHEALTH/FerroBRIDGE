@@ -118,7 +118,7 @@ async fn listed(bridge: &Bridge, token: &AccessToken, path: &str) -> laravel::Re
 /// is no UTF-8 text.
 async fn text(bridge: &Bridge, token: &AccessToken, path: &str) -> laravel::Result<String> {
     let bytes = bridge
-        .read_bytes(token, &under(&["operator", "mappings"], path))
+        .read_bytes(token, &under(&["operator", "mappings"], path), &[])
         .await
         .map_err(|error| refused(&error))?;
     String::from_utf8(bytes).map_err(|_not_text| {
