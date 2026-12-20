@@ -1,1 +1,0 @@
-- The release validation evidence reads the MyHealth@EU Core 1.0.1, Hospital Discharge Report 9.2.0, Imaging 9.1.1 and Master Value Sets Catalogue 10.1.0 builds the publisher serves now: it rebuilt each in place under its unversioned URL, so the pinned sha256 no longer matched and the release stopped before publishing.
