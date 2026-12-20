@@ -54,14 +54,14 @@ test('the failures queue', async ({ page }) => {
 test('the resolved failures', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures?tab=resolved');
-    await expect(page.locator('[aria-current="page"]', { hasText: 'Resolved' })).toBeVisible();
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Resolved' })).toBeVisible();
     await capture(page, 'failures-resolved');
 });
 
 test('the dismissed failures', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures?tab=dismissed');
-    await expect(page.locator('[aria-current="page"]', { hasText: 'Dismissed' })).toBeVisible();
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Dismissed' })).toBeVisible();
     await capture(page, 'failures-dismissed');
 });
 
