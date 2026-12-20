@@ -73,3 +73,10 @@ export function diffLines(expected: string, output: string): DiffLine[] {
     }
     return lines;
 }
+
+/** The lines of `text` as a block shows them, unmarked. */
+export function plain(text: string): DiffLine[] {
+    return pretty(text)
+        .split('\n')
+        .map((line) => ({ mark: ' ', text: line }));
+}

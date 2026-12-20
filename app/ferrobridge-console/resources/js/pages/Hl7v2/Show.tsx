@@ -51,7 +51,7 @@ export default function Hl7v2Show({
                 primary={off ? undefined : <CheckNow id="hl7v2-listener" />}
                 secondary={
                     off ? undefined : (
-                        <AppLink href="/test/to-openehr" className={buttonVariants({ variant: 'outline' })}>
+                        <AppLink href="/test/hl7v2" className={buttonVariants({ variant: 'outline' })}>
                             {t.testMapping}
                         </AppLink>
                     )

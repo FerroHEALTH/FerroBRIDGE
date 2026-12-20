@@ -1,0 +1,1 @@
+- The console's test page has a fifth tab, HL7 v2 to FHIR: an operator pastes a synthetic message and sees the Bundle the HL7 v2 face would write, or the acknowledgment code and errors it would answer, with nothing stored, committed or acknowledged. The HL7 v2 page's Test a message opens it (#2870).

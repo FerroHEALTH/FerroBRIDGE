@@ -11,9 +11,11 @@
 //! page shows them in the bridge's own key order. No specification governs
 //! the shape: our own design.
 
+use ferrobridge_operator_api::hl7v2::Refused;
 use ferrobridge_operator_api::samples::{DryRun, Outcome};
 use ferrobridge_operator_api::test_cases::{Direction, Summary};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// The sample a tab opened with: a test case with its expected output, or
 /// a template's example composition.
@@ -85,4 +87,46 @@ pub struct TestPage {
     pub no_example: Option<String>,
     /// What the last run of this tab answered.
     pub ran: Option<Ran>,
+}
+
+/// What the HL7 v2 face's dry run of one message answered, left in the
+/// session for one page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "kind", content = "detail")]
+pub enum Hl7v2Ran {
+    /// The face read the message and answered what it would make of it.
+    Transformed(Hl7v2Transformed),
+    /// The message has no MSH segment the face can read.
+    BadSample,
+}
+
+/// The dry run of one HL7 v2 message, with its Bundle as the JSON text the
+/// bridge sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hl7v2Transformed {
+    /// The message code and trigger event of MSH-9, as `ORU^R01`.
+    pub message_type: Option<String>,
+    /// The message structure the parse grouped the message by.
+    pub structure: Option<String>,
+    /// The HL7 v2 version of MSH-12.
+    pub version: Option<String>,
+    /// The inbound source the face routed the message to.
+    pub source: Option<String>,
+    /// The acknowledgment code and errors the listener would answer, for a
+    /// message the face refuses.
+    pub refused: Option<Refused>,
+    /// How many elements the maps settled by each outcome.
+    pub outcomes: BTreeMap<String, u64>,
+    /// The message Bundle, as JSON text, for a message the face maps.
+    pub bundle: Option<String>,
+}
+
+/// The HL7 v2 to FHIR tab: whether the bridge runs an HL7 v2 face, and
+/// what its last dry run answered.
+#[derive(Debug, Clone, Serialize)]
+pub struct Hl7v2Test {
+    /// Whether the bridge runs an HL7 v2 face.
+    pub face: bool,
+    /// What the last dry run answered.
+    pub ran: Option<Hl7v2Ran>,
 }

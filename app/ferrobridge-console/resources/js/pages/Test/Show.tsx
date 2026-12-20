@@ -15,7 +15,6 @@ import {
     Input,
     Label,
     PageHeader,
-    PageTabs,
     SegmentedChoice,
     Select,
     SelectContent,
@@ -32,24 +31,15 @@ import { FlaskConicalIcon, PlayIcon, SaveIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { diffLines, pretty, type DiffLine } from '@/lib/diff';
-import { DryRunTables, OutcomeBadges, OutcomeIssues, TextBlock, tabHref } from '@/lib/test';
+import { diffLines, plain, pretty } from '@/lib/diff';
+import { DryRunTables, OutcomeBadges, OutcomeIssues, TestTabs, TextBlock, tabHref } from '@/lib/test';
 import type { CaseSummary, Direction, Ran, TestPage } from '@/types/test';
 
 type Words = ReturnType<typeof useConsoleMessages>['test'];
 
-const directions: readonly Direction[] = ['to-fhir', 'to-omop', 'to-openehr', 'validate'];
-
 /** The sample choice that opens a template's example, and the one that takes pasted text. */
 const EXAMPLE = 'example';
 const OWN = 'own';
-
-/** The lines of `text` as a block shows them, unmarked. */
-function plain(text: string): DiffLine[] {
-    return pretty(text)
-        .split('\n')
-        .map((line) => ({ mark: ' ', text: line }));
-}
 
 /** The resource types a `Bundle` holds, with how many of each, as one line. */
 function resourcesOf(output: string, t: Words): string | null {
@@ -329,14 +319,7 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
                         : undefined
                 }
             />
-            <PageTabs
-                label={t.tabsLabel}
-                tabs={directions.map((each) => ({
-                    title: t.tabs[each],
-                    href: tabHref(each),
-                    isActive: each === tab,
-                }))}
-            />
+            <TestTabs active={tab} />
         </>
     );
     const removeDialog = opened ? (

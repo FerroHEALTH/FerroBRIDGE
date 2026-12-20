@@ -35,6 +35,8 @@ mod support;
 #[cfg(test)]
 mod templates;
 #[cfg(test)]
+mod test_hl7v2;
+#[cfg(test)]
 mod test_pages;
 #[cfg(test)]
 mod versions;
