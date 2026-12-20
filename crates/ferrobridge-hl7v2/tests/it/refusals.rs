@@ -63,8 +63,9 @@ fn a_missing_required_field_is_answered_ae_with_one_error_per_refusal() {
 
 #[test]
 fn bytes_outside_the_declared_set_are_rejected_with_an_application_error() {
-    let (code, codes, _, _) =
-        refused(b"MSH|^~\\&|LAB|NORTH|EHR|SOUTH|20260925120000||ORU^R01|MSG-3|P|2.5.1\rPID|1||\xE9\r");
+    let (code, codes, _, _) = refused(
+        b"MSH|^~\\&|LAB|NORTH|EHR|SOUTH|20260925120000||ORU^R01|MSG-3|P|2.5.1\rPID|1||\xE9\r",
+    );
     assert_eq!(Code::Reject, code);
     assert_eq!(vec![ErrorCode::Application], codes);
 }
