@@ -71,6 +71,10 @@ impl Optional for crate::hl7v2::messages::Messages {
     const OFF: Refused = Refused::Problem(Kind::NotFound, "this bridge runs no HL7 v2 face");
 }
 
+impl Optional for crate::hl7v2::Face {
+    const OFF: Refused = Refused::Problem(Kind::NotFound, "this bridge runs no HL7 v2 face");
+}
+
 impl Optional for crate::inbound::intake::Intake {
     const OFF: Refused = Refused::Problem(
         Kind::NotFound,

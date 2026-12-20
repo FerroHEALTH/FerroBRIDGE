@@ -248,14 +248,14 @@ fn refused(id: &str, normal: &[u8], expected: &Expected) -> Case {
     };
     let listed = format!("{:?} with ERR-3 {}", expected.code, expected.error);
     match inbound::receive(&bytes, Charset::Ascii, structure_for, support::STAMP) {
-        Received::Answered { code, reply }
+        Received::Answered { code, reply, .. }
             if code == expected.code && refusals::error_codes(&reply).contains(&expected.error) =>
         {
             let mut outcomes = BTreeMap::new();
             outcomes.insert(String::from(expected.reason.kind()), 1);
             Case::pass(id).with_outcomes(outcomes)
         }
-        Received::Answered { code, reply } => Case::fail(
+        Received::Answered { code, reply, .. } => Case::fail(
             id,
             format!(
                 "listed as refused {listed}, {}",
@@ -345,7 +345,7 @@ async fn one(
 ) -> Case {
     let inbound = match inbound::receive(bytes, Charset::Ascii, structure_for, support::STAMP) {
         Received::Parsed(inbound) => inbound,
-        Received::Answered { code, reply } => {
+        Received::Answered { code, reply, .. } => {
             return Case::fail(id, answer_reason(&format!("{code:?}"), &reply));
         }
         Received::Unanswerable => {

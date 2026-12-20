@@ -69,6 +69,8 @@ pub enum Received {
     Answered {
         /// The acknowledgment code.
         code: Code,
+        /// The errors the acknowledgment carries, one `ERR` each.
+        errors: Vec<Error>,
         /// The acknowledgment's bytes.
         reply: Vec<u8>,
     },
@@ -130,7 +132,11 @@ pub fn receive(
         stamp,
         decoded.charset,
     ) {
-        Ok(reply) => Received::Answered { code, reply },
+        Ok(reply) => Received::Answered {
+            code,
+            errors: errors.to_vec(),
+            reply,
+        },
         Err(_) => Received::Unanswerable,
     };
     let lexed = match parse::lex::lex(&decoded.text, decoded.charset) {
@@ -182,6 +188,7 @@ fn reject_bytes(message: &[u8], detail: &str, stamp: Stamp<'_>) -> Received {
     match ack::reject_frame(message, detail, stamp) {
         Some(reply) => Received::Answered {
             code: Code::Reject,
+            errors: vec![error_of(ErrorCode::Application, detail)],
             reply,
         },
         None => Received::Unanswerable,

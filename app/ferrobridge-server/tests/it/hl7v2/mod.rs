@@ -409,6 +409,8 @@ struct Serving {
     messages: Arc<ferrobridge_server::hl7v2::messages::Messages>,
     /// The face's `ConceptMap` directory.
     directory: Arc<ferrobridge_server::hl7v2::directory::Directory>,
+    /// The face, which a dry run runs a message through.
+    face: Arc<Face>,
     /// The switch that stops it.
     stop: Option<oneshot::Sender<()>>,
     /// The listener task.
@@ -467,6 +469,7 @@ impl Serving {
             None => face,
         });
         let directory = Arc::clone(face.directory());
+        let served = Arc::clone(&face);
         let socket = TcpListener::bind("127.0.0.1:0").await?;
         let address = socket.local_addr()?;
         let listening = Listening::default();
@@ -488,6 +491,7 @@ impl Serving {
             traffic,
             messages,
             directory,
+            face: served,
             stop: Some(stop),
             task,
         })
@@ -713,6 +717,7 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;

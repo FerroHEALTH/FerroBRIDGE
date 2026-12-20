@@ -166,6 +166,7 @@ impl AppState {
             hl7v2: None,
             etl: crate::operator::etl::Etl::default(),
             concept_maps: None,
+            hl7v2_face: None,
             auth: None,
             usage,
             traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::system())),

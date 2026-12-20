@@ -88,6 +88,9 @@ pub struct AppState {
     etl: crate::operator::etl::Etl,
     /// The HL7 v2 face's `ConceptMap` directory, when the face runs.
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
+    /// The HL7 v2 face, which the operator API's dry run runs a message
+    /// through, when the face runs.
+    hl7v2_face: Option<Arc<crate::hl7v2::Face>>,
     /// The resource server, when inbound authentication is on.
     auth: Option<Arc<crate::smart::Smart>>,
     /// The requests the usage report counts, recorded by the request log.
@@ -155,6 +158,7 @@ impl AppState {
             hl7v2: None,
             etl: crate::operator::etl::Etl::default(),
             concept_maps: None,
+            hl7v2_face: None,
             auth: None,
             usage: Arc::new(crate::usage_report::window()),
             traffic: Arc::new(crate::traffic::Traffic::new(jiff::tz::TimeZone::system())),
@@ -419,6 +423,20 @@ impl AppState {
     #[must_use]
     pub const fn concept_maps(&self) -> Option<&Arc<crate::hl7v2::directory::Directory>> {
         self.concept_maps.as_ref()
+    }
+
+    /// Returns this state running the operator API's HL7 v2 dry run through
+    /// `face`.
+    #[must_use]
+    pub fn with_hl7v2_face(mut self, face: Arc<crate::hl7v2::Face>) -> Self {
+        self.hl7v2_face = Some(face);
+        self
+    }
+
+    /// Returns the HL7 v2 face, when it runs.
+    #[must_use]
+    pub const fn hl7v2_face(&self) -> Option<&Arc<crate::hl7v2::Face>> {
+        self.hl7v2_face.as_ref()
     }
 
     /// Returns this state with `smart` checking the credential of every guarded
