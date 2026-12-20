@@ -10,8 +10,8 @@ use laravel::prelude::*;
 
 use crate::bridge::Bridge;
 use crate::config::Site;
-use crate::views::locale::Locale;
 use crate::views::operator::{Operator, token};
+use crate::views::preferences::{Locale, Preferences};
 use crate::views::status::Status;
 
 /// The session key of the notice a page shows once, such as an expired form.
@@ -78,6 +78,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         });
         std::future::ready(Ok(props! {
             locale => Locale::of(request),
+            preferences => Preferences::of(request),
             site => self.site.clone(),
             operator => operator,
             session => left.map(|left| SessionReport { seconds_left: left.idle.min(left.absolute) }),

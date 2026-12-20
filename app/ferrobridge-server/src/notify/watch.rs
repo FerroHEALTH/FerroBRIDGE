@@ -15,10 +15,10 @@
 
 use std::collections::BTreeMap;
 
+use ferrobridge_operator_api::registers::Notifications;
 use sqlx::PgPool;
 
 use super::{DOWN_IN_A_ROW, Event, Message, Notifier, REFUSALS_IN_AN_HOUR};
-use crate::settings::notifications::Notifications;
 
 /// The most parked items one pass reports.
 const PARKED_MOST: i64 = 50;

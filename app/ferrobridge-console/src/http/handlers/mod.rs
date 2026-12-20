@@ -10,12 +10,15 @@ pub mod connections;
 pub mod errors;
 pub mod failures;
 pub mod fhir;
+pub mod help;
 pub mod hl7v2;
-pub mod language;
+
 pub mod mappings;
 pub mod omop;
 pub mod overview;
+pub mod preferences;
 pub mod runs;
+pub mod settings;
 pub mod templates;
 pub mod test_hl7v2;
 pub mod test_pages;
