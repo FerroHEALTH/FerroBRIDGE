@@ -8,6 +8,7 @@ pub mod connections;
 pub mod errors;
 pub mod failures;
 pub mod fhir;
+pub mod hl7v2;
 pub mod language;
 pub mod omop;
 pub mod overview;

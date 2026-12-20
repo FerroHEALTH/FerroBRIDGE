@@ -11,7 +11,7 @@ use http::Method;
 use laravel::routing::Router;
 
 use crate::http::handlers::{
-    auth, connections, errors, failures, fhir, language, omop, overview, runs,
+    auth, connections, errors, failures, fhir, hl7v2, language, omop, overview, runs,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -38,6 +38,7 @@ pub fn web(route: &mut Router) {
         route.get("/connections/omop", omop::overview);
         route.get("/connections/omop/tables", omop::tables);
         route.get("/connections/omop/vocabulary", omop::vocabulary);
+        route.get("/connections/hl7v2", hl7v2::show);
         route.get("/connections/{connection}", connections::show);
         route.post("/connections/{connection}/check", connections::check);
         route.get("/runs", runs::index);

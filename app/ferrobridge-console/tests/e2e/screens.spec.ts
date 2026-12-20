@@ -163,6 +163,13 @@ test('the OMOP vocabulary', async ({ page }) => {
     await capture(page, 'omop-vocabulary');
 });
 
+test('the HL7 v2 face', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/hl7v2');
+    await expect(page.getByRole('heading', { level: 1, name: 'HL7 v2' })).toBeVisible();
+    await capture(page, 'hl7v2');
+});
+
 test('the not-found page, signed in', async ({ page }) => {
     await signIn(page);
     await page.goto('/no-such-page');

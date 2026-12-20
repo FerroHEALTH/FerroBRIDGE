@@ -19,7 +19,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 /// Mounts `answer` for `verb` at `at`, expecting the operator's own token.
-async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTemplate) {
+pub(crate) async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTemplate) {
     Mock::given(method(verb))
         .and(path(at))
         .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
@@ -28,7 +28,7 @@ async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTempla
         .await;
 }
 
-fn problem(status: u16) -> ResponseTemplate {
+pub(crate) fn problem(status: u16) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_raw(
         format!(r#"{{"type":"https://ferrobridge.eu/problems/refused","title":"Refused","status":{status}}}"#),
         "application/problem+json",
@@ -56,7 +56,7 @@ fn check(state: State) -> Check {
     }
 }
 
-fn detail(id: &str, kind: Kind, section: &str, calls: &[u64]) -> ConnectionDetail {
+pub(crate) fn detail(id: &str, kind: Kind, section: &str, calls: &[u64]) -> ConnectionDetail {
     ConnectionDetail {
         connection: connection(id, kind, section),
         checks: vec![check(State::Degraded), check(State::Up)],
@@ -73,7 +73,7 @@ fn detail(id: &str, kind: Kind, section: &str, calls: &[u64]) -> ConnectionDetai
     }
 }
 
-fn configuration() -> Configuration {
+pub(crate) fn configuration() -> Configuration {
     let entry = |key: &str, value: Value| Entry {
         key: key.to_owned(),
         value,

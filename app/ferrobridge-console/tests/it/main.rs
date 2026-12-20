@@ -17,6 +17,8 @@ mod connections;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
+mod hl7v2;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod privacy;
