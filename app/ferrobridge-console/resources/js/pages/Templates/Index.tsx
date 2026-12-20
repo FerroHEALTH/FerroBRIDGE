@@ -216,6 +216,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
                         onSortingChange={() => undefined}
                         onPageChange={({ index, size }) => setPage({ index: size === page.size ? index : 0, size })}
                         search={{
+                            kind: 'live',
                             value: text,
                             onChange: (value) => {
                                 setText(value);

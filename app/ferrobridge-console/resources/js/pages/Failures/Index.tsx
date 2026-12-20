@@ -4,7 +4,6 @@
 import {
     AppLink,
     Button,
-    Checkbox,
     DataTable,
     DataTableFacet,
     EmptyState,
@@ -43,22 +42,16 @@ function address(tab: Tab, filters: Filters): [string, Record<string, string>] {
 }
 
 /** The actions on the selected failures: Retry as the primary, Assign and Dismiss beside it. */
-function Selection({
+function SelectionActions({
     ids,
     page,
     onDone,
 }: Readonly<{ ids: readonly number[]; page: FailuresPage; onDone: () => void }>) {
     const t = useConsoleMessages().failures;
-    const format = useFormat();
     const [open, setOpen] = useState<'retry' | 'assign' | 'dismiss' | null>(null);
     const toggle = (action: 'retry' | 'assign' | 'dismiss') => (next: boolean) => setOpen(next ? action : null);
     return (
-        <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label={t.selected(format.number(ids.length))}
-        >
-            <span className="text-sm font-medium tabular-nums">{t.selected(format.number(ids.length))}</span>
+        <>
             <Button size="sm" onClick={() => setOpen('retry')}>
                 <RotateCcwIcon aria-hidden="true" />
                 {t.retry}
@@ -92,7 +85,7 @@ function Selection({
                 onOpenChange={toggle('dismiss')}
                 onDone={onDone}
             />
-        </div>
+        </>
     );
 }
 
@@ -122,39 +115,6 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
         router.get(href, query, { preserveState: true });
     };
     const selected = queue.rows.filter((row) => chosen.has(row.id)).map((row) => row.id);
-    const choose = (ids: readonly number[], on: boolean) => {
-        const next = new Set(chosen);
-        for (const id of ids) {
-            if (on) {
-                next.add(id);
-            } else {
-                next.delete(id);
-            }
-        }
-        setChosen(next);
-    };
-    const pageIds = queue.rows.map((row) => row.id);
-    const allChosen = pageIds.length > 0 && selected.length === pageIds.length;
-
-    const selectColumn: DataTableColumn<FailureSummary> = {
-        id: 'select',
-        header: () => (
-            <Checkbox
-                aria-label={t.selectPage}
-                checked={allChosen}
-                indeterminate={selected.length > 0 && !allChosen}
-                onCheckedChange={(on) => choose(pageIds, on)}
-            />
-        ),
-        enableSorting: false,
-        cell: ({ row }) => (
-            <Checkbox
-                aria-label={t.selectRow(failureLabel(row.original.id))}
-                checked={chosen.has(row.original.id)}
-                onCheckedChange={(on) => choose([row.original.id], on)}
-            />
-        ),
-    };
     const openColumns: DataTableColumn<FailureSummary>[] = [
         {
             id: 'first-seen',
@@ -219,7 +179,6 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                   },
               ];
     const columns: DataTableColumn<FailureSummary>[] = [
-        ...(tab === 'open' ? [selectColumn] : []),
         {
             id: 'failure',
             header: t.failure,
@@ -312,10 +271,19 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                                 clearLabel={t.clear}
                             />
                         ) : null}
-                        {selected.length > 0 ? (
-                            <Selection ids={selected} page={queue} onDone={() => setChosen(new Set())} />
-                        ) : null}
                     </div>
+                }
+                selection={
+                    tab === 'open'
+                        ? {
+                              selected: selected.map(String),
+                              onChange: (ids) => setChosen(new Set(ids.map(Number))),
+                              label: (row) => t.selectRow(failureLabel(row.id)),
+                              actions: (
+                                  <SelectionActions ids={selected} page={queue} onDone={() => setChosen(new Set())} />
+                              ),
+                          }
+                        : undefined
                 }
             />
         </>

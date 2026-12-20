@@ -60,18 +60,28 @@ export const nl: ConsoleMessages = {
         'test-case-gone': 'Het testgeval was al verwijderd, dus er veranderde niets.',
     },
     countedNotices: {
-        'failures-retried': (count: number) =>
-            count === 1
-                ? 'Nieuwe poging gevraagd voor 1 fout. Haar lane draait die opnieuw.'
-                : `Nieuwe poging gevraagd voor ${count} fouten. Hun lanes draaien ze opnieuw.`,
-        'failures-retried-some': (count: number) =>
-            `Nieuwe poging gevraagd voor ${count} van de geselecteerde fouten. De andere zijn gesloten, of alleen hun afzender kan ze opnieuw sturen.`,
-        'failures-dismissed': (count: number) => (count === 1 ? '1 fout afgewezen.' : `${count} fouten afgewezen.`),
-        'failures-dismissed-some': (count: number) =>
-            `${count} van de geselecteerde fouten afgewezen. De andere waren al gesloten.`,
-        'failures-assigned': (count: number) => (count === 1 ? '1 fout toegewezen.' : `${count} fouten toegewezen.`),
-        'failures-assigned-some': (count: number) =>
-            `${count} van de geselecteerde fouten toegewezen. De andere waren al gesloten.`,
+        'failures-retried': (count: number) => ({
+            title: count === 1 ? 'Nieuwe poging gevraagd voor 1 fout' : `Nieuwe poging gevraagd voor ${count} fouten`,
+            description: count === 1 ? 'Haar lane draait die opnieuw.' : 'Hun lanes draaien ze opnieuw.',
+        }),
+        'failures-retried-some': (count: number) => ({
+            title: `Nieuwe poging gevraagd voor ${count} van de geselecteerde fouten`,
+            description: 'De andere zijn gesloten, of alleen hun afzender kan ze opnieuw sturen.',
+        }),
+        'failures-dismissed': (count: number) => ({
+            title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
+        }),
+        'failures-dismissed-some': (count: number) => ({
+            title: `${count} van de geselecteerde fouten afgewezen`,
+            description: 'De andere waren al gesloten.',
+        }),
+        'failures-assigned': (count: number) => ({
+            title: count === 1 ? '1 fout toegewezen' : `${count} fouten toegewezen`,
+        }),
+        'failures-assigned-some': (count: number) => ({
+            title: `${count} van de geselecteerde fouten toegewezen`,
+            description: 'De andere waren al gesloten.',
+        }),
     },
     status: {
         up: 'Bridge actief',
@@ -252,9 +262,7 @@ export const nl: ConsoleMessages = {
             resolved: 'Opgelost',
             dismissed: 'Afgewezen',
         },
-        selectPage: 'Selecteer elke fout van de pagina',
         selectRow: (failure: string) => `Selecteer ${failure}`,
-        selected: (count: string) => `${count} geselecteerd`,
         retry: 'Opnieuw proberen',
         assign: 'Toewijzen',
         dismiss: 'Afwijzen',

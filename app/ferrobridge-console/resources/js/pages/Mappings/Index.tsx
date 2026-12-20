@@ -95,7 +95,7 @@ function FileTable({
             sorting={[]}
             onSortingChange={() => undefined}
             onPageChange={({ index, size }) => setPage({ index: size === page.size ? index : 0, size })}
-            search={{ value: filters.text, onChange: (text) => pick({ text }), placeholder: t.filter }}
+            search={{ kind: 'live', value: filters.text, onChange: (text) => pick({ text }), placeholder: t.filter }}
             rowActions={(file) => fileActions(file, t)}
             empty={
                 <div className="flex flex-col items-center gap-2 py-8 text-center">
