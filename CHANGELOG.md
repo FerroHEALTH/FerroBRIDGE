@@ -26,6 +26,28 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.38] - 2026-12-20
+
+What v0.0.37 held, published: v0.0.37 was tagged and never published, since MyHealth@EU rebuilt four of its CI-build packages in place after the tag and the release lane's validation evidence refused the new bytes. The pins name the rebuilt Core, Hospital Discharge Report, Imaging and Master Value Sets Catalogue builds, and the bridge's documents validate against them. The operator console gains the Audit trail, Settings over the bridge's runtime registers, Preferences and Help.
+
+### Added
+
+- The console's Audit trail lists every change an operator made and every sign-in, newest first,
+  with who, the action in words, its object and the reason, filtered by a range of days, an actor and an
+  action, paged, and exported as CSV. The console reports each sign-in to the bridge through
+  `POST /operator/audit/sign-in` once its session is established (#2823).
+- The console has a Preferences page: language, theme, density, date format, time zone and single-key shortcuts, kept in this browser's own cookie, and the shell answers `G` then a letter to open a page (#2823).
+- The console has a Help page: search the book, first tasks, the guides, the keyboard shortcuts, a diagnostic to copy into a report, and About with the console's version and the bridge's version, build and pins (#2823).
+- The console's Settings: General, Users and roles, Notifications and Logging draw the bridge's
+  `general`, `notifications` and `logging` registers beside what the configuration file sets, and
+  save each with the version it read, so a save over a newer version is refused (#2823).
+- `ferrobridge-operator-api` holds the register documents as `registers`, which the bridge answers
+  and its console reads (#2823).
+
+### Fixed
+
+- The release validation evidence reads the MyHealth@EU Core 1.0.1, Hospital Discharge Report 9.2.0, Imaging 9.1.1 and Master Value Sets Catalogue 10.1.0 builds the publisher serves now: it rebuilt each in place under its unversioned URL, so the pinned sha256 no longer matched and the release stopped before publishing (#2882).
+
 ## [0.0.37] - 2026-12-20
 
 The operator console rebuilt on Laravel for Rust with React pages on
@@ -8416,7 +8438,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.37...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.38...HEAD
+[0.0.38]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.36...v0.0.37
 [0.0.36]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.35...v0.0.36
 [0.0.35]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.34...v0.0.35

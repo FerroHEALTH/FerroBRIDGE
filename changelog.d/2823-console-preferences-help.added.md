@@ -1,2 +1,0 @@
-- The console has a Preferences page: language, theme, density, date format, time zone and single-key shortcuts, kept in this browser's own cookie, and the shell answers `G` then a letter to open a page.
-- The console has a Help page: search the book, first tasks, the guides, the keyboard shortcuts, a diagnostic to copy into a report, and About with the console's version and the bridge's version, build and pins.
