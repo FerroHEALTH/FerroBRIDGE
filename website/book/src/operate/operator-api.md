@@ -370,11 +370,14 @@ the action takes one, and the `status` it was answered with. It never
 carries a clinical value or a token.
 
 The query takes `from` and `to` (RFC 3339 instants, `to` exclusive),
-`actor`, `action`, `before` and `limit` (50 by default, 10000 at most). The
-answer holds the page as `actions` and `next`, the `before` that reads the
-page after it, `null` on the last. `GET /operator/audit.csv` answers the
-same selection as `text/csv`, at most 10000 rows, with the columns `at`,
-`actor`, `action`, `object`, `reason` and `status`.
+`actor`, `action`, `offset` (0 by default) and `limit` (50 by default,
+10000 at most). The answer holds the page as `actions`, the number of
+actions the filters select over every page as `total`, and the values the
+facets offer: `actors`, the actors in the date range and the action filter,
+and `action_names`, the actions in the date range and the actor filter, each
+in name order. `GET /operator/audit.csv` answers the same selection as
+`text/csv` from its newest action, at most 10000 rows, with the columns
+`at`, `actor`, `action`, `object`, `reason` and `status`.
 `POST /operator/audit/sign-in` records the sign-in of the operator whose
 token it carries and answers `204`; the console sends it once an operator
 has signed in. The record lives in the state store, so a bridge without
