@@ -290,15 +290,19 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`) and the
 lane's `reason`, when
-it was first and last seen, its `tries`, its `state` and its `assignee`. It
-never carries a clinical value. The bridge keeps the queue in the state
+it was first and last seen, its `tries`, its `state` and its `assignee`. A
+resolved or dismissed entry names how it was `settled`: the newest
+`resolved` or `dismissed` step of its history, with when, by whom and why.
+It never carries a clinical value. The bridge keeps the queue in the state
 store, so a bridge without `[state]` answers `404`.
 
 The query takes `state` (`open`, the default, for `needs-mapping-change`,
 `waiting-to-retry` and `parked`, or one of those or `resolved` or
 `dismissed`), `lane`, `mapping`, `offset` and `limit` (50 by default, 200
 at most). The answer holds the page, the `total` the filters select and the
-`counts` of open, resolved and dismissed failures over every lane. A state
+`counts` of open, resolved and dismissed failures over every lane, and the
+`mappings` that hold a failure in the selected states and lane, whatever
+`mapping` picks. A state
 or a lane the queue does not know answers `400`
 ([`bad-failures-request`](problems.md#bad-failures-request)).
 

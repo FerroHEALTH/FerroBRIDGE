@@ -231,6 +231,8 @@ export const nl: ConsoleMessages = {
         tries: 'Pogingen',
         state: 'Toestand',
         assignee: 'Toegewezen aan',
+        settledBy: { resolved: 'Opgelost door', dismissed: 'Afgewezen door, waarom' },
+        settledAt: 'Wanneer',
         record: 'Record',
         lanes: {
             'omop-etl': 'OMOP-ETL',

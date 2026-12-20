@@ -44,13 +44,15 @@ impl Tab {
 pub const SIZES: [u32; 3] = [25, 50, 100];
 
 /// The filters the page draws back into its controls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Filters {
     /// The lane the list keeps, every lane when `None`.
     pub lane: Option<Lane>,
     /// The open state the list keeps, every open state when `None`; only
     /// the open tab filters by state.
     pub state: Option<State>,
+    /// The mapping the list keeps, every mapping when `None`.
+    pub mapping: Option<String>,
     /// The page, from 1.
     pub page: u32,
     /// The failures one page holds, one of [`SIZES`].
@@ -62,7 +64,7 @@ impl Filters {
     /// the lane, which the handler passes on as the address spelled it.
     #[must_use]
     pub fn query(&self, tab: Tab) -> Vec<(&'static str, String)> {
-        vec![
+        let mut query = vec![
             ("state", String::from(tab.state(self.state))),
             (
                 "offset",
@@ -72,7 +74,11 @@ impl Filters {
                     .to_string(),
             ),
             ("limit", self.size.to_string()),
-        ]
+        ];
+        if let Some(mapping) = &self.mapping {
+            query.push(("mapping", mapping.clone()));
+        }
+        query
     }
 }
 
@@ -113,6 +119,9 @@ pub struct FailuresPage {
     pub counts: Counts,
     /// The filters.
     pub filters: Filters,
+    /// The mappings that hold a failure in the states and lane of the tab,
+    /// which the Mapping facet offers.
+    pub mappings: Vec<String>,
     /// The operators a selection may be assigned to.
     pub assignees: Vec<Assignee>,
 }
@@ -138,6 +147,7 @@ mod tests {
         let filters = Filters {
             lane: Some(Lane::ChangeFeed),
             state: None,
+            mapping: None,
             page: 3,
             size: 25,
         };
@@ -148,6 +158,21 @@ mod tests {
                 ("limit", String::from("25")),
             ],
             filters.query(Tab::Open)
+        );
+    }
+
+    #[test]
+    fn a_page_of_one_mapping_names_it_to_the_bridge() {
+        let filters = Filters {
+            lane: None,
+            state: None,
+            mapping: Some(String::from("body_temperature")),
+            page: 1,
+            size: 25,
+        };
+        assert_eq!(
+            Some(&("mapping", String::from("body_temperature"))),
+            filters.query(Tab::Open).last()
         );
     }
 }

@@ -126,7 +126,7 @@ async fn mount(bridge: &MockServer, ready: bool) {
         (
             "/operator/failures",
             ResponseTemplate::new(200).set_body_raw(
-                r#"{"failures":[{"id":41,"lane":"omop-etl","record":"composition 3","mapping":"omocl/body-temperature.yml","reason_code":"mapping-refused","reason":"no concept for the unit","first_seen":"2026-12-18T11:20:00Z","last_seen":"2026-12-18T13:42:00Z","tries":2,"state":"needs-mapping-change"}],"total":7,"counts":{"open":7,"resolved":2,"dismissed":1}}"#,
+                r#"{"failures":[{"id":41,"lane":"omop-etl","record":"composition 3","mapping":"omocl/body-temperature.yml","reason_code":"mapping-refused","reason":"no concept for the unit","first_seen":"2026-12-18T11:20:00Z","last_seen":"2026-12-18T13:42:00Z","tries":2,"state":"needs-mapping-change"}],"total":7,"counts":{"open":7,"resolved":2,"dismissed":1},"mappings":["body_temperature"]}"#,
                 "application/json",
             ),
         ),

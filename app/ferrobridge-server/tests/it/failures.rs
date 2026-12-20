@@ -165,6 +165,7 @@ async fn an_etl_refusal_enters_the_queue_once_and_a_run_that_maps_it_resolves_it
 
     let page = queue.page(&open()).await?;
     assert_eq!(1, page.total, "one failure per refused composition");
+    assert_eq!(vec![String::from("body_temperature")], page.mappings);
     let listed = page.failures.first().ok_or("the refusal is in the queue")?;
     assert_eq!(
         (Lane::OmopEtl, State::NeedsMappingChange, 2, COMPOSITION),
@@ -187,6 +188,27 @@ async fn an_etl_refusal_enters_the_queue_once_and_a_run_that_maps_it_resolves_it
         (EntryKind::Resolved, Some("mapped by run run-3")),
         (step.kind, step.detail.as_deref())
     );
+    let closed = queue
+        .page(&Filter {
+            states: vec![State::Resolved],
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let settled = closed
+        .failures
+        .first()
+        .and_then(|failure| failure.settled.as_ref())
+        .ok_or("a resolved failure names how it was settled")?;
+    assert_eq!(
+        (EntryKind::Resolved, Some("mapped by run run-3")),
+        (settled.kind, settled.detail.as_deref())
+    );
+    assert_eq!(vec![String::from("body_temperature")], closed.mappings);
+    assert!(
+        queue.page(&open()).await?.mappings.is_empty(),
+        "no open failure holds a mapping"
+    );
 
     ferrobridge_server::failures::ran(store.pool(), &report("run-4", &[COMPOSITION]), &full)
         .await?;
@@ -195,6 +217,10 @@ async fn an_etl_refusal_enters_the_queue_once_and_a_run_that_maps_it_resolves_it
         (State::NeedsMappingChange, 3),
         (again.summary.state, again.summary.tries),
         "a refusal again opens a resolved failure"
+    );
+    assert_eq!(
+        None, again.summary.settled,
+        "an open failure names no settling step"
     );
     Ok(())
 }
@@ -279,6 +305,63 @@ async fn an_assignment_and_a_note_land_in_the_history() -> Result<(), Box<dyn Er
             (EntryKind::Noted, Some("operator-a")),
         ],
         steps
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_dismissed_failure_names_who_dismissed_it_why_and_when() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let (store, term) = led(postgres.url()).await?;
+    let letters = DeadLetters::new(store.pool().clone());
+    let queue = Queue::new(store.pool().clone());
+    let id = letters
+        .park(
+            &term,
+            &reader(),
+            &event(4),
+            "the synthetic event names no template",
+            3,
+        )
+        .await?;
+    assert!(
+        letters
+            .decide(&reader(), id, &decided(Decision::Discard))
+            .await?
+    );
+
+    let closed = queue
+        .page(&Filter {
+            states: vec![State::Dismissed],
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let failure = closed.failures.first().ok_or("the failure is kept")?;
+    let settled = failure
+        .settled
+        .as_ref()
+        .ok_or("a dismissed failure names how it was settled")?;
+    assert_eq!(
+        (
+            EntryKind::Dismissed,
+            Some("operator-test"),
+            Some("the synthetic mapping was corrected")
+        ),
+        (
+            settled.kind,
+            settled.by.as_deref(),
+            settled.detail.as_deref()
+        )
+    );
+    let whole = queue.one(failure.id).await?.ok_or("the failure is kept")?;
+    assert_eq!(
+        whole.history.last(),
+        Some(settled),
+        "the newest step settled it"
     );
     Ok(())
 }
