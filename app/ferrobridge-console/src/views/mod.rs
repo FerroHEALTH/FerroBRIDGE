@@ -17,3 +17,4 @@ pub mod operator;
 pub mod overview;
 pub mod runs;
 pub mod status;
+pub mod templates;

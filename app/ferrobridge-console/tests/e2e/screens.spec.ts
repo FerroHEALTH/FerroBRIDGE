@@ -211,6 +211,16 @@ test('the mapping editor', async ({ page }) => {
     await capture(page, 'mapping-edit');
 });
 
+test('the templates', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/templates');
+    await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'acme.allergies.v1' })).toBeVisible();
+    await page.getByRole('button', { name: 'acme.vital_signs.v1' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'acme.vital_signs.v1' })).toBeVisible();
+    await capture(page, 'templates');
+});
+
 test('the versions', async ({ page }) => {
     await signIn(page);
     await page.goto('/versions');

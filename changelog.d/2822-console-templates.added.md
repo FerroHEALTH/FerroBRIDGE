@@ -1,0 +1,1 @@
+- The console's Templates page lists the operational templates the running set compiled against with their source, archetypes, contexts and state, names the contexts and OMOCL files that map the picked one, and fetches them from the CDR again with a reload.

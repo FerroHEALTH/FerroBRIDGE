@@ -273,6 +273,13 @@ loads a page ahead of a click.
   (`POST /operator/mappings/check` and `PUT /operator/mappings/{path}`).
   The bridge refuses a draft the set does not compile with, and the editor
   shows why.
+- **Templates** (`/templates`): the operational templates the running set
+  compiled against, filtered by state, with where each came from, its
+  archetypes, contexts and OMOCL files and its state; the picked template's
+  archetypes and the contexts and OMOCL files that name it, each linked to
+  its file (`GET /operator/templates` and `GET /operator/mappings`). Fetch
+  from CDR reloads the set, which reads every template a context names
+  afresh (`POST /operator/reload`).
 - **Versions** (`/versions` and `/versions/{revision}`): every recorded
   version of the console files, with its origin, author and state, and the
   files it changes against the running one; Apply or Roll back with a
@@ -285,8 +292,8 @@ loads a page ahead of a click.
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mapping flow, the templates, the test pages, the audit trail and the
-settings registers) are built in that order on the tracker (#2815), each
+The other pages of the approved design (the mapping flow, the test pages, the audit trail and the settings
+registers) are built in that order on the tracker (#2815), each
 once the bridge serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
