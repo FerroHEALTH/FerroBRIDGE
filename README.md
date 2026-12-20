@@ -152,8 +152,9 @@ FHIR and HL7 v2 libraries on their own.
 covers the model, extension and context files, `ferrobridge mapping check`,
 and the operator API that reloads a running bridge.
 [The operator console](https://ferrobridge.eu/docs/operate/operator-console.html)
-shows what needs the operator, the records each lane mapped, and the OMOP
-ETL runs, and starts a run or a retry of a run's refused records.
+shows what needs the operator, the records each lane mapped, the OMOP ETL
+runs and the failures queue, starts a run or a retry of a run's refused
+records, and retries, assigns or dismisses failures.
 
 ## Quick start
 

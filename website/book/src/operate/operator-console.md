@@ -198,15 +198,31 @@ loads a page ahead of a click.
   (`/runs/{run}/report`, the run's document as a file) and Retry of its
   refused records (`GET /operator/etl/runs/{run_id}` and `POST
   /operator/etl/runs/{run_id}/retry`).
+- **Failures** (`/failures`): the failures queue by tab, Open, Resolved and
+  Dismissed, each with its count, newest seen first (`GET
+  /operator/failures`). Each row names the reason, the failure and its
+  record by id, the lane, the mapping, when it was first seen, the tries and
+  the state; Last seen and Assigned to sit behind the View menu. The list
+  filters by lane, and the open tab by state. Selecting failures on the open
+  tab offers Retry, Assign and Dismiss: a retry and a dismissal ask for a
+  reason, an assignment picks one of the operators who signed in (`GET
+  /operator/operators`), and each goes back with a notice of how many
+  failures the bridge reached (`POST /operator/failures/retry`, `/dismiss`
+  and `/assign`). A bridge without a failures queue says so.
+- **A failure** (`/failures/{failure}`): why it failed and what to do in its
+  state, where it failed (mapping, column and element), the record by id
+  only, the diagnostic as the bridge reported it, the similar open failures,
+  its history and a note (`GET /operator/failures/{id}` and `POST
+  /operator/failures/{id}/notes`). Retry is the primary action and Assign
+  and Dismiss sit in the More menu while it is open.
 
 ![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the connections, the failures
-queue, the mapping flow, the test pages, the audit trail and the settings
-registers) are built in that order on the tracker (#2815), each once the
-bridge serves its data.
+The other pages of the approved design (the connections, the mapping flow,
+the test pages, the audit trail and the settings registers) are built in
+that order on the tracker (#2815), each once the bridge serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's

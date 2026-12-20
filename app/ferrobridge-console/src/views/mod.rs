@@ -8,6 +8,7 @@
 //! never appears, and no clinical value is ever a prop. No specification
 //! governs the shape: our own design (`docs/architecture.md` section 4.10).
 
+pub mod failures;
 pub mod locale;
 pub mod operator;
 pub mod overview;

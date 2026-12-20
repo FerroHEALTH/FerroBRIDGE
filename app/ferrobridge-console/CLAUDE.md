@@ -20,7 +20,7 @@ particular to the app.
   a view model under `src/views/` and a component under
   `resources/js/pages/`**, with its words in every catalog of
   `resources/js/lang/`, its Rust tests in `tests/it/` and its screen in
-  `tests/e2e/screens.spec.ts`, served by `examples/screens.rs`.
+  `tests/e2e/screens.spec.ts`, served by `examples/screens/`, one fixture module per area.
 - **The sidebar is the canvas's**: Bridge (Overview, Connections and its
   five pages), Mapping (Mappings, Templates, Test, Versions) and Operations
   (Runs, Failures, Audit trail), with Settings and Help at the foot

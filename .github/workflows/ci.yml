@@ -1350,7 +1350,7 @@ jobs:
   # design): the Node lane (Vite Plus lint and format, the type check, the
   # build, npm audit) and the Playwright screens, each page captured on a
   # desktop and a phone and held to WCAG 2.2 AA by axe, against the console
-  # over invented data (examples/screens.rs). The screens are an artifact a
+  # over invented data (examples/screens/). The screens are an artifact a
   # reviewer checks against the design.
   console:
     name: console

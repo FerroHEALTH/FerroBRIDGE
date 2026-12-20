@@ -1,0 +1,159 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The overview's fixtures: the bridge's banner, a busy day's overview and
+//! its readiness.
+
+use ferrobridge_operator_api::health::{Build, Info, Lane};
+use ferrobridge_operator_api::overview::{
+    Attention, AttentionKind, AttentionState, Connections, Counts, Hour, Mappings, Overview,
+};
+use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
+
+use crate::runs::RUNS;
+
+pub(super) fn info() -> Info {
+    let lane = |name: &str, enabled: bool, listen: Option<&str>| Lane {
+        name: name.to_owned(),
+        enabled,
+        listen: listen.map(str::to_owned),
+        up: listen.map(|_| true),
+        plain: None,
+    };
+    Info {
+        product: String::from("ferrobridge"),
+        version: String::from("0.0.37"),
+        build: Build {
+            commit: String::from("0123456789abcdef0123456789abcdef01234567"),
+            commit_short: String::from("0123456"),
+            built_at: String::from("2026-12-18T09:00:00Z"),
+            rustc: String::from("1.95.0"),
+        },
+        pins: Vec::new(),
+        lanes: vec![
+            lane("facade", true, None),
+            lane("hl7v2", true, Some("0.0.0.0:2575")),
+            lane("operations", true, None),
+            lane("etl", true, None),
+            lane("terminology", false, None),
+        ],
+    }
+}
+
+/// The overview of a busy day, after the canvas: records per hour for FHIR
+/// and OMOP, and five things that need the operator.
+pub(super) fn overview() -> Overview {
+    let fhir = [
+        310, 280, 250, 240, 260, 300, 420, 610, 780, 820, 760, 700, 690, 730, 760, 720, 680, 640,
+        560, 480, 430, 400, 380, 360,
+    ];
+    let omop = [
+        120, 90, 80, 70, 80, 100, 180, 260, 300, 320, 290, 260, 250, 270, 300, 280, 250, 230, 210,
+        180, 160, 150, 140, 130,
+    ];
+    let hours = fhir
+        .iter()
+        .zip(omop)
+        .enumerate()
+        .map(|(hour, (fhir, omop))| Hour {
+            start: format!(
+                "2026-12-{}T{:02}:00:00Z",
+                if hour + 14 < 24 { 17 } else { 18 },
+                (hour + 14) % 24
+            ),
+            fhir: *fhir,
+            omop,
+        })
+        .collect();
+    let counts = |mapped, refused| Counts {
+        mapped,
+        refused,
+        delivered: mapped,
+    };
+    let item = |kind, state, subject: &str, count, since: &str, resource: &str| Attention {
+        kind,
+        state,
+        subject: subject.to_owned(),
+        count,
+        since: Some(since.to_owned()),
+        resource: resource.to_owned(),
+    };
+    Overview {
+        at: String::from("2026-12-18T14:00:00Z"),
+        today: counts(18_406, 7),
+        yesterday: Some(counts(17_348, 10)),
+        lanes: Vec::new(),
+        hours,
+        mappings: Mappings {
+            fhirconnect: 31,
+            omocl: 11,
+            errors: 1,
+            warnings: 2,
+        },
+        connections: Connections {
+            up: 3,
+            total: 4,
+            checked: String::from("2026-12-18T13:59:20Z"),
+        },
+        attention: vec![
+            item(
+                AttentionKind::Connection,
+                AttentionState::Degraded,
+                "cdm",
+                1,
+                "2026-12-18T12:10:00Z",
+                "/operator/readiness",
+            ),
+            item(
+                AttentionKind::Mapping,
+                AttentionState::Errors,
+                "fhirconnect/body-temperature.yml",
+                1,
+                "2026-12-18T12:00:00Z",
+                "/operator/mappings/fhirconnect/body-temperature.yml",
+            ),
+            item(
+                AttentionKind::Mapping,
+                AttentionState::Warnings,
+                "fhirconnect/lab-result.yml",
+                2,
+                "2026-12-18T09:00:00Z",
+                "/operator/mappings/fhirconnect/lab-result.yml",
+            ),
+            item(
+                AttentionKind::ChangeFeed,
+                AttentionState::Parked,
+                "analytics",
+                1,
+                "2026-12-17T14:00:00Z",
+                "/operator/events",
+            ),
+            item(
+                AttentionKind::Run,
+                AttentionState::Refusals,
+                RUNS[0].0,
+                3,
+                "2026-12-18T02:14:06Z",
+                &format!("/operator/etl/runs/{}", RUNS[0].0),
+            ),
+        ],
+    }
+}
+
+pub(super) fn readiness() -> Readiness {
+    let check = |name: &str, state| IndicatorState {
+        name: name.to_owned(),
+        state,
+        detail: None,
+    };
+    Readiness {
+        state: State::Degraded,
+        phase: Phase::Serving,
+        indicators: vec![
+            check("cdm", State::Degraded),
+            check("cdr", State::Up),
+            check("identity-store", State::Up),
+            check("state", State::Up),
+        ],
+    }
+}

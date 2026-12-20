@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+/** The lane a failure happened in (`ferrobridge_operator_api::failures::Lane`). */
+export type Lane = 'omop-etl' | 'fhir-facade' | 'hl7v2' | 'change-feed' | 'inbound';
+
+/** Where a failure stands (`ferrobridge_operator_api::failures::State`). */
+export type FailureState = 'needs-mapping-change' | 'waiting-to-retry' | 'parked' | 'resolved' | 'dismissed';
+
+/** The tab of the queue a list shows (`views::failures::Tab`). */
+export type Tab = 'open' | 'resolved' | 'dismissed';
+
+/** One failure as the listing names it (`ferrobridge_operator_api::failures::FailureSummary`). */
+export type FailureSummary = {
+    id: number;
+    lane: Lane;
+    record: string;
+    mapping?: string | null;
+    reason_code: string;
+    reason: string;
+    first_seen: string;
+    last_seen: string;
+    tries: number;
+    state: FailureState;
+    assignee?: string | null;
+};
+
+/** What one step of a failure's history did (`ferrobridge_operator_api::failures::EntryKind`). */
+export type EntryKind = 'refused' | 'retry-requested' | 'resolved' | 'assigned' | 'dismissed' | 'noted';
+
+/** One failure whole (`ferrobridge_operator_api::failures::Failure`). */
+export type Failure = FailureSummary & {
+    place: { table?: string | null; column?: string | null; element?: string | null };
+    composition?: string | null;
+    run?: string | null;
+    history: { at: string; kind: EntryKind; by?: string | null; detail?: string | null }[];
+    similar: number[];
+};
+
+/** An operator a failure may be assigned to (`views::failures::Assignee`). */
+export type Assignee = { subject: string; name: string | null };
+
+/** A tab of the failures list (`views::failures::FailuresPage`). */
+export type FailuresPage = {
+    tab: Tab;
+    rows: FailureSummary[];
+    total: number;
+    counts: { open: number; resolved: number; dismissed: number };
+    filters: { lane: Lane | null; state: FailureState | null; page: number; size: 25 | 50 | 100 };
+    assignees: Assignee[];
+};

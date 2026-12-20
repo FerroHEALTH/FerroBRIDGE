@@ -5,9 +5,12 @@
 
 pub mod auth;
 pub mod errors;
+pub mod failures;
 pub mod language;
 pub mod overview;
 pub mod runs;
+
+use serde::de::{DeserializeOwned, IntoDeserializer as _};
 
 use crate::bridge::BridgeError;
 
@@ -25,5 +28,19 @@ fn error_kind(error: &BridgeError) -> &'static str {
         BridgeError::Unreachable { timeout: true, .. } => "timeout",
         BridgeError::Unreachable { .. } => "unreachable",
         BridgeError::Decode(_) => "decode",
+    }
+}
+
+/// The filter value `word` of an address, read as the operator API spells
+/// it; no value, or an empty one, filters nothing.
+///
+/// # Errors
+/// Fails with `422` for a word the filter does not know.
+pub fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<Option<T>> {
+    match word.filter(|word| !word.is_empty()) {
+        None => Ok(None),
+        Some(word) => T::deserialize(word.into_deserializer())
+            .map(Some)
+            .map_err(|_unknown: serde::de::value::Error| laravel::abort(422)),
     }
 }

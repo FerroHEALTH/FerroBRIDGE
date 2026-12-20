@@ -16,6 +16,7 @@ export type SharedProps = {
     status: BridgeStatus | null;
     failures: number | null;
     notice: string | null;
+    noticeCount: number | null;
     requestId: string | null;
 };
 
