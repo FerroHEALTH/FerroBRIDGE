@@ -34,7 +34,7 @@ type DetailRow = (
     Option<String>,
 );
 
-/// The columns a [`SummaryRow`] reads, over [`listed`].
+/// The columns a [`SummaryRow`] reads, over the failures of `listed!`.
 macro_rules! summary {
     () => {
         concat!(
