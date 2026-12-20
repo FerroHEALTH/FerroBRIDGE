@@ -222,6 +222,20 @@ test('the audit trail', async ({ page }) => {
     await capture(page, 'audit');
 });
 
+test('the preferences', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/preferences');
+    await expect(page.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible();
+    await capture(page, 'preferences');
+});
+
+test('the help page states the console and the bridge', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/help');
+    await expect(page.getByText('FHIRconnect').first()).toBeAttached();
+    await capture(page, 'help');
+});
+
 test('the templates', async ({ page }) => {
     await signIn(page);
     await page.goto('/templates');

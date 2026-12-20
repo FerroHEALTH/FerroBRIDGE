@@ -118,7 +118,7 @@ function NotificationsForm({ register }: Readonly<{ register: RegisterVersion<No
                                 id="smtp_host"
                                 label={t.smtpHost}
                                 value={mail}
-                                hint={register.file?.smtp_from ?? undefined}
+                                hint={register.file?.smtp_from ? t.sendsAs(register.file.smtp_from) : undefined}
                             />
                         ) : null}
                         <Field>

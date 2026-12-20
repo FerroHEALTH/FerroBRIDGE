@@ -63,7 +63,7 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
 url.workspace = true
 # The audit trail turns its range of days into the instants the bridge reads.
-jiff.workspace = true
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 # The request id the console sends with each call to the bridge.
 uuid.workspace = true
 

@@ -323,14 +323,22 @@ loads a page ahead of a click.
   in, with the FerroSMART groups their token carried
   (`GET /operator/operators`). A bridge without a state store keeps no
   register and says so.
+- **Preferences** (`/preferences`): the operator's language, theme, density,
+  date format, time zone and single-key shortcuts, kept in this browser: the
+  theme in its local storage and the rest in one encrypted cookie, so they
+  outlive a sign-out and hold nothing about a patient. `G` then a letter
+  opens Overview, Connections, Mappings, Runs, Failures or Help.
+- **Help** (`/help`): search the book, the first tasks, the guides, the
+  keyboard shortcuts, a diagnostic to copy into a report, and About with the
+  console's version and the bridge's version, build and pins
+  (`GET /health/info`). A bridge that does not answer leaves its part out.
 
 ![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mapping flow, Preferences and
-Help) are built in that order on the tracker (#2815), each once the bridge
-serves its data.
+The mapping flow of the approved design is built on the tracker (#2815)
+once the bridge serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's

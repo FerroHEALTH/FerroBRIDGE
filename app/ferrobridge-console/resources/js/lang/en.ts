@@ -29,6 +29,7 @@ export const en = {
     },
     role: 'Bridge operator',
     notices: {
+        'preferences-saved': 'Your preferences are saved in this browser.',
         'page-expired': 'The page expired. Please try again.',
         'run-started': 'The run started. It shows in the list once it finishes.',
         'retry-started': 'The retry started. It shows in the list once it finishes.',
@@ -1054,6 +1055,7 @@ export const en = {
         emailLine: 'One address a line, at most 20.',
         emailNoServer: 'The configuration file names no mail server, so no message is mailed.',
         smtpHost: 'Mail server',
+        sendsAs: (from: string) => `Sends as ${from}`,
         webhook: 'Webhook',
         webhookLine: 'A POST with a JSON body per event, to an https URL.',
         test: 'Send a test message',
@@ -1084,6 +1086,52 @@ export const en = {
         'identity-store': 'Identity store',
     } as Record<string, string>,
     states: { up: 'Up', degraded: 'Degraded', down: 'Down' },
+    shortcuts: {
+        general: 'General',
+        search: 'Search',
+        list: 'Keyboard shortcuts',
+        sidebar: 'Show or hide the sidebar',
+        close: 'Close a dialog or menu',
+        overview: 'Overview',
+        connections: 'Connections',
+        mappings: 'Mappings',
+        runs: 'Runs',
+        failures: 'Failures',
+        help: 'Help',
+    },
+    preferences: {
+        title: 'Preferences',
+        browserZone: (zone: string) => `This browser's time zone, ${zone}`,
+    },
+    help: {
+        title: 'Help',
+        console: 'Console',
+        bridge: 'Bridge',
+        version: 'Version',
+        commit: 'Commit',
+        built: 'Built',
+        licence: 'Licence',
+        maker: 'Maker',
+        organisation: 'Organisation',
+        language: 'Language',
+        specifications: 'Specifications and components',
+        unreachable: 'Not reachable',
+        notes: 'The changelog lists what changed in this release and every release before it.',
+        tasks: {
+            connect: {
+                title: 'Connect the CDR and the targets',
+                description: 'FHIR server, OMOP database, HL7 v2, change feed',
+            },
+            import: { title: 'Import a mapping set', description: 'FHIRconnect and OMOCL files, checked on import' },
+            test: { title: 'Test a mapping on a sample', description: 'Synthetic data, nothing is committed' },
+        },
+        guides: {
+            book: 'The FerroBRIDGE book',
+            mappings: 'Writing and loading mappings',
+            changeFeed: 'The change feed',
+            architecture: 'Architecture',
+        },
+    },
 };
 
 /** The shape every language's words take. */
