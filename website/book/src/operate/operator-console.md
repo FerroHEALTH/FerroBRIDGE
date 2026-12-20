@@ -239,6 +239,19 @@ loads a page ahead of a click.
   the last run's rows; and the loaded vocabularies with how to load one with
   `ferrobridge vocab load` (`GET /operator/omop`, `/tables` and
   `/vocabulary`). A bridge with no `[cdm]` says so.
+- **HL7 v2** (`/connections/hl7v2`): the listener's state and address,
+  today's messages by type with how many were accepted and refused (a
+  refused count leads to the failures queue) and when the last was
+  answered, the `[hl7v2]` settings, and the concept maps the face runs with
+  their kind, ends, origin, rows and messages (`GET /operator/hl7v2` and
+  `/operator/hl7v2/concept-maps`). Check now checks the listener. A bridge
+  that runs no face says so.
+- **Change feed** (`/connections/change-feed`): the parked events with the
+  consumer, the cause, the passes and when each was parked, with Replay,
+  which asks for a reason (`POST /operator/events/{consumer}/parked/{id}/retry`);
+  the consumers with their position, published messages, last publish and
+  state; the bound queues; and the newest failed pass (`GET
+  /operator/events`). A bridge whose lane is off says so.
 - **Mappings** (`/mappings`, `/omocl`, `/files` and `/diagnostics`): the
   running set by mapping, with its language, template, target, owner and
   state, filtered by state, language and owner; the OMOCL mappings with the
@@ -270,7 +283,7 @@ loads a page ahead of a click.
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mapping flow, the HL7 v2 face, the change feed, the test pages, the audit trail and the
+The other pages of the approved design (the mapping flow, the templates, the test pages, the audit trail and the
 settings registers) are built in that order on the tracker (#2815), each
 once the bridge serves its data.
 

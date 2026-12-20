@@ -31,6 +31,10 @@ use crate::views::overview::OpenFailures;
 /// The header that carries the request id to the server.
 pub const REQUEST_ID: &str = "x-request-id";
 
+/// The header an operator's write names its reason in, which the bridge
+/// records in its audit trail.
+pub const REASON: &str = "ferrobridge-reason";
+
 /// The FHIR JSON media type (FHIR R4 `http.html#mime-type`).
 const FHIR_JSON: &str = "application/fhir+json";
 
@@ -207,6 +211,22 @@ impl Bridge {
         body: &B,
     ) -> Result<(), BridgeError> {
         let request = self.http.request(method, self.url(segments)).json(body);
+        Self::call(token, request, &[]).await.map(drop)
+    }
+
+    /// Posts an operator's decision to `segments` with why in the
+    /// `ferrobridge-reason` header, for a call the server answers with no
+    /// document, such as a parked event's retry.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of the call.
+    pub async fn decide(
+        &self,
+        token: &AccessToken,
+        segments: &[&str],
+        reason: &str,
+    ) -> Result<(), BridgeError> {
+        let request = self.http.post(self.url(segments)).header(REASON, reason);
         Self::call(token, request, &[]).await.map(drop)
     }
 
