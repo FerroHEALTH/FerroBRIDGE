@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import {
+    Badge,
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+    useFormat,
+} from '@ferrohealth/ui';
+
+import { useConsoleMessages } from '@/lang';
+import { SettingsFrame } from '@/lib/settings';
+import type { Operator } from '@/types/settings';
+
+/** `GET /settings/users`: who signed in to the console, with the groups their token carried. */
+export default function SettingsUsers({ operators }: Readonly<{ operators: Operator[] | null }>) {
+    const t = useConsoleMessages().settings;
+    const format = useFormat();
+    return (
+        <SettingsFrame tab="users" off={operators === null}>
+            <Card>
+                <CardHeader>
+                    <CardTitle>{t.people}</CardTitle>
+                    <CardDescription>{t.peopleLine}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    {operators && operators.length > 0 ? (
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>{t.person}</TableHead>
+                                    <TableHead>{t.groups}</TableHead>
+                                    <TableHead>{t.lastSignIn}</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {operators.map((operator) => (
+                                    <TableRow key={operator.subject}>
+                                        <TableCell>
+                                            <div className="flex flex-col">
+                                                <span className="font-medium">{operator.name ?? operator.subject}</span>
+                                                {operator.name ? (
+                                                    <span className="font-mono text-xs text-muted-foreground">
+                                                        {operator.subject}
+                                                    </span>
+                                                ) : null}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell>
+                                            <div className="flex flex-wrap gap-1">
+                                                {operator.roles.length === 0 ? (
+                                                    <span className="text-muted-foreground">{t.noGroup}</span>
+                                                ) : (
+                                                    operator.roles.map((role) => (
+                                                        <Badge key={role} variant="outline">
+                                                            {role}
+                                                        </Badge>
+                                                    ))
+                                                )}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="whitespace-nowrap">
+                                            {format.moment(operator.last_sign_in)}
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">{t.nobody}</p>
+                    )}
+                </CardContent>
+            </Card>
+        </SettingsFrame>
+    );
+}

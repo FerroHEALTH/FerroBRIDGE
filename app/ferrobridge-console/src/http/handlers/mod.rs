@@ -16,6 +16,7 @@ pub mod mappings;
 pub mod omop;
 pub mod overview;
 pub mod runs;
+pub mod settings;
 pub mod templates;
 pub mod test_hl7v2;
 pub mod test_pages;

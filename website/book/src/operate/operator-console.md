@@ -303,14 +303,34 @@ loads a page ahead of a click.
   (`GET /operator/revisions`, `/{id}` and `/{id}/diff`,
   `POST /operator/revisions/{id}/apply` and `/import`). A bridge without a
   state store keeps no versions and says so.
+- **Audit trail** (`/audit`): every change an operator made through the
+  console and every sign-in, newest first, with the actor, the action, its
+  object by ids and the reason; the Actor, Action and Date filters, and
+  Export CSV of the selection (`GET /operator/audit` and
+  `/operator/audit.csv`). A day is a UTC day, as the bridge records each
+  action. A bridge without a state store keeps no trail and says so.
+- **Settings** (`/settings`, `/settings/users`, `/settings/notifications`
+  and `/settings/logging`): the `general`, `notifications` and `logging`
+  registers (`GET /operator/registers/{register}`), each beside what the
+  configuration file sets, which shows its source and stays read-only.
+  General names the bridge and switches each running lane off and on;
+  Notifications picks the events and where they go, with Send a test
+  message (`POST /operator/notifications/test`); Logging sets the level of
+  the bridge's own lines, and Debug falls back to Info after an hour. A save
+  sends the whole document with the version it read in `If-Match`
+  (`PUT /operator/registers/{register}`), so a save over a newer version is
+  refused, and the audit trail records it. Users and roles lists who signed
+  in, with the FerroSMART groups their token carried
+  (`GET /operator/operators`). A bridge without a state store keeps no
+  register and says so.
 
 ![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mapping flow, the audit trail and the settings
-registers) are built in that order on the tracker (#2815), each
-once the bridge serves its data.
+The other pages of the approved design (the mapping flow, Preferences and
+Help) are built in that order on the tracker (#2815), each once the bridge
+serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's
