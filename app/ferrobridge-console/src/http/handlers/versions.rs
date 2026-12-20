@@ -23,15 +23,12 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::validation::{Valid, ValidRequest};
 
-use crate::bridge::{AccessToken, Answered, Bridge, BridgeError, Upload};
+use crate::bridge::{AccessToken, Answered, Bridge, BridgeError, REASON, Upload};
 use crate::http::handlers::mappings::CHECK;
 use crate::http::handlers::refused;
 use crate::http::middleware::handle_inertia_requests::NOTICE;
 use crate::views::mappings::{ChangedFile, Selected, VersionsPage};
 use crate::views::operator::OperatorToken;
-
-/// The header an apply and an import name their reason in.
-const REASON: &str = "ferrobridge-reason";
 
 /// The media type of a mapping-set archive.
 const ZIP: &str = "application/zip";

@@ -22,7 +22,7 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::validation::Valid;
 
-use crate::bridge::{AccessToken, Bridge, BridgeError, Upload};
+use crate::bridge::{AccessToken, Bridge, BridgeError, REASON, Upload};
 use crate::http::handlers::versions::revisions;
 use crate::http::handlers::{Empty, refused};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
@@ -32,9 +32,6 @@ use crate::views::operator::OperatorToken;
 /// The session key of the report a check or a refused save leaves for the
 /// editor.
 pub const CHECK: &str = "check";
-
-/// The header a save names its reason in.
-const REASON: &str = "ferrobridge-reason";
 
 /// A draft to check against the running set.
 #[laravel::input]

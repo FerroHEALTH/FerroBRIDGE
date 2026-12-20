@@ -13,9 +13,13 @@ mod book;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod change_feed;
+#[cfg(test)]
 mod connections;
 #[cfg(test)]
 mod failures;
+#[cfg(test)]
+mod hl7v2;
 #[cfg(test)]
 mod mappings;
 #[cfg(test)]

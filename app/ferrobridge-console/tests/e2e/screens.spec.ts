@@ -163,6 +163,13 @@ test('the OMOP vocabulary', async ({ page }) => {
     await capture(page, 'omop-vocabulary');
 });
 
+test('the HL7 v2 face', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/hl7v2');
+    await expect(page.getByRole('heading', { level: 1, name: 'HL7 v2' })).toBeVisible();
+    await capture(page, 'hl7v2');
+});
+
 test('the mappings', async ({ page }) => {
     await signIn(page);
     await page.goto('/mappings');
@@ -216,6 +223,13 @@ test('the import sheet', async ({ page }) => {
     await page.goto('/versions?import');
     await expect(page.getByRole('dialog').getByText('Import a mapping set')).toBeVisible();
     await capture(page, 'versions-import');
+});
+
+test('the change feed', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/change-feed');
+    await expect(page.getByRole('heading', { level: 1, name: 'Change feed' })).toBeVisible();
+    await capture(page, 'change-feed');
 });
 
 test('the not-found page, signed in', async ({ page }) => {
