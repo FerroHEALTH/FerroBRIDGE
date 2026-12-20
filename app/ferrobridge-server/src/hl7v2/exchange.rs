@@ -9,13 +9,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ferrobridge_hl7v2::ack::{self, Code, Header};
+use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_hl7v2::parse::structure::structure_for;
-use fhirconnect::engine::origin::{MessageControlId, SourceItem};
+use fhir_types::codec::Value;
+use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
@@ -64,16 +67,12 @@ impl Face {
             let stamped = Stamped::now();
             let stamp = stamped.stamp();
             let routed = self.route(message).await;
-            let charset = match &routed {
-                Ok(Some(routed)) => routed.mllp().charset(),
-                Ok(None) | Err(()) => ferrobridge_hl7v2::decode::Charset::Ascii,
-            };
-            match inbound::receive(message, charset, structure_for, stamp) {
+            match inbound::receive(message, charset_of(&routed), structure_for, stamp) {
                 Received::Unanswerable => {
                     tracing::warn!("the message names no readable header and is not answered");
                     None
                 }
-                Received::Answered { code, reply } => {
+                Received::Answered { code, reply, .. } => {
                     tracing::info!(ack = code.as_str(), "answered before mapping");
                     Some((code, reply))
                 }
@@ -149,7 +148,7 @@ impl Face {
     /// Returns the enabled MLLP source the sender of the message `bytes` is
     /// routed to, with its route; `None` when no enabled route takes it, and
     /// `Err` when the routes cannot be read.
-    async fn route(&self, bytes: &[u8]) -> Result<Option<Routed>, ()> {
+    pub(super) async fn route(&self, bytes: &[u8]) -> Result<Option<Routed>, ()> {
         let Some((application, facility)) = route_of(bytes) else {
             return Ok(None);
         };
@@ -270,6 +269,33 @@ impl Face {
         })
     }
 
+    /// Returns MSH-10 of `inbound` and what the guide's maps make of it,
+    /// every table value translated on the terminology server.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Unkeyed`] for an empty MSH-10, which keys the
+    /// identity map, and [`Settled::Unmapped`] for a run the guide refused.
+    pub(super) async fn guided(
+        &self,
+        inbound: &Inbound,
+    ) -> Result<(MessageControlId, Mapped), Settled> {
+        let control = inbound
+            .parsed()
+            .message()
+            .control_id()
+            .and_then(|control| MessageControlId::new(control).ok())
+            .ok_or(Settled::Unkeyed)?;
+        let mapped = ferrobridge_hl7v2::map::map(
+            inbound.parsed(),
+            Maps::corrected(),
+            self.terminology.as_ref(),
+        )
+        .await
+        .map_err(Settled::Unmapped)?;
+        Ok((control, mapped))
+    }
+
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
@@ -281,49 +307,30 @@ impl Face {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
         let message = inbound.parsed().message();
-        let Some(control) = message
-            .control_id()
-            .and_then(|control| MessageControlId::new(control).ok())
-        else {
-            return (Settled::Unkeyed, tally);
-        };
-        let mapped = match ferrobridge_hl7v2::map::map(
-            inbound.parsed(),
-            Maps::corrected(),
-            self.terminology.as_ref(),
-        )
-        .await
-        {
-            Ok(mapped) => mapped,
-            Err(error) => return (Settled::Unmapped(error), tally),
+        let (control, mapped) = match self.guided(inbound).await {
+            Ok(guided) => guided,
+            Err(settled) => return (settled, tally),
         };
         self.directory.served(mapped.applied());
-        tally.outcomes = mapped.counts();
-        let unsettled = unsettled(mapped.outcomes());
-        if !unsettled.is_empty() {
-            return (Settled::Unregistered(unsettled), tally);
-        }
-        let Some(message_type) = message_type_of(inbound) else {
-            return (Settled::Unkeyed, tally);
+        let (message_type, mut bundle) = match checked(inbound, mapped, &mut tally) {
+            Ok(checked) => checked,
+            Err(settled) => return (settled, tally),
         };
-        let mut bundle = mapped.into_bundle();
         if let Err(settled) = self.store_patient(message, &bundle, routed).await {
             return (settled, tally);
         }
-        edit::claim_profiles(&mut bundle, &mllp.profiles);
-        edit::link_subjects(&mut bundle);
-        let sending = origin::sending_system(message);
-        let control_item =
-            origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
-        let orders = origin::order_numbers(message);
         let origin::Responsible {
             facility,
             composer,
             device_id,
-        } = match Self::responsible(message, mllp) {
+        } = match edited(&mut bundle, message, mllp) {
             Ok(found) => found,
             Err(settled) => return (settled, tally),
         };
+        let sending = origin::sending_system(message);
+        let control_item =
+            origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
+        let orders = origin::order_numbers(message);
         let provenance = Provenance::Item(SourceItem::message(control, message_type));
         let client = match crate::cdr::ids::RequestId::new(&stamped.control_id) {
             Ok(id) => self.facade.client().with_request_id(id),
@@ -378,7 +385,7 @@ impl Face {
     async fn store_patient(
         &self,
         message: &Message,
-        bundle: &fhir_types::codec::Value,
+        bundle: &Value,
         routed: &Routed,
     ) -> Result<(), Settled> {
         let (Some(inbox), Some(trigger)) = (self.inbox.as_ref(), intake::trigger(message)) else {
@@ -485,9 +492,56 @@ impl Handler for Face {
     }
 }
 
+/// Returns the character set a message routed as `routed` is read in when
+/// its MSH-18 is empty: its source's, or ASCII for a message no route takes.
+pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
+    match routed {
+        Ok(Some(routed)) => routed.mllp().charset(),
+        Ok(None) | Err(()) => Charset::Ascii,
+    }
+}
+
+/// Counts the outcomes of the guide's run over `inbound` in `tally` and
+/// returns the message type and the message Bundle.
+///
+/// # Errors
+///
+/// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
+/// identifier registry left unsettled, and [`Settled::Unkeyed`] for a
+/// message whose type cannot be read.
+pub(super) fn checked(
+    inbound: &Inbound,
+    mapped: Mapped,
+    tally: &mut Tally,
+) -> Result<(MessageType, Value), Settled> {
+    tally.outcomes = mapped.counts();
+    let unsettled = unsettled(mapped.outcomes());
+    if !unsettled.is_empty() {
+        return Err(Settled::Unregistered(unsettled));
+    }
+    let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
+    Ok((message_type, mapped.into_bundle()))
+}
+
+/// Claims the source's profiles in `bundle`, links each resource to its
+/// subject, and returns who is responsible for the message's compositions.
+///
+/// # Errors
+///
+/// Returns the refusal of [`Face::responsible`].
+pub(super) fn edited(
+    bundle: &mut Value,
+    message: &Message,
+    mllp: &Mllp,
+) -> Result<origin::Responsible, Settled> {
+    edit::claim_profiles(bundle, &mllp.profiles);
+    edit::link_subjects(bundle);
+    Face::responsible(message, mllp)
+}
+
 /// Returns `text` with every character outside printable ASCII replaced by
 /// `?`, so an `ERR-8` encodes in every character set a message can declare.
-fn printable(text: &str) -> String {
+pub(super) fn printable(text: &str) -> String {
     text.chars()
         .map(|character| {
             if character.is_ascii_graphic() || character == ' ' {

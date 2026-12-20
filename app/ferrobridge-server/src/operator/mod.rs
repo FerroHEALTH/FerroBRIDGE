@@ -528,6 +528,7 @@ pub(crate) fn mounted(
         state
             .hl7v2_runs()
             .then(|| Arc::clone(state.hl7v2_messages())),
+        state.hl7v2_face().cloned(),
         smart,
     ))
     .merge(facade::routes(

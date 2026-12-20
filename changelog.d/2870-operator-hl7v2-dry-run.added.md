@@ -1,0 +1,1 @@
+- The operator API runs one HL7 v2 message down the face's path as a dry run (`POST /operator/hl7v2/transform`): the message Bundle, the counted outcomes, or the acknowledgment code and the errors the listener would answer, storing, committing and acknowledging nothing (#2870).

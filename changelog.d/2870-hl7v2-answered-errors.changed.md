@@ -1,0 +1,1 @@
+- `ferrobridge-hl7v2` 0.60.0: `inbound::Received::Answered` carries the errors of its acknowledgment beside the reply, one `ERR` each (#2870).
