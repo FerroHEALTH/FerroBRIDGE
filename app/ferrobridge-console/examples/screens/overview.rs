@@ -4,7 +4,7 @@
 //! The overview's fixtures: the bridge's banner, a busy day's overview and
 //! its readiness.
 
-use ferrobridge_operator_api::health::{Build, Info, Lane};
+use ferrobridge_operator_api::health::{Build, Info, Lane, Pin};
 use ferrobridge_operator_api::overview::{
     Attention, AttentionKind, AttentionState, Connections, Counts, Hour, Mappings, Overview,
 };
@@ -29,7 +29,19 @@ pub(super) fn info() -> Info {
             built_at: String::from("2026-12-18T09:00:00Z"),
             rustc: String::from("1.95.0"),
         },
-        pins: Vec::new(),
+        pins: [
+            ("FHIRconnect", "1.0.0"),
+            ("FHIR", "R4 (4.0.1)"),
+            ("OMOCL", "1.0.0"),
+            ("OMOP CDM", "v5.4"),
+            ("openEHR ITS-REST", "1.1.0"),
+        ]
+        .into_iter()
+        .map(|(name, version)| Pin {
+            name: name.to_owned(),
+            version: version.to_owned(),
+        })
+        .collect(),
         lanes: vec![
             lane("facade", true, None),
             lane("hl7v2", true, Some("0.0.0.0:2575")),

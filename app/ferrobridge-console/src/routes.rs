@@ -11,8 +11,8 @@ use http::Method;
 use laravel::routing::Router;
 
 use crate::http::handlers::{
-    audit, auth, change_feed, connections, errors, failures, fhir, hl7v2, language, mappings, omop,
-    overview, runs, templates, test_hl7v2, test_pages, versions,
+    audit, auth, change_feed, connections, errors, failures, fhir, help, hl7v2, mappings, omop,
+    overview, preferences, runs, templates, test_hl7v2, test_pages, versions,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{self, ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -28,9 +28,12 @@ pub fn web(route: &mut Router) {
     route.get(SIGN_IN, auth::sign_in);
     route.get(SIGNED_OUT, auth::ended);
     route.get(EXPIRED, auth::ended);
-    route.put("/language", language::update);
+    route.put("/language", preferences::language);
     route.middleware(signed_in).group(|route| {
         route.get("/", overview::show);
+        route.get("/preferences", preferences::show);
+        route.put("/preferences", preferences::save);
+        route.get("/help", help::show);
         route.get("/connections", connections::index);
         route.post("/connections/check", connections::check_all);
         route.get("/connections/fhir", fhir::overview);

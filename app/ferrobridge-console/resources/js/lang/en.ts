@@ -29,6 +29,7 @@ export const en = {
     },
     role: 'Bridge operator',
     notices: {
+        'preferences-saved': 'Your preferences are saved in this browser.',
         'page-expired': 'The page expired. Please try again.',
         'run-started': 'The run started. It shows in the list once it finishes.',
         'retry-started': 'The retry started. It shows in the list once it finishes.',
@@ -982,6 +983,58 @@ export const en = {
         'identity-store': 'Identity store',
     } as Record<string, string>,
     states: { up: 'Up', degraded: 'Degraded', down: 'Down' },
+    shortcuts: {
+        general: 'General',
+        search: 'Search',
+        list: 'Keyboard shortcuts',
+        sidebar: 'Show or hide the sidebar',
+        close: 'Close a dialog or menu',
+        overview: 'Overview',
+        connections: 'Connections',
+        mappings: 'Mappings',
+        runs: 'Runs',
+        failures: 'Failures',
+        help: 'Help',
+    },
+    preferences: {
+        title: 'Preferences',
+        browserZone: (zone: string) => `This browser's time zone, ${zone}`,
+    },
+    help: {
+        title: 'Help',
+        console: 'Console',
+        bridge: 'Bridge',
+        version: 'Version',
+        commit: 'Commit',
+        built: 'Built',
+        licence: 'Licence',
+        maker: 'Maker',
+        organisation: 'Organisation',
+        language: 'Language',
+        specifications: 'Specifications and components',
+        unreachable: 'Not reachable',
+        notes: 'The changelog lists what changed in this release and every release before it.',
+        tasks: {
+            connect: {
+                title: 'Check a connection',
+                description: 'See whether the bridge reaches its FHIR server, its CDR and its other ends.',
+            },
+            mapping: {
+                title: 'Write a mapping',
+                description: 'Map a template or a resource with a new FHIRconnect mapping.',
+            },
+            test: {
+                title: 'Test a mapping',
+                description: 'Run a mapping against an invented message and read what it makes.',
+            },
+        },
+        guides: {
+            book: 'The FerroBRIDGE book',
+            mappings: 'Writing and loading mappings',
+            changeFeed: 'The change feed',
+            architecture: 'Architecture',
+        },
+    },
 };
 
 /** The shape every language's words take. */

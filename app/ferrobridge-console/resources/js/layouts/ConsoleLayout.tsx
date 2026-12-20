@@ -11,7 +11,6 @@ import {
     type LinkProps,
     type NavGroup,
     type ShellStatus,
-    type ShortcutGroup,
 } from '@ferrohealth/ui';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
@@ -30,6 +29,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useConsoleMessages, languages } from '@/lang';
 import { product, siblings } from '@/lib/brand';
 import { changeLanguage, isSignedIn, signOut } from '@/lib/session';
+import { generalShortcuts, goToKeys } from '@/lib/shortcuts';
 import type { BridgeStatus } from '@/types/global';
 
 /** An Inertia visit for every link the shell draws. Prefetch stays off: a hover is no audited read. */
@@ -127,7 +127,7 @@ function useStatus(status: BridgeStatus | null | undefined): ShellStatus | undef
 /** The console frame around every signed-in page. */
 export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Crumb[]; children: ReactNode }>) {
     const page = usePage();
-    const { operator, session, site, locale, status, notice, noticeCount, failures } = page.props;
+    const { operator, session, site, locale, status, notice, noticeCount, failures, preferences } = page.props;
     const t = useConsoleMessages();
     const counted = notice ? t.countedNotices[notice] : undefined;
     const told: { title: string | undefined; description?: string } | undefined = notice
@@ -143,7 +143,6 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
         }
     }, [title, description, page]);
     const nav = useNav(page.url, failures);
-    const shortcuts: ShortcutGroup[] = [];
     useSessionWatch({
         session: session ?? null,
         isSignedIn,
@@ -176,7 +175,9 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
                 crumbs={crumbs}
                 status={useStatus(status)}
                 commands={useCommands(nav)}
-                shortcuts={shortcuts}
+                shortcuts={[{ heading: t.shortcuts.general, shortcuts: generalShortcuts(t.shortcuts) }]}
+                goTo={goToKeys(t.shortcuts)}
+                singleKeyShortcuts={preferences?.singleKeyShortcuts ?? true}
                 onNavigate={(href) => router.visit(href)}
             >
                 {children}

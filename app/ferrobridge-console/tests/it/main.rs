@@ -27,6 +27,8 @@ mod mappings;
 #[cfg(test)]
 mod overview;
 #[cfg(test)]
+mod preferences;
+#[cfg(test)]
 mod privacy;
 #[cfg(test)]
 mod runs;
