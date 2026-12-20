@@ -13,16 +13,10 @@
 //! every [`EVERY`] and replaces the console filter when the outcome moves.
 //! No specification governs the log level: our own design.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "a register's file values are JSON values of any type at the operator API's wire"
-)]
-
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use ferrobridge_operator_api::registers::{Format, Level, Logging, LoggingFile};
 
 use super::{Register, RegisterError, Registers, Version, read};
 
@@ -37,53 +31,6 @@ pub const DEBUG_LASTS: jiff::SignedDuration = jiff::SignedDuration::from_secs(36
 /// How often the applier reads the register.
 pub const EVERY: Duration = Duration::from_secs(15);
 
-/// The `logging` document.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Logging {
-    /// The level of the bridge's own lines, `null` for the file's filter
-    /// alone.
-    pub level: Option<Level>,
-}
-
-/// A level of the bridge's own log lines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    /// Errors only.
-    Error,
-    /// Warnings and errors.
-    Warn,
-    /// What the bridge does, warnings and errors.
-    Info,
-    /// Every step, for one hour.
-    Debug,
-}
-
-impl Level {
-    /// Returns the level as a filter directive names it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Error => "error",
-            Self::Warn => "warn",
-            Self::Info => "info",
-            Self::Debug => "debug",
-        }
-    }
-}
-
-impl Logging {
-    /// Reads a `logging` document.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RegisterError::Shape`] for a document of another shape.
-    pub fn of(document: &Value) -> Result<Self, RegisterError> {
-        read(document)
-    }
-}
-
 /// Returns the console filter `version` asks for at `now` over the file's
 /// `filter`: the file's filter alone while no level is named, `debug` read
 /// as `info` from one hour after its commit on.
@@ -97,7 +44,7 @@ pub fn directive(
     version: &Version,
     now: jiff::Timestamp,
 ) -> Result<String, RegisterError> {
-    let Some(level) = Logging::of(&version.document)?.level else {
+    let Some(level) = read::<Logging>(&version.document)?.level else {
         return Ok(filter.to_owned());
     };
     let level = match (level, version.committed_at.as_deref()) {
@@ -125,12 +72,16 @@ pub fn directive(
 }
 
 /// Returns what `settings` set of [`FILE_KEYS`].
-pub(super) fn file_values(settings: &crate::config::Settings) -> BTreeMap<&'static str, Value> {
-    BTreeMap::from([
-        ("filter", Value::from(settings.telemetry.filter.as_str())),
-        ("format", super::as_document(&settings.telemetry.format)),
-        ("otlp", Value::from(settings.telemetry.otlp.is_some())),
-    ])
+pub(super) fn file_values(settings: &crate::config::Settings) -> LoggingFile {
+    LoggingFile {
+        filter: settings.telemetry.filter.clone(),
+        format: match settings.telemetry.format {
+            ferrohealth_telemetry::section::Format::Auto => Format::Auto,
+            ferrohealth_telemetry::section::Format::Json => Format::Json,
+            ferrohealth_telemetry::section::Format::Pretty => Format::Pretty,
+        },
+        otlp: settings.telemetry.otlp.is_some(),
+    }
 }
 
 /// Spawns the applier: every [`EVERY`] it reads the `logging` register of
@@ -184,10 +135,14 @@ pub fn spawn_applier(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a version holds its document as the JSON the store keeps"
+)]
 mod tests {
     use serde_json::json;
 
-    use super::directive;
+    use super::{FILE_KEYS, Format, LoggingFile, directive};
     use crate::settings::{RegisterError, Version};
 
     /// Returns a version of the register holding `document`, committed at
@@ -242,10 +197,25 @@ mod tests {
 
     #[test]
     fn a_level_the_register_does_not_know_is_refused() {
-        let refused = super::Logging::of(&json!({"level": "trace"}));
+        let refused = super::read::<super::Logging>(&json!({"level": "trace"}));
         assert!(
             matches!(refused, Err(RegisterError::Shape(_))),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn the_file_keys_are_the_keys_of_what_the_file_sets() {
+        let file = LoggingFile {
+            filter: String::from("info"),
+            format: Format::Auto,
+            otlp: false,
+        };
+        let document = crate::settings::as_document(&file);
+        let keys: Vec<&str> = document
+            .as_object()
+            .map(|object| object.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        assert_eq!(FILE_KEYS.to_vec(), keys);
     }
 }

@@ -16,9 +16,9 @@
     reason = "a register's file values are JSON values of any type at the operator API's wire"
 )]
 
-use std::collections::BTreeMap;
 use std::str::FromStr as _;
 
+use ferrobridge_operator_api::registers::{Notifications, NotificationsFile};
 use serde_json::Value;
 
 use super::{RegisterError, read};
@@ -30,71 +30,31 @@ pub const FILE_KEYS: [&str; 2] = ["smtp_host", "smtp_from"];
 /// The most email addresses a document names.
 const ADDRESSES_MOST: usize = 20;
 
-/// The `notifications` document.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Notifications {
-    /// Which events are sent.
-    pub events: Events,
-    /// The addresses each message is mailed to.
-    pub email: Vec<String>,
-    /// The URL each message is posted to, as JSON.
-    pub webhook: Option<String>,
-}
-
-/// Which events the notifier sends; every one is off by default.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each field is one event's switch in the register's wire document"
-)]
-pub struct Events {
-    /// More than [`crate::notify::REFUSALS_IN_AN_HOUR`] records a mapping
-    /// refused within an hour.
-    pub mapping_refusals: bool,
-    /// A change-feed event or an inbound item parked after its last try.
-    pub parked: bool,
-    /// An OMOP ETL run that ended with refusals, once per run.
-    pub run_refusals: bool,
-    /// A connection whose last [`crate::notify::DOWN_IN_A_ROW`] checks
-    /// failed.
-    pub connection_down: bool,
-}
-
-impl Notifications {
-    /// Reads a `notifications` document and checks its rules.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RegisterError::Shape`] for a document of another shape and
-    /// [`RegisterError::Rule`] for more than 20 addresses, an address that
-    /// is no email address, or a webhook that is no `https` URL.
-    pub fn of(document: &Value) -> Result<Self, RegisterError> {
-        let notifications: Self = read(document)?;
-        if notifications.email.len() > ADDRESSES_MOST {
-            return Err(RegisterError::Rule("a document names at most 20 addresses"));
-        }
-        // NOTE: RFC 5322 §3.4.1 addr-spec, as `lettre` reads it; a display name is no
-        // address the register keeps.
-        if notifications
-            .email
-            .iter()
-            .any(|address| lettre::Address::from_str(address).is_err())
-        {
-            return Err(RegisterError::Rule("each email entry is one address"));
-        }
-        if let Some(webhook) = notifications.webhook.as_deref() {
-            webhook_url(webhook)?;
-        }
-        Ok(notifications)
+/// Reads a `notifications` document and checks its rules.
+///
+/// # Errors
+///
+/// Returns [`RegisterError::Shape`] for a document of another shape and
+/// [`RegisterError::Rule`] for more than 20 addresses, an address that is
+/// no email address, or a webhook that is no `https` URL.
+pub fn checked(document: &Value) -> Result<Notifications, RegisterError> {
+    let notifications: Notifications = read(document)?;
+    if notifications.email.len() > ADDRESSES_MOST {
+        return Err(RegisterError::Rule("a document names at most 20 addresses"));
     }
-
-    /// Returns whether the document names any destination.
-    #[must_use]
-    pub fn has_destination(&self) -> bool {
-        !self.email.is_empty() || self.webhook.is_some()
+    // NOTE: RFC 5322 §3.4.1 addr-spec, as `lettre` reads it; a display name is no
+    // address the register keeps.
+    if notifications
+        .email
+        .iter()
+        .any(|address| lettre::Address::from_str(address).is_err())
+    {
+        return Err(RegisterError::Rule("each email entry is one address"));
     }
+    if let Some(webhook) = notifications.webhook.as_deref() {
+        webhook_url(webhook)?;
+    }
+    Ok(notifications)
 }
 
 /// Reads `webhook` as the URL a message is posted to: `https`, or `http` to
@@ -120,27 +80,21 @@ pub fn webhook_url(webhook: &str) -> Result<url::Url, RegisterError> {
     Ok(url)
 }
 
-/// Returns what `settings` set of [`FILE_KEYS`], `null` while no mail
+/// Returns what `settings` set of [`FILE_KEYS`], absent while no mail
 /// server is configured.
-pub(super) fn file_values(settings: &crate::config::Settings) -> BTreeMap<&'static str, Value> {
+pub(super) fn file_values(settings: &crate::config::Settings) -> NotificationsFile {
     let smtp = settings.notifications.smtp.as_ref();
-    BTreeMap::from([
-        (
-            "smtp_host",
-            smtp.map_or(Value::Null, |smtp| Value::from(smtp.host.as_str())),
-        ),
-        (
-            "smtp_from",
-            smtp.map_or(Value::Null, |smtp| Value::from(smtp.from.to_string())),
-        ),
-    ])
+    NotificationsFile {
+        smtp_host: smtp.map(|smtp| smtp.host.clone()),
+        smtp_from: smtp.map(|smtp| smtp.from.to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{Notifications, webhook_url};
+    use super::{FILE_KEYS, Notifications, NotificationsFile, checked, webhook_url};
     use crate::settings::RegisterError;
 
     #[test]
@@ -157,17 +111,17 @@ mod tests {
             "Ops <ops@example.org>",
             "a@example.org, b@example.org",
         ] {
-            let refused = Notifications::of(&json!({"email": [entry]}));
+            let refused = checked(&json!({"email": [entry]}));
             assert!(matches!(refused, Err(RegisterError::Rule(_))), "{entry}");
         }
-        let kept = Notifications::of(&json!({"email": ["ops@example.org"]})).expect("an address");
+        let kept = checked(&json!({"email": ["ops@example.org"]})).expect("an address");
         assert!(kept.has_destination());
     }
 
     #[test]
     fn more_than_20_addresses_are_refused() {
         let many: Vec<String> = (0..21).map(|n| format!("ops{n}@example.org")).collect();
-        let refused = Notifications::of(&json!({"email": many}));
+        let refused = checked(&json!({"email": many}));
         assert!(
             matches!(refused, Err(RegisterError::Rule(_))),
             "{refused:?}"
@@ -191,5 +145,19 @@ mod tests {
         ] {
             assert!(webhook_url(kept).is_ok(), "{kept}");
         }
+    }
+
+    #[test]
+    fn the_file_keys_are_the_keys_of_what_the_file_sets() {
+        let file = NotificationsFile {
+            smtp_host: None,
+            smtp_from: None,
+        };
+        let document = crate::settings::as_document(&file);
+        let keys: Vec<&str> = document
+            .as_object()
+            .map(|object| object.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        assert_eq!(FILE_KEYS.to_vec(), keys);
     }
 }

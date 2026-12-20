@@ -17,15 +17,15 @@
     reason = "a register's file values are JSON values of any type at the operator API's wire"
 )]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use ferrobridge_operator_api::registers::{General, GeneralFile, Lanes};
 use serde_json::Value;
 
 use super::{Register, RegisterError, Registers, read};
 
 /// The general settings the configuration file owns, shown beside the
-/// document.
+/// document as a [`GeneralFile`].
 ///
 /// They are the facade's public base, how often the change feed and the
 /// inbound intake try an event before they park it, and the usage report.
@@ -38,39 +38,6 @@ pub const FILE_KEYS: [&str; 4] = [
 
 /// The most characters a display name holds.
 const DISPLAY_NAME_MOST: usize = 80;
-
-/// The `general` document.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct General {
-    /// The name the console and each notification show the bridge by,
-    /// empty for the product's own name.
-    pub display_name: String,
-    /// Whether each lane the file runs takes work.
-    pub lanes: Lanes,
-}
-
-/// Whether each lane the configuration file runs takes work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Lanes {
-    /// The FHIR facade.
-    pub facade: bool,
-    /// The HL7 v2 face.
-    pub hl7v2: bool,
-    /// Every change-feed follower.
-    pub change_feed: bool,
-}
-
-impl Default for Lanes {
-    fn default() -> Self {
-        Self {
-            facade: true,
-            hl7v2: true,
-            change_feed: true,
-        }
-    }
-}
 
 /// A lane the `general` register switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,66 +60,55 @@ impl Lane {
             Self::ChangeFeed => "change_feed",
         }
     }
-}
 
-impl Lanes {
-    /// Returns whether `lane` takes work.
+    /// Returns whether the lane takes work under `lanes`.
     #[must_use]
-    pub const fn is_on(self, lane: Lane) -> bool {
-        match lane {
-            Lane::Facade => self.facade,
-            Lane::Hl7v2 => self.hl7v2,
-            Lane::ChangeFeed => self.change_feed,
+    pub const fn is_on(self, lanes: Lanes) -> bool {
+        match self {
+            Self::Facade => lanes.facade,
+            Self::Hl7v2 => lanes.hl7v2,
+            Self::ChangeFeed => lanes.change_feed,
         }
     }
 }
 
-impl General {
-    /// Reads a `general` document and checks its rules.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RegisterError::Shape`] for a document of another shape and
-    /// [`RegisterError::Rule`] for a display name that is not one line of
-    /// at most 80 characters.
-    pub fn of(document: &Value) -> Result<Self, RegisterError> {
-        let general: Self = read(document)?;
-        if general.display_name.chars().count() > DISPLAY_NAME_MOST
-            || general.display_name.chars().any(char::is_control)
-        {
-            return Err(RegisterError::Rule(
-                "the display name is one line of at most 80 characters",
-            ));
-        }
-        Ok(general)
+/// Reads a `general` document and checks its rules.
+///
+/// # Errors
+///
+/// Returns [`RegisterError::Shape`] for a document of another shape and
+/// [`RegisterError::Rule`] for a display name that is not one line of at
+/// most 80 characters.
+pub fn checked(document: &Value) -> Result<General, RegisterError> {
+    let general: General = read(document)?;
+    if general.display_name.chars().count() > DISPLAY_NAME_MOST
+        || general.display_name.chars().any(char::is_control)
+    {
+        return Err(RegisterError::Rule(
+            "the display name is one line of at most 80 characters",
+        ));
     }
+    Ok(general)
 }
 
-/// Returns what `settings` set of [`FILE_KEYS`], `null` for a lane that is
+/// Returns what `settings` set of [`FILE_KEYS`], absent for a lane that is
 /// off.
-pub(super) fn file_values(settings: &crate::config::Settings) -> BTreeMap<&'static str, Value> {
-    BTreeMap::from([
-        (
-            "bridge_url",
-            settings.facade.as_ref().map_or(Value::Null, |facade| {
-                Value::from(facade.settings.base_url.as_str())
-            }),
-        ),
-        (
-            "change_feed_max_attempts",
-            settings
-                .change_feed
-                .as_ref()
-                .map_or(Value::Null, |feed| Value::from(feed.max_attempts.get())),
-        ),
-        (
-            "inbound_max_attempts",
-            settings.inbound.as_ref().map_or(Value::Null, |inbound| {
-                Value::from(inbound.workers.policy.max_attempts)
-            }),
-        ),
-        ("usage_report", Value::from(settings.usage_report.enabled)),
-    ])
+pub(super) fn file_values(settings: &crate::config::Settings) -> GeneralFile {
+    GeneralFile {
+        bridge_url: settings
+            .facade
+            .as_ref()
+            .map(|facade| facade.settings.base_url.as_str().to_owned()),
+        change_feed_max_attempts: settings
+            .change_feed
+            .as_ref()
+            .map(|feed| feed.max_attempts.get()),
+        inbound_max_attempts: settings
+            .inbound
+            .as_ref()
+            .map(|inbound| inbound.workers.policy.max_attempts),
+        usage_report: settings.usage_report.enabled,
+    }
 }
 
 /// The lane switches, read from the `general` register at each decision.
@@ -173,9 +129,9 @@ impl Switches {
             .0
             .current(Register::General)
             .await
-            .and_then(|version| General::of(&version.document));
+            .and_then(|version| checked(&version.document));
         match general {
-            Ok(general) => general.lanes.is_on(lane),
+            Ok(general) => lane.is_on(general.lanes),
             Err(error) => {
                 tracing::warn!(
                     lane = lane.name(),
@@ -195,7 +151,7 @@ impl Switches {
         self.0
             .current(Register::General)
             .await
-            .and_then(|version| General::of(&version.document))
+            .and_then(|version| checked(&version.document))
             .ok()
             .map(|general| general.display_name)
             .filter(|name| !name.is_empty())
@@ -210,40 +166,56 @@ pub const PRODUCT: &str = "FerroBRIDGE";
 mod tests {
     use serde_json::json;
 
-    use super::{General, Lane, Lanes};
+    use super::{FILE_KEYS, GeneralFile, Lane, Lanes, checked};
     use crate::settings::RegisterError;
 
     #[test]
     fn every_lane_is_on_by_default_and_each_switches_alone() {
         let lanes = Lanes::default();
         for lane in [Lane::Facade, Lane::Hl7v2, Lane::ChangeFeed] {
-            assert!(lanes.is_on(lane), "{}", lane.name());
+            assert!(lane.is_on(lanes), "{}", lane.name());
         }
-        let general = General::of(&json!({"lanes": {"hl7v2": false}})).expect("a document");
-        assert!(!general.lanes.is_on(Lane::Hl7v2));
-        assert!(general.lanes.is_on(Lane::Facade));
-        assert!(general.lanes.is_on(Lane::ChangeFeed));
+        let general = checked(&json!({"lanes": {"hl7v2": false}})).expect("a document");
+        assert!(!Lane::Hl7v2.is_on(general.lanes));
+        assert!(Lane::Facade.is_on(general.lanes));
+        assert!(Lane::ChangeFeed.is_on(general.lanes));
     }
 
     #[test]
     fn a_display_name_over_80_characters_or_of_two_lines_is_refused() {
         for name in ["x".repeat(81), String::from("Acme\nHospital")] {
-            let refused = General::of(&json!({"display_name": name}));
+            let refused = checked(&json!({"display_name": name}));
             assert!(
                 matches!(refused, Err(RegisterError::Rule(_))),
                 "{refused:?}"
             );
         }
-        let kept = General::of(&json!({"display_name": "Ziekenhuis Één"})).expect("a name");
+        let kept = checked(&json!({"display_name": "Ziekenhuis Één"})).expect("a name");
         assert_eq!("Ziekenhuis Één", kept.display_name);
     }
 
     #[test]
     fn a_lane_the_register_does_not_know_is_refused() {
-        let refused = General::of(&json!({"lanes": {"usage_report": false}}));
+        let refused = checked(&json!({"lanes": {"usage_report": false}}));
         assert!(
             matches!(refused, Err(RegisterError::Shape(_))),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn the_file_keys_are_the_keys_of_what_the_file_sets() {
+        let file = GeneralFile {
+            bridge_url: None,
+            change_feed_max_attempts: None,
+            inbound_max_attempts: None,
+            usage_report: false,
+        };
+        let document = crate::settings::as_document(&file);
+        let keys: Vec<&str> = document
+            .as_object()
+            .map(|object| object.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        assert_eq!(FILE_KEYS.to_vec(), keys);
     }
 }

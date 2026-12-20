@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
+use ferrobridge_operator_api::registers;
 use sqlx::Row as _;
 use sqlx::postgres::{PgPool, PgRow};
 
@@ -99,9 +100,9 @@ impl Register {
                 "templates": {},
                 "archetypes": {},
             }),
-            Self::General => as_document(&general::General::default()),
-            Self::Logging => as_document(&logging::Logging::default()),
-            Self::Notifications => as_document(&notifications::Notifications::default()),
+            Self::General => as_document(&registers::General::default()),
+            Self::Logging => as_document(&registers::Logging::default()),
+            Self::Notifications => as_document(&registers::Notifications::default()),
         }
     }
 
@@ -125,11 +126,9 @@ impl Register {
         }
         match self {
             Self::AuditCategories => category_map(document).map(|_map| ()),
-            Self::General => general::General::of(document).map(|_general| ()),
-            Self::Logging => logging::Logging::of(document).map(|_logging| ()),
-            Self::Notifications => {
-                notifications::Notifications::of(document).map(|_notifications| ())
-            }
+            Self::General => general::checked(document).map(|_general| ()),
+            Self::Logging => read::<registers::Logging>(document).map(|_logging| ()),
+            Self::Notifications => notifications::checked(document).map(|_notifications| ()),
         }
     }
 }
@@ -137,27 +136,33 @@ impl Register {
 /// What the configuration file sets that a register's view shows beside
 /// its document, by register and key.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FileOwned(BTreeMap<Register, BTreeMap<&'static str, serde_json::Value>>);
+pub struct FileOwned(BTreeMap<Register, serde_json::Value>);
 
 impl FileOwned {
     /// Returns what `settings` set of each register's file keys.
     #[must_use]
     pub fn of(settings: &crate::config::Settings) -> Self {
         Self(BTreeMap::from([
-            (Register::General, general::file_values(settings)),
-            (Register::Logging, logging::file_values(settings)),
+            (
+                Register::General,
+                as_document(&general::file_values(settings)),
+            ),
+            (
+                Register::Logging,
+                as_document(&logging::file_values(settings)),
+            ),
             (
                 Register::Notifications,
-                notifications::file_values(settings),
+                as_document(&notifications::file_values(settings)),
             ),
         ]))
     }
 
-    /// Returns the file's values of `register`'s file keys, empty for a
+    /// Returns the file's values of `register`'s file keys, `None` for a
     /// register the file owns no key of.
     #[must_use]
-    pub fn of_register(&self, register: Register) -> BTreeMap<&'static str, serde_json::Value> {
-        self.0.get(&register).cloned().unwrap_or_default()
+    pub fn of_register(&self, register: Register) -> Option<serde_json::Value> {
+        self.0.get(&register).cloned()
     }
 }
 
@@ -402,7 +407,7 @@ impl Registers {
 
     /// Returns the file's values of `register`'s file keys.
     #[must_use]
-    pub fn file(&self, register: Register) -> BTreeMap<&'static str, serde_json::Value> {
+    pub fn file(&self, register: Register) -> Option<serde_json::Value> {
         self.file.of_register(register)
     }
 
@@ -500,7 +505,7 @@ impl Registers {
     ) -> Result<Written, RegisterError> {
         register.check(document)?;
         if register == Register::Notifications
-            && !notifications::Notifications::of(document)?.email.is_empty()
+            && !notifications::checked(document)?.email.is_empty()
             && self
                 .file(Register::Notifications)
                 .get("smtp_host")

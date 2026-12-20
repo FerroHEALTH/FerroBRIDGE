@@ -17,6 +17,7 @@ mod hl7v2;
 mod mappings;
 mod overview;
 mod runs;
+mod settings;
 mod templates;
 mod test_pages;
 
@@ -102,6 +103,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
     change_feed::mount(&bridge).await;
     mappings::mount(&bridge).await;
     templates::mount(&bridge).await;
+    settings::mount(&bridge).await;
     test_pages::mount(&bridge).await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
         Mock::given(method("GET"))

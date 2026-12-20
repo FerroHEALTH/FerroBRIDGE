@@ -19,10 +19,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrobridge_operator_api::registers::Notifications;
 use secrecy::SecretString;
 
 use crate::settings::general::Switches;
-use crate::settings::notifications::Notifications;
 use crate::settings::{Register, Registers};
 
 pub mod send;
@@ -212,7 +212,7 @@ impl Notifier {
     /// Returns the register's error when it cannot be read.
     pub async fn notifications(&self) -> Result<Notifications, crate::settings::RegisterError> {
         let version = self.registers.current(Register::Notifications).await?;
-        Notifications::of(&version.document)
+        crate::settings::notifications::checked(&version.document)
     }
 
     /// Sends a test message to every destination of `notifications` now.

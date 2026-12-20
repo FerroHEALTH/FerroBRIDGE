@@ -312,6 +312,21 @@ test('the change feed', async ({ page }) => {
     await capture(page, 'change-feed');
 });
 
+for (const [tab, href, heading] of [
+    ['general', '/settings', 'General'],
+    ['users', '/settings/users', 'Users and roles'],
+    ['notifications', '/settings/notifications', 'Notifications'],
+    ['logging', '/settings/logging', 'Logging'],
+] as const) {
+    test(`the settings ${tab} tab`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(href);
+        await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+        await expect(page.locator('a[aria-current="page"]', { hasText: heading })).toBeVisible();
+        await capture(page, `settings-${tab}`);
+    });
+}
+
 test('the not-found page, signed in', async ({ page }) => {
     await signIn(page);
     await page.goto('/no-such-page');
