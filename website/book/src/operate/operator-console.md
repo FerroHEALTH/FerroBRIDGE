@@ -213,7 +213,8 @@ loads a page ahead of a click.
   state, where it failed (mapping, column and element), the record by id
   only, the diagnostic as the bridge reported it, the similar open failures,
   its history and a note (`GET /operator/failures/{id}` and `POST
-  /operator/failures/{id}/notes`). Retry is the primary action and Assign
+  /operator/failures/{id}/notes`), with Open mapping when a file of the
+  running set holds the mapping. Retry is the primary action and Assign
   and Dismiss sit in the More menu while it is open.
 - **Connections** (`/connections`): every system the bridge talks to or
   listens for, with its address, direction, the lanes that use it, today's
@@ -238,13 +239,38 @@ loads a page ahead of a click.
   the last run's rows; and the loaded vocabularies with how to load one with
   `ferrobridge vocab load` (`GET /operator/omop`, `/tables` and
   `/vocabulary`). A bridge with no `[cdm]` says so.
+- **Mappings** (`/mappings`, `/omocl`, `/files` and `/diagnostics`): the
+  running set by mapping, with its language, template, target, owner and
+  state, filtered by state, language and owner; the OMOCL mappings with the
+  OMOP table and the rows of the last run; every file with its check; and
+  what the last load reported per file, with what it read and the running
+  version (`GET /operator/mappings`, `/operator/state` and
+  `/operator/revisions`). Reload set reloads the set
+  (`POST /operator/reload`).
+- **A mapping file** (`/mappings/source/{path}` and `/program/{path}`): the
+  file's text with the lines its diagnostics name, its facts and
+  diagnostics, and the program the load compiled from it, step by step
+  (`GET /operator/mappings/{path}` and `/operator/programs/{path}`). A file
+  the installation provisioned is read-only.
+- **The editor** (`/mappings/edit/{path}` and `/mappings/new`): a draft of a
+  console file, checked against the running set without writing anything,
+  and saved with a reason, replacing the digest it was opened at
+  (`POST /operator/mappings/check` and `PUT /operator/mappings/{path}`).
+  The bridge refuses a draft the set does not compile with, and the editor
+  shows why.
+- **Versions** (`/versions` and `/versions/{revision}`): every recorded
+  version of the console files, with its origin, author and state, and the
+  files it changes against the running one; Apply or Roll back with a
+  reason, and Import of a mapping set as a ZIP, kept or applied at once
+  (`GET /operator/revisions`, `/{id}` and `/{id}/diff`,
+  `POST /operator/revisions/{id}/apply` and `/import`). A bridge without a
+  state store keeps no versions and says so.
 
 ![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mappings and the mapping flow,
-the HL7 v2 face, the change feed, the test pages, the audit trail and the
+The other pages of the approved design (the mapping flow, the HL7 v2 face, the change feed, the test pages, the audit trail and the
 settings registers) are built in that order on the tracker (#2815), each
 once the bridge serves its data.
 

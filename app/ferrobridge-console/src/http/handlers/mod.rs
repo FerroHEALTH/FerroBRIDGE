@@ -10,9 +10,11 @@ pub mod failures;
 pub mod fhir;
 pub mod hl7v2;
 pub mod language;
+pub mod mappings;
 pub mod omop;
 pub mod overview;
 pub mod runs;
+pub mod versions;
 
 use serde::de::{DeserializeOwned, IntoDeserializer as _};
 

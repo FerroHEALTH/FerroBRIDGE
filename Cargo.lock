@@ -1900,6 +1900,7 @@ dependencies = [
  "futures-util",
  "http",
  "laravel-rust",
+ "openehr-mapping-core",
  "reqwest",
  "rustls",
  "serde",

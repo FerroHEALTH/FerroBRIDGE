@@ -12,6 +12,7 @@ pub mod connections;
 pub mod failures;
 pub mod fhir;
 pub mod locale;
+pub mod mappings;
 pub mod operator;
 pub mod overview;
 pub mod runs;
