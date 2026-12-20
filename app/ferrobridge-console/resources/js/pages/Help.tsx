@@ -3,7 +3,7 @@
 
 import { HelpPage, StatusBadge, useRecentRequests, type AboutSection } from '@ferrohealth/ui';
 import { Head, setLayoutProps, usePage } from '@inertiajs/react';
-import { FilePlusIcon, FlaskConicalIcon, NetworkIcon } from 'lucide-react';
+import { FlaskConicalIcon, NetworkIcon, UploadIcon } from 'lucide-react';
 
 import { useConsoleMessages } from '@/lang';
 import { everyShortcut } from '@/lib/shortcuts';
@@ -77,11 +77,11 @@ export default function Help({ console, bridge }: Readonly<{ console: string; br
                         icon: <NetworkIcon aria-hidden="true" />,
                     },
                     {
-                        id: 'mapping',
-                        title: h.tasks.mapping.title,
-                        description: h.tasks.mapping.description,
-                        href: '/mappings/new',
-                        icon: <FilePlusIcon aria-hidden="true" />,
+                        id: 'import',
+                        title: h.tasks.import.title,
+                        description: h.tasks.import.description,
+                        href: '/versions',
+                        icon: <UploadIcon aria-hidden="true" />,
                     },
                     {
                         id: 'test',

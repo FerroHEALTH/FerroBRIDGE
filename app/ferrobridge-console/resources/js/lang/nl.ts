@@ -1024,16 +1024,16 @@ export const nl: ConsoleMessages = {
         notes: 'De changelog noemt wat er in deze en elke eerdere release veranderde.',
         tasks: {
             connect: {
-                title: 'Een verbinding controleren',
-                description: 'Zie of de bridge zijn FHIR-server, zijn CDR en zijn andere kanten bereikt.',
+                title: 'De CDR en de doelen verbinden',
+                description: 'FHIR-server, OMOP-database, HL7 v2, wijzigingsfeed',
             },
-            mapping: {
-                title: 'Een mapping schrijven',
-                description: 'Map een template of een resource met een nieuwe FHIRconnect-mapping.',
+            import: {
+                title: 'Een mappingset importeren',
+                description: 'FHIRconnect- en OMOCL-bestanden, gecontroleerd bij het importeren',
             },
             test: {
-                title: 'Een mapping testen',
-                description: 'Draai een mapping op een verzonnen bericht en lees wat hij maakt.',
+                title: 'Een mapping testen op een voorbeeld',
+                description: 'Synthetische gegevens, er wordt niets vastgelegd',
             },
         },
         guides: {

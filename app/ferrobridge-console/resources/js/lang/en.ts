@@ -1016,17 +1016,11 @@ export const en = {
         notes: 'The changelog lists what changed in this release and every release before it.',
         tasks: {
             connect: {
-                title: 'Check a connection',
-                description: 'See whether the bridge reaches its FHIR server, its CDR and its other ends.',
+                title: 'Connect the CDR and the targets',
+                description: 'FHIR server, OMOP database, HL7 v2, change feed',
             },
-            mapping: {
-                title: 'Write a mapping',
-                description: 'Map a template or a resource with a new FHIRconnect mapping.',
-            },
-            test: {
-                title: 'Test a mapping',
-                description: 'Run a mapping against an invented message and read what it makes.',
-            },
+            import: { title: 'Import a mapping set', description: 'FHIRconnect and OMOCL files, checked on import' },
+            test: { title: 'Test a mapping on a sample', description: 'Synthetic data, nothing is committed' },
         },
         guides: {
             book: 'The FerroBRIDGE book',
