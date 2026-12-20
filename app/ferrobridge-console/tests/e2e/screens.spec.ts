@@ -73,11 +73,14 @@ test('a retry of the selected failures tells how many it reached', async ({ page
     for (const failure of ['F-3102', 'F-3095', 'F-3090']) {
         await page.getByRole('checkbox', { name: `Select ${failure}` }).click();
     }
-    await page.getByRole('group', { name: '3 selected' }).getByRole('button', { name: 'Retry' }).click();
+    const bar = page.locator('[data-slot="data-table-selection"]');
+    await expect(bar).toContainText('3 selected');
+    await bar.getByRole('button', { name: 'Retry' }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByLabel('Reason').fill('Terminology server is back');
     await dialog.getByRole('button', { name: 'Retry' }).click();
-    await expect(page.getByText('Retry asked for 3 failures. Their lanes run them again.')).toBeVisible();
+    await expect(page.getByText('Retry asked for 3 failures', { exact: true })).toBeVisible();
+    await expect(page.getByText('Their lanes run them again.', { exact: true })).toBeVisible();
     await expect(page.locator('[data-sonner-toast][data-mounted="true"]')).toBeVisible();
     await capture(page, 'failures-toast');
 });

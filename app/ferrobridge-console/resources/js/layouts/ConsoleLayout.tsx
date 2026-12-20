@@ -130,12 +130,18 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
     const { operator, session, site, locale, status, notice, noticeCount, failures } = page.props;
     const t = useConsoleMessages();
     const counted = notice ? t.countedNotices[notice] : undefined;
-    const told = notice ? (counted ? counted(noticeCount ?? 0) : t.notices[notice]) : undefined;
+    const told: { title: string | undefined; description?: string } | undefined = notice
+        ? counted
+            ? counted(noticeCount ?? 0)
+            : { title: t.notices[notice] }
+        : undefined;
+    const title = told?.title;
+    const description = told?.description;
     useEffect(() => {
-        if (told) {
-            toast(told);
+        if (title) {
+            toast(title, description ? { description } : undefined);
         }
-    }, [told, page]);
+    }, [title, description, page]);
     const nav = useNav(page.url, failures);
     const shortcuts: ShortcutGroup[] = [];
     useSessionWatch({

@@ -56,20 +56,29 @@ export const en = {
         'test-case-gone': 'The test case was already deleted, so nothing changed.',
     } as Record<string, string>,
     countedNotices: {
-        'failures-retried': (count: number) =>
-            count === 1
-                ? 'Retry asked for 1 failure. Its lane runs it again.'
-                : `Retry asked for ${count} failures. Their lanes run them again.`,
-        'failures-retried-some': (count: number) =>
-            `Retry asked for ${count} of the selected failures. The others are closed, or only their sender can send them again.`,
-        'failures-dismissed': (count: number) =>
-            count === 1 ? 'Dismissed 1 failure.' : `Dismissed ${count} failures.`,
-        'failures-dismissed-some': (count: number) =>
-            `Dismissed ${count} of the selected failures. The others were closed already.`,
-        'failures-assigned': (count: number) => (count === 1 ? 'Assigned 1 failure.' : `Assigned ${count} failures.`),
-        'failures-assigned-some': (count: number) =>
-            `Assigned ${count} of the selected failures. The others were closed already.`,
-    } as Record<string, (count: number) => string>,
+        'failures-retried': (count: number) => ({
+            title: count === 1 ? 'Retry asked for 1 failure' : `Retry asked for ${count} failures`,
+            description: count === 1 ? 'Its lane runs it again.' : 'Their lanes run them again.',
+        }),
+        'failures-retried-some': (count: number) => ({
+            title: `Retry asked for ${count} of the selected failures`,
+            description: 'The others are closed, or only their sender can send them again.',
+        }),
+        'failures-dismissed': (count: number) => ({
+            title: count === 1 ? 'Dismissed 1 failure' : `Dismissed ${count} failures`,
+        }),
+        'failures-dismissed-some': (count: number) => ({
+            title: `Dismissed ${count} of the selected failures`,
+            description: 'The others were closed already.',
+        }),
+        'failures-assigned': (count: number) => ({
+            title: count === 1 ? 'Assigned 1 failure' : `Assigned ${count} failures`,
+        }),
+        'failures-assigned-some': (count: number) => ({
+            title: `Assigned ${count} of the selected failures`,
+            description: 'The others were closed already.',
+        }),
+    } as Record<string, (count: number) => { title: string; description?: string }>,
     status: {
         up: 'Bridge up',
         degraded: 'Bridge degraded',
@@ -251,9 +260,7 @@ export const en = {
             resolved: 'Resolved',
             dismissed: 'Dismissed',
         },
-        selectPage: 'Select every failure of the page',
         selectRow: (failure: string) => `Select ${failure}`,
-        selected: (count: string) => `${count} selected`,
         retry: 'Retry',
         assign: 'Assign',
         dismiss: 'Dismiss',

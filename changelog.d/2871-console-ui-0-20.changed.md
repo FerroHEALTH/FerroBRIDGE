@@ -1,0 +1,1 @@
+- The console pins `@ferrohealth/ui` 0.20.0: the failures queue selects rows through the library's selection bar, a counted notice draws as a two-line toast, and every list search names its kind (#2871).
