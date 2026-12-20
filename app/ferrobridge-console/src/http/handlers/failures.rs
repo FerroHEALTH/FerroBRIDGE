@@ -17,6 +17,7 @@
 use ferrobridge_operator_api::failures::{
     Assign, Failure, Lane, Note, OutcomeKind, Page, Settle, Settled, State,
 };
+use ferrobridge_operator_api::operator::Listed;
 use ferrobridge_operator_api::operators::Operators;
 use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
@@ -27,6 +28,7 @@ use crate::bridge::{AccessToken, Bridge, BridgeError};
 use crate::http::handlers::{filter_word, refused};
 use crate::http::middleware::handle_inertia_requests::{NOTICE, NOTICE_COUNT};
 use crate::views::failures::{Assignee, FailuresPage, Filters, SIZES, Tab, assignees};
+use crate::views::mappings::file_of;
 use crate::views::operator::OperatorToken;
 
 /// The filters of the failures list, from the address.
@@ -159,7 +161,8 @@ pub async fn index(
     Ok(inertia::render("Failures/Index", props! { queue => failures }).into_response())
 }
 
-/// `GET /failures/{failure}`: one failure with its history.
+/// `GET /failures/{failure}`: one failure with its history, and the mapping
+/// file of the mapping that refused it when the running set names one.
 ///
 /// # Errors
 /// Fails with `404` for a path that is no failure number or a failure the
@@ -171,14 +174,20 @@ pub async fn show(
 ) -> laravel::Result<Response> {
     let id = failure_id(&request)?;
     let at = ["operator", "failures", id.as_str()];
-    let (failure, assignees) = tokio::try_join!(
+    let (failure, assignees, files) = tokio::try_join!(
         bridge.read::<Failure>(&token, &at, &[]),
         operators(&bridge, &token),
+        bridge.read::<Vec<Listed>>(&token, &["operator", "mappings"], &[]),
     )
     .map_err(|error| refused(&error))?;
+    let mapping_file = failure
+        .summary
+        .mapping
+        .as_deref()
+        .and_then(|mapping| file_of(&files, mapping));
     Ok(inertia::render(
         "Failures/Show",
-        props! { failure => failure, assignees => assignees },
+        props! { failure => failure, assignees => assignees, mappingFile => mapping_file },
     )
     .into_response())
 }

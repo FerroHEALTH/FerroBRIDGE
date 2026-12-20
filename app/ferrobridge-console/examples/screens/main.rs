@@ -12,6 +12,7 @@
 
 mod connections;
 mod failures;
+mod mappings;
 mod overview;
 mod runs;
 
@@ -93,6 +94,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
             .await;
     }
     connections::mount(&bridge).await;
+    mappings::mount(&bridge).await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
         Mock::given(method("GET"))
             .and(path("/operator/failures"))

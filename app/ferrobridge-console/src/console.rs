@@ -10,7 +10,7 @@ use laravel::crypt::Cipher;
 use laravel::foundation::ApplicationBuilder;
 use laravel::head::Head;
 use laravel::http::layer;
-use laravel::http::middleware::TokenMismatch;
+use laravel::http::middleware::{TokenMismatch, TrimStrings};
 use laravel::inertia;
 use laravel::prelude::*;
 
@@ -92,6 +92,9 @@ pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, bridge: Bridge) -> A
             move |middleware, config| {
                 middleware.append(policy.for_debug(config.app.debug));
                 middleware.append(privacy_headers);
+                // A mapping draft is YAML, whose leading and trailing whitespace the
+                // check, the save and the digest the bridge keeps all read as written.
+                middleware.replace(TrimStrings::except(["draft"]));
                 middleware.web(move |web| {
                     web.append(layer(SessionLayer::new(sign_in)))
                         .append(inertia::middleware(shared));

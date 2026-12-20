@@ -17,6 +17,8 @@ mod connections;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
+mod mappings;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod privacy;
@@ -26,3 +28,5 @@ mod runs;
 mod sign_in;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod versions;
