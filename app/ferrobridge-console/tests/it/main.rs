@@ -23,6 +23,8 @@ mod failures;
 #[cfg(test)]
 mod hl7v2;
 #[cfg(test)]
+mod mapping_flow;
+#[cfg(test)]
 mod mappings;
 #[cfg(test)]
 mod overview;

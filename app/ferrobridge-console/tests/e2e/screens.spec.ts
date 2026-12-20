@@ -200,6 +200,20 @@ test('a mapping file', async ({ page }) => {
     await capture(page, 'mapping-source');
 });
 
+test('a mapping flow', async ({ page }, info) => {
+    await signIn(page);
+    await page.goto('/mappings/flow/omocl/body_temperature.yml');
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Flow' })).toBeVisible();
+    // Below 40 rem the outline stands in for the graph and lists every node.
+    if (info.project.name === 'phone') {
+        await expect(page.getByRole('treeitem')).toHaveCount(4);
+    } else {
+        await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    }
+    await expect(page.getByRole('complementary', { name: 'body_temperature' })).toContainText('2 open issues');
+    await capture(page, 'mapping-flow');
+});
+
 test('a mapping program', async ({ page }) => {
     await signIn(page);
     await page.goto('/mappings/program/omocl/body_temperature.yml');

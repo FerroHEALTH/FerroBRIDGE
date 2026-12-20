@@ -23,7 +23,7 @@ export function mappingName(file: Listed): string {
 }
 
 /** The address of one of a file's pages. */
-export function fileHref(view: 'source' | 'program' | 'edit', path: string): string {
+export function fileHref(view: 'flow' | 'source' | 'program' | 'edit', path: string): string {
     return `/mappings/${view}/${path}`;
 }
 
@@ -111,19 +111,19 @@ export function DiagnosticList({ diagnostics }: Readonly<{ diagnostics: readonly
     );
 }
 
-/** The head of a mapping file's pages: its name, what it is, Edit, and the Source and Program tabs. */
+/** The head of a mapping file's pages: its name, what it is, Edit, and the Flow, Source and Program tabs. */
 export function FileFrame({
     file,
     view,
     children,
-}: Readonly<{ file: Listed; view: 'source' | 'program'; children: ReactNode }>) {
+}: Readonly<{ file: Listed; view: 'flow' | 'source' | 'program'; children: ReactNode }>) {
     const m = useConsoleMessages();
     const t = m.mapping;
     const name = mappingName(file);
     setLayoutProps({ crumbs: [{ title: m.mappings.title, href: '/mappings' }, { title: name }] });
     return (
         <>
-            <Head title={view === 'source' ? name : `${name}: ${t.program}`} />
+            <Head title={view === 'source' ? name : `${name}: ${view === 'flow' ? t.flow : t.program}`} />
             <PageHeader
                 title={name}
                 description={t.line(m.mappings.languages[file.language], file.read_only)}
@@ -139,6 +139,7 @@ export function FileFrame({
             <PageTabs
                 label={t.tabs}
                 tabs={[
+                    { title: t.flow, href: fileHref('flow', file.path), isActive: view === 'flow' },
                     { title: t.source, href: fileHref('source', file.path), isActive: view === 'source' },
                     { title: t.program, href: fileHref('program', file.path), isActive: view === 'program' },
                 ]}

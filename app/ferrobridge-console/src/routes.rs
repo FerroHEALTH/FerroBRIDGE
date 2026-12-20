@@ -68,6 +68,7 @@ pub fn web(route: &mut Router) {
         route.post("/mappings/reload", mappings::reload);
         route.get("/mappings/source/{*path}", mappings::source);
         route.get("/mappings/program/{*path}", mappings::program);
+        route.get("/mappings/flow/{*path}", mappings::flow);
         route.get("/mappings/edit/{*path}", mappings::edit);
         route.get("/mappings/{tab}", mappings::index);
         route.get("/templates", templates::index);

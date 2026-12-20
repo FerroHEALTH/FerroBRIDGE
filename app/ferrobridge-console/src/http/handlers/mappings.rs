@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The mappings: the running set's tabs, one file's source and compiled
-//! program, the editor with its check and its save, and the reload.
+//! The mappings: the running set's tabs, one file's source, compiled
+//! program and flow, the editor with its check and its save, and the reload.
 //!
 //! `GET /mappings` and its tabs read `GET /operator/mappings`, the last load
 //! of `GET /operator/state` and the running revision. A file's pages read
-//! its text from `GET /operator/mappings/{path}` and its program from
-//! `GET /operator/programs/{path}`. A check posts the draft to
+//! its text from `GET /operator/mappings/{path}`, its program from
+//! `GET /operator/programs/{path}` and its graph from
+//! `GET /operator/programs/{path}/graph`. A check posts the draft to
 //! `POST /operator/mappings/check` and writes nothing; a save puts it with
 //! its reason and the digest it was opened at, and the bridge records it in
 //! its audit trail. A provisioned file is read-only: the console offers no
@@ -16,7 +17,7 @@
 //! Every route here sits behind the `signed_in` group of `crate::routes`.
 
 use ferrobridge_operator_api::operator::{EngineState, Listed, LoadReport, YAML, media_type};
-use ferrobridge_operator_api::programs::Program;
+use ferrobridge_operator_api::programs::{Graph, Program};
 use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
@@ -26,7 +27,9 @@ use crate::bridge::{AccessToken, Bridge, BridgeError, REASON, Upload};
 use crate::http::handlers::versions::revisions;
 use crate::http::handlers::{Empty, refused};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
-use crate::views::mappings::{Draft, Load, MappingProgram, MappingSource, MappingsPage, Tab};
+use crate::views::mappings::{
+    Draft, Load, MappingFlow, MappingProgram, MappingSource, MappingsPage, Tab,
+};
 use crate::views::operator::OperatorToken;
 
 /// The session key of the report a check or a refused save leaves for the
@@ -236,6 +239,30 @@ pub async fn program(
         revision,
     };
     Ok(inertia::render("Mappings/Program", props! { mapping => page }).into_response())
+}
+
+/// `GET /mappings/flow/{path}`: one file's program as the graph the bridge
+/// derives from it, from its source to its targets.
+///
+/// # Errors
+/// Fails with `404` for a path that names no file of the set, and with the
+/// status of a refused read.
+pub async fn flow(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let path = wire_path(&request)?;
+    let mut graph_at = under(&["operator", "programs"], &path);
+    graph_at.push("graph");
+    let (file, graph) = tokio::try_join!(listed(&bridge, &token, &path), async {
+        bridge
+            .read_kept::<Graph>(&token, &graph_at, &[])
+            .await
+            .map_err(|error| refused(&error))
+    },)?;
+    let page = MappingFlow { file, graph };
+    Ok(inertia::render("Mappings/Flow", props! { mapping => page }).into_response())
 }
 
 /// The report a check or a refused save left for the editor.
