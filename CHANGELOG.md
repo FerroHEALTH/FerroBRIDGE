@@ -203,6 +203,8 @@ licensed under MIT OR Apache-2.0, the workspace moves to the openEHR crates
 - The console's Overview takes the family's overview shape on `@ferrohealth/ui` 0.18.0: four figures, each with its line (Open failures says when the newest was last seen, or that none is open), Needs attention with one quiet line when nothing needs you, the records mapped per hour, and the Lanes card beside the newest OMOP ETL runs with View all runs (#2856).
 - `ferrobridge-hl7v2` 0.60.0: `inbound::Received::Answered` carries the errors of its acknowledgment beside the reply, one `ERR` each (#2870).
 - The console pins `@ferrohealth/ui` 0.20.0: the failures queue selects rows through the library's selection bar, a counted notice draws as a two-line toast, and every list search names its kind (#2871).
+- `GET /operator/audit` pages by `offset` and `limit` and answers `total`, with the actors and actions
+  its facets offer as `actors` and `action_names`; the `before` cursor and `next` are gone (#2877).
 
 ### Removed
 
