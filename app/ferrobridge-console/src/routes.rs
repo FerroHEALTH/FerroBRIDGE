@@ -6,23 +6,23 @@
 //! carries a name, a birth date or an identifier value.
 
 use ferrohealth_session::paths::{CALLBACK, LAUNCH, LOGIN, LOGOUT, SESSION};
-use ferrohealth_session::routes::{callback, launch, login, logout, watch};
+use ferrohealth_session::routes::{launch, login, logout, watch};
 use http::Method;
 use laravel::routing::Router;
 
 use crate::http::handlers::{
-    auth, change_feed, connections, errors, failures, fhir, hl7v2, language, mappings, omop,
+    audit, auth, change_feed, connections, errors, failures, fhir, hl7v2, language, mappings, omop,
     overview, runs, settings, templates, test_hl7v2, test_pages, versions,
 };
 use crate::http::middleware::signed_in::signed_in;
-use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
+use crate::sign_in::{self, ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
 
 /// The `web` routes: the sign-in, the pages behind a live session, and the
 /// fallback that answers every other path with the not-found page.
 pub fn web(route: &mut Router) {
     route.get(LOGIN, login::<ConsolePages>);
     route.get(LAUNCH, launch::<ConsolePages>);
-    route.get(CALLBACK, callback::<ConsolePages>);
+    route.get(CALLBACK, sign_in::callback);
     route.post(LOGOUT, logout::<ConsolePages>);
     route.on(&[Method::GET, Method::POST], SESSION, watch::<ConsolePages>);
     route.get(SIGN_IN, auth::sign_in);
@@ -68,6 +68,8 @@ pub fn web(route: &mut Router) {
         route.get("/mappings/edit/{*path}", mappings::edit);
         route.get("/mappings/{tab}", mappings::index);
         route.get("/templates", templates::index);
+        route.get("/audit", audit::index);
+        route.get("/audit/export", audit::export);
         route.get("/settings", settings::general);
         route.put("/settings/general", settings::save_general);
         route.get("/settings/users", settings::users);

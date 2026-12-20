@@ -214,6 +214,14 @@ test('the mapping editor', async ({ page }) => {
     await capture(page, 'mapping-edit');
 });
 
+test('the audit trail', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/audit');
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit trail' })).toBeVisible();
+    await expect(page.getByText('214 events')).toBeAttached();
+    await capture(page, 'audit');
+});
+
 test('the templates', async ({ page }) => {
     await signIn(page);
     await page.goto('/templates');

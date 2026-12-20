@@ -560,6 +560,12 @@ async fn a_saved_case_runs_on_the_bridge_which_compares_it() {
 async fn a_run_the_bridge_cannot_take_is_refused_without_a_call() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let signed_in = console
+        .bridge
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
     for body in [
         body(&[("direction", "sideways"), ("target", "t"), ("sample", "{}")]),
         body(&[
@@ -583,14 +589,15 @@ async fn a_run_the_bridge_cannot_take_is_refused_without_a_call() {
             .await
             .assert_status(422);
     }
-    assert!(
+    assert_eq!(
+        signed_in,
         console
             .bridge
             .received_requests()
             .await
             .unwrap_or_default()
-            .is_empty(),
-        "nothing reached the bridge"
+            .len(),
+        "nothing reached the bridge after the sign-in"
     );
 }
 

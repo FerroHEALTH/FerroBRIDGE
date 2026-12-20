@@ -10,6 +10,7 @@
     reason = "an example reports why it could not start on its standard error"
 )]
 
+mod audit;
 mod change_feed;
 mod connections;
 mod failures;
@@ -98,6 +99,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
             .mount(&bridge)
             .await;
     }
+    audit::mount(&bridge).await;
     connections::mount(&bridge).await;
     hl7v2::mount(&bridge).await;
     change_feed::mount(&bridge).await;
