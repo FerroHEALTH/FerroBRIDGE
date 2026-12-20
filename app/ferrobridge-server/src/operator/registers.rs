@@ -17,7 +17,6 @@
     reason = "this module handles JSON documents whose members take any JSON type at its wire"
 )]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -25,6 +24,7 @@ use axum::body::Bytes;
 use axum::extract::{FromRequestParts, Path};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use ferrobridge_operator_api::registers;
 use ferrohealth_smart::resource::Access;
 use http::request::Parts;
 use http::{HeaderMap, StatusCode, header};
@@ -36,37 +36,20 @@ use crate::operator::save::{Precondition, subject_of};
 use crate::problem::Kind;
 use crate::settings::{Register, RegisterError, Registers, Version, Written};
 
-/// One version of a register as the operator API answers it.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Answered {
-    /// The register's name.
-    pub register: &'static str,
-    /// The version; `0` is the default.
-    pub version: i64,
-    /// The document.
-    pub document: serde_json::Value,
-    /// Who committed it; absent for the default.
-    pub committer: Option<String>,
-    /// When it was committed, RFC 3339 UTC; absent for the default.
-    pub committed_at: Option<String>,
-    /// What the configuration file sets of the register's keys it owns,
-    /// absent for a register the file owns no key of.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub file: BTreeMap<&'static str, serde_json::Value>,
-}
-
-impl Answered {
-    /// Returns `version` of `register` as the API answers it, with the
-    /// file's values `registers` hold.
-    fn of(registers: &Registers, register: Register, version: &Version) -> Self {
-        Self {
-            register: register.name(),
-            version: version.number,
-            document: version.document.clone(),
-            committer: version.committer.clone(),
-            committed_at: version.committed_at.clone(),
-            file: registers.file(register),
-        }
+/// Returns `version` of `register` as the API answers it, with the file's
+/// values `registers` hold.
+fn answered(
+    registers: &Registers,
+    register: Register,
+    version: &Version,
+) -> registers::RegisterVersion<serde_json::Value, serde_json::Value> {
+    registers::RegisterVersion {
+        register: register.name().to_owned(),
+        version: version.number,
+        document: version.document.clone(),
+        committer: version.committer.clone(),
+        committed_at: version.committed_at.clone(),
+        file: registers.file(register),
     }
 }
 
@@ -119,7 +102,7 @@ async fn history(Named(registers, register): Named) -> Response {
         Ok(versions) => axum::Json(
             versions
                 .iter()
-                .map(|version| Answered::of(&registers, register, version))
+                .map(|version| answered(&registers, register, version))
                 .collect::<Vec<_>>(),
         )
         .into_response(),
@@ -228,7 +211,7 @@ fn answer(
     (
         status,
         [(header::ETAG, format!("\"{}\"", version.number))],
-        axum::Json(Answered::of(registers, register, version)),
+        axum::Json(answered(registers, register, version)),
     )
         .into_response()
 }

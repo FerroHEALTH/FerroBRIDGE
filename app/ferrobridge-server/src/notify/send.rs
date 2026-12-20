@@ -13,12 +13,13 @@
 
 use std::time::Duration;
 
+use ferrobridge_operator_api::registers::Notifications;
 use http::StatusCode;
 use lettre::AsyncTransport as _;
 use secrecy::ExposeSecret as _;
 
 use super::{Message, Notifier, Smtp, SmtpTls};
-use crate::settings::notifications::{Notifications, webhook_url};
+use crate::settings::notifications::webhook_url;
 
 /// How long one delivery may take.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
@@ -181,7 +182,7 @@ mod tests {
     use super::{Delivered, Failed, text};
     use crate::notify::{Message, Notifier};
     use crate::settings::Registers;
-    use crate::settings::notifications::Notifications;
+    use ferrobridge_operator_api::registers::Notifications;
 
     #[test]
     fn the_text_is_the_summary_then_every_fact_by_name() {
