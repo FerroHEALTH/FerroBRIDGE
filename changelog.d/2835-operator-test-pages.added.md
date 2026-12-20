@@ -1,1 +1,0 @@
-- The operator API runs an OMOP dry run of a composition through the running OMOCL set (`POST /operator/omop/transform`), validates a FHIR resource against a profile of the facade's package set (`POST /operator/validate`), and keeps test cases in the state store (`/operator/test-cases`), each run against its expected output and each save and removal in the operator action record.

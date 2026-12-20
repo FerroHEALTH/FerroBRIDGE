@@ -1,1 +1,0 @@
-- `GET /operator/failures` names how each resolved or dismissed failure was settled (`settled`: when, by whom and why, the newest such step of its history) and the `mappings` that hold a failure in the selected states and lane. The console's Resolved and Dismissed tabs show who settled each failure, why and when, and every tab filters by mapping.

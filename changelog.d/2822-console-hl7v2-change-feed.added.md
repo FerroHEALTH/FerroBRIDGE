@@ -1,1 +1,0 @@
-- The console's HL7 v2 page shows the listener's state and address, today's messages by type with the refused ones linked to the failures queue, the `[hl7v2]` settings and the concept maps the face runs. The Change feed page lists the parked events with Replay and a reason, the consumers with their positions and states, the bound queues and the newest failed pass.

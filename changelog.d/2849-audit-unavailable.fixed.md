@@ -1,1 +1,0 @@
-- A failed read of the operator action record (`GET /operator/audit` and `GET /operator/audit.csv`) answers the new `audit-unavailable` problem (`503`), no longer `registers-unavailable`.
