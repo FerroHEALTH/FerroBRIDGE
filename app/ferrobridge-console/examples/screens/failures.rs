@@ -34,7 +34,7 @@ pub(super) const OPEN: [Fixture; 7] = [
         3108,
         failures::Lane::OmopEtl,
         "composition 8c1f02aa::acme-cdr::3",
-        Some("omocl/body-temperature.yml"),
+        Some("body_temperature"),
         "mapping-refused",
         "unit_concept_id is required and the record has no unit",
         "2026-12-17T02:06:00Z",
@@ -47,7 +47,7 @@ pub(super) const OPEN: [Fixture; 7] = [
         3107,
         failures::Lane::OmopEtl,
         "composition 51f00e3a::acme-cdr::1",
-        Some("omocl/body-temperature.yml"),
+        Some("body_temperature"),
         "mapping-refused",
         "unit_concept_id is required and the record has no unit",
         "2026-12-18T06:02:00Z",
@@ -60,7 +60,7 @@ pub(super) const OPEN: [Fixture; 7] = [
         3106,
         failures::Lane::OmopEtl,
         "composition 0b7d22c4::acme-cdr::2",
-        Some("omocl/diagnosis.yml"),
+        Some("diagnosis"),
         "concept-not-found",
         "Concept not found in the vocabulary",
         "2026-12-18T06:01:00Z",
@@ -73,7 +73,7 @@ pub(super) const OPEN: [Fixture; 7] = [
         3102,
         failures::Lane::FhirFacade,
         "Observation lab-result-77",
-        Some("fhirconnect/lab-result.yml"),
+        Some("lab_result"),
         "cdr-refused",
         "The CDR refused the commit: 409 version conflict",
         "2026-12-18T03:10:00Z",
@@ -99,7 +99,7 @@ pub(super) const OPEN: [Fixture; 7] = [
         3095,
         failures::Lane::ChangeFeed,
         "event 88412",
-        Some("omocl/problem-list.yml"),
+        Some("problem_list"),
         "parked",
         "Consumer omop-feed parked the event after 5 passes",
         "2026-12-17T04:20:00Z",
@@ -112,7 +112,7 @@ pub(super) const OPEN: [Fixture; 7] = [
         3090,
         failures::Lane::FhirFacade,
         "MedicationRequest order-19",
-        Some("fhirconnect/medication-order.yml"),
+        Some("medication_order"),
         "terminology-timeout",
         "Terminology server did not answer within 10 s",
         "2026-12-17T02:00:00Z",
@@ -128,7 +128,7 @@ pub(super) const RESOLVED: [Fixture; 3] = [
         3088,
         failures::Lane::FhirFacade,
         "Observation lab-result-61",
-        Some("fhirconnect/lab-result.yml"),
+        Some("lab_result"),
         "terminology-timeout",
         "Terminology server did not answer within 10 s",
         "2026-12-18T07:00:00Z",
@@ -141,7 +141,7 @@ pub(super) const RESOLVED: [Fixture; 3] = [
         3081,
         failures::Lane::ChangeFeed,
         "event 88233",
-        Some("omocl/problem-list.yml"),
+        Some("problem_list"),
         "cdr-unavailable",
         "The CDR answered 503",
         "2026-12-18T07:30:00Z",
@@ -154,7 +154,7 @@ pub(super) const RESOLVED: [Fixture; 3] = [
         3079,
         failures::Lane::OmopEtl,
         "composition 7a2c11d0::acme-cdr::4",
-        Some("omocl/blood-pressure.yml"),
+        Some("blood_pressure"),
         "mapping-refused",
         "Unit mmHg not mapped",
         "2026-12-16T02:05:00Z",
@@ -183,7 +183,7 @@ pub(super) const DISMISSED: [Fixture; 2] = [
         3044,
         failures::Lane::ChangeFeed,
         "event 87011",
-        Some("omocl/problem-list.yml"),
+        Some("problem_list"),
         "composition-deleted",
         "Composition deleted later",
         "2026-12-13T09:00:00Z",
@@ -191,6 +191,35 @@ pub(super) const DISMISSED: [Fixture; 2] = [
         3,
         failures::State::Dismissed,
         None,
+    ),
+];
+
+/// How each closed failure was settled: its number, when, by whom and why.
+const SETTLED: [(u64, &str, Option<&str>, &str); 5] = [
+    (
+        3088,
+        "2026-12-18T09:12:00Z",
+        None,
+        "taken by the retry, second try",
+    ),
+    (
+        3081,
+        "2026-12-18T07:40:00Z",
+        None,
+        "taken by the automatic retry",
+    ),
+    (3079, "2026-12-17T02:05:00Z", None, "mapped by run 2f0c7d1e"),
+    (
+        3072,
+        "2026-12-17T10:20:00Z",
+        Some("operator-1"),
+        "duplicate",
+    ),
+    (
+        3044,
+        "2026-12-14T09:30:00Z",
+        Some("operator-2"),
+        "deleted in the CDR",
     ),
 ];
 
@@ -208,6 +237,19 @@ fn failure_summary(fixture: &Fixture) -> FailureSummary {
         tries,
         state,
         assignee: assignee.map(str::to_owned),
+        settled: SETTLED
+            .iter()
+            .find(|settled| settled.0 == id)
+            .map(|&(_, at, by, detail)| Entry {
+                at: at.to_owned(),
+                kind: if state == failures::State::Dismissed {
+                    EntryKind::Dismissed
+                } else {
+                    EntryKind::Resolved
+                },
+                by: by.map(str::to_owned),
+                detail: Some(detail.to_owned()),
+            }),
     }
 }
 
@@ -221,6 +263,12 @@ pub(super) fn tab(fixtures: &[Fixture]) -> Page {
             resolved: 184,
             dismissed: 23,
         },
+        mappings: fixtures
+            .iter()
+            .filter_map(|fixture| fixture.3.map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect(),
     }
 }
 

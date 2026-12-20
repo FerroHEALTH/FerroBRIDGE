@@ -30,6 +30,7 @@ fn summary(id: u64, lane: Lane, state: State) -> FailureSummary {
         tries: 2,
         state,
         assignee: Some(String::from("operator-1")),
+        settled: None,
     }
 }
 
@@ -42,6 +43,7 @@ fn page(failures: Vec<FailureSummary>) -> Page {
             resolved: 12,
             dismissed: 3,
         },
+        mappings: vec![String::from("omocl/body-temperature.yml")],
     }
 }
 
@@ -197,6 +199,45 @@ async fn a_closed_tab_reads_its_state_and_lane_from_the_address() {
         .equals("queue.rows.0.state", "resolved")
         .equals("queue.filters.lane", "hl7v2")
         .equals("queue.assignees", Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_closed_failure_shows_how_it_was_settled_and_a_mapping_narrows_the_list() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let mut dismissed = summary(8, Lane::OmopEtl, State::Dismissed);
+    dismissed.settled = Some(Entry {
+        at: String::from("2026-12-18T14:00:00Z"),
+        kind: EntryKind::Dismissed,
+        by: Some(String::from("operator-1")),
+        detail: Some(String::from("test data")),
+    });
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .and(query_param("state", "dismissed"))
+        .and(query_param("mapping", "body_temperature"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page(vec![dismissed])))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    console
+        .app
+        .get("/failures?tab=dismissed&mapping=body_temperature")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_inertia()
+        .equals("queue.filters.mapping", "body_temperature")
+        .equals("queue.mappings.0", "omocl/body-temperature.yml")
+        .equals("queue.rows.0.settled.kind", "dismissed")
+        .equals("queue.rows.0.settled.by", "operator-1")
+        .equals("queue.rows.0.settled.detail", "test data");
 }
 
 #[tokio::test]

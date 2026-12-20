@@ -34,7 +34,7 @@ type DetailRow = (
     Option<String>,
 );
 
-/// The columns a [`SummaryRow`] reads.
+/// The columns a [`SummaryRow`] reads, over [`listed`].
 macro_rules! summary {
     () => {
         concat!(
@@ -43,8 +43,20 @@ macro_rules! summary {
             instant!(),
             "), to_char(last_seen AT TIME ZONE 'UTC', ",
             instant!(),
-            "), tries, state, assignee"
+            "), tries, state, assignee, to_char(settled.at AT TIME ZONE 'UTC', ",
+            instant!(),
+            "), settled.kind, settled.actor, settled.detail"
         )
+    };
+}
+
+/// The failures, each with the newest step of its history that settled it.
+macro_rules! listed {
+    () => {
+        "failure LEFT JOIN LATERAL (SELECT at, kind, actor, detail FROM failure_history \
+         WHERE failure_id = failure.id AND failure.state IN ('resolved', 'dismissed') \
+         AND kind IN ('resolved', 'dismissed') \
+         ORDER BY seq DESC LIMIT 1) settled ON true"
     };
 }
 
@@ -114,6 +126,10 @@ type SummaryRow = (
     i32,
     String,
     Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
 );
 
 impl Queue {
@@ -145,7 +161,9 @@ impl Queue {
         let rows: Vec<SummaryRow> = sqlx::query_as(concat!(
             "SELECT ",
             summary!(),
-            " FROM failure WHERE ",
+            " FROM ",
+            listed!(),
+            " WHERE ",
             selected!(),
             " ORDER BY last_seen DESC, id DESC LIMIT $4 OFFSET $5"
         ))
@@ -163,6 +181,18 @@ impl Queue {
                 .bind(filter.mapping.as_deref())
                 .fetch_one(&self.pool)
                 .await?;
+        // The mapping filter leaves the mappings out, so a facet keeps offering
+        // every mapping of the states and lane while one is picked.
+        let mappings: Vec<String> = sqlx::query_scalar(concat!(
+            "SELECT DISTINCT mapping FROM failure WHERE mapping IS NOT NULL AND ",
+            selected!(),
+            " ORDER BY mapping"
+        ))
+        .bind(&states)
+        .bind(lane)
+        .bind(None::<&str>)
+        .fetch_all(&self.pool)
+        .await?;
         let (open, resolved, dismissed): (i64, i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE state NOT IN ('resolved', 'dismissed')), \
                count(*) FILTER (WHERE state = 'resolved'), \
@@ -178,6 +208,7 @@ impl Queue {
                 resolved: resolved.cast_unsigned(),
                 dismissed: dismissed.cast_unsigned(),
             },
+            mappings,
         })
     }
 
@@ -211,7 +242,9 @@ impl Queue {
         let row: Option<SummaryRow> = sqlx::query_as(concat!(
             "SELECT ",
             summary!(),
-            " FROM failure WHERE id = $1"
+            " FROM ",
+            listed!(),
+            " WHERE id = $1"
         ))
         .bind(id)
         .fetch_optional(&self.pool)
@@ -445,7 +478,20 @@ fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
         tries,
         state,
         assignee,
+        settled_at,
+        settled_kind,
+        settled_by,
+        settled_detail,
     ) = row;
+    let settled = match (settled_at, settled_kind) {
+        (Some(at), Some(kind)) => Some(Entry {
+            at,
+            kind: kind_of(&kind).ok_or_else(|| unreadable("kind", &kind))?,
+            by: settled_by,
+            detail: settled_detail,
+        }),
+        _ => None,
+    };
     Ok(FailureSummary {
         id: id.cast_unsigned(),
         lane: lane_of(&lane).ok_or_else(|| unreadable("lane", &lane))?,
@@ -458,6 +504,7 @@ fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
         tries: u32::try_from(tries).unwrap_or(u32::MAX),
         state: state_of(&state).ok_or_else(|| unreadable("state", &state))?,
         assignee,
+        settled,
     })
 }
 

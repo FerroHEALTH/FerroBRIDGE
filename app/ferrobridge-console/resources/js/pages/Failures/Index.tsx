@@ -35,6 +35,7 @@ function address(tab: Tab, filters: Filters): [string, Record<string, string>] {
             ...(tab === 'open' ? {} : { tab }),
             ...(filters.lane ? { lane: filters.lane } : {}),
             ...(tab === 'open' && filters.state ? { state: filters.state } : {}),
+            ...(filters.mapping ? { mapping: filters.mapping } : {}),
             page: String(filters.page),
             size: String(filters.size),
         },
@@ -154,33 +155,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             />
         ),
     };
-    const columns: DataTableColumn<FailureSummary>[] = [
-        ...(tab === 'open' ? [selectColumn] : []),
-        {
-            id: 'failure',
-            header: t.failure,
-            enableSorting: false,
-            cell: ({ row }) => (
-                <div className="flex min-w-0 flex-col gap-0.5">
-                    <AppLink
-                        href={`/failures/${row.original.id}`}
-                        className="font-medium underline-offset-4 hover:underline"
-                    >
-                        {row.original.reason}
-                    </AppLink>
-                    <span className="font-mono text-xs text-muted-foreground">
-                        {failureLabel(row.original.id)} · {row.original.record}
-                    </span>
-                </div>
-            ),
-        },
-        { id: 'lane', header: t.lane, enableSorting: false, cell: ({ row }) => t.lanes[row.original.lane] },
-        {
-            id: 'mapping',
-            header: t.mapping,
-            enableSorting: false,
-            cell: ({ row }) => <span className="font-mono text-xs">{row.original.mapping ?? ''}</span>,
-        },
+    const openColumns: DataTableColumn<FailureSummary>[] = [
         {
             id: 'first-seen',
             header: t.firstSeen,
@@ -216,7 +191,63 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             ),
         },
     ];
-    const filtered = filters.lane !== null || filters.state !== null;
+    const settledColumns: DataTableColumn<FailureSummary>[] =
+        tab === 'open'
+            ? []
+            : [
+                  {
+                      id: 'settled-by',
+                      header: t.settledBy[tab],
+                      enableSorting: false,
+                      cell: ({ row }) => {
+                          const settled = row.original.settled;
+                          return [settled?.by ? assigneeName(settled.by, queue.assignees) : null, settled?.detail]
+                              .filter(Boolean)
+                              .join(', ');
+                      },
+                  },
+                  {
+                      id: 'settled-at',
+                      header: t.settledAt,
+                      enableSorting: false,
+                      cell: ({ row }) =>
+                          row.original.settled ? (
+                              <span className="whitespace-nowrap">{format.moment(row.original.settled.at)}</span>
+                          ) : (
+                              ''
+                          ),
+                  },
+              ];
+    const columns: DataTableColumn<FailureSummary>[] = [
+        ...(tab === 'open' ? [selectColumn] : []),
+        {
+            id: 'failure',
+            header: t.failure,
+            enableSorting: false,
+            cell: ({ row }) => (
+                <div className="flex min-w-0 flex-col gap-0.5">
+                    <AppLink
+                        href={`/failures/${row.original.id}`}
+                        className="font-medium underline-offset-4 hover:underline"
+                    >
+                        {row.original.reason}
+                    </AppLink>
+                    <span className="font-mono text-xs text-muted-foreground">
+                        {failureLabel(row.original.id)} · {row.original.record}
+                    </span>
+                </div>
+            ),
+        },
+        { id: 'lane', header: t.lane, enableSorting: false, cell: ({ row }) => t.lanes[row.original.lane] },
+        {
+            id: 'mapping',
+            header: t.mapping,
+            enableSorting: false,
+            cell: ({ row }) => <span className="font-mono text-xs">{row.original.mapping ?? ''}</span>,
+        },
+        ...(tab === 'open' ? openColumns : settledColumns),
+    ];
+    const filtered = filters.lane !== null || filters.state !== null || filters.mapping !== null;
 
     return (
         <>
@@ -261,6 +292,15 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                             onChange={(picked) => visit({ lane: (picked.at(-1) as Lane) ?? null, page: 1 })}
                             clearLabel={t.clear}
                         />
+                        {queue.mappings.length > 0 || filters.mapping ? (
+                            <DataTableFacet
+                                title={t.mapping}
+                                options={queue.mappings.map((mapping) => ({ value: mapping, label: mapping }))}
+                                selected={filters.mapping ? [filters.mapping] : []}
+                                onChange={(picked) => visit({ mapping: picked.at(-1) ?? null, page: 1 })}
+                                clearLabel={t.clear}
+                            />
+                        ) : null}
                         {tab === 'open' ? (
                             <DataTableFacet
                                 title={t.state}

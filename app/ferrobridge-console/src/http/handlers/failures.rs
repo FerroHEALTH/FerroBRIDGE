@@ -39,6 +39,8 @@ pub struct FailuresQuery {
     pub lane: Option<String>,
     /// One open state, as the operator API spells it.
     pub state: Option<String>,
+    /// The mapping, by the name a failure carries.
+    pub mapping: Option<String>,
     /// The page, from 1.
     #[default = 1]
     pub page: u32,
@@ -136,6 +138,7 @@ pub async fn index(
             Some(State::Resolved | State::Dismissed) => return Err(laravel::abort(422)),
             state => state,
         },
+        mapping: query.mapping,
         page: query.page.max(1),
         size: query.size,
     };
@@ -154,6 +157,7 @@ pub async fn index(
         total: page.total,
         counts: page.counts,
         filters,
+        mappings: page.mappings,
         assignees,
     });
     Ok(inertia::render("Failures/Index", props! { queue => failures }).into_response())
