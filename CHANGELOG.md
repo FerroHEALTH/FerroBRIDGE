@@ -26,6 +26,210 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.37] - 2026-12-20
+
+The operator console rebuilt on Laravel for Rust with React pages on
+`@ferrohealth/ui`, and the operator API that feeds it. The console draws
+the Overview, the runs, the failures queue, the connections with the FHIR
+server and the OMOP database, the mappings with the editor and the versions,
+the HL7 v2 face, the change feed, the templates and the test pages, each
+read from new operator API routes: a traffic record of every lane, one
+failures queue with retry, assignment and dismissal, ETL runs and their
+reports, connection checks, the runtime settings registers with the
+notifier, the operator action record and dry runs. The library crates are
+licensed under MIT OR Apache-2.0, the workspace moves to the openEHR crates
+0.19.0 and `fhir-types` 0.10.0, and the vendor mirror is gone.
+
+### Added
+
+- The HL7 Europe Patient Summary form of `eehrxf` 0.73.0 writes the draft
+  EEHRxF Annex IV past problems: each problem or diagnosis of the patient
+  summary template's new "Past problems" section becomes a `Condition` entry
+  of a section coded LOINC 11348-0 with its generated narrative, under the
+  open section slicing of `composition-eu-eps` 1.0.0-ballot. `SLOTS` gains
+  `PAST_PROBLEMS`, so it now holds 18 slots (#2805).
+- A context whose start archetype the template carries at several nodes now compiles, as the patient summary's problem archetype under both its problem list and its past problems. `fhirconnect` 0.29.0 holds one root per node in template order (`Program::roots`, `Program::writing_at`, `StartOccurrence::root`, `EngineError::UnknownRoot`), and `to_fhir_each`, `$tofhir` and the facade's read and search map every occurrence under either node. The ids of the first node do not change. A create lands under the first node, and an update, single or in a transaction, keeps its entry under the node it sits in. A template with no node for the archetype, or with one such node below another, is still refused with `fc-unresolved-archetype-root`. FHIRconnect 1.0.0 is silent on several nodes, so the rule is FerroBRIDGE's own. A consumer that matches `EngineError` exhaustively adds the new variant (#2810).
+- The console's Overview draws the bridge's overview document: what needs
+  the operator, the lanes, today's records against yesterday's, the open
+  failures and the records mapped per hour; the sidebar counts the open
+  failures. The Runs page lists the OMOP ETL runs with their rows and
+  refusals and starts a run, and a run's page shows its refused records,
+  its rows per table and its deletion check, downloads its report and
+  retries its refused records. The console runs on FerroUI 0.13.0 (#2817).
+- The console's Failures page lists the failures queue by tab (open,
+  resolved and dismissed, each with its count), filters it by lane and open
+  state, and retries, assigns or dismisses the selected failures with a
+  notice of how many the bridge reached. A failure's page shows why it
+  failed and what to do, where it failed, the record by id only, the
+  diagnostic, the similar open failures, its history and a note; Retry,
+  Assign and Dismiss act on it. Every action reaches the bridge, which
+  records it in its audit trail (#2818).
+- The console's Connections page lists every system the bridge talks to or listens for, with today's calls, its state and its last check, and Check all. A connection's page shows its keys of the running configuration with where each value came from, its last checks, today's calls by operation and Check now. The FHIR server has its Overview (requests per hour, latency, refused share, resource types, identity and access, top refusals), its Capability from `/fhir/metadata` and its Security (issuers, transport and today's requests by SMART scope); the OMOP database has its Overview, Tables and Vocabulary with how to load one (#2819).
+- The console's Mappings page lists the running set by mapping, the OMOCL mappings, every file and what the last load reported, and reloads the set. A mapping file shows its text with the lines its diagnostics name and its compiled program; the editor checks a draft against the running set and saves it with a reason. Versions lists every recorded version of the console files with what it changes, applies or rolls back one with a reason, and imports a mapping set as a ZIP. A failure links to the file that holds its mapping (#2820).
+- The console's HL7 v2 page shows the listener's state and address, today's messages by type with the refused ones linked to the failures queue, the `[hl7v2]` settings and the concept maps the face runs. The Change feed page lists the parked events with Replay and a reason, the consumers with their positions and states, the bound queues and the newest failed pass (#2822).
+- The console's Templates page lists the operational templates the running set compiled against with their source, archetypes, contexts and state, names the contexts and OMOCL files that map the picked one, and fetches them from the CDR again with a reload (#2822).
+- The console's Test page runs a synthetic sample from openEHR to FHIR, from openEHR to OMOP as a dry run, from FHIR to openEHR or as a validation against a profile, shows what the bridge answered and, for a saved test case, how the output differs from the expected one, and saves a run as a test case. Nothing is committed (#2822).
+- `GET /operator/overview` answers the console's Overview from a traffic
+  record every lane counts into: today's and yesterday's records mapped,
+  refused and delivered, each lane's counts, the records mapped per hour by
+  target for the last 24 hours, the mappings running, the connections up
+  and what needs the operator, each with the operator resource it points at (#2824).
+- `GET /operator/facade` answers the FHIR facade's requests per hour
+  (reads and writes), today's total and refused, the p95 latency, the top
+  refusals by status and `OperationOutcome` code, and the mappings that
+  serve each resource type; `GET /operator/facade/security` answers
+  today's requests and refusals per SMART scope with the number of clients (#2826).
+- `GET /operator/omop`, `/operator/omop/tables` and
+  `/operator/omop/vocabulary` answer the OMOP CDM the ETL writes: the rows
+  of each table and its rows at concept 0, the newest run's rows, the
+  vocabularies loaded with their versions and concepts, and the release.
+  The counts come from `omop_cdm::catalogue` and never carry a row (#2827).
+- `GET /operator/hl7v2` answers today's messages on the HL7 v2 face by
+  type: each MSH-9 message type with how many were accepted and refused
+  and when the last was answered, and the day's totals. A count carries
+  no part of a message but its type (#2828).
+- `POST /operator/etl/runs` starts the `etl run` job in the server's
+  process, one run at a time (`409` while one goes on, and across replicas
+  with `[state]`), and `POST /operator/etl/runs/{run_id}/retry` starts a
+  run that maps again only the compositions that run refused. `GET
+  /operator/etl/runs/{run_id}/report` serves a run's document as a file,
+  and a retry names the run it `retries` (#2829).
+- `GET /operator/audit` and `GET /operator/audit.csv` read the operator
+  action record: every change an operator made through the operator API
+  and every console sign-in, newest first, with the actor, the action, what
+  it acted on, the reason and the status, filtered by date range, actor and
+  action and paged. `POST /operator/audit/sign-in` records a sign-in. The
+  record lives in the state store and carries no clinical value or token (#2831).
+- The `general`, `logging` and `notifications` settings registers: lanes switched on or off at runtime, a log level that falls back from `debug` after an hour, and a notifier that mails or posts mapping refusals, parked records, ETL runs with refusals and connection outages, with `POST /operator/notifications/test`, the `[notifications.smtp]` mail server and `GET /operator/operators`. A key the file owns is shown in `file` and refused on a write (#2832).
+- `GET /operator/programs/{path}` answers what one mapping file compiled to
+  in the running load, step by step (select, read, look up, set, check,
+  write) with its source and target paths and its reads, writes and
+  look-ups, and `GET /operator/programs/{path}/graph` answers the program as
+  nodes and edges from its templates through its mappings to its FHIR
+  resource types or CDM tables, each node with its count, its open failures
+  and its load diagnostics. `GET /operator/mappings` names each file's
+  state in the running load, its templates, its targets, the contexts that
+  run it, today's records for a FHIRconnect file and the newest ETL run's
+  rows for an OMOCL file. No answer carries a value of a record (#2833).
+- `GET /operator/templates` lists every operational template of the
+  running set and every one a FHIRconnect context names: where it came
+  from (the CDR or the template directory, with its file), the archetypes
+  it holds, the contexts and OMOCL files that map it, and its state
+  (`compiled`, `warnings`, `errors`, or `unavailable` when the load could
+  not read it). Fetching the templates from the CDR again is a reload,
+  which reads every template a context names afresh (#2834).
+- The operator API runs an OMOP dry run of a composition through the running OMOCL set (`POST /operator/omop/transform`), validates a FHIR resource against a profile of the facade's package set (`POST /operator/validate`), and keeps test cases in the state store (`/operator/test-cases`), each run against its expected output and each save and removal in the operator action record (#2835).
+- The operator API keeps one failures queue in the state store: each
+  composition an OMOP ETL run refused, each event a change-feed consumer
+  parked and each work item the inbound engine parked, once per record,
+  with its lane, reason, tries and history and never a clinical value.
+  `GET /operator/failures` lists it by state, lane and mapping, and `GET
+  /operator/failures/{id}` answers one failure with its history and the
+  similar open ones. A retry or a dismissal goes through each failure's
+  lane, assignment and notes change the queue alone, each action writes an
+  audit line, and a later run that takes the record resolves its failure (#2840).
+- The failures queue also holds each FHIR facade write the mapping refused
+  and each HL7 v2 message the face answered `AE` or `AR`, named by the
+  resource or by sender and MSH-10, never by a value. A retry of one
+  answers `sender-resends`, since only the sender holds the record (#2841).
+- The operator API lists the connections, one per readiness indicator,
+  with their address, direction, lanes and last check
+  (`GET /operator/connections`), answers one with its last six checks, and
+  runs a check on demand (`POST /operator/connections/{id}/check` and
+  `POST /operator/connections/check`). Every check readiness runs is kept
+  too (#2845).
+- `GET /operator/connections/{id}` answers today's calls to the CDR and
+  the terminology server by operation, with their count, p95 latency,
+  refused count and the lanes that made them; an ITS-REST call counts
+  under its route template, so no identifier reaches the count.
+  ferrobridge-term 0.38.1 reports each operation it sends to an
+  `Observer` (#2846).
+- `GET /operator/failures` names how each resolved or dismissed failure was settled (`settled`: when, by whom and why, the newest such step of its history) and the `mappings` that hold a failure in the selected states and lane. The console's Resolved and Dismissed tabs show who settled each failure, why and when, and every tab filters by mapping (#2859).
+- The console's Test page deletes the saved test case it has open, from its More menu and after a confirmation (#2868).
+- The console's test page has a fifth tab, HL7 v2 to FHIR: an operator pastes a synthetic message and sees the Bundle the HL7 v2 face would write, or the acknowledgment code and errors it would answer, with nothing stored, committed or acknowledged. The HL7 v2 page's Test a message opens it (#2870).
+- The operator API runs one HL7 v2 message down the face's path as a dry run (`POST /operator/hl7v2/transform`): the message Bundle, the counted outcomes, or the acknowledgment code and the errors the listener would answer, storing, committing and acknowledging nothing (#2870).
+
+### Changed
+
+- The bridge and the operator console move to `ferrohealth-smart` 0.42.0, `ferrohealth-session` 0.40.0, `ihe-atna` and `ehds-logging` 0.46.0 and FerroPIX's `ihe-iti` 0.41.0, with one copy of each. A `[<lane>.credentials.oauth]` `scope` is read as an RFC 6749 §3.3 scope and requested with its tokens in byte order, which RFC 6749 §3.3 leaves free (#2763).
+- The server takes `ihe-atna` and `ehds-logging` 0.48.0, the FerroAUDIT
+  release on the `openehr-*` 0.14 line, with FerroPIX's `ihe-iti` 0.42.0
+  built on it, one copy of each (#2766).
+- The library crates `eehrxf`, `fhirconnect`, `openehr-mapping-core`, `fhir-search`, `ferrobridge-fhirpath`, `ferrobridge-validator`, `ferrobridge-hl7v2`, `ferrobridge-term`, `fhir-types` and `hl7v2-types` are licensed under MIT OR Apache-2.0, at your option, from eehrxf 0.66.1, fhirconnect 0.25.1, openehr-mapping-core 0.13.1, fhir-search 0.2.2, ferrobridge-fhirpath 0.12.1, ferrobridge-validator 0.36.1, ferrobridge-hl7v2 0.53.1, ferrobridge-term 0.35.1, fhir-types 0.9.1 and hl7v2-types 0.1.130 on (owner decision 2026-12-12). Each ships `LICENSE-MIT` and `LICENSE-APACHE`. Earlier versions keep the licence they were published under, and the server, the console and the other crates stay under the Business Source License 1.1 (#2768).
+- FerroBRIDGE takes `ferrohealth-server` 0.16.6. The bridge writes no
+  problem details of its own through it and bounds no caller's requests in
+  flight, so neither of its two additions changes what the bridge answers (#2770).
+- The inbound intake's `standard-webhooks` verifier follows Standard
+  Webhooks 1.4.2, the release that publishes the `v2a` scheme (Ed25519 over
+  the SHA-256 of `endpoint_id.msg_id.timestamp.payload`) and deprecates
+  `v1a`; `v1`, `v1a` and `v2a` verify as before, and the documentation cites
+  the release in place of a commit on the main branch (#2773).
+- The end-to-end lane runs against FerroEHR 6.0.0-rc10 and FerroSMART 0.12.2,
+  and the CI tools move to shellcheck 0.12.0, hadolint
+  2.16.1, cargo-deny 0.22.3, cargo-semver-checks 0.52.0, trivy 0.77.0 and
+  Chrome for Testing 159.0.8154.59 (#2773).
+- `ferrobridge-fhirpath` converts quantities with the UCUM 2.3 essence, which
+  adds eight units (`D`, the three Shore scales, `[Torr]`, `[UA]`,
+  `[acr_ft]` and `[acr_i]`) and corrects the astronomical unit, the phot,
+  the unified atomic mass unit and the electric and magnetic constants (#2773).
+- The published crates whose sources the FerroEHR lint set touched move one
+  patch and change no behaviour (#2776).
+- FerroBRIDGE and its published crates build with Rust 1.100.1 and declare
+  Rust 1.99 as their minimum supported version; it was 1.98. `eehrxf`
+  0.66.2, `ferrobridge-hl7v2` 0.53.2, `ferrobridge-validator` 0.36.2 and
+  `fhirconnect` 0.25.2 need Rust 1.99 or newer and change no behaviour (#2777).
+- `ferrobridge-term` 0.36.0 takes `ferrohealth-smart` on any line from 0.41 to 0.44 (`>=0.41.3, <0.45`), so a product can move to `ferrohealth-smart` 0.44 and its `ferrohealth-server` 0.17 with one copy of each. The `smart` feature's `Client::from_endpoint` takes the endpoint table of whichever line the product builds. `ferrobridge-hl7v2` 0.54.0, `ferrobridge-validator` 0.37.0 and `eehrxf` 0.67.0 take `ferrobridge-term` 0.36 (#2780).
+- Breaking: `fhir-types` 0.10.0 adds an `issues` output (`0..1`, `OperationOutcome`) to the `ConceptMap/$translate` response of R4, R4B, R5 and R6. The terminology ecosystem IG at `c624672` has a server say why a map the request names gives no translation in that OperationOutcome, with one `error` per reason (`requirements.md`, `$translate`, Choosing the ConceptMap). No FHIR version's `OperationDefinition` declares it. The response struct gains a field, which breaks any struct literal of it (#2784).
+- The server moves to `ferrohealth-server` 0.17.0, `ferrohealth-smart` 0.44.0, `ferrohealth-session` 0.42.0, `ferrohealth-telemetry` 0.6.5, `ferrohealth-usage-report` 0.10.0 and `ihe-iti` 0.43.0, so its build holds one copy of `ferrohealth-server` and of `ferrohealth-smart`. `[server] compression_level` (1 to 9, 3 by default) sets the level gzip and Brotli compress a response at; responses were compressed at gzip 6 and Brotli 4 before, and a level outside 1 to 9 is refused at startup (#2787).
+- Breaking: the bridge and its published crates build on `fhir-types` 0.10.0 again, the copy in this workspace, in place of the published 0.9.1. `ferrobridge-term` 0.37.0, `ferrobridge-fhirpath` 0.13.0, `ferrobridge-validator` 0.38.0, `ferrobridge-hl7v2` 0.56.0, `fhirconnect` 0.27.0 and `eehrxf` 0.69.0 expose `fhir-types` types in their public API, so each takes its next minor. The server moves to `ihe-atna` 0.49.0, `ehds-logging` 0.49.0 and `ihe-iti` 0.44.0, the releases that take `fhir-types` 0.10, so one copy of the FHIR model serves the facade, the audit spool and the identity source (#2789).
+- The bridge moves to the openEHR crates 0.19.0 (`openehr-rm`, `openehr-base`, `openehr-its`, `openehr-sdt`, `openehr-am`, `openehr-query`, `openehr-adl` and `openehr-term`) and to `ferrohealth-secret` 0.2.3. `openehr-mapping-core` builds a template's example composition through `openehr-sdt`'s `example_composition_tree`, which sets the output `uid` on the built tree. The openEHR crates are public dependencies, so `openehr-mapping-core` 0.14.0, `fhirconnect` 0.26.0, `eehrxf` 0.68.0 and `ferrobridge-hl7v2` 0.55.0 each take a minor step (#2793).
+- The mapping crates move to `jsonschema` 0.65, which their public APIs
+  name: `openehr-mapping-core` 0.15.0 and `fhirconnect` 0.28.0, with
+  `ferrobridge-hl7v2` 0.57.0 and `eehrxf` 0.70.0 on them. A dependant that
+  names a `jsonschema` type moves to 0.65 with them (#2798).
+- `ferrobridge-term` 0.38.0 takes `ferrohealth-smart` on any line from 0.41 to 0.45 (`>=0.41.3, <0.46`), so a product can move to `ferrohealth-smart` 0.45 with one copy of it. The `smart` feature's `Client::from_endpoint` takes the endpoint table of whichever line the product builds. `ferrobridge-hl7v2` 0.58.0, `ferrobridge-validator` 0.39.0 and `eehrxf` 0.71.0 take `ferrobridge-term` 0.38 (#2800).
+- The server and the operator console move to `ferrohealth-smart` 0.45.0, with `ferrohealth-session` 0.43.0, `ihe-iti` 0.45.0 and `ferrohealth-ui` 0.6.12, so the build holds one copy of `ferrohealth-smart`. The console's `[oidc]` section takes the session crate's new keys: `private_key` or `private_key_file` with `kid` authenticate the console at the token endpoint by `private_key_jwt`, and `[oidc.launch]` takes SMART App Launch 2.2.0 EHR and standalone launches at `GET /launch` and `GET /login`. A sign-in whose code the provider refuses with `invalid_grant` now answers 401 with a fresh sign-in offered, where it answered 502 (#2802).
+- The operator console is a Laravel for Rust app whose pages are React
+  components drawn with `@ferrohealth/ui` 0.9.0, on the approved design:
+  the frame with the Bridge, Mapping and Operations groups and the bridge's
+  status pill, the sign-in, signed-out, expired and sign-in-stopped pages,
+  and the Overview with what needs the operator, the mappings running, the
+  connections up and each lane. The console's configuration has `[site]`,
+  `[bridge]`, `[oidc]` and `[session]`; `APP_KEY`, `APP_URL` and
+  `SERVER_PORT` set the app, and the image's health check asks `GET /up`.
+  The release tarball carries the binary with the pages' bundle and root
+  view (#2816).
+- The FHIR packages the facade validates over move from `[facade.summary] packages` to `[facade] packages`, read once at boot; the patient summary and the operator API's validation share them. A configuration that still names `[facade.summary] packages` refuses to start (#2835).
+- The console's Overview takes the family's overview shape on `@ferrohealth/ui` 0.18.0: four figures, each with its line (Open failures says when the newest was last seen, or that none is open), Needs attention with one quiet line when nothing needs you, the records mapped per hour, and the Lanes card beside the newest OMOP ETL runs with View all runs (#2856).
+- `ferrobridge-hl7v2` 0.60.0: `inbound::Received::Answered` carries the errors of its acknowledgment beside the reply, one `ERR` each (#2870).
+- The console pins `@ferrohealth/ui` 0.20.0: the failures queue selects rows through the library's selection bar, a counted notice draws as a two-line toast, and every list search names its kind (#2871).
+
+### Removed
+
+- The vendor mirror is gone: no pinned artefact is published as a release of
+  this repository any more, and `scripts/vendor/mirror.sh` and
+  `scripts/vendor/profile-packages.sh --mirror-stage` are removed. When a
+  pinned URL serves bytes of another sha256, the fetch fails, names the URL
+  and both sha256 values, and the pin needs a re-pin (#2803).
+- The server-rendered console pages, the `ferrohealth-ui` pin, the
+  console's Fluent catalogs, the browser journeys with their Chrome for
+  Testing install, the stray-literal guard and the separate console site
+  tarball are removed. The console pages the operator API cannot feed yet
+  return with the issues under #2815 (#2816).
+
+### Fixed
+
+- The HL7 v2 inverse mapping writes back the v2 code of a reverse
+  `$translate` match only when the match carries a coding in the v2 table
+  it asked for: `match.concept`, the translation outcome R4 names, or
+  `sourceConcept` where the server states the match as the map states it.
+  Against FerroTERM 0.4.9 and later it wrote the FHIR code back unchanged
+  (`mobile` in place of `PRS`); a match that hands back only the sent code
+  is now counted as untranslated (#2775).
+- A failed read of the operator action record (`GET /operator/audit` and `GET /operator/audit.csv`) answers the new `audit-unavailable` problem (`503`), no longer `registers-unavailable` (#2849).
+- The console's failures queue wraps a long reason on a phone instead of running it into the table's
+  horizontal scroll (#2875).
+
 ## [0.0.36] - 2026-12-11
 
 Bounded FHIRPath and the `openehr-*` 0.11 line. FHIRPath evaluation runs
@@ -8210,7 +8414,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.36...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.37...HEAD
+[0.0.37]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.36...v0.0.37
 [0.0.36]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.35...v0.0.36
 [0.0.35]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.34...v0.0.35
 [0.0.34]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.33...v0.0.34

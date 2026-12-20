@@ -1,1 +1,0 @@
-- The console's Test page deletes the saved test case it has open, from its More menu and after a confirmation (#2868).
