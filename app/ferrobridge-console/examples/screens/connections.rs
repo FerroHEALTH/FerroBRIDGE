@@ -237,6 +237,9 @@ fn configuration() -> Configuration {
             Source::File,
         ),
         ("facade.enabled", Value::Boolean(true), Source::File),
+        ("hl7v2.enabled", Value::Boolean(true), Source::File),
+        ("hl7v2.max_connections", Value::Integer(64), Source::File),
+        ("hl7v2.plain.bind", text("0.0.0.0:2575"), Source::File),
         (
             "server.tls.cert_file",
             text("/run/secrets/bridge.crt"),

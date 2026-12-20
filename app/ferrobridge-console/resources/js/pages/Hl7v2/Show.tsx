@@ -91,7 +91,7 @@ export default function Hl7v2Show({
                                                 <TableHead>{t.message}</TableHead>
                                                 <TableHead className="text-right">{t.accepted}</TableHead>
                                                 <TableHead className="text-right">{t.refused}</TableHead>
-                                                <TableHead>{t.last}</TableHead>
+                                                <TableHead className="hidden sm:table-cell">{t.last}</TableHead>
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
@@ -113,7 +113,7 @@ export default function Hl7v2Show({
                                                             format.number(0)
                                                         )}
                                                     </TableCell>
-                                                    <TableCell className="whitespace-nowrap">
+                                                    <TableCell className="hidden whitespace-nowrap sm:table-cell">
                                                         {each.last ? format.moment(each.last) : t.notSeen}
                                                     </TableCell>
                                                 </TableRow>
