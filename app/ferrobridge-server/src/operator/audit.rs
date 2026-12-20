@@ -3,15 +3,16 @@
 
 //! The operator action record on the operator API.
 //!
-//! `GET /operator/audit` answers the record newest first, a page at a time,
+//! `GET /operator/audit` answers the record newest first, a page at a time
+//! with the count of the selection and the actors and actions it holds,
 //! filtered by a date range, an actor and an action; `GET
-//! /operator/audit.csv` answers the same selection as CSV, at most
-//! [`MOST`] rows. `POST /operator/audit/sign-in` is how the console reports
-//! an operator's sign-in, recorded under the subject of the operator's own
-//! token, which also keeps the operator, with the roles of that token, in
-//! the list `GET /operator/operators` answers. Every route answers `404` on
-//! a bridge without a state store. No specification governs the operator
-//! surface: our own design.
+//! /operator/audit.csv` answers the same selection as CSV from its newest
+//! action, at most [`MOST`] rows. `POST /operator/audit/sign-in` is how the
+//! console reports an operator's sign-in, recorded under the subject of the
+//! operator's own token, which also keeps the operator, with the roles of
+//! that token, in the list `GET /operator/operators` answers. Every route
+//! answers `404` on a bridge without a state store. No specification
+//! governs the operator surface: our own design.
 
 use std::sync::Arc;
 
@@ -59,8 +60,8 @@ struct Asked {
     actor: Option<String>,
     /// The action.
     action: Option<String>,
-    /// The `next` of the page before.
-    before: Option<u64>,
+    /// How many actions the page skips.
+    offset: u32,
     /// How many actions the page holds.
     limit: Option<u32>,
 }
@@ -80,7 +81,7 @@ impl Asked {
             to: self.to,
             actor: self.actor,
             action: self.action,
-            before: self.before,
+            offset: self.offset,
             limit: self.limit.unwrap_or(unnamed).clamp(1, MOST),
         }
     }
@@ -104,7 +105,10 @@ async fn export(
     Query(asked): Query<Asked>,
 ) -> Result<Response, Refused> {
     let page = journal
-        .read(&asked.filter(MOST))
+        .read(&Filter {
+            offset: 0,
+            ..asked.filter(MOST)
+        })
         .await
         .map_err(|error| unreadable(&error))?;
     Ok((

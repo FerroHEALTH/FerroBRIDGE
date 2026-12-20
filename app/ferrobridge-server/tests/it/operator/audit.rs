@@ -92,6 +92,94 @@ async fn without_a_state_store_the_record_answers_404() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+/// Asserts that a page of one reads the newest action, the next one its
+/// predecessor, and that every page counts the whole selection.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's wire assertions are JSON"
+)]
+async fn the_read_pages_by_offset(surface: &Surface) -> Result<(), Box<dyn Error>> {
+    let first: serde_json::Value =
+        serde_json::from_str(&surface.read("/operator/audit?limit=1").await?)?;
+    assert_eq!(
+        1,
+        first["actions"].as_array().map_or(0, Vec::len),
+        "{first}"
+    );
+    assert_eq!("register", first["actions"][0]["action"], "{first}");
+    assert_eq!(2, first["total"], "the total counts every page: {first}");
+    let second: serde_json::Value =
+        serde_json::from_str(&surface.read("/operator/audit?limit=1&offset=1").await?)?;
+    assert_eq!(
+        1,
+        second["actions"].as_array().map_or(0, Vec::len),
+        "{second}"
+    );
+    assert_eq!("sign-in", second["actions"][0]["action"], "{second}");
+    let past: serde_json::Value =
+        serde_json::from_str(&surface.read("/operator/audit?limit=1&offset=2").await?)?;
+    assert_eq!(0, past["actions"].as_array().map_or(1, Vec::len), "{past}");
+    assert_eq!(2, past["total"], "{past}");
+    Ok(())
+}
+
+/// Asserts that each filter selects its actions and counts them, and that a
+/// facet leaves its own filter out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's wire assertions are JSON"
+)]
+async fn the_read_filters_and_names_its_facets(surface: &Surface) -> Result<(), Box<dyn Error>> {
+    let signed: serde_json::Value =
+        serde_json::from_str(&surface.read("/operator/audit?action=sign-in").await?)?;
+    assert_eq!(
+        1,
+        signed["actions"].as_array().map_or(0, Vec::len),
+        "{signed}"
+    );
+    assert_eq!(1, signed["total"], "{signed}");
+    assert_eq!(
+        serde_json::json!(["register", "sign-in"]),
+        signed["action_names"],
+        "the action facet leaves its own filter out: {signed}"
+    );
+    assert_eq!(
+        serde_json::json!(["synthetic-client-sub"]),
+        signed["actors"],
+        "{signed}"
+    );
+    let nobody: serde_json::Value = serde_json::from_str(
+        &surface
+            .read("/operator/audit?actor=another-operator")
+            .await?,
+    )?;
+    assert_eq!(
+        0,
+        nobody["actions"].as_array().map_or(1, Vec::len),
+        "{nobody}"
+    );
+    assert_eq!(0, nobody["total"], "{nobody}");
+    assert_eq!(
+        serde_json::json!(["synthetic-client-sub"]),
+        nobody["actors"],
+        "the actor facet leaves its own filter out: {nobody}"
+    );
+    assert_eq!(serde_json::json!([]), nobody["action_names"], "{nobody}");
+    let later: serde_json::Value = serde_json::from_str(
+        &surface
+            .read("/operator/audit?from=2999-01-01T00:00:00Z")
+            .await?,
+    )?;
+    assert_eq!(
+        0,
+        later["actions"].as_array().map_or(1, Vec::len),
+        "{later}"
+    );
+    assert_eq!(0, later["total"], "{later}");
+    assert_eq!(serde_json::json!([]), later["actors"], "{later}");
+    Ok(())
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
@@ -130,52 +218,25 @@ async fn every_change_is_kept_with_its_actor_and_the_read_filters_and_pages()
         "register=audit-categories replaces=0", actions[0]["object"],
         "{all}"
     );
-    assert_eq!(serde_json::Value::Null, all["next"], "{all}");
+    assert_eq!(2, all["total"], "{all}");
+    assert_eq!(
+        serde_json::json!(["synthetic-client-sub"]),
+        all["actors"],
+        "{all}"
+    );
+    assert_eq!(
+        serde_json::json!(["register", "sign-in"]),
+        all["action_names"],
+        "{all}"
+    );
+    the_read_pages_by_offset(&surface).await?;
+    the_read_filters_and_names_its_facets(&surface).await?;
 
-    let first: serde_json::Value =
-        serde_json::from_str(&surface.read("/operator/audit?limit=1").await?)?;
+    let from_the_start = surface.read("/operator/audit.csv?offset=1").await?;
     assert_eq!(
-        1,
-        first["actions"].as_array().map_or(0, Vec::len),
-        "{first}"
-    );
-    let next = first["next"]
-        .as_u64()
-        .expect("a first page of two names the next");
-    let second: serde_json::Value = serde_json::from_str(
-        &surface
-            .read(&format!("/operator/audit?limit=1&before={next}"))
-            .await?,
-    )?;
-    assert_eq!("sign-in", second["actions"][0]["action"], "{second}");
-    assert_eq!(serde_json::Value::Null, second["next"], "{second}");
-
-    let signed: serde_json::Value =
-        serde_json::from_str(&surface.read("/operator/audit?action=sign-in").await?)?;
-    assert_eq!(
-        1,
-        signed["actions"].as_array().map_or(0, Vec::len),
-        "{signed}"
-    );
-    let nobody: serde_json::Value = serde_json::from_str(
-        &surface
-            .read("/operator/audit?actor=another-operator")
-            .await?,
-    )?;
-    assert_eq!(
-        0,
-        nobody["actions"].as_array().map_or(1, Vec::len),
-        "{nobody}"
-    );
-    let later: serde_json::Value = serde_json::from_str(
-        &surface
-            .read("/operator/audit?from=2999-01-01T00:00:00Z")
-            .await?,
-    )?;
-    assert_eq!(
-        0,
-        later["actions"].as_array().map_or(1, Vec::len),
-        "{later}"
+        3,
+        from_the_start.lines().count(),
+        "the CSV answers the selection from its newest action: {from_the_start}"
     );
 
     let csv = surface.read("/operator/audit.csv?action=register").await?;

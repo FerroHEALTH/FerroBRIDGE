@@ -14,11 +14,17 @@ use serde::{Deserialize, Serialize};
 /// What `GET /operator/audit` answers with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Actions {
+pub struct Page {
     /// The actions of the page, newest first.
     pub actions: Vec<Entry>,
-    /// The `before` that reads the next page; `null` on the last.
-    pub next: Option<u64>,
+    /// How many actions the filters select over every page.
+    pub total: u64,
+    /// The actors of the actions in the date range and the action filter,
+    /// in name order.
+    pub actors: Vec<String>,
+    /// The actions taken in the date range by the actor filter, in name
+    /// order.
+    pub action_names: Vec<String>,
 }
 
 /// One operator action in the record.
@@ -43,11 +49,11 @@ pub struct Entry {
 
 #[cfg(test)]
 mod tests {
-    use super::{Actions, Entry};
+    use super::{Entry, Page};
 
     #[test]
     fn the_page_reads_back_as_written() {
-        let page = Actions {
+        let page = Page {
             actions: vec![Entry {
                 id: 3,
                 at: String::from("2026-12-19T10:00:00.000000Z"),
@@ -57,7 +63,9 @@ mod tests {
                 reason: Some(String::from("roll the unit fix out")),
                 status: 200,
             }],
-            next: Some(3),
+            total: 7,
+            actors: vec![String::from("operator-1")],
+            action_names: vec![String::from("apply")],
         };
         let written = serde_json::to_string(&page).expect("the page writes");
         assert_eq!(
