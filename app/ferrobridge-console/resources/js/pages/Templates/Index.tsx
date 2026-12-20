@@ -14,6 +14,7 @@ import {
     EmptyState,
     PageHeader,
     StatusBadge,
+    buttonVariants,
     useFormat,
     type DataTableColumn,
     type PageSize,
@@ -66,6 +67,14 @@ function Namings({ title, namings }: Readonly<{ title: string; namings: readonly
 /** The panel beside the list: the picked template's archetypes and the files that name it. */
 function TemplatePanel({ template }: Readonly<{ template: Template }>) {
     const t = useConsoleMessages().templates;
+    const tryHref =
+        template.state === 'unavailable'
+            ? null
+            : template.contexts.length > 0
+              ? `/test?template=${encodeURIComponent(template.id)}`
+              : template.mappings.length > 0
+                ? `/test/to-omop?template=${encodeURIComponent(template.id)}`
+                : null;
     const origin =
         template.source === 'cdr'
             ? t.fromCdr
@@ -98,6 +107,11 @@ function TemplatePanel({ template }: Readonly<{ template: Template }>) {
                 </section>
                 <Namings title={t.contextsNaming} namings={template.contexts} />
                 <Namings title={t.omoclNaming} namings={template.mappings} />
+                {tryHref ? (
+                    <AppLink href={tryHref} className={buttonVariants({ variant: 'outline' })}>
+                        {t.tryExample}
+                    </AppLink>
+                ) : null}
             </CardContent>
         </Card>
     );
@@ -135,7 +149,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
                     type="button"
                     aria-pressed={row.original.id === picked}
                     onClick={() => setPicked(row.original.id)}
-                    className="text-left font-mono text-xs font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline"
+                    className="-mx-1 rounded px-1 text-left font-mono text-xs font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline aria-pressed:bg-muted aria-pressed:underline"
                 >
                     {row.original.id}
                 </button>
@@ -191,7 +205,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
             {templates.length === 0 ? (
                 <EmptyState icon={<FileTextIcon aria-hidden="true" />} title={t.empty} description={t.emptyLine} />
             ) : (
-                <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_25rem]">
                     <DataTable
                         caption={t.caption(format.number(kept.length))}
                         columns={columns}

@@ -17,6 +17,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
+    buttonVariants,
     useFormat,
 } from '@ferrohealth/ui';
 import { Head, setLayoutProps } from '@inertiajs/react';
@@ -48,6 +49,13 @@ export default function Hl7v2Show({
                 title={t.title}
                 description={t.description}
                 primary={off ? undefined : <CheckNow id="hl7v2-listener" />}
+                secondary={
+                    off ? undefined : (
+                        <AppLink href="/test/to-openehr" className={buttonVariants({ variant: 'outline' })}>
+                            {t.testMapping}
+                        </AppLink>
+                    )
+                }
             />
             {off ? (
                 <EmptyState icon={<RadioTowerIcon aria-hidden="true" />} title={t.off} description={t.offLine} />

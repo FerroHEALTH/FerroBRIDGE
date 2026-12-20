@@ -259,6 +259,47 @@ impl Bridge {
         upload: Upload<'_>,
         document: &[StatusCode],
     ) -> Result<Answered<T>, BridgeError> {
+        let (status, etag, response) = self.sent(token, upload, document).await?;
+        let document = response.json::<T>().await.map_err(BridgeError::Decode)?;
+        Ok(Answered {
+            status,
+            etag,
+            document,
+        })
+    }
+
+    /// Sends `upload` as [`Bridge::upload`] does and keeps the answer as the
+    /// bytes the server sent, such as the output of a mapping a test runs.
+    ///
+    /// # Errors
+    /// Returns the [`BridgeError`] of the call.
+    pub async fn upload_bytes(
+        &self,
+        token: &AccessToken,
+        upload: Upload<'_>,
+        document: &[StatusCode],
+    ) -> Result<Answered<Vec<u8>>, BridgeError> {
+        let (status, etag, response) = self.sent(token, upload, document).await?;
+        let document = response
+            .bytes()
+            .await
+            .map_err(BridgeError::Decode)?
+            .to_vec();
+        Ok(Answered {
+            status,
+            etag,
+            document,
+        })
+    }
+
+    /// Sends `upload` and hands back the answer's status, its `ETag`
+    /// unquoted, and the answer to read.
+    async fn sent(
+        &self,
+        token: &AccessToken,
+        upload: Upload<'_>,
+        document: &[StatusCode],
+    ) -> Result<(StatusCode, Option<String>, reqwest::Response), BridgeError> {
         let mut url = self.url(upload.segments);
         if !upload.query.is_empty() {
             url.query_pairs_mut().extend_pairs(upload.query);
@@ -279,12 +320,7 @@ impl Bridge {
             .get(http::header::ETAG)
             .and_then(|value| value.to_str().ok())
             .map(|value| value.trim_matches('"').to_owned());
-        let document = response.json::<T>().await.map_err(BridgeError::Decode)?;
-        Ok(Answered {
-            status,
-            etag,
-            document,
-        })
+        Ok((status, etag, response))
     }
 
     /// Reads the bridge's readiness with each indicator's detail, which it

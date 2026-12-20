@@ -35,4 +35,6 @@ mod support;
 #[cfg(test)]
 mod templates;
 #[cfg(test)]
+mod test_pages;
+#[cfg(test)]
 mod versions;

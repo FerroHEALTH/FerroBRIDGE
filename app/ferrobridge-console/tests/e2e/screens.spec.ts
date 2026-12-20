@@ -221,6 +221,43 @@ test('the templates', async ({ page }) => {
     await capture(page, 'templates');
 });
 
+test('a test of a saved case against its expected output', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/test?case=c-101');
+    await expect(page.getByRole('heading', { level: 1, name: 'Test a mapping' })).toBeVisible();
+    await page.getByRole('button', { name: 'Run test' }).click();
+    await expect(page.getByText(/lines? differs?/).first()).toBeVisible();
+    await page.getByRole('radio', { name: 'Diff against expected' }).click();
+    await capture(page, 'test');
+});
+
+test('an OMOP dry run that refuses a row', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/test/to-omop?case=c-102');
+    await page.getByRole('button', { name: 'Run test' }).click();
+    await expect(page.getByRole('heading', { level: 3, name: /Rows for measurement/ })).toBeVisible();
+    await capture(page, 'test-omop');
+});
+
+test('a FHIR resource mapped to a FLAT composition', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/test/to-openehr');
+    await page.getByLabel('FHIR resource').fill('{"resourceType":"Observation","status":"final"}');
+    await page.getByRole('radio', { name: 'FLAT' }).click();
+    await page.getByRole('button', { name: 'Run test' }).click();
+    await expect(page.getByText('Mapped', { exact: true })).toBeVisible();
+    await capture(page, 'test-inbound');
+});
+
+test('a resource validated against a profile', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/test/validate');
+    await page.getByLabel('FHIR resource').fill('{"resourceType":"Patient","birthDate":"1970-13-01"}');
+    await page.getByRole('button', { name: 'Run test' }).click();
+    await expect(page.getByText('Patient.birthDate')).toBeVisible();
+    await capture(page, 'test-validate');
+});
+
 test('the versions', async ({ page }) => {
     await signIn(page);
     await page.goto('/versions');
