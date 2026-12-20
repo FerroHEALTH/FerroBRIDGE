@@ -52,6 +52,8 @@ export const en = {
         'import-refused': 'The set does not compile with this ZIP, so nothing was kept.',
         'test-case-saved': 'The test case is saved. Run it again any time from this tab.',
         'test-cases-off': 'The bridge keeps no test cases: it has no [state] store.',
+        'test-case-removed': 'The test case is deleted.',
+        'test-case-gone': 'The test case was already deleted, so nothing changed.',
     } as Record<string, string>,
     countedNotices: {
         'failures-retried': (count: number) =>
@@ -656,6 +658,9 @@ export const en = {
         keep: 'Save as test case',
         keepTitle: 'Save as test case',
         keepLine: 'Keeps the sample with the output it gave as the expected output. Use synthetic data only.',
+        remove: 'Delete test case',
+        removeTitle: (name: string) => `Delete the test case "${name}"?`,
+        removeLine: 'The bridge keeps no copy of a deleted test case. The mappings stay as they are.',
         caseName: 'Name',
         template: 'Template',
         profile: 'Profile',

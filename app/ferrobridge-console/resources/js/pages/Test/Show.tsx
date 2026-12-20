@@ -34,7 +34,7 @@ import { useState, type ReactNode } from 'react';
 import { useConsoleMessages } from '@/lang';
 import { diffLines, pretty, type DiffLine } from '@/lib/diff';
 import { DryRunTables, OutcomeBadges, OutcomeIssues, TextBlock, tabHref } from '@/lib/test';
-import type { Direction, Ran, TestPage } from '@/types/test';
+import type { CaseSummary, Direction, Ran, TestPage } from '@/types/test';
 
 type Words = ReturnType<typeof useConsoleMessages>['test'];
 
@@ -165,6 +165,40 @@ function KeepDialog({
     );
 }
 
+/** The dialog that removes a saved test case; the bridge keeps no copy of it. */
+function RemoveDialog({
+    open,
+    onOpenChange,
+    tab,
+    kept,
+}: Readonly<{
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    tab: Direction;
+    kept: CaseSummary;
+}>) {
+    const t = useConsoleMessages().test;
+    const [processing, setProcessing] = useState(false);
+    return (
+        <ConfirmDialog
+            open={open}
+            onOpenChange={onOpenChange}
+            title={t.removeTitle(kept.name)}
+            description={t.removeLine}
+            confirmLabel={t.remove}
+            destructive
+            processing={processing}
+            onConfirm={() =>
+                router.delete(`/test/${tab}/cases/${kept.id}`, {
+                    onStart: () => setProcessing(true),
+                    onFinish: () => setProcessing(false),
+                    onSuccess: () => onOpenChange(false),
+                })
+            }
+        />
+    );
+}
+
 /** One tab's form, panes and facts; it opens afresh for each sample the address names. */
 function TestTab({ test }: Readonly<{ test: TestPage }>) {
     const t = useConsoleMessages().test;
@@ -178,7 +212,9 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
     const [ranText, setRanText] = useState<string | null>(null);
     const [view, setView] = useState<'output' | 'diff'>('output');
     const [keeping, setKeeping] = useState(false);
+    const [removing, setRemoving] = useState(false);
     const [running, setRunning] = useState(false);
+    const opened = (cases ?? []).find((each) => each.id === sample?.case) ?? null;
     const caseRun = source !== EXAMPLE && source !== OWN;
     const expected = ran && ran.case !== null && ran.case === sample?.case ? sample.expected : null;
     const differing =
@@ -280,6 +316,18 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
                         </Button>
                     ) : undefined
                 }
+                more={
+                    opened
+                        ? [
+                              {
+                                  id: 'remove',
+                                  label: `${t.remove}…`,
+                                  destructive: true,
+                                  onSelect: () => setRemoving(true),
+                              },
+                          ]
+                        : undefined
+                }
             />
             <PageTabs
                 label={t.tabsLabel}
@@ -291,10 +339,14 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
             />
         </>
     );
+    const removeDialog = opened ? (
+        <RemoveDialog open={removing} onOpenChange={setRemoving} tab={tab} kept={opened} />
+    ) : null;
     if (targets.length === 0) {
         return (
             <>
                 {head}
+                {removeDialog}
                 <EmptyState
                     icon={<FlaskConicalIcon aria-hidden="true" />}
                     title={t.noTargets[tab]}
@@ -432,6 +484,7 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
                     keeping={{ direction: tab, target, sample: text, expected: ran.output }}
                 />
             ) : null}
+            {removeDialog}
         </>
     );
 }

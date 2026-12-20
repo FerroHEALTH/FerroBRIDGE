@@ -211,6 +211,11 @@ pub(super) async fn mount(bridge: &MockServer) {
             ),
         ));
         answers.push((
+            "DELETE",
+            format!("/operator/test-cases/{id}"),
+            ResponseTemplate::new(204),
+        ));
+        answers.push((
             "POST",
             format!("/operator/test-cases/{id}/run"),
             ResponseTemplate::new(200).set_body_raw(
