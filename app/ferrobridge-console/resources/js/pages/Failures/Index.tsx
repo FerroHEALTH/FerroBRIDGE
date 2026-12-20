@@ -184,7 +184,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.failure,
             enableSorting: false,
             cell: ({ row }) => (
-                <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex min-w-56 flex-col gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
                     <AppLink
                         href={`/failures/${row.original.id}`}
                         className="font-medium underline-offset-4 hover:underline"
