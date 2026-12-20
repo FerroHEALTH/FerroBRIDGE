@@ -71,6 +71,7 @@ pub fn web(route: &mut Router) {
         route.get("/test", test_pages::show);
         route.post("/test/run", test_pages::run);
         route.post("/test/cases", test_pages::keep);
+        route.delete("/test/{tab}/cases/{case}", test_pages::remove);
         route.get("/test/{tab}", test_pages::show);
         route.get("/versions", versions::show);
         route.post("/versions/import", versions::import);

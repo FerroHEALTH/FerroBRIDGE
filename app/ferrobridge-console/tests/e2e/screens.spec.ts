@@ -231,6 +231,20 @@ test('a test of a saved case against its expected output', async ({ page }) => {
     await capture(page, 'test');
 });
 
+test('a saved test case is deleted after a confirmation', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signIn(page);
+    await page.goto('/test?case=c-101');
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete test case…' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText('Delete the test case "Fever in Celsius"?')).toBeVisible();
+    await capture(page, 'test-case-delete');
+    await dialog.getByRole('button', { name: 'Delete test case' }).click();
+    await expect(page.getByText('The test case is deleted.')).toBeVisible();
+    await expect(page).toHaveURL(/\/test$/);
+});
+
 test('an OMOP dry run that refuses a row', async ({ page }) => {
     await signIn(page);
     await page.goto('/test/to-omop?case=c-102');

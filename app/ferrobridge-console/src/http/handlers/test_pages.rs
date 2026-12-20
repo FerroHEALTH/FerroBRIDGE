@@ -14,8 +14,9 @@
 //! `POST /operator/omop/transform` or to `POST /operator/validate`, or runs
 //! a saved case with `POST /operator/test-cases/{id}/run`; each writes and
 //! commits nothing. `POST /test/cases` saves the sample with its output as
-//! a test case. No specification governs the console's pages: our own
-//! design.
+//! a test case, and `DELETE /test/{tab}/cases/{case}` removes one with
+//! `DELETE /operator/test-cases/{id}`. No specification governs the
+//! console's pages: our own design.
 
 use ferrobridge_operator_api::operator::EngineState;
 use ferrobridge_operator_api::samples::{DryRun, Outcome};
@@ -472,4 +473,46 @@ pub async fn keep(
         }
         Err(error) => Err(refused(&error)),
     }
+}
+
+/// `DELETE /test/{tab}/cases/{case}`: removes a saved test case and opens
+/// its tab afresh.
+///
+/// # Errors
+/// Fails with `404` for a tab or a test case id the bridge does not offer
+/// here, and with the status of a refusal.
+pub async fn remove(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Ok(Some(direction)) = filter_word::<Direction>(request.route("tab")) else {
+        return Err(laravel::abort(404));
+    };
+    let case = request
+        .route("case")
+        .filter(|case| is_case_id(case))
+        .or_abort(404)?;
+    let notice = match bridge
+        .send_empty(
+            Method::DELETE,
+            &token,
+            &["operator", "test-cases", case],
+            &Empty {},
+        )
+        .await
+    {
+        Ok(()) => "test-case-removed",
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {
+            "test-case-gone"
+        }
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::CONFLICT => {
+            "test-cases-off"
+        }
+        Err(error) => return Err(refused(&error)),
+    };
+    Ok(Redirect::to(tab_path(direction))
+        .status(303)
+        .with(NOTICE, notice)
+        .into_response())
 }

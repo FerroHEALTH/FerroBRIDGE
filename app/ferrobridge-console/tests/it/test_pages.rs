@@ -690,3 +690,84 @@ async fn a_case_is_kept_only_as_json_and_only_where_the_bridge_keeps_cases() {
         .await
         .assert_session_has("notice", "test-cases-off");
 }
+
+#[tokio::test]
+async fn a_deleted_case_is_removed_on_the_bridge_and_its_tab_opens_afresh() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("DELETE"))
+        .and(path("/operator/test-cases/8"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    let removed = console
+        .app
+        .delete("/test/to-omop/cases/8")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    removed.assert_redirect_to("/test/to-omop");
+    removed.assert_session_has("notice", "test-case-removed");
+}
+
+#[tokio::test]
+async fn a_case_already_gone_or_kept_nowhere_is_told_and_a_refusal_answers_its_page() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for (id, answer, notice) in [
+        ("1", problem(404, "not-found"), "test-case-gone"),
+        ("2", problem(409, "not-configured"), "test-cases-off"),
+    ] {
+        mount(
+            &console.bridge,
+            "DELETE",
+            &format!("/operator/test-cases/{id}"),
+            answer,
+        )
+        .await;
+        let removed = console
+            .app
+            .delete(format!("/test/to-fhir/cases/{id}"))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        removed.assert_redirect_to("/test");
+        removed.assert_session_has("notice", notice);
+    }
+    mount(
+        &console.bridge,
+        "DELETE",
+        "/operator/test-cases/3",
+        problem(403, "forbidden"),
+    )
+    .await;
+    console
+        .app
+        .delete("/test/validate/cases/3")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(403);
+}
+
+#[tokio::test]
+async fn a_delete_of_an_address_the_console_does_not_offer_is_not_found_without_a_call() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for at in [
+        "/test/sideways/cases/7",
+        "/test/to-fhir/cases/not%20an%20id",
+    ] {
+        console
+            .app
+            .delete(at)
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_not_found();
+    }
+    let received = console.bridge.received_requests().await.unwrap_or_default();
+    assert!(
+        received
+            .iter()
+            .all(|request| request.method.as_str() != "DELETE"),
+        "an address the console does not offer reaches no bridge call"
+    );
+}

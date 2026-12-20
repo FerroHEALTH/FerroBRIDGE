@@ -56,6 +56,8 @@ export const nl: ConsoleMessages = {
         'import-refused': 'De set compileert niet met deze ZIP, dus er is niets bewaard.',
         'test-case-saved': 'Het testgeval is bewaard. Voer het vanaf dit tabblad opnieuw uit wanneer u wilt.',
         'test-cases-off': 'De bridge bewaart geen testgevallen: er is geen [state]-opslag.',
+        'test-case-removed': 'Het testgeval is verwijderd.',
+        'test-case-gone': 'Het testgeval was al verwijderd, dus er veranderde niets.',
     },
     countedNotices: {
         'failures-retried': (count: number) =>
@@ -660,6 +662,9 @@ export const nl: ConsoleMessages = {
         keepTitle: 'Opslaan als testgeval',
         keepLine:
             'Bewaart het voorbeeld met de uitvoer die het gaf als verwachte uitvoer. Gebruik alleen synthetische gegevens.',
+        remove: 'Testgeval verwijderen',
+        removeTitle: (name: string) => `Het testgeval "${name}" verwijderen?`,
+        removeLine: 'De bridge bewaart geen kopie van een verwijderd testgeval. De mappings blijven zoals ze zijn.',
         caseName: 'Naam',
         template: 'Template',
         profile: 'Profiel',
