@@ -66,6 +66,8 @@ test('the dismissed failures', async ({ page }) => {
 });
 
 test('a retry of the selected failures tells how many it reached', async ({ page }) => {
+    // With reduced motion the toast appears without its fade, so the screen shows it whole.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);
     await page.goto('/failures');
     for (const failure of ['F-3102', 'F-3095', 'F-3090']) {
@@ -76,6 +78,7 @@ test('a retry of the selected failures tells how many it reached', async ({ page
     await dialog.getByLabel('Reason').fill('Terminology server is back');
     await dialog.getByRole('button', { name: 'Retry' }).click();
     await expect(page.getByText('Retry asked for 3 failures. Their lanes run them again.')).toBeVisible();
+    await expect(page.locator('[data-sonner-toast][data-mounted="true"]')).toBeVisible();
     await capture(page, 'failures-toast');
 });
 
