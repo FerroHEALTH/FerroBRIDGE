@@ -164,10 +164,12 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>{t.event}</TableHead>
-                                            <TableHead>{t.consumer}</TableHead>
+                                            <TableHead className="hidden sm:table-cell">{t.consumer}</TableHead>
                                             <TableHead>{t.cause}</TableHead>
-                                            <TableHead className="text-right">{t.passes}</TableHead>
-                                            <TableHead>{t.parkedAt}</TableHead>
+                                            <TableHead className="hidden text-right md:table-cell">
+                                                {t.passes}
+                                            </TableHead>
+                                            <TableHead className="hidden md:table-cell">{t.parkedAt}</TableHead>
                                             <TableHead>
                                                 <span className="sr-only">{t.action}</span>
                                             </TableHead>
@@ -176,13 +178,23 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                     <TableBody>
                                         {parked.map(({ consumer, parked: each }) => (
                                             <TableRow key={`${consumer}-${each.id}`}>
-                                                <TableCell className="font-mono">{place(each.position, t)}</TableCell>
-                                                <TableCell>{consumer}</TableCell>
+                                                <TableCell>
+                                                    <span className="flex flex-col">
+                                                        <span className="font-mono">{place(each.position, t)}</span>
+                                                        <span className="text-xs text-muted-foreground sm:hidden">
+                                                            {consumer}
+                                                        </span>
+                                                        <span className="text-xs text-muted-foreground md:hidden">
+                                                            {format.moment(each.at)}
+                                                        </span>
+                                                    </span>
+                                                </TableCell>
+                                                <TableCell className="hidden sm:table-cell">{consumer}</TableCell>
                                                 <TableCell className="whitespace-normal">{each.cause}</TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell className="hidden text-right tabular-nums md:table-cell">
                                                     {format.number(each.attempts)}
                                                 </TableCell>
-                                                <TableCell className="whitespace-nowrap">
+                                                <TableCell className="hidden whitespace-nowrap md:table-cell">
                                                     {format.moment(each.at)}
                                                 </TableCell>
                                                 <TableCell className="text-right">
@@ -204,9 +216,9 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>{t.consumer}</TableHead>
-                                        <TableHead>{t.positionColumn}</TableHead>
-                                        <TableHead className="text-right">{t.published}</TableHead>
-                                        <TableHead>{t.lastPublished}</TableHead>
+                                        <TableHead className="hidden md:table-cell">{t.positionColumn}</TableHead>
+                                        <TableHead className="hidden text-right sm:table-cell">{t.published}</TableHead>
+                                        <TableHead className="hidden md:table-cell">{t.lastPublished}</TableHead>
                                         <TableHead>{t.state}</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -221,13 +233,13 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                                     </span>
                                                 </span>
                                             </TableCell>
-                                            <TableCell className="font-mono text-xs whitespace-normal">
+                                            <TableCell className="hidden font-mono text-xs whitespace-normal md:table-cell">
                                                 {consumer.positions.map((position) => place(position, t)).join(', ')}
                                             </TableCell>
-                                            <TableCell className="text-right tabular-nums">
+                                            <TableCell className="hidden text-right tabular-nums sm:table-cell">
                                                 {format.number(consumer.published)}
                                             </TableCell>
-                                            <TableCell className="whitespace-nowrap">
+                                            <TableCell className="hidden whitespace-nowrap md:table-cell">
                                                 {consumer.last_published
                                                     ? format.moment(consumer.last_published)
                                                     : t.never}
@@ -263,7 +275,9 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                             {events.topology.queues.map((queue) => (
                                                 <TableRow key={queue.name}>
                                                     <TableCell className="font-mono">{queue.name}</TableCell>
-                                                    <TableCell className="font-mono">{queue.binding}</TableCell>
+                                                    <TableCell className="font-mono break-all whitespace-normal">
+                                                        {queue.binding}
+                                                    </TableCell>
                                                 </TableRow>
                                             ))}
                                         </TableBody>
