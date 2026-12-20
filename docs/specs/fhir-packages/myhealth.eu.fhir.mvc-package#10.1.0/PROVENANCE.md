@@ -13,18 +13,18 @@ script with `--stamp`, and record the count and digest it prints.
 - Version: 10.1.0
 - Source: the guide's canonical site, http://fhir.ehdsi.eu/mvc-package
 - Tarball: https://build-fhir.ehdsi.eu/mvc-package/package.tgz
-- SHA-1 (tarball): 7d34cd6778d69d72d2a1bb3c5f0fcd91a5009a77
-- SHA-256 (tarball): 8f42b6d0e3a5bad3517a7fe01025b1112d80b12503a66fa8495f9806a81de0e4
+- SHA-1 (tarball): ecda937c57feb089e0a941f444719744ada9855c
+- SHA-256 (tarball): cc0e0dd5a02e83b645efc80b86e540e2d6cc69393a8a11e4a7d671efb83955d3
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: MyHealth@Eu (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged
 - Files: 103
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `28134b577e017781e483d2f275a256010301e449ca3a005ae1041951068a0a55`
-- Built: 20261029080840 (the `date` field of `package/package.json`), a CI build
-- Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.0, `hl7.fhir.uv.ips` 1.1.0
+  `PROVENANCE.md` excluded): `cea497609e32d6631725c3e0614524e8b2a04333e501006fb885739b6dd15d08`
+- Built: 20261218204140 (the `date` field of `package/package.json`), a CI build
+- Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.1, `hl7.fhir.uv.ips` 1.1.0
 - FHIR versions (`fhirVersions` of `package/package.json`): 4.0.1
-- Stamped: 2026-11-24
+- Stamped: 2026-12-20
 
 Each declared dependency is fetched beside this tree at the version named,
 except `hl7.fhir.r4.core` 4.0.1, which is read from the committed
