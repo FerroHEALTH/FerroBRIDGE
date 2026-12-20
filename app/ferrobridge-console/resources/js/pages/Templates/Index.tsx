@@ -149,7 +149,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
                     type="button"
                     aria-pressed={row.original.id === picked}
                     onClick={() => setPicked(row.original.id)}
-                    className="text-left font-mono text-xs font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline"
+                    className="-mx-1 rounded px-1 text-left font-mono text-xs font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline aria-pressed:bg-muted aria-pressed:underline"
                 >
                     {row.original.id}
                 </button>
@@ -205,7 +205,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
             {templates.length === 0 ? (
                 <EmptyState icon={<FileTextIcon aria-hidden="true" />} title={t.empty} description={t.emptyLine} />
             ) : (
-                <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_25rem]">
                     <DataTable
                         caption={t.caption(format.number(kept.length))}
                         columns={columns}

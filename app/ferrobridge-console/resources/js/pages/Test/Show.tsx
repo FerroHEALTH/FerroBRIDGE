@@ -363,7 +363,7 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
                     <AlertDescription>{t.noExample(test.no_example)}</AlertDescription>
                 </Alert>
             ) : null}
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
                 <Card>
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                         <CardTitle>
