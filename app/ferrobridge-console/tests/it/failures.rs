@@ -10,6 +10,7 @@ use ferrobridge_operator_api::failures::{
     Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Note, Outcome, OutcomeKind,
     Page, Place, Settle, Settled, State,
 };
+use ferrobridge_operator_api::operator::{Language, Listed, MappingState, Owner};
 use ferrobridge_operator_api::operators::{Operator, Operators};
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_json, header, method, path, query_param};
@@ -22,7 +23,7 @@ fn summary(id: u64, lane: Lane, state: State) -> FailureSummary {
         id,
         lane,
         record: format!("composition {id}"),
-        mapping: Some(String::from("omocl/body-temperature.yml")),
+        mapping: Some(String::from("body_temperature")),
         reason_code: String::from("mapping-refused"),
         reason: String::from("no concept for the unit"),
         first_seen: String::from("2026-12-18T11:20:00Z"),
@@ -342,6 +343,13 @@ async fn a_failure_shows_whole_with_its_history() {
         ResponseTemplate::new(200).set_body_json(operators()),
     )
     .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/mappings",
+        ResponseTemplate::new(200).set_body_json(listing()),
+    )
+    .await;
     let shown = console
         .app
         .get("/failures/41")
@@ -355,7 +363,8 @@ async fn a_failure_shows_whole_with_its_history() {
         .equals("failure.place.column", "unit_concept_id")
         .equals("failure.history.0.kind", "refused")
         .equals("failure.similar.0", 40)
-        .equals("assignees.0.subject", "operator-1");
+        .equals("assignees.0.subject", "operator-1")
+        .equals("mappingFile", "omocl/body_temperature.yml");
 }
 
 #[tokio::test]
@@ -603,4 +612,72 @@ async fn an_action_the_operator_may_not_take_answers_its_page() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_forbidden();
+}
+
+/// The running set's files, one of them the OMOCL file whose
+/// `metadata.name` the failures name.
+fn listing() -> Vec<Listed> {
+    vec![Listed {
+        path: String::from("omocl/body_temperature.yml"),
+        language: Language::Omocl,
+        kind: Some(String::from("mapping")),
+        sha256: String::from("00"),
+        owner: Owner::Console,
+        read_only: false,
+        diagnostics: Vec::new(),
+        name: Some(String::from("body_temperature")),
+        state: MappingState::Running,
+        templates: Vec::new(),
+        targets: Vec::new(),
+        used_by: Vec::new(),
+        records_today: None,
+        rows_last_run: None,
+    }]
+}
+
+#[tokio::test]
+async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let mut failure = Failure {
+        summary: summary(42, Lane::OmopEtl, State::NeedsMappingChange),
+        place: Place {
+            table: None,
+            column: None,
+            element: None,
+        },
+        composition: None,
+        run: None,
+        history: Vec::new(),
+        similar: Vec::new(),
+    };
+    failure.summary.mapping = Some(String::from("no_such_mapping"));
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/failures/42",
+        ResponseTemplate::new(200).set_body_json(failure),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/mappings",
+        ResponseTemplate::new(200).set_body_json(listing()),
+    )
+    .await;
+    console
+        .app
+        .get("/failures/42")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_inertia()
+        .equals("mappingFile", serde_json::Value::Null);
 }

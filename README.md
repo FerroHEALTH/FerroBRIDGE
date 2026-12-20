@@ -154,7 +154,8 @@ and the operator API that reloads a running bridge.
 [The operator console](https://ferrobridge.eu/docs/operate/operator-console.html)
 shows what needs the operator, the records each lane mapped, the OMOP ETL
 runs and the failures queue, starts a run or a retry of a run's refused
-records, and retries, assigns or dismisses failures.
+records, retries, assigns or dismisses failures, and checks, edits and
+versions the mapping files.
 
 ## Quick start
 

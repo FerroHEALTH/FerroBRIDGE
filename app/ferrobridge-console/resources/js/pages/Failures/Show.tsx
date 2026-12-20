@@ -18,11 +18,12 @@ import {
     PageHeader,
     StatusBadge,
     Textarea,
+    buttonVariants,
     useFormat,
     type Definition,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { CircleAlertIcon, RotateCcwIcon } from 'lucide-react';
+import { CircleAlertIcon, FileCode2Icon, RotateCcwIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -68,7 +69,11 @@ function NoteForm({ id }: Readonly<{ id: number }>) {
 }
 
 /** One failure whole: why, what to do, where it failed, the record by id, the history and the note. */
-export default function FailuresShow({ failure, assignees }: Readonly<{ failure: Failure; assignees: Assignee[] }>) {
+export default function FailuresShow({
+    failure,
+    assignees,
+    mappingFile,
+}: Readonly<{ failure: Failure; assignees: Assignee[]; mappingFile: string | null }>) {
     const m = useConsoleMessages();
     const t = m.failure;
     const f = m.failures;
@@ -141,6 +146,17 @@ export default function FailuresShow({ failure, assignees }: Readonly<{ failure:
                               },
                           ]
                         : undefined
+                }
+                secondary={
+                    mappingFile ? (
+                        <AppLink
+                            href={`/mappings/source/${mappingFile}`}
+                            className={buttonVariants({ variant: 'outline' })}
+                        >
+                            <FileCode2Icon aria-hidden="true" />
+                            {t.openMapping}
+                        </AppLink>
+                    ) : undefined
                 }
             >
                 <div className="flex flex-wrap items-center gap-2">
