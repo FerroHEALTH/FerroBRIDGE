@@ -1,1 +1,0 @@
-- The console's Test page runs a synthetic sample from openEHR to FHIR, from openEHR to OMOP as a dry run, from FHIR to openEHR or as a validation against a profile, shows what the bridge answered and, for a saved test case, how the output differs from the expected one, and saves a run as a test case. Nothing is committed.
