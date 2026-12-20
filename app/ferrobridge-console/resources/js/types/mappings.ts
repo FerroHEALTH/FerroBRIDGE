@@ -110,3 +110,32 @@ export type VersionsPage = {
     revisions: RevisionSummary[];
     selected: { revision: RevisionSummary; source: string | null; changes: ChangedFile[] } | null;
 };
+
+/** What a node of a program's graph stands for (`programs::NodeKind`). */
+export type NodeKind = 'source' | 'mapping' | 'terminology' | 'fhir-target' | 'omop-target';
+
+/** How a node fared in the running bridge (`programs::Health`). */
+export type Health = 'ok' | 'warning' | 'error';
+
+/** One source path and the target path it maps to (`programs::Field`). */
+export type Field = { source: string; target: string };
+
+/** One node of a program's graph (`programs::Node`). */
+export type GraphNode = {
+    id: string;
+    kind: NodeKind;
+    title: string;
+    fields: Field[];
+    count?: number;
+    issues: number;
+    health: Health;
+};
+
+/** One edge of a program's graph (`programs::Edge`). */
+export type GraphEdge = { from: string; to: string; issues: number };
+
+/** One file's program as nodes and edges (`programs::Graph`). */
+export type Graph = { path: string; nodes: GraphNode[]; edges: GraphEdge[] };
+
+/** One file with its graph (`views::mappings::MappingFlow`). */
+export type MappingFlow = { file: Listed; graph: Graph | null };

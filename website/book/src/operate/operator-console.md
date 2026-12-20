@@ -263,11 +263,16 @@ loads a page ahead of a click.
   version (`GET /operator/mappings`, `/operator/state` and
   `/operator/revisions`). Reload set reloads the set
   (`POST /operator/reload`).
-- **A mapping file** (`/mappings/source/{path}` and `/program/{path}`): the
-  file's text with the lines its diagnostics name, its facts and
-  diagnostics, and the program the load compiled from it, step by step
-  (`GET /operator/mappings/{path}` and `/operator/programs/{path}`). A file
-  the installation provisioned is read-only.
+- **A mapping file** (`/mappings/flow/{path}`, `/source/{path}` and
+  `/program/{path}`): the flow, a view-only graph from the openEHR source
+  through the file's mappings and terminology look-ups to its FHIR or OMOP
+  targets, each node with its count and open issues and the picked one's
+  fields beside it; the file's text with the lines its diagnostics name,
+  its facts and diagnostics; and the program the load compiled from it, step
+  by step (`GET /operator/programs/{path}/graph`,
+  `/operator/mappings/{path}` and `/operator/programs/{path}`). Below 40 rem
+  the flow is an outline of the same nodes. A file the installation
+  provisioned is read-only.
 - **The editor** (`/mappings/edit/{path}` and `/mappings/new`): a draft of a
   console file, checked against the running set without writing anything,
   and saved with a reason, replacing the digest it was opened at
@@ -336,9 +341,6 @@ loads a page ahead of a click.
 ![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
-
-The mapping flow of the approved design is built on the tracker (#2815)
-once the bridge serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's

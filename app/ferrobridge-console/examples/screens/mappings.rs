@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The mappings' and the versions' fixtures, after the canvas: the running
-//! set's files with the last load, one OMOCL file's text and program, and
-//! the revisions of the console files. Every name, code and path is
-//! invented.
+//! set's files with the last load, one OMOCL file's text, program and
+//! graph, and the revisions of the console files. Every name, code and path
+//! is invented.
 
 use ferrobridge_operator_api::operator::{
     Counts, EngineState, Language, Listed, LoadReport, MappingState, Omocl, Owner,
 };
-use ferrobridge_operator_api::programs::{Facts, Operation, Program, Step};
+use ferrobridge_operator_api::programs::{
+    Edge, Facts, Field, Graph, Health, Node, NodeKind, Operation, Program, Step,
+};
 use ferrobridge_operator_api::revisions::{
     FileChange, FileDiff, Origin, Revision, RevisionDiff, Revisions,
 };
@@ -331,6 +333,84 @@ fn program() -> Program {
     }
 }
 
+/// One source path and the target path it maps to.
+fn field(source: &str, target: &str) -> Field {
+    Field {
+        source: source.to_owned(),
+        target: target.to_owned(),
+    }
+}
+
+/// The graph of [`FILE`], as the bridge derives it from [`program`]: the
+/// template it reads, its mapping with two open failures, the units it looks
+/// up and the table it writes.
+fn graph() -> Graph {
+    let edge = |from: &str, to: &str, issues| Edge {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        issues,
+    };
+    Graph {
+        path: FILE.to_owned(),
+        nodes: vec![
+            Node {
+                id: String::from("source:acme.vital_signs.v1"),
+                kind: NodeKind::Source,
+                title: String::from("acme.vital_signs.v1"),
+                fields: Vec::new(),
+                count: None,
+                issues: 0,
+                health: Health::Ok,
+            },
+            Node {
+                id: String::from("mapping:body_temperature"),
+                kind: NodeKind::Mapping,
+                title: String::from("body_temperature"),
+                fields: vec![
+                    field("/data/events/time", "measurement_datetime"),
+                    field(
+                        "/data/events/data/items[at0004]/value/magnitude",
+                        "value_as_number",
+                    ),
+                    field(
+                        "/data/events/data/items[at0004]/value/units",
+                        "unit_concept_id",
+                    ),
+                ],
+                count: Some(3_584),
+                issues: 2,
+                health: Health::Warning,
+            },
+            Node {
+                id: String::from("terminology"),
+                kind: NodeKind::Terminology,
+                title: String::from("UCUM"),
+                fields: vec![field(
+                    "/data/events/data/items[at0004]/value/units",
+                    "unit_concept_id",
+                )],
+                count: None,
+                issues: 0,
+                health: Health::Ok,
+            },
+            Node {
+                id: String::from("target:measurement"),
+                kind: NodeKind::OmopTarget,
+                title: String::from("measurement"),
+                fields: Vec::new(),
+                count: Some(3_584),
+                issues: 2,
+                health: Health::Warning,
+            },
+        ],
+        edges: vec![
+            edge("source:acme.vital_signs.v1", "mapping:body_temperature", 0),
+            edge("mapping:body_temperature", "terminology", 0),
+            edge("mapping:body_temperature", "target:measurement", 2),
+        ],
+    }
+}
+
 /// One revision: id, origin, reason, author, time and whether it ran.
 type RevisionFixture = (
     &'static str,
@@ -480,6 +560,11 @@ pub(super) async fn mount(bridge: &MockServer) {
             "GET",
             format!("/operator/programs/{FILE}"),
             ResponseTemplate::new(200).set_body_json(program()),
+        ),
+        (
+            "GET",
+            format!("/operator/programs/{FILE}/graph"),
+            ResponseTemplate::new(200).set_body_json(graph()),
         ),
         (
             "GET",

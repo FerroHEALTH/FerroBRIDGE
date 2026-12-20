@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The mappings' props: the running set's files with the last load, one
-//! file with its source or its compiled program, the editor's draft with
-//! its check, and the revisions of the set.
+//! file with its source, its compiled program or its graph, the editor's
+//! draft with its check, and the revisions of the set.
 //!
 //! A mapping file holds paths and codes of the mapping, never a value a
 //! record carried, so its text is a prop; a diagnostic names a file, a line
@@ -11,7 +11,7 @@
 //! our own design.
 
 use ferrobridge_operator_api::operator::{Counts, Listed, LoadReport};
-use ferrobridge_operator_api::programs::Program;
+use ferrobridge_operator_api::programs::{Graph, Program};
 use ferrobridge_operator_api::revisions::{FileChange, FileDiff, RevisionSummary};
 use openehr_mapping_core::diagnostic::Diagnostic;
 use serde::{Deserialize, Serialize};
@@ -77,6 +77,15 @@ pub struct MappingProgram {
     /// The revision of the console's files that runs, when the bridge keeps
     /// revisions.
     pub revision: Option<String>,
+}
+
+/// One mapping file with its program as a graph, for the Flow tab.
+#[derive(Debug, Clone, Serialize)]
+pub struct MappingFlow {
+    /// The file as the listing names it.
+    pub file: Listed,
+    /// Its graph; `None` when the load compiled no program from it.
+    pub graph: Option<Graph>,
 }
 
 /// The editor's draft: the file it edits, or a new one, and the result of

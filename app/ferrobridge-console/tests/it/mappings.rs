@@ -374,6 +374,7 @@ async fn a_path_outside_the_mapping_roots_is_not_found_without_a_call() {
         "/mappings/source/other/a.yml",
         "/mappings/edit/omocl/a.json",
         "/mappings/program/omocl//a.yml",
+        "/mappings/flow/other/a.yml",
     ] {
         console
             .app
