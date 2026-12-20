@@ -132,7 +132,9 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let started = start_hl7v2(settings, lane, &state)
             .await
             .context("starting the HL7 v2 face")?;
-        state = state.with_concept_maps(Arc::clone(started.face.directory()));
+        state = state
+            .with_concept_maps(Arc::clone(started.face.directory()))
+            .with_hl7v2_face(Arc::clone(&started.face));
         if let Some((_, listening)) = started.tls.as_ref() {
             state = state.with_hl7v2(listening.clone(), &lane.listen.to_string());
         }

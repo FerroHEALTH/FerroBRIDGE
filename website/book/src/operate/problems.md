@@ -97,6 +97,7 @@ the process is not ready.
 | [`bad-test-case`](#bad-test-case) | `400` | The test case does not read. |
 | [`test-cases-unavailable`](#test-cases-unavailable) | `503` | The test cases could not be read or written. |
 | [`test-run-failed`](#test-run-failed) | `502` | A service the test run needs did not answer. |
+| [`bundle-unwritable`](#bundle-unwritable) | `500` | The Bundle of the dry run could not be written. |
 
 ## invalid-request
 
@@ -335,9 +336,11 @@ the test again.
 
 ## bad-sample
 
-`400`. The body of an OMOP dry run or a validation is no JSON object, or a
-validation names no profile in its `profile` query parameter. Send the
-sample as one JSON object.
+`400`. The body of an OMOP dry run or a validation is no JSON object, a
+validation names no profile in its `profile` query parameter, or the body of
+an HL7 v2 dry run names no readable MSH segment. Send the sample as one JSON
+object, or the HL7 v2 message as its segments, each ended by a carriage
+return.
 
 ## dry-run-unavailable
 
@@ -367,3 +370,9 @@ written. The server log names the cause.
 `502`. A service a test case's run needs did not answer: the terminology
 server a `conceptmap` translates through, or the CDM vocabulary of an OMOP
 dry run. The run compared nothing; run it again once the service answers.
+
+## bundle-unwritable
+
+`500`. The message Bundle an HL7 v2 dry run wrote could not be written as
+JSON, such as for a number that is no JSON number. The server log names the
+cause. Nothing was stored or committed.

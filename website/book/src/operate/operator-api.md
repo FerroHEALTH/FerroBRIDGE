@@ -404,6 +404,36 @@ once, under its type alone. The listener's address and last check are the
 `GET /operator/configuration`'s `[hl7v2]`. `404` on a bridge that runs no
 face.
 
+## `POST /operator/hl7v2/transform`
+
+A dry run of the [HL7 v2 face](hl7v2-face.md): the one message the body
+holds, its segments each ended by a carriage return and without the MLLP
+envelope, run down the listener's own path. The message is routed by MSH-3
+and MSH-4 to its MLLP source, read in that source's character set when
+MSH-18 is empty, parsed, mapped by the v2-to-FHIR guide's maps with every
+table value translated on the terminology server, checked for a PID-3
+authority the identifier registry does not settle, given the source's
+profiles and subject links, and checked for its facility and its clinician
+or device. The run stops where the listener stores the patient event and
+commits: nothing is stored or committed, no acknowledgment is sent, and
+the message counts in no traffic, message record, failures queue or map
+directory. The checks that belong to a connection (the client certificate,
+the peer's network) and the face's switch in the `general` register do not
+apply.
+
+The answer names the `message_type` of MSH-9, the `structure` the parse
+grouped it by and its `version` (MSH-12), the `source` the route names, the
+`outcomes` of the guide's run counted by kind, and the message `bundle` once
+the run and its checks passed. A message the listener would refuse carries
+`refused`: the acknowledgment `code` (`AE` or `AR`) and its `errors`, each
+with the `location`, the table 0357 `code` and the `text` its `ERR` would
+carry. No byte of the message reaches a log line, so send synthetic data
+only.
+
+A body with no readable MSH segment answers `bad-sample` (`400`), a bridge
+that runs no face `404`, and a Bundle that cannot be written as JSON
+`bundle-unwritable` (`500`).
+
 ## `GET /operator/hl7v2/concept-maps`
 
 The [HL7 v2 face](hl7v2-face.md)'s ConceptMap directory, as one JSON
