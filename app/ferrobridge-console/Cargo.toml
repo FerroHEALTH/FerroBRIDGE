@@ -62,6 +62,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
 url.workspace = true
+# The audit trail turns its range of days into the instants the bridge reads.
+jiff.workspace = true
 # The request id the console sends with each call to the bridge.
 uuid.workspace = true
 

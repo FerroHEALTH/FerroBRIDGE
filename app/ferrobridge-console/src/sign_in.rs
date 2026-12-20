@@ -6,19 +6,28 @@
 //!
 //! The access, refresh and ID tokens stay in [`Sessions`]; the browser holds
 //! only the `__Host-ferrobridge_console_session` cookie with an opaque id.
+//! Once a sign-in establishes its session, [`callback`] reports it to the
+//! bridge through `POST /operator/audit/sign-in`.
 
 use std::future::Future;
 
+use axum::Extension;
 use ferrohealth_session::clock::Clock;
 use ferrohealth_session::cookies::CookieNames;
-use ferrohealth_session::routes::{Pages, SignIn, Stopped};
+use ferrohealth_session::routes::{self, Pages, SignIn, Stopped};
 use ferrohealth_session::sessions::Sessions;
+use http::Method;
+use http::header::{self, HeaderMap, HeaderValue};
 use http::request::Parts;
+use laravel::container::Inject;
 use laravel::http::IntoResponse as _;
 use laravel::inertia::{self, props};
 
+use crate::bridge::{AccessToken, Bridge};
 use crate::config::Settings;
 use crate::config::error::Error;
+use crate::http::handlers::Empty;
+use crate::views::operator::token;
 
 /// The base name of the console's cookies.
 pub const COOKIES: &str = "ferrobridge_console";
@@ -85,4 +94,61 @@ pub async fn sign_in(settings: &Settings, clock: Clock) -> Result<SignIn<Console
         clock,
     );
     Ok(SignIn::new(sessions, party, ConsolePages))
+}
+
+/// `GET /auth/callback`: the session crate's callback, then the sign-in report.
+///
+/// The bridge keeps the sign-in the callback established in its operator
+/// action record, with the operator and the roles of their token.
+///
+/// A report the bridge refuses is logged by its status and the sign-in
+/// stands, since the operator holds a live session either way.
+pub async fn callback(
+    Extension(sign_in): Extension<SignIn<ConsolePages>>,
+    bridge: Inject<Bridge>,
+    request: axum::extract::Request,
+) -> axum::response::Response {
+    let answer = routes::callback(Extension(sign_in.clone()), request).await;
+    if let Some(token) = established(&sign_in, &answer) {
+        let reported = bridge
+            .send_empty(
+                Method::POST,
+                &token,
+                &["operator", "audit", "sign-in"],
+                &Empty {},
+            )
+            .await;
+        if let Err(error) = reported {
+            tracing::warn!(status = %error.status(), "the bridge did not record the sign-in");
+        }
+    }
+    answer
+}
+
+/// The access token of the session `answer` established, read back from the
+/// store through the cookies it sets; `None` when it set no session.
+fn established(
+    sign_in: &SignIn<ConsolePages>,
+    answer: &axum::response::Response,
+) -> Option<AccessToken> {
+    let pairs: Vec<&str> = answer
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter_map(|value| value.split(';').next())
+        .filter(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(_, value)| !value.is_empty())
+        })
+        .collect();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        HeaderValue::from_str(&pairs.join("; ")).ok()?,
+    );
+    // NOTE: a stopped sign-in sets no session, so a store that holds none for these cookies
+    // is the answer that there is nothing to report.
+    let held = sign_in.sessions().held(&headers).ok()?.value;
+    token(&held)
 }
