@@ -60,7 +60,8 @@ is particular to FerroBRIDGE's console.
 ## 4. The bridge boundary
 
 - **The console is a client of the bridge's operator API, its `/health`
-  documents and the facade's `/fhir/metadata`, and nothing else.**
+  documents, the facade's `/fhir/metadata` and the direct forms of
+  `$tofhir` and `$toopenehr` the test pages run, and nothing else.**
   `crate::bridge` is the one place it calls the bridge, and
   `tests/it/boundary.rs` holds it to `ferrobridge-operator-api`,
   `openehr-mapping-core` and `fhir-types` of the workspace's crates. A

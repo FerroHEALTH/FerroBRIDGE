@@ -18,3 +18,4 @@ pub mod overview;
 pub mod runs;
 pub mod status;
 pub mod templates;
+pub mod test_pages;

@@ -252,7 +252,7 @@ const fn counts() -> Counts {
 /// The running load.
 fn state() -> EngineState {
     EngineState {
-        contexts: Vec::new(),
+        contexts: crate::test_pages::contexts(),
         templates: Vec::new(),
         omocl: Omocl {
             files: vec![FILE.to_owned()],

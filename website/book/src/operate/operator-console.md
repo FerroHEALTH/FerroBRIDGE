@@ -246,7 +246,8 @@ loads a page ahead of a click.
   refused count leads to the failures queue) and when the last was
   answered, the `[hl7v2]` settings, and the concept maps the face runs with
   their kind, ends, origin, rows and messages (`GET /operator/hl7v2` and
-  `/operator/hl7v2/concept-maps`). Check now checks the listener. A bridge
+  `/operator/hl7v2/concept-maps`). Check now checks the listener. Test FHIR to
+  openEHR opens the test of the mappings a message's Bundle goes through. A bridge
   that runs no face says so.
 - **Change feed** (`/connections/change-feed`): the parked events with the
   consumer, the cause, the passes and when each was parked, with Replay,
@@ -280,6 +281,21 @@ loads a page ahead of a click.
   its file (`GET /operator/templates` and `GET /operator/mappings`). Fetch
   from CDR reloads the set, which reads every template a context names
   afresh (`POST /operator/reload`).
+- **Test** (`/test`, `/test/to-omop`, `/test/to-openehr` and
+  `/test/validate`): a synthetic sample run in one direction, openEHR to
+  FHIR, openEHR to OMOP, FHIR to openEHR or a validation against a profile,
+  with what the bridge answered: the Bundle, the rows each CDM table would
+  get with the refusals, the composition in its canonical or FLAT form, or
+  the `OperationOutcome`. A sample is a template's generated example
+  (`GET /operator/templates/{id}/example`), a saved test case or text you
+  paste. A run posts it to the direct form of `$tofhir` or `$toopenehr`, to
+  `POST /operator/omop/transform` or to `POST /operator/validate`, and a
+  saved case runs on the bridge (`POST /operator/test-cases/{id}/run`),
+  which compares its output with the expected one; the page then shows the
+  difference line by line. Save as test case keeps the sample with the
+  output it gave (`POST /operator/test-cases`). Nothing is committed, and
+  only a saved case is kept. A bridge without a state store keeps no test
+  cases, and the page offers none.
 - **Versions** (`/versions` and `/versions/{revision}`): every recorded
   version of the console files, with its origin, author and state, and the
   files it changes against the running one; Apply or Roll back with a
@@ -292,7 +308,7 @@ loads a page ahead of a click.
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mapping flow, the test pages, the audit trail and the settings
+The other pages of the approved design (the mapping flow, the audit trail and the settings
 registers) are built in that order on the tracker (#2815), each
 once the bridge serves its data.
 
