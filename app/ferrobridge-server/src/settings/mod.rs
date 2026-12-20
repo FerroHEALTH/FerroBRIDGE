@@ -508,8 +508,7 @@ impl Registers {
             && !notifications::checked(document)?.email.is_empty()
             && self
                 .file(Register::Notifications)
-                .get("smtp_host")
-                .is_none_or(serde_json::Value::is_null)
+                .is_none_or(|file| file.get("smtp_host").is_none_or(serde_json::Value::is_null))
         {
             return Err(RegisterError::Rule(
                 "an email address needs [notifications.smtp] in the configuration file",

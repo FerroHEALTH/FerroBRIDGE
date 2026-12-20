@@ -74,7 +74,7 @@ pub fn directive(
 /// Returns what `settings` set of [`FILE_KEYS`].
 pub(super) fn file_values(settings: &crate::config::Settings) -> LoggingFile {
     LoggingFile {
-        filter: settings.telemetry.filter.clone(),
+        filter: settings.telemetry.filter.as_str().to_owned(),
         format: match settings.telemetry.format {
             ferrohealth_telemetry::section::Format::Auto => Format::Auto,
             ferrohealth_telemetry::section::Format::Json => Format::Json,
@@ -214,8 +214,12 @@ mod tests {
         let document = crate::settings::as_document(&file);
         let keys: Vec<&str> = document
             .as_object()
-            .map(|object| object.keys().map(String::as_str).collect())
-            .unwrap_or_default();
-        assert_eq!(FILE_KEYS.to_vec(), keys);
+            .expect("what the file sets is an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let mut owned = FILE_KEYS.to_vec();
+        owned.sort_unstable();
+        assert_eq!(owned, keys, "the object's keys come in order");
     }
 }

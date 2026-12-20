@@ -28,6 +28,12 @@ function query(filters: AuditFilters, paged: boolean): Record<string, string> {
     };
 }
 
+/** The action as the console words it, or the bridge's own name of an action it has no word for. */
+function actionWord(action: string, words: Record<string, string | undefined>) {
+    const word = words[action];
+    return word ?? <code className="text-xs">{action}</code>;
+}
+
 /** The audit trail: every change an operator made and every sign-in, newest first. */
 export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null }>) {
     const t = useConsoleMessages().audit;
@@ -65,7 +71,7 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             id: 'action',
             header: t.action,
             enableSorting: false,
-            cell: ({ row }) => <code className="text-xs">{row.original.action}</code>,
+            cell: ({ row }) => actionWord(row.original.action, t.actions),
         },
         {
             id: 'object',
@@ -137,7 +143,10 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
                         />
                         <DataTableFacet
                             title={t.action}
-                            options={trail.actions.map((action) => ({ value: action, label: action }))}
+                            options={trail.actions.map((action) => ({
+                                value: action,
+                                label: t.actions[action] ?? action,
+                            }))}
                             selected={filters.action ? [filters.action] : []}
                             onChange={(picked) => visit({ action: picked.at(-1) ?? null, page: 1 })}
                             clearLabel={t.clear}

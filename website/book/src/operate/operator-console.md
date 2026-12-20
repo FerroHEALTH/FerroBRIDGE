@@ -303,6 +303,12 @@ loads a page ahead of a click.
   (`GET /operator/revisions`, `/{id}` and `/{id}/diff`,
   `POST /operator/revisions/{id}/apply` and `/import`). A bridge without a
   state store keeps no versions and says so.
+- **Audit trail** (`/audit`): every change an operator made through the
+  console and every sign-in, newest first, with the actor, the action, its
+  object by ids and the reason; the Actor, Action and Date filters, and
+  Export CSV of the selection (`GET /operator/audit` and
+  `/operator/audit.csv`). A day is a UTC day, as the bridge records each
+  action. A bridge without a state store keeps no trail and says so.
 - **Settings** (`/settings`, `/settings/users`, `/settings/notifications`
   and `/settings/logging`): the `general`, `notifications` and `logging`
   registers (`GET /operator/registers/{register}`), each beside what the
@@ -322,9 +328,9 @@ loads a page ahead of a click.
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the mapping flow, the audit
-trail, Preferences and Help) are built in that order on the tracker
-(#2815), each once the bridge serves its data.
+The other pages of the approved design (the mapping flow, Preferences and
+Help) are built in that order on the tracker (#2815), each once the bridge
+serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's
