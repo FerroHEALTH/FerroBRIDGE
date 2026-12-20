@@ -61,3 +61,23 @@ export type TestPage = {
     no_example: string | null;
     ran: Ran | null;
 };
+
+/** One error an acknowledgment carries (`hl7v2::AckError`). */
+export type AckError = { location: string | null; code: string; text: string };
+
+/** The dry run of one HL7 v2 message (`views::test_pages::Hl7v2Transformed`). */
+export type Hl7v2Transformed = {
+    message_type: string | null;
+    structure: string | null;
+    version: string | null;
+    source: string | null;
+    refused: { code: 'AE' | 'AR'; errors: AckError[] } | null;
+    outcomes: Record<string, number>;
+    bundle: string | null;
+};
+
+/** What the HL7 v2 dry run answered (`views::test_pages::Hl7v2Ran`). */
+export type Hl7v2Ran = { kind: 'transformed'; detail: Hl7v2Transformed } | { kind: 'bad-sample' };
+
+/** The HL7 v2 to FHIR tab (`views::test_pages::Hl7v2Test`). */
+export type Hl7v2Test = { face: boolean; ran: Hl7v2Ran | null };

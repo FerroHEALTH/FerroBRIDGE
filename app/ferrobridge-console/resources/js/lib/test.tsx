@@ -5,6 +5,7 @@ import {
     Alert,
     AlertDescription,
     AlertTitle,
+    PageTabs,
     StatusBadge,
     Table,
     TableBody,
@@ -21,9 +22,25 @@ import type { Direction, DryRun, Outcome } from '@/types/test';
 
 type Words = ReturnType<typeof useConsoleMessages>['test'];
 
-/** The address of the tab of `direction`. */
-export function tabHref(direction: Direction): string {
-    return direction === 'to-fhir' ? '/test' : `/test/${direction}`;
+/** A tab of the test pages: a direction a mapping runs in, or a message through the HL7 v2 face. */
+export type TestTab = Direction | 'hl7v2';
+
+const testTabs: readonly TestTab[] = ['to-fhir', 'to-omop', 'to-openehr', 'validate', 'hl7v2'];
+
+/** The address of the tab `tab`. */
+export function tabHref(tab: TestTab): string {
+    return tab === 'to-fhir' ? '/test' : `/test/${tab}`;
+}
+
+/** The tabs of the test pages, with `active` marked. */
+export function TestTabs({ active }: Readonly<{ active: TestTab }>) {
+    const t = useConsoleMessages().test;
+    return (
+        <PageTabs
+            label={t.tabsLabel}
+            tabs={testTabs.map((each) => ({ title: t.tabs[each], href: tabHref(each), isActive: each === active }))}
+        />
+    );
 }
 
 /** The tone of an `OperationOutcome` issue's severity. */

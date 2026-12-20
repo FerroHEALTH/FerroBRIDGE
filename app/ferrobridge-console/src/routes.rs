@@ -12,7 +12,7 @@ use laravel::routing::Router;
 
 use crate::http::handlers::{
     auth, change_feed, connections, errors, failures, fhir, hl7v2, language, mappings, omop,
-    overview, runs, templates, test_pages, versions,
+    overview, runs, templates, test_hl7v2, test_pages, versions,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -72,6 +72,8 @@ pub fn web(route: &mut Router) {
         route.post("/test/run", test_pages::run);
         route.post("/test/cases", test_pages::keep);
         route.delete("/test/{tab}/cases/{case}", test_pages::remove);
+        route.get("/test/hl7v2", test_hl7v2::show);
+        route.post("/test/hl7v2", test_hl7v2::run);
         route.get("/test/{tab}", test_pages::show);
         route.get("/versions", versions::show);
         route.post("/versions/import", versions::import);

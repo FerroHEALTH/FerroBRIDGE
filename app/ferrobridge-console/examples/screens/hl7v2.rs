@@ -125,6 +125,10 @@ fn maps() -> ConceptMaps {
     }
 }
 
+/// The dry run of a synthetic `ORU^R01`: the message Bundle with its
+/// patient and one result, and the outcomes of the guide's maps.
+const TRANSFORMED: &str = r#"{"message_type":"ORU^R01","structure":"ORU_R01","version":"2.5.1","source":"synthetic-lab","outcomes":{"mapped":14,"translated":3},"bundle":{"resourceType":"Bundle","type":"message","entry":[{"resource":{"resourceType":"Patient","identifier":[{"system":"urn:oid:2.999.1","value":"synthetic-0001"}]}},{"resource":{"resourceType":"Observation","status":"final","code":{"coding":[{"system":"http://loinc.org","code":"2345-7"}]},"valueQuantity":{"value":5.4,"unit":"mmol/L"}}}]}}"#;
+
 /// Mounts the HL7 v2 face's answers on `bridge`.
 pub(super) async fn mount(bridge: &MockServer) {
     Mock::given(method("GET"))
@@ -135,6 +139,11 @@ pub(super) async fn mount(bridge: &MockServer) {
     Mock::given(method("GET"))
         .and(path("/operator/hl7v2/concept-maps"))
         .respond_with(ResponseTemplate::new(200).set_body_json(maps()))
+        .mount(bridge)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/operator/hl7v2/transform"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(TRANSFORMED, "application/json"))
         .mount(bridge)
         .await;
 }

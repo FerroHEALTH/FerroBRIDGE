@@ -275,6 +275,22 @@ test('a resource validated against a profile', async ({ page }) => {
     await capture(page, 'test-validate');
 });
 
+test('an HL7 v2 message run through the face', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/hl7v2');
+    await page.getByRole('link', { name: 'Test a message' }).click();
+    await expect(page).toHaveURL(/\/test\/hl7v2$/);
+    await page
+        .getByLabel('HL7 v2 message')
+        .fill(
+            'MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261219104500||ORU^R01^ORU_R01|SYN-1|P|2.5.1\nPID|1||synthetic-0001^^^&2.999.1&ISO^MR\nOBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L',
+        );
+    await page.getByRole('button', { name: 'Run test' }).click();
+    await expect(page.getByText('Mapped', { exact: true })).toBeVisible();
+    await expect(page.getByText('synthetic-lab')).toBeVisible();
+    await capture(page, 'test-hl7v2');
+});
+
 test('the versions', async ({ page }) => {
     await signIn(page);
     await page.goto('/versions');

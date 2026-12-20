@@ -15,7 +15,8 @@
 //! a saved case with `POST /operator/test-cases/{id}/run`; each writes and
 //! commits nothing. `POST /test/cases` saves the sample with its output as
 //! a test case, and `DELETE /test/{tab}/cases/{case}` removes one with
-//! `DELETE /operator/test-cases/{id}`. No specification governs the
+//! `DELETE /operator/test-cases/{id}`. The HL7 v2 to FHIR tab is
+//! `test_hl7v2`. No specification governs the
 //! console's pages: our own design.
 
 use ferrobridge_operator_api::operator::EngineState;
