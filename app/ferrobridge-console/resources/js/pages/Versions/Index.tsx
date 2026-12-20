@@ -256,8 +256,8 @@ export default function VersionsIndex({
                             <TableRow>
                                 <TableHead>{t.revisionColumn}</TableHead>
                                 <TableHead>{t.origin}</TableHead>
-                                <TableHead>{t.author}</TableHead>
-                                <TableHead>{t.recorded}</TableHead>
+                                <TableHead className="hidden md:table-cell">{t.author}</TableHead>
+                                <TableHead className="hidden sm:table-cell">{t.recorded}</TableHead>
                                 <TableHead>{t.state}</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -276,16 +276,21 @@ export default function VersionsIndex({
                                                 {revision.id}
                                             </AppLink>
                                         </TableCell>
-                                        <TableCell className="whitespace-normal">
+                                        <TableCell className="min-w-40 whitespace-normal">
                                             <span className="flex min-w-0 flex-col">
                                                 <span>{t.origins[revision.origin]}</span>
                                                 <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                                                     {revision.reason}
                                                 </span>
+                                                <span className="text-xs text-muted-foreground sm:hidden">
+                                                    {format.moment(revision.time)}
+                                                </span>
                                             </span>
                                         </TableCell>
-                                        <TableCell>{author(revision.author)}</TableCell>
-                                        <TableCell className="whitespace-nowrap">
+                                        <TableCell className="hidden md:table-cell">
+                                            {author(revision.author)}
+                                        </TableCell>
+                                        <TableCell className="hidden whitespace-nowrap sm:table-cell">
                                             {format.moment(revision.time)}
                                         </TableCell>
                                         <TableCell>

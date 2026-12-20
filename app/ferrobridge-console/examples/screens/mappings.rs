@@ -213,7 +213,7 @@ pub(super) fn listing() -> Vec<Listed> {
                 path: path.to_owned(),
                 language,
                 kind: kind.map(str::to_owned),
-                sha256: format!("{index:02x}{}", "9f2c41a07e".repeat(6)),
+                sha256: format!("{index:02x}{}", "9f2c41a07e".repeat(6) + "ab"),
                 owner,
                 read_only: owner == Owner::Provisioned,
                 diagnostics: all
