@@ -1,1 +1,0 @@
-- The console pins `@ferrohealth/ui` 0.23.0: Settings' tabs scroll in one row on a phone, a list search sizes its field from its placeholder, and English dates read day, month, year on a 24-hour clock.
