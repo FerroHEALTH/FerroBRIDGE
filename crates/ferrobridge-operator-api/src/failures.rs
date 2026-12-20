@@ -55,6 +55,9 @@ pub struct Page {
     pub total: u64,
     /// How many failures each group of states holds, over every lane.
     pub counts: Counts,
+    /// The mappings that hold a failure in the selected states and lane,
+    /// in name order.
+    pub mappings: Vec<String>,
 }
 
 /// How many failures each group of states holds.
@@ -97,6 +100,10 @@ pub struct FailureSummary {
     /// Who it is assigned to, the subject of an operator's token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
+    /// How a resolved or dismissed failure was settled: the newest
+    /// `resolved` or `dismissed` step of its history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<Entry>,
 }
 
 /// What `GET /operator/failures/{id}` answers with: one failure whole.

@@ -201,9 +201,11 @@ loads a page ahead of a click.
 - **Failures** (`/failures`): the failures queue by tab, Open, Resolved and
   Dismissed, each with its count, newest seen first (`GET
   /operator/failures`). Each row names the reason, the failure and its
-  record by id, the lane, the mapping, when it was first seen, the tries and
-  the state; Last seen and Assigned to sit behind the View menu. The list
-  filters by lane, and the open tab by state. Selecting failures on the open
+  record by id, the lane and the mapping. On the open tab a row adds when it
+  was first seen, the tries and the state, with Last seen and Assigned to
+  behind the View menu; on Resolved and Dismissed it names who or what
+  settled the failure, why and when. The list filters by lane and by the
+  mappings the tab holds, and the open tab by state. Selecting failures on the open
   tab offers Retry, Assign and Dismiss: a retry and a dismissal ask for a
   reason, an assignment picks one of the operators who signed in (`GET
   /operator/operators`), and each goes back with a notice of how many

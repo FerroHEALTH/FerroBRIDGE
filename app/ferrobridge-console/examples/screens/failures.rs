@@ -194,6 +194,35 @@ pub(super) const DISMISSED: [Fixture; 2] = [
     ),
 ];
 
+/// How each closed failure was settled: its number, when, by whom and why.
+const SETTLED: [(u64, &str, Option<&str>, &str); 5] = [
+    (
+        3088,
+        "2026-12-18T09:12:00Z",
+        None,
+        "taken by the retry, second try",
+    ),
+    (
+        3081,
+        "2026-12-18T07:40:00Z",
+        None,
+        "taken by the automatic retry",
+    ),
+    (3079, "2026-12-17T02:05:00Z", None, "mapped by run 2f0c7d1e"),
+    (
+        3072,
+        "2026-12-17T10:20:00Z",
+        Some("operator-1"),
+        "duplicate",
+    ),
+    (
+        3044,
+        "2026-12-14T09:30:00Z",
+        Some("operator-2"),
+        "deleted in the CDR",
+    ),
+];
+
 fn failure_summary(fixture: &Fixture) -> FailureSummary {
     let &(id, lane, record, mapping, code, reason, first, last, tries, state, assignee) = fixture;
     FailureSummary {
@@ -208,6 +237,19 @@ fn failure_summary(fixture: &Fixture) -> FailureSummary {
         tries,
         state,
         assignee: assignee.map(str::to_owned),
+        settled: SETTLED
+            .iter()
+            .find(|settled| settled.0 == id)
+            .map(|&(_, at, by, detail)| Entry {
+                at: at.to_owned(),
+                kind: if state == failures::State::Dismissed {
+                    EntryKind::Dismissed
+                } else {
+                    EntryKind::Resolved
+                },
+                by: by.map(str::to_owned),
+                detail: Some(detail.to_owned()),
+            }),
     }
 }
 
@@ -221,6 +263,12 @@ pub(super) fn tab(fixtures: &[Fixture]) -> Page {
             resolved: 184,
             dismissed: 23,
         },
+        mappings: fixtures
+            .iter()
+            .filter_map(|fixture| fixture.3.map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect(),
     }
 }
 

@@ -228,6 +228,8 @@ export const en = {
         tries: 'Tries',
         state: 'State',
         assignee: 'Assigned to',
+        settledBy: { resolved: 'Resolved by', dismissed: 'Dismissed by, why' },
+        settledAt: 'When',
         record: 'Record',
         lanes: {
             'omop-etl': 'OMOP ETL',

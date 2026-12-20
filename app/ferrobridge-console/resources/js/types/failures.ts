@@ -23,17 +23,21 @@ export type FailureSummary = {
     tries: number;
     state: FailureState;
     assignee?: string | null;
+    settled?: Entry | null;
 };
 
 /** What one step of a failure's history did (`ferrobridge_operator_api::failures::EntryKind`). */
 export type EntryKind = 'refused' | 'retry-requested' | 'resolved' | 'assigned' | 'dismissed' | 'noted';
+
+/** One step of a failure's history (`ferrobridge_operator_api::failures::Entry`). */
+export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };
 
 /** One failure whole (`ferrobridge_operator_api::failures::Failure`). */
 export type Failure = FailureSummary & {
     place: { table?: string | null; column?: string | null; element?: string | null };
     composition?: string | null;
     run?: string | null;
-    history: { at: string; kind: EntryKind; by?: string | null; detail?: string | null }[];
+    history: Entry[];
     similar: number[];
 };
 
@@ -46,6 +50,13 @@ export type FailuresPage = {
     rows: FailureSummary[];
     total: number;
     counts: { open: number; resolved: number; dismissed: number };
-    filters: { lane: Lane | null; state: FailureState | null; page: number; size: 25 | 50 | 100 };
+    filters: {
+        lane: Lane | null;
+        state: FailureState | null;
+        mapping: string | null;
+        page: number;
+        size: 25 | 50 | 100;
+    };
+    mappings: string[];
     assignees: Assignee[];
 };
