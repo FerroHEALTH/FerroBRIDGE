@@ -215,14 +215,38 @@ loads a page ahead of a click.
   its history and a note (`GET /operator/failures/{id}` and `POST
   /operator/failures/{id}/notes`). Retry is the primary action and Assign
   and Dismiss sit in the More menu while it is open.
+- **Connections** (`/connections`): every system the bridge talks to or
+  listens for, with its address, direction, the lanes that use it, today's
+  calls where the bridge counts them, its state and when it was last
+  checked, and Check all (`GET /operator/connections`, each
+  `GET /operator/connections/{id}` and `POST /operator/connections/check`).
+- **A connection** (`/connections/{id}`): its state, the keys of its
+  section of the running configuration with where each value came from (a
+  secret by its state alone), its last health checks, today's calls by
+  operation and Check now (`GET /operator/configuration` and `POST
+  /operator/connections/{id}/check`). A check's reason stays on the bridge.
+- **FHIR server** (`/connections/fhir`, `/capability` and `/security`): the
+  facade's requests today, its latency, the refused share and the requests
+  per hour, the resource types its `CapabilityStatement` declares with the
+  mappings that serve them, the issuers and the top refusals; the
+  capability as `GET /fhir/metadata` answers it; and the issuers, the
+  transport and today's requests by SMART scope (`GET /operator/facade` and
+  `/operator/facade/security`). A bridge that mounts no facade says so.
+- **OMOP database** (`/connections/omop`, `/tables` and `/vocabulary`):
+  whether the database answers, its rows, persons and rows at concept 0, the
+  largest tables, the connection and the loaded vocabulary; every table with
+  the last run's rows; and the loaded vocabularies with how to load one with
+  `ferrobridge vocab load` (`GET /operator/omop`, `/tables` and
+  `/vocabulary`). A bridge with no `[cdm]` says so.
 
 ![The Overview of a busy day](img/console/overview.png)
 
 The Overview over a synthetic bridge whose OMOP database answers degraded.
 
-The other pages of the approved design (the connections, the mapping flow,
-the test pages, the audit trail and the settings registers) are built in
-that order on the tracker (#2815), each once the bridge serves its data.
+The other pages of the approved design (the mappings and the mapping flow,
+the HL7 v2 face, the change feed, the test pages, the audit trail and the
+settings registers) are built in that order on the tracker (#2815), each
+once the bridge serves its data.
 
 A path the console does not serve answers its Not found page, a bridge that
 refuses the operator's token answers the Forbidden page with the bridge's

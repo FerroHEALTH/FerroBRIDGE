@@ -13,6 +13,8 @@ mod book;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod connections;
+#[cfg(test)]
 mod failures;
 #[cfg(test)]
 mod overview;

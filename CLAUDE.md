@@ -165,8 +165,8 @@ the testkit tool crate. Beside it:
   layout and the en and nl catalogs live under `resources/js/`. It has
   `serve`, `config check` and `healthcheck`, the TOML configuration with
   `FERROBRIDGE_CONSOLE__` overrides and `_file` secrets, and the sign-in of
-  `ferrohealth-session`. It links only `openehr-mapping-core` and
-  `ferrobridge-operator-api` of the workspace, held by `tests/it/boundary.rs`
+  `ferrohealth-session`. It links only `openehr-mapping-core`,
+  `fhir-types` and `ferrobridge-operator-api` of the workspace, held by `tests/it/boundary.rs`
   (`.claude/rules/console-ui.md`). FerroUI (`@ferrohealth/ui`, pinned
   exactly) leads its UI, and a missing part is a FerroUI issue, never a
   local copy. `examples/screens/` serves it over invented data for the

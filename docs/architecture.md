@@ -1579,13 +1579,16 @@ with the operator's own access token. The bridge validates that token as
 the resource server it already is (#400), serves no static asset and holds
 no browser session.
 
-**The console links two workspace crates and no others.** It may depend on
-`openehr-mapping-core`, for the severity of a `Diagnostic` the operator
-documents carry, and on `ferrobridge-operator-api` (#777), the serde types
-of the bridge's health and operator documents, which the bridge serializes
-and the console decodes, so a field renamed on one side fails the other's
-build. The contract crate carries serde types and nothing else: no engine,
-no I/O. A dependency-closure test fails on any other workspace member, so
+**The console links three workspace crates and no others.** It may depend
+on `openehr-mapping-core`, for the severity of a `Diagnostic` the operator
+documents carry; on `fhir-types` with the `r4` and `terminology` features,
+for the facade's `CapabilityStatement`, which the console reads from
+`/fhir/metadata` and reduces to the contract crate's
+`capability::Capability`; and on `ferrobridge-operator-api` (#777), the
+serde types of the bridge's health and operator documents, which the bridge
+serializes and the console decodes, so a field renamed on one side fails the
+other's build. The contract crate carries serde types and nothing else: no
+engine, no I/O. A dependency-closure test fails on any other workspace member, so
 the console can never compile or run a mapping itself: every check,
 transform and save goes through the bridge. Linking these crates is what
 `codegen.md` asks of a consumer, which may not shadow a model the workspace

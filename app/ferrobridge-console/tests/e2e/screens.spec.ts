@@ -91,6 +91,78 @@ test('a failure', async ({ page }) => {
     await capture(page, 'failure');
 });
 
+test('the connections', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections');
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
+    await capture(page, 'connections');
+});
+
+test('the openEHR CDR', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/cdr');
+    await expect(page.getByRole('heading', { level: 1, name: 'openEHR CDR' })).toBeVisible();
+    await capture(page, 'connection-cdr');
+});
+
+test('the terminology server', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/terminology');
+    await expect(page.getByRole('heading', { level: 1, name: 'Terminology server' })).toBeVisible();
+    await capture(page, 'connection-terminology');
+});
+
+test('check now tells the check ran', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signIn(page);
+    await page.goto('/connections/cdr');
+    await page.getByRole('button', { name: 'Check now' }).click();
+    await expect(page.getByText('The check ran. Its result is at the top of the health checks.')).toBeVisible();
+    await capture(page, 'connection-checked');
+});
+
+test('the FHIR server', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/fhir');
+    await expect(page.getByRole('heading', { level: 1, name: 'FHIR server' })).toBeVisible();
+    await capture(page, 'fhir');
+});
+
+test('the FHIR server capability', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/fhir/capability');
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Capability' })).toBeVisible();
+    await capture(page, 'fhir-capability');
+});
+
+test('the FHIR server security', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/fhir/security');
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Security' })).toBeVisible();
+    await capture(page, 'fhir-security');
+});
+
+test('the OMOP database', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/omop');
+    await expect(page.getByRole('heading', { level: 1, name: 'OMOP database' })).toBeVisible();
+    await capture(page, 'omop');
+});
+
+test('the OMOP tables', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/omop/tables');
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Tables' })).toBeVisible();
+    await capture(page, 'omop-tables');
+});
+
+test('the OMOP vocabulary', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/connections/omop/vocabulary');
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Vocabulary' })).toBeVisible();
+    await capture(page, 'omop-vocabulary');
+});
+
 test('the not-found page, signed in', async ({ page }) => {
     await signIn(page);
     await page.goto('/no-such-page');

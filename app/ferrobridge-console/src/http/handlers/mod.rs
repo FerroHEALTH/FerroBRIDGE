@@ -4,9 +4,12 @@
 //! The console's handlers, one module per resource.
 
 pub mod auth;
+pub mod connections;
 pub mod errors;
 pub mod failures;
+pub mod fhir;
 pub mod language;
+pub mod omop;
 pub mod overview;
 pub mod runs;
 
@@ -27,7 +30,10 @@ fn error_kind(error: &BridgeError) -> &'static str {
         BridgeError::Refused { .. } => "refused",
         BridgeError::Unreachable { timeout: true, .. } => "timeout",
         BridgeError::Unreachable { .. } => "unreachable",
-        BridgeError::Decode(_) => "decode",
+        BridgeError::Decode(_)
+        | BridgeError::Metadata(_)
+        | BridgeError::Statement(_)
+        | BridgeError::NotAnObject => "decode",
     }
 }
 
@@ -44,3 +50,7 @@ pub fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<O
             .map_err(|_unknown: serde::de::value::Error| laravel::abort(422)),
     }
 }
+
+/// The empty body a call that starts something on the bridge posts.
+#[derive(Debug, serde::Serialize)]
+pub struct Empty {}

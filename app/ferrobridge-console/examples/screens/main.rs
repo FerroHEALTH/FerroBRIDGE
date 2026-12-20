@@ -10,6 +10,7 @@
     reason = "an example reports why it could not start on its standard error"
 )]
 
+mod connections;
 mod failures;
 mod overview;
 mod runs;
@@ -91,6 +92,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
             .mount(&bridge)
             .await;
     }
+    connections::mount(&bridge).await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
         Mock::given(method("GET"))
             .and(path("/operator/failures"))

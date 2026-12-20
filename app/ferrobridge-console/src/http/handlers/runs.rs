@@ -17,7 +17,7 @@ use serde::de::IgnoredAny;
 use uuid::Uuid;
 
 use crate::bridge::{Bridge, BridgeError};
-use crate::http::handlers::{filter_word, refused};
+use crate::http::handlers::{Empty, filter_word, refused};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
 use crate::views::operator::OperatorToken;
 use crate::views::runs::{Filters, RunState, RunsPage};
@@ -155,10 +155,6 @@ pub async fn retry(
         .await;
     started_notice(started, "retry-started")
 }
-
-/// The empty body a start posts.
-#[derive(Debug, serde::Serialize)]
-struct Empty {}
 
 /// The list with the notice of a start: `done` when the bridge started the
 /// run, or the refusal the operator can act on; any other refusal answers
