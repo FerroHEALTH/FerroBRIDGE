@@ -424,6 +424,21 @@ A message counts once for each map its mapping applied, whether or not its
 ingest then committed, and the counts start again at zero when the bridge
 restarts. The document carries no message content.
 
+## `GET /operator/templates`
+
+Every operational template of the running set, and every template a
+FHIRconnect context names, as one JSON array in id order. Each entry holds
+the template `id`; its `source`, `cdr` for a template fetched from the CDR
+at the load or `directory` with the template `file` it was read from, and
+neither for a template the load could not read; the `archetypes` it holds,
+by id; the `contexts` that name it and the OMOCL files whose archetype it
+holds (`mappings`), each by its `metadata.name`; and its `state`:
+`compiled`, `warnings` or `errors` from the load's diagnostics about the
+contexts that name it, or `unavailable` for a template a context names and
+the load could not read. Fetching the templates from the CDR again is a
+reload (`POST /operator/reload`), which reads every template a context
+names afresh.
+
 ## `GET /operator/templates/{id}/example`
 
 A synthetic example composition of the template `id`, one the running set

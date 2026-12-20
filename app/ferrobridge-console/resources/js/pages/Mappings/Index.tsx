@@ -315,14 +315,17 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
             />
             <PageTabs
                 label={t.tabsLabel}
-                tabs={tabs.map((each) => ({
-                    title: t.tabs[each],
-                    href: each === 'mappings' ? '/mappings' : `/mappings/${each}`,
-                    isActive: each === tab,
-                    ...(each === 'diagnostics' && load.diagnostics.length > 0
-                        ? { count: format.number(load.diagnostics.length) }
-                        : {}),
-                }))}
+                tabs={[
+                    ...tabs.map((each) => ({
+                        title: t.tabs[each],
+                        href: each === 'mappings' ? '/mappings' : `/mappings/${each}`,
+                        isActive: each === tab,
+                        ...(each === 'diagnostics' && load.diagnostics.length > 0
+                            ? { count: format.number(load.diagnostics.length) }
+                            : {}),
+                    })),
+                    { title: t.templatesTab, href: '/templates', isActive: false },
+                ]}
             />
             {tab === 'mappings' ? (
                 <FileTable

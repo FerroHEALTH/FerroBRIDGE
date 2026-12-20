@@ -15,6 +15,7 @@ pub mod mappings;
 pub mod omop;
 pub mod overview;
 pub mod runs;
+pub mod templates;
 pub mod versions;
 
 use serde::de::{DeserializeOwned, IntoDeserializer as _};
