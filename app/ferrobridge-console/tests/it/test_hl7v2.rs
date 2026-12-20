@@ -92,6 +92,7 @@ async fn a_mapped_message_goes_back_with_its_bundle_and_outcomes() {
         .cookie(SESSION_COOKIE, &session)
         .await;
     ran.assert_status(303);
+    ran.assert_redirect_to("/test/hl7v2");
     ran.assert_session_has(
         "hl7v2-ran",
         Hl7v2Ran::Transformed(Hl7v2Transformed {

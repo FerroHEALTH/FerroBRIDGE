@@ -74,7 +74,7 @@ pub async fn show(
 }
 
 /// `POST /test/hl7v2`: runs the message through the face's dry run and
-/// goes back to the tab with what it answered.
+/// opens the tab with what it answered.
 ///
 /// # Errors
 /// Fails with `503` for an answer the console cannot read, and with the
@@ -116,7 +116,7 @@ pub async fn run(
             bundle: transformed.bundle.map(|bundle| bundle.get().to_owned()),
         })
     };
-    Ok(Redirect::back()
+    Ok(Redirect::to("/test/hl7v2")
         .status(303)
         .with(HL7V2_RAN, ran)
         .into_response())
