@@ -132,8 +132,8 @@ export const en = {
         lanes: 'Lanes',
         perHour: 'Records mapped per hour',
         hours: (count: number) => `${count} hours`,
-        perHourSummary: (hours: number, fhir: string, omop: string) =>
-            `In the last ${hours} hours the bridge mapped ${fhir} records to FHIR and ${omop} to the OMOP CDM.`,
+        perHourSummary: (hours: number, fhir: string, omop: string, hl7v2: string) =>
+            `In the last ${hours} hours the bridge mapped ${fhir} records to FHIR and ${omop} to the OMOP CDM, and accepted ${hl7v2} HL7 v2 messages.`,
         since: (moment: string) => `since ${moment}`,
         kinds: {
             mapping: 'Mapping',
@@ -1097,8 +1097,20 @@ export const en = {
         operations: { name: 'Operator API', line: 'Edits and reloads the mapping files' },
         etl: { name: 'OMOP ETL', line: 'Writes the OMOP CDM' },
         terminology: { name: 'Terminology', line: 'Translates codes through the terminology server' },
+        'change-feed': { name: 'Change feed', line: 'Publishes the changes of the CDR' },
     } as Record<string, { name: string; line: string }>,
-    laneStates: { on: 'On', off: 'Off', up: 'Up', down: 'Down', listening: (at: string) => `Listening on ${at}` },
+    laneStates: {
+        on: 'On',
+        off: 'Off',
+        up: 'Up',
+        down: 'Down',
+        listening: (at: string) => `Listening on ${at}`,
+        following: (following: number, consumers: number) =>
+            consumers === 1
+                ? `${following} of 1 consumer following`
+                : `${following} of ${consumers} consumers following`,
+        parked: (count: number) => (count === 1 ? '1 event parked' : `${count} events parked`),
+    },
     checks: {
         cdr: 'openEHR CDR',
         cdm: 'OMOP database',

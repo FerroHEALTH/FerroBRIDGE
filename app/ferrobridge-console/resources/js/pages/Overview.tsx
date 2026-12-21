@@ -83,15 +83,32 @@ function attentionItem(
     };
 }
 
-/** One lane's state: off, its listener up or down, or on. */
-function laneState(lane: Lane, words: Words['laneStates']): { tone: Tone; word: string } {
+/** One lane's state: off, its listener up or down, its parked events, or on. */
+function laneState(lane: Lane, t: Words): { tone: Tone; word: string } {
+    const words = t.laneStates;
     if (!lane.enabled) {
         return { tone: 'neutral', word: words.off };
     }
     if (lane.up === false) {
         return { tone: 'bad', word: words.down };
     }
+    if ((lane.change_feed?.parked ?? 0) > 0) {
+        return { tone: 'warn', word: t.overview.states.parked };
+    }
     return { tone: 'ok', word: lane.up ? words.up : words.on };
+}
+
+/** The line under a lane's name: its listener, its change feed's consumers, or what it does. */
+function laneLine(lane: Lane, t: Words): string {
+    const words = t.laneStates;
+    if (lane.listen) {
+        return words.listening(lane.listen);
+    }
+    const feed = lane.change_feed;
+    if (lane.enabled && feed) {
+        return `${words.following(feed.following, feed.consumers)} · ${words.parked(feed.parked)}`;
+    }
+    return t.lanes[lane.name]?.line ?? '';
 }
 
 /** The hours the chart offers, the first the default. */
@@ -132,20 +149,22 @@ function recordsStat(overview: OverviewDocument, o: Words['overview'], format: F
     return records;
 }
 
-/** The lanes this deployment configures, each with its state. */
+/** The FHIR facade, the OMOP ETL, the HL7 v2 listener and the change feed, each with its state and page. */
 function LanesList({ lanes, t }: Readonly<{ lanes: Lane[]; t: Words }>) {
     return (
         <ul className="divide-y">
             {lanes.map((lane) => {
-                const words = t.lanes[lane.name] ?? { name: lane.name, line: '' };
-                const state = laneState(lane, t.laneStates);
+                const state = laneState(lane, t);
                 return (
                     <li key={lane.name} className="flex items-center gap-3 py-3">
                         <div className="mr-auto flex min-w-0 flex-col">
-                            <span className="text-sm font-medium">{words.name}</span>
-                            <span className="text-sm text-muted-foreground">
-                                {lane.listen ? t.laneStates.listening(lane.listen) : words.line}
-                            </span>
+                            <AppLink
+                                href={lane.href}
+                                className="text-sm font-medium text-link underline-offset-4 hover:underline"
+                            >
+                                {t.lanes[lane.name]?.name ?? lane.name}
+                            </AppLink>
+                            <span className="text-sm text-muted-foreground">{laneLine(lane, t)}</span>
                         </div>
                         <StatusBadge tone={state.tone}>{state.word}</StatusBadge>
                     </li>
@@ -262,11 +281,13 @@ export default function Overview({
                         series: [
                             { key: 'fhir', label: 'FHIR' },
                             { key: 'omop', label: 'OMOP' },
+                            { key: 'hl7v2', label: 'HL7 v2' },
                         ],
                         summary: o.perHourSummary(
                             hours,
                             format.number(shown.reduce((sum, point) => sum + point.fhir, 0)),
                             format.number(shown.reduce((sum, point) => sum + point.omop, 0)),
+                            format.number(shown.reduce((sum, point) => sum + point.hl7v2, 0)),
                         ),
                         periods: periods.map((count) => ({ value: String(count), label: o.hours(count) })),
                         period: String(hours),

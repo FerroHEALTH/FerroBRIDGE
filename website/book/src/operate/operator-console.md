@@ -181,7 +181,10 @@ loads a page ahead of a click.
   readiness check is not up, a mapping file with errors or warnings, a
   change-feed consumer holding parked events, a run that refused records and
   a revision waiting to be applied), the records mapped per hour to FHIR and
-  to the OMOP CDM over the last 24, 12 or 6 hours, each lane with its state,
+  to the OMOP CDM and the HL7 v2 messages accepted, over the last 24, 12 or
+  6 hours, the FHIR facade, the OMOP ETL, the HL7 v2 listener and the change
+  feed (its consumers following and its parked events), each with its state
+  and a link to its page,
   and the five newest OMOP ETL runs (`GET /operator/overview`, `GET
   /health/info`, `GET /operator/failures` and `GET /operator/etl/runs`, which
   need `[operator] enabled = true` and an operator token that carries the
