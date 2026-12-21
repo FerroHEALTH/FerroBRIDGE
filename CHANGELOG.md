@@ -26,6 +26,30 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.40] - 2026-12-21
+
+The console on a phone. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, with each row's state and menu on the screen. The Overview draws the HL7 v2 messages accepted per hour beside the records mapped to FHIR and to the OMOP CDM, and its Lanes card lists the FHIR facade, the OMOP ETL, the HL7 v2 listener and the change feed, each linking to its page.
+
+### Added
+
+- The console's Overview draws the HL7 v2 messages accepted per hour beside
+  the records mapped to FHIR and to the OMOP CDM, and its Lanes card lists
+  the FHIR facade, the OMOP ETL, the HL7 v2 listener and the change feed,
+  with the change feed's consumers following and its parked events, each
+  linking to its page. `GET /operator/overview` gives each hour an `hl7v2`
+  count and carries the change feed's `consumers`, `following` and `parked`
+  counts (#2896).
+
+### Changed
+
+- The operator console runs on `@ferrohealth/ui` 0.29.0, and every plain
+  table takes the library's phone options, a column left out or written under
+  the row's first cell, in place of the console's own copy of them (#2898).
+
+### Fixed
+
+- Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.27.0: the runs, the failures queue and its tabs, the mappings, the templates and the audit trail, and the tables of the overview, a run, the connections, the FHIR server, the OMOP database, the HL7 v2 listener, the diagnostics and the users write their secondary columns under the row's first cell and leave the rest out, so each row's state and menu are on the screen without sideways scrolling. The records per hour of the overview and the FHIR server and the runs chart place each point at its moment and name it in the tooltip, and a page's primary action on a phone sits in a bar after the last card (#2891).
+
 ## [0.0.39] - 2026-12-21
 
 The mapping flow. A mapping file's new Flow tab draws the graph the bridge derives from its compiled program on React Flow, from the openEHR source through the mappings and the terminology look-ups to the FHIR or OMOP targets, with each node's health, count and open issues, which completes the console rebuild. The console moves to `@ferrohealth/ui` 0.23.0, so English dates read day, month, year and tab rows scroll on a phone.
@@ -8454,7 +8478,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.39...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...HEAD
+[0.0.40]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.36...v0.0.37
