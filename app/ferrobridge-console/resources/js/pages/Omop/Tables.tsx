@@ -16,7 +16,6 @@ import {
 
 import { useConsoleMessages } from '@/lang';
 import { share } from '@/lib/omop';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { OmopFrame } from '@/lib/targets';
 import type { Tables } from '@/types/omop';
 
@@ -38,9 +37,13 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                     <TableRow>
                                         <TableHead>{t.table}</TableHead>
                                         <TableHead className="text-right">{t.rows}</TableHead>
-                                        <TableHead className={`${wide} text-right`}>{t.lastRun}</TableHead>
-                                        <TableHead className={wide}>{t.conceptColumn}</TableHead>
-                                        <TableHead className={`${wide} text-right`}>{t.conceptZero}</TableHead>
+                                        <TableHead phone="under" className="text-right">
+                                            {t.lastRun}
+                                        </TableHead>
+                                        <TableHead phone="under">{t.conceptColumn}</TableHead>
+                                        <TableHead phone="under" className="text-right">
+                                            {t.conceptZero}
+                                        </TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -53,26 +56,28 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                                 : `${share(table.concept_zero, table.rows, locale)} (${format.number(table.concept_zero)})`;
                                         return (
                                             <TableRow key={table.name}>
-                                                <TableCell className={phoneFirst}>
+                                                <TableCell
+                                                    className="max-sm:whitespace-normal"
+                                                    under={[
+                                                        { label: t.lastRun, value: lastRun },
+                                                        { label: t.conceptColumn, value: column },
+                                                        { label: t.conceptZero, value: zero },
+                                                    ]}
+                                                >
                                                     <span className="font-mono [overflow-wrap:anywhere]">
                                                         {table.name}
                                                     </span>
-                                                    <PhoneLine
-                                                        cells={[
-                                                            { label: t.lastRun, value: lastRun },
-                                                            { label: t.conceptColumn, value: column },
-                                                            { label: t.conceptZero, value: zero },
-                                                        ]}
-                                                    />
                                                 </TableCell>
                                                 <TableCell className="text-right tabular-nums">
                                                     {format.number(table.rows)}
                                                 </TableCell>
-                                                <TableCell className={`${wide} text-right tabular-nums`}>
+                                                <TableCell phone="under" className="text-right tabular-nums">
                                                     {lastRun}
                                                 </TableCell>
-                                                <TableCell className={`${wide} font-mono`}>{column}</TableCell>
-                                                <TableCell className={`${wide} text-right tabular-nums`}>
+                                                <TableCell phone="under" className="font-mono">
+                                                    {column}
+                                                </TableCell>
+                                                <TableCell phone="under" className="text-right tabular-nums">
                                                     {zero}
                                                 </TableCell>
                                             </TableRow>

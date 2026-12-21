@@ -15,7 +15,6 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
 import type { Facts } from '@/types/connections';
 import type { Capability, ServedType } from '@/types/fhir';
@@ -53,10 +52,12 @@ export default function FhirCapability({
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{t.type}</TableHead>
-                                    <TableHead className={wide}>{t.interactions}</TableHead>
-                                    <TableHead className={wide}>{t.searchParameters}</TableHead>
-                                    <TableHead className={`${wide} text-right`}>{t.profiles}</TableHead>
-                                    <TableHead className={wide}>{t.mappedBy}</TableHead>
+                                    <TableHead phone="under">{t.interactions}</TableHead>
+                                    <TableHead phone="under">{t.searchParameters}</TableHead>
+                                    <TableHead phone="under" className="text-right">
+                                        {t.profiles}
+                                    </TableHead>
+                                    <TableHead phone="under">{t.mappedBy}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -70,27 +71,29 @@ export default function FhirCapability({
                                             ?.mappings.join(', ') ?? '';
                                     return (
                                         <TableRow key={resource.type}>
-                                            <TableCell className={phoneFirst}>
+                                            <TableCell
+                                                className="max-sm:whitespace-normal"
+                                                under={[
+                                                    { label: t.interactions, value: interactions },
+                                                    { label: t.searchParameters, value: search },
+                                                    { label: t.profiles, value: profiles },
+                                                    { label: t.mappedBy, value: mappedBy },
+                                                ]}
+                                            >
                                                 <span className="font-medium">{resource.type}</span>
-                                                <PhoneLine
-                                                    cells={[
-                                                        { label: t.interactions, value: interactions },
-                                                        { label: t.searchParameters, value: search },
-                                                        { label: t.profiles, value: profiles },
-                                                        { label: t.mappedBy, value: mappedBy },
-                                                    ]}
-                                                />
                                             </TableCell>
-                                            <TableCell className={`${wide} whitespace-normal`}>
+                                            <TableCell phone="under" className="whitespace-normal">
                                                 {interactions}
                                             </TableCell>
-                                            <TableCell className={`${wide} font-mono whitespace-normal`}>
+                                            <TableCell phone="under" className="font-mono whitespace-normal">
                                                 {search}
                                             </TableCell>
-                                            <TableCell className={`${wide} text-right tabular-nums`}>
+                                            <TableCell phone="under" className="text-right tabular-nums">
                                                 {profiles}
                                             </TableCell>
-                                            <TableCell className={`${wide} whitespace-normal`}>{mappedBy}</TableCell>
+                                            <TableCell phone="under" className="whitespace-normal">
+                                                {mappedBy}
+                                            </TableCell>
                                         </TableRow>
                                     );
                                 })}

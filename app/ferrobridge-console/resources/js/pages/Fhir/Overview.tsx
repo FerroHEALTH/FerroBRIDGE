@@ -21,7 +21,6 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
 import type { Facts } from '@/types/connections';
 import type { Capability, Facade } from '@/types/fhir';
@@ -104,10 +103,14 @@ export default function FhirOverview({
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>{t.type}</TableHead>
-                                            <TableHead className={wide}>{t.interactions}</TableHead>
-                                            <TableHead className={`${wide} text-right`}>{t.search}</TableHead>
-                                            <TableHead className={wide}>{t.operations}</TableHead>
-                                            <TableHead className={`${wide} text-right`}>{t.mappings}</TableHead>
+                                            <TableHead phone="under">{t.interactions}</TableHead>
+                                            <TableHead phone="under" className="text-right">
+                                                {t.search}
+                                            </TableHead>
+                                            <TableHead phone="under">{t.operations}</TableHead>
+                                            <TableHead phone="under" className="text-right">
+                                                {t.mappings}
+                                            </TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -124,25 +127,27 @@ export default function FhirOverview({
                                             );
                                             return (
                                                 <TableRow key={resource.type}>
-                                                    <TableCell className={phoneFirst}>
+                                                    <TableCell
+                                                        className="max-sm:whitespace-normal"
+                                                        under={[
+                                                            { label: t.interactions, value: interactions },
+                                                            { label: t.search, value: search },
+                                                            { label: t.operations, value: operations },
+                                                            { label: t.mappings, value: mappings },
+                                                        ]}
+                                                    >
                                                         <span className="font-medium">{resource.type}</span>
-                                                        <PhoneLine
-                                                            cells={[
-                                                                { label: t.interactions, value: interactions },
-                                                                { label: t.search, value: search },
-                                                                { label: t.operations, value: operations },
-                                                                { label: t.mappings, value: mappings },
-                                                            ]}
-                                                        />
                                                     </TableCell>
-                                                    <TableCell className={`${wide} whitespace-normal`}>
+                                                    <TableCell phone="under" className="whitespace-normal">
                                                         {interactions}
                                                     </TableCell>
-                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                    <TableCell phone="under" className="text-right tabular-nums">
                                                         {search}
                                                     </TableCell>
-                                                    <TableCell className={`${wide} font-mono`}>{operations}</TableCell>
-                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                    <TableCell phone="under" className="font-mono">
+                                                        {operations}
+                                                    </TableCell>
+                                                    <TableCell phone="under" className="text-right tabular-nums">
                                                         {mappings}
                                                     </TableCell>
                                                 </TableRow>
