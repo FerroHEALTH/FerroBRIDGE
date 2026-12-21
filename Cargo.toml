@@ -35,7 +35,7 @@ serde_json = { version = "1.0.151", features = ["raw_value"] }
 # FerroHEALTH family crates derive theirs with.
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
 # The maintained serde YAML: anchors, aliases, merge keys and source spans.
-serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize"] }
 # draft-07 JSON Schema validation for the FHIRconnect mapping schemas. Both
 # schemas are self-contained, so no remote or file reference resolver is built.
 jsonschema = { version = "0.65.0", default-features = false }
