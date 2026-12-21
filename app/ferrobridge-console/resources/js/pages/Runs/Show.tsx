@@ -184,7 +184,9 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                                 <TableBody>
                                     {tables.map((table) => (
                                         <TableRow key={table}>
-                                            <TableCell className="font-mono">{table}</TableCell>
+                                            <TableCell className={`${phoneFirst} font-mono [overflow-wrap:anywhere]`}>
+                                                {table}
+                                            </TableCell>
                                             <TableCell className="text-right tabular-nums">
                                                 {n(run.rows[table] ?? 0)}
                                             </TableCell>
