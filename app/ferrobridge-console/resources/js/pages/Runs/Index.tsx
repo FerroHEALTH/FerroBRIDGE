@@ -135,6 +135,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'rows',
             header: () => <span className="block text-right">{r.rows}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.rows)}</span>
             ),

@@ -15,6 +15,7 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
 import type { Facts } from '@/types/connections';
 import type { Capability, ServedType } from '@/types/fhir';
@@ -52,32 +53,47 @@ export default function FhirCapability({
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{t.type}</TableHead>
-                                    <TableHead>{t.interactions}</TableHead>
-                                    <TableHead>{t.searchParameters}</TableHead>
-                                    <TableHead className="text-right">{t.profiles}</TableHead>
-                                    <TableHead>{t.mappedBy}</TableHead>
+                                    <TableHead className={wide}>{t.interactions}</TableHead>
+                                    <TableHead className={wide}>{t.searchParameters}</TableHead>
+                                    <TableHead className={`${wide} text-right`}>{t.profiles}</TableHead>
+                                    <TableHead className={wide}>{t.mappedBy}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {resources.map((resource) => (
-                                    <TableRow key={resource.type}>
-                                        <TableCell className="font-medium">{resource.type}</TableCell>
-                                        <TableCell className="whitespace-normal">
-                                            {resource.interactions.join(', ')}
-                                        </TableCell>
-                                        <TableCell className="font-mono whitespace-normal">
-                                            {resource.search_params.join(', ')}
-                                        </TableCell>
-                                        <TableCell className="text-right tabular-nums">
-                                            {format.number(resource.supported_profiles)}
-                                        </TableCell>
-                                        <TableCell className="whitespace-normal">
-                                            {(served ?? [])
-                                                .find((type) => type.type === resource.type)
-                                                ?.mappings.join(', ') ?? ''}
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                {resources.map((resource) => {
+                                    const interactions = resource.interactions.join(', ');
+                                    const search = resource.search_params.join(', ');
+                                    const profiles = format.number(resource.supported_profiles);
+                                    const mappedBy =
+                                        (served ?? [])
+                                            .find((type) => type.type === resource.type)
+                                            ?.mappings.join(', ') ?? '';
+                                    return (
+                                        <TableRow key={resource.type}>
+                                            <TableCell className={phoneFirst}>
+                                                <span className="font-medium">{resource.type}</span>
+                                                <PhoneLine
+                                                    cells={[
+                                                        { label: t.interactions, value: interactions },
+                                                        { label: t.searchParameters, value: search },
+                                                        { label: t.profiles, value: profiles },
+                                                        { label: t.mappedBy, value: mappedBy },
+                                                    ]}
+                                                />
+                                            </TableCell>
+                                            <TableCell className={`${wide} whitespace-normal`}>
+                                                {interactions}
+                                            </TableCell>
+                                            <TableCell className={`${wide} font-mono whitespace-normal`}>
+                                                {search}
+                                            </TableCell>
+                                            <TableCell className={`${wide} text-right tabular-nums`}>
+                                                {profiles}
+                                            </TableCell>
+                                            <TableCell className={`${wide} whitespace-normal`}>{mappedBy}</TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     )}

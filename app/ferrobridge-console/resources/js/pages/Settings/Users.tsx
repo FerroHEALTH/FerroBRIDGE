@@ -18,6 +18,7 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { SettingsFrame } from '@/lib/settings';
 import type { Operator } from '@/types/settings';
 
@@ -39,23 +40,33 @@ export default function SettingsUsers({ operators }: Readonly<{ operators: Opera
                                 <TableRow>
                                     <TableHead>{t.person}</TableHead>
                                     <TableHead>{t.groups}</TableHead>
-                                    <TableHead>{t.lastSignIn}</TableHead>
+                                    <TableHead className={wide}>{t.lastSignIn}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {operators.map((operator) => (
                                     <TableRow key={operator.subject}>
-                                        <TableCell>
+                                        <TableCell className={phoneFirst}>
                                             <div className="flex flex-col">
-                                                <span className="font-medium">{operator.name ?? operator.subject}</span>
+                                                <span className="font-medium [overflow-wrap:anywhere]">
+                                                    {operator.name ?? operator.subject}
+                                                </span>
                                                 {operator.name ? (
-                                                    <span className="font-mono text-xs text-muted-foreground">
+                                                    <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                                                         {operator.subject}
                                                     </span>
                                                 ) : null}
                                             </div>
+                                            <PhoneLine
+                                                cells={[
+                                                    {
+                                                        label: t.lastSignIn,
+                                                        value: format.moment(operator.last_sign_in),
+                                                    },
+                                                ]}
+                                            />
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell className="whitespace-normal">
                                             <div className="flex flex-wrap gap-1">
                                                 {operator.roles.length === 0 ? (
                                                     <span className="text-muted-foreground">{t.noGroup}</span>
@@ -68,7 +79,7 @@ export default function SettingsUsers({ operators }: Readonly<{ operators: Opera
                                                 )}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="whitespace-nowrap">
+                                        <TableCell className={`${wide} whitespace-nowrap`}>
                                             {format.moment(operator.last_sign_in)}
                                         </TableCell>
                                     </TableRow>

@@ -26,6 +26,7 @@ import {
 import { useConsoleMessages } from '@/lang';
 import { ConfigFacts } from '@/lib/connections';
 import { share } from '@/lib/omop';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { OmopFrame } from '@/lib/targets';
 import type { ConnectionDetail, Facts } from '@/types/connections';
 import type { Omop, Tables } from '@/types/omop';
@@ -107,27 +108,43 @@ export default function OmopOverview({
                                         <TableRow>
                                             <TableHead>{t.table}</TableHead>
                                             <TableHead className="text-right">{t.rows}</TableHead>
-                                            <TableHead className="text-right">{t.conceptZero}</TableHead>
-                                            <TableHead className="text-right">{t.lastRun}</TableHead>
+                                            <TableHead className={`${wide} text-right`}>{t.conceptZero}</TableHead>
+                                            <TableHead className={`${wide} text-right`}>{t.lastRun}</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {largest.map((table) => (
-                                            <TableRow key={table.name}>
-                                                <TableCell className="font-mono">{table.name}</TableCell>
-                                                <TableCell className="text-right tabular-nums">
-                                                    {format.number(table.rows)}
-                                                </TableCell>
-                                                <TableCell className="text-right tabular-nums">
-                                                    {table.concept_zero === null
-                                                        ? ''
-                                                        : share(table.concept_zero, table.rows, locale)}
-                                                </TableCell>
-                                                <TableCell className="text-right tabular-nums">
-                                                    {table.last_run === null ? '' : format.number(table.last_run)}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
+                                        {largest.map((table) => {
+                                            const zero =
+                                                table.concept_zero === null
+                                                    ? ''
+                                                    : share(table.concept_zero, table.rows, locale);
+                                            const lastRun =
+                                                table.last_run === null ? '' : format.number(table.last_run);
+                                            return (
+                                                <TableRow key={table.name}>
+                                                    <TableCell className={phoneFirst}>
+                                                        <span className="font-mono [overflow-wrap:anywhere]">
+                                                            {table.name}
+                                                        </span>
+                                                        <PhoneLine
+                                                            cells={[
+                                                                { label: t.conceptZero, value: zero },
+                                                                { label: t.lastRun, value: lastRun },
+                                                            ]}
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell className="text-right tabular-nums">
+                                                        {format.number(table.rows)}
+                                                    </TableCell>
+                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                        {zero}
+                                                    </TableCell>
+                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                        {lastRun}
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
                                     </TableBody>
                                 </Table>
                             )}

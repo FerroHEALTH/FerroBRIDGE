@@ -32,6 +32,7 @@ import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { fileHref, mappingName, stateTones } from '@/lib/mappings';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { Language, Listed, MappingState, MappingsPage, MappingsTab } from '@/types/mappings';
 
 const states: readonly MappingState[] = ['running', 'warnings', 'errors', 'unused'];
@@ -170,8 +171,8 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                         <TableHeader>
                             <TableRow>
                                 <TableHead>{t.severity}</TableHead>
-                                <TableHead>{t.fileAndLine}</TableHead>
-                                <TableHead>{t.code}</TableHead>
+                                <TableHead className={wide}>{t.fileAndLine}</TableHead>
+                                <TableHead className={wide}>{t.code}</TableHead>
                                 <TableHead>{t.message}</TableHead>
                                 <TableHead>
                                     <span className="sr-only">{t.fix}</span>
@@ -179,41 +180,52 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {load.diagnostics.map((diagnostic, index) => (
-                                <TableRow
-                                    key={`${diagnostic.file}-${diagnostic.line ?? 'none'}-${diagnostic.code}-${index}`}
-                                >
-                                    <TableCell>
-                                        <StatusBadge tone={diagnostic.severity === 'error' ? 'bad' : 'warn'}>
-                                            {t.severities[diagnostic.severity]}
-                                        </StatusBadge>
-                                    </TableCell>
-                                    <TableCell>
-                                        <AppLink
-                                            href={fileHref('source', diagnostic.file)}
-                                            className="font-mono text-xs underline-offset-4 hover:underline"
-                                        >
-                                            {diagnostic.line === null
-                                                ? diagnostic.file
-                                                : `${diagnostic.file}:${diagnostic.line}`}
-                                        </AppLink>
-                                    </TableCell>
-                                    <TableCell className="font-mono text-xs">{diagnostic.code}</TableCell>
-                                    <TableCell className="min-w-64 whitespace-normal [overflow-wrap:anywhere]">
-                                        {diagnostic.message}
-                                    </TableCell>
-                                    <TableCell>
-                                        {writable.has(diagnostic.file) ? (
-                                            <AppLink
-                                                href={fileHref('edit', diagnostic.file)}
-                                                className="underline-offset-4 hover:underline"
-                                            >
-                                                {t.fix}
-                                            </AppLink>
-                                        ) : null}
-                                    </TableCell>
-                                </TableRow>
-                            ))}
+                            {load.diagnostics.map((diagnostic, index) => {
+                                const place =
+                                    diagnostic.line === null
+                                        ? diagnostic.file
+                                        : `${diagnostic.file}:${diagnostic.line}`;
+                                const link = (
+                                    <AppLink
+                                        href={fileHref('source', diagnostic.file)}
+                                        className="font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline"
+                                    >
+                                        {place}
+                                    </AppLink>
+                                );
+                                return (
+                                    <TableRow
+                                        key={`${diagnostic.file}-${diagnostic.line ?? 'none'}-${diagnostic.code}-${index}`}
+                                    >
+                                        <TableCell className={phoneFirst}>
+                                            <StatusBadge tone={diagnostic.severity === 'error' ? 'bad' : 'warn'}>
+                                                {t.severities[diagnostic.severity]}
+                                            </StatusBadge>
+                                            <PhoneLine
+                                                cells={[
+                                                    { label: t.fileAndLine, value: link },
+                                                    { label: t.code, value: <code>{diagnostic.code}</code> },
+                                                ]}
+                                            />
+                                        </TableCell>
+                                        <TableCell className={wide}>{link}</TableCell>
+                                        <TableCell className={`${wide} font-mono text-xs`}>{diagnostic.code}</TableCell>
+                                        <TableCell className="whitespace-normal [overflow-wrap:anywhere] sm:min-w-64">
+                                            {diagnostic.message}
+                                        </TableCell>
+                                        <TableCell>
+                                            {writable.has(diagnostic.file) ? (
+                                                <AppLink
+                                                    href={fileHref('edit', diagnostic.file)}
+                                                    className="underline-offset-4 hover:underline"
+                                                >
+                                                    {t.fix}
+                                                </AppLink>
+                                            ) : null}
+                                        </TableCell>
+                                    </TableRow>
+                                );
+                            })}
                         </TableBody>
                     </Table>
                 </div>

@@ -16,6 +16,7 @@ import {
 
 import { useConsoleMessages } from '@/lang';
 import { share } from '@/lib/omop';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { OmopFrame } from '@/lib/targets';
 import type { Tables } from '@/types/omop';
 
@@ -37,31 +38,46 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                     <TableRow>
                                         <TableHead>{t.table}</TableHead>
                                         <TableHead className="text-right">{t.rows}</TableHead>
-                                        <TableHead className="text-right">{t.lastRun}</TableHead>
-                                        <TableHead>{t.conceptColumn}</TableHead>
-                                        <TableHead className="text-right">{t.conceptZero}</TableHead>
+                                        <TableHead className={`${wide} text-right`}>{t.lastRun}</TableHead>
+                                        <TableHead className={wide}>{t.conceptColumn}</TableHead>
+                                        <TableHead className={`${wide} text-right`}>{t.conceptZero}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {tables.tables.map((table) => (
-                                        <TableRow key={table.name}>
-                                            <TableCell className="font-mono">{table.name}</TableCell>
-                                            <TableCell className="text-right tabular-nums">
-                                                {format.number(table.rows)}
-                                            </TableCell>
-                                            <TableCell className="text-right tabular-nums">
-                                                {table.last_run === null ? '' : format.number(table.last_run)}
-                                            </TableCell>
-                                            <TableCell className="font-mono">
-                                                {table.concept_column ?? t.noConceptColumn}
-                                            </TableCell>
-                                            <TableCell className="text-right tabular-nums">
-                                                {table.concept_zero === null
-                                                    ? ''
-                                                    : `${share(table.concept_zero, table.rows, locale)} (${format.number(table.concept_zero)})`}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
+                                    {tables.tables.map((table) => {
+                                        const lastRun = table.last_run === null ? '' : format.number(table.last_run);
+                                        const column = table.concept_column ?? t.noConceptColumn;
+                                        const zero =
+                                            table.concept_zero === null
+                                                ? ''
+                                                : `${share(table.concept_zero, table.rows, locale)} (${format.number(table.concept_zero)})`;
+                                        return (
+                                            <TableRow key={table.name}>
+                                                <TableCell className={phoneFirst}>
+                                                    <span className="font-mono [overflow-wrap:anywhere]">
+                                                        {table.name}
+                                                    </span>
+                                                    <PhoneLine
+                                                        cells={[
+                                                            { label: t.lastRun, value: lastRun },
+                                                            { label: t.conceptColumn, value: column },
+                                                            { label: t.conceptZero, value: zero },
+                                                        ]}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-right tabular-nums">
+                                                    {format.number(table.rows)}
+                                                </TableCell>
+                                                <TableCell className={`${wide} text-right tabular-nums`}>
+                                                    {lastRun}
+                                                </TableCell>
+                                                <TableCell className={`${wide} font-mono`}>{column}</TableCell>
+                                                <TableCell className={`${wide} text-right tabular-nums`}>
+                                                    {zero}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
                                 </TableBody>
                             </Table>
                         )}

@@ -26,6 +26,7 @@ import { DownloadIcon, RotateCcwIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { runState, shortId, took } from '@/lib/runs';
 import type { Run } from '@/types/runs';
 
@@ -123,24 +124,39 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{r.reason}</TableHead>
-                                    <TableHead>{r.composition}</TableHead>
-                                    <TableHead>{r.mapping}</TableHead>
-                                    <TableHead>{r.column}</TableHead>
-                                    <TableHead>{r.element}</TableHead>
+                                    <TableHead className={wide}>{r.composition}</TableHead>
+                                    <TableHead className={wide}>{r.mapping}</TableHead>
+                                    <TableHead className={wide}>{r.column}</TableHead>
+                                    <TableHead className={wide}>{r.element}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {run.refusals.map((refusal, index) => (
                                     <TableRow key={`${refusal.composition ?? ''}-${index}`}>
-                                        <TableCell>{refusal.reason}</TableCell>
-                                        <TableCell className="font-mono break-all whitespace-normal">
+                                        <TableCell className={phoneFirst}>
+                                            {refusal.reason}
+                                            <PhoneLine
+                                                cells={[
+                                                    { label: r.composition, value: refusal.composition ?? null },
+                                                    { label: r.mapping, value: refusal.mapping ?? null },
+                                                    {
+                                                        label: r.column,
+                                                        value: [refusal.table, refusal.column]
+                                                            .filter(Boolean)
+                                                            .join('.'),
+                                                    },
+                                                    { label: r.element, value: refusal.element ?? null },
+                                                ]}
+                                            />
+                                        </TableCell>
+                                        <TableCell className={`${wide} font-mono break-all whitespace-normal`}>
                                             {refusal.composition ?? ''}
                                         </TableCell>
-                                        <TableCell>{refusal.mapping ?? ''}</TableCell>
-                                        <TableCell className="font-mono">
+                                        <TableCell className={wide}>{refusal.mapping ?? ''}</TableCell>
+                                        <TableCell className={`${wide} font-mono`}>
                                             {[refusal.table, refusal.column].filter(Boolean).join('.')}
                                         </TableCell>
-                                        <TableCell className="font-mono">{refusal.element ?? ''}</TableCell>
+                                        <TableCell className={`${wide} font-mono`}>{refusal.element ?? ''}</TableCell>
                                     </TableRow>
                                 ))}
                             </TableBody>
