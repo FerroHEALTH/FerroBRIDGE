@@ -81,11 +81,14 @@ What the console's Overview draws, as one JSON document:
   (`null` when the bridge did not run through its end), with `lanes`
   giving today's counts of `fhir`, `omop`, `hl7v2` and `change-feed`;
 - `hours`: the records mapped per hour for the last 24 hours, oldest first,
-  each with its `start` and its `fhir` and `omop` counts;
+  each with its `start`, its `fhir` count (the facade and the change feed),
+  its `omop` count and its `hl7v2` count of the messages accepted;
 - `mappings`: the FHIRconnect contexts that compiled, the OMOCL files, and
   the errors and warnings of the running set;
 - `connections`: the readiness checks `up` of the `total`, and when the
   bridge `checked` them;
+- `change_feed`: the change feed's `consumers`, those `following` and the
+  events they hold `parked`, `null` when the bridge runs no change feed;
 - `attention`: what needs the operator, each with its `kind` (`connection`,
   `mapping`, `change-feed`, `run` or `version`), its `state`, the `subject`
   it names, a `count`, `since` and the operator `resource` it points at.

@@ -19,21 +19,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
-use ferrobridge_operator_api::overview::{Counts, Hour, Target, TrafficLane};
+use ferrobridge_operator_api::overview::{Counts, Hour, TrafficLane};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Unit, ZonedDateTime};
 
 /// The hours the record keeps.
 pub const HOURS: i64 = 24;
-
-/// Returns where a record of `lane` ends up.
-const fn target_of(lane: TrafficLane) -> Target {
-    match lane {
-        TrafficLane::Fhir | TrafficLane::Hl7v2 | TrafficLane::ChangeFeed => Target::Fhir,
-        TrafficLane::Omop => Target::Omop,
-    }
-}
 
 /// What became of a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,16 +100,16 @@ impl Lanes {
         Tally::sum([tally])
     }
 
-    fn mapped_to(&self, target: Target) -> u64 {
-        [
-            (TrafficLane::Fhir, self.fhir),
-            (TrafficLane::Omop, self.omop),
-            (TrafficLane::Hl7v2, self.hl7v2),
-            (TrafficLane::ChangeFeed, self.change_feed),
-        ]
-        .into_iter()
-        .filter(|(lane, _)| target_of(*lane) == target)
-        .fold(0_u64, |sum, (_, tally)| sum.saturating_add(tally.mapped))
+    /// Returns the hour of these counts that starts at `start`: the records
+    /// each lane mapped, the change feed's with the facade's as both write
+    /// FHIR.
+    fn hour(&self, start: Timestamp) -> Hour {
+        Hour {
+            start: start.to_string(),
+            fhir: self.fhir.mapped.saturating_add(self.change_feed.mapped),
+            omop: self.omop.mapped,
+            hl7v2: self.hl7v2.mapped,
+        }
     }
 }
 
@@ -317,16 +309,11 @@ impl Traffic {
             .rev()
             .map(|back| {
                 let start = current - jiff::SignedDuration::from_hours(back);
-                let counted = held
-                    .hours
+                held.hours
                     .iter()
                     .find(|(hour, _)| *hour == start)
-                    .map_or_else(Lanes::default, |(_, lanes)| *lanes);
-                Hour {
-                    start: start.to_string(),
-                    fhir: counted.mapped_to(Target::Fhir),
-                    omop: counted.mapped_to(Target::Omop),
-                }
+                    .map_or_else(Lanes::default, |(_, lanes)| *lanes)
+                    .hour(start)
             })
             .collect();
         Reading {
@@ -404,6 +391,24 @@ mod tests {
         assert_eq!(
             ("2026-12-18T09:00:00Z", 5, 0),
             (before.start.as_str(), before.fhir, before.omop)
+        );
+    }
+
+    #[test]
+    fn an_hour_counts_each_lane_s_mapped_records_in_its_own_series() {
+        let traffic = record();
+        let now = at("2026-12-18T10:30:00Z");
+        traffic.record(TrafficLane::Fhir, Outcome::Mapped, 2, &now);
+        traffic.record(TrafficLane::ChangeFeed, Outcome::Mapped, 3, &now);
+        traffic.record(TrafficLane::Omop, Outcome::Mapped, 5, &now);
+        traffic.record(TrafficLane::Hl7v2, Outcome::Mapped, 7, &now);
+        traffic.record(TrafficLane::Hl7v2, Outcome::Refused, 11, &now);
+        let reading = traffic.read(&now, &[]);
+        let last = reading.hours.last().expect("the current hour");
+        assert_eq!(
+            (5, 5, 7),
+            (last.fhir, last.omop, last.hl7v2),
+            "the facade and the change feed write FHIR, and an HL7 v2 message counts once accepted"
         );
     }
 

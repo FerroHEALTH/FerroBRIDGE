@@ -135,8 +135,8 @@ export const nl: ConsoleMessages = {
         lanes: 'Lanes',
         perHour: 'Records per uur gemapt',
         hours: (count) => `${count} uur`,
-        perHourSummary: (hours, fhir, omop) =>
-            `In de afgelopen ${hours} uur mapte de bridge ${fhir} records naar FHIR en ${omop} naar de OMOP CDM.`,
+        perHourSummary: (hours, fhir, omop, hl7v2) =>
+            `In de afgelopen ${hours} uur mapte de bridge ${fhir} records naar FHIR en ${omop} naar de OMOP CDM, en nam hij ${hl7v2} HL7 v2-berichten aan.`,
         since: (moment) => `sinds ${moment}`,
         kinds: {
             mapping: 'Mapping',
@@ -1107,8 +1107,18 @@ export const nl: ConsoleMessages = {
         operations: { name: 'Operator-API', line: 'Bewerkt en herlaadt de mappingbestanden' },
         etl: { name: 'OMOP-ETL', line: 'Schrijft de OMOP CDM' },
         terminology: { name: 'Terminologie', line: 'Vertaalt codes via de terminologieserver' },
+        'change-feed': { name: 'Change feed', line: 'Publiceert de commit-events van het CDR' },
     },
-    laneStates: { on: 'Aan', off: 'Uit', up: 'Actief', down: 'Niet actief', listening: (at) => `Luistert op ${at}` },
+    laneStates: {
+        on: 'Aan',
+        off: 'Uit',
+        up: 'Actief',
+        down: 'Niet actief',
+        listening: (at) => `Luistert op ${at}`,
+        following: (following, consumers) =>
+            consumers === 1 ? `${following} van 1 consumer volgt` : `${following} van ${consumers} consumers volgen`,
+        parked: (count) => (count === 1 ? '1 event geparkeerd' : `${count} events geparkeerd`),
+    },
     checks: {
         cdr: 'openEHR-CDR',
         cdm: 'OMOP-database',

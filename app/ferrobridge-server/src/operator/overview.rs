@@ -17,8 +17,8 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use ferrobridge_operator_api::overview::{
-    Attention, AttentionKind, AttentionState, Connections, LaneTraffic, Mappings, Overview,
-    TrafficLane,
+    Attention, AttentionKind, AttentionState, ChangeFeed, Connections, LaneTraffic, Mappings,
+    Overview, TrafficLane,
 };
 use ferrohealth_health::document::{Readiness, State as Health};
 use ferrohealth_health::lifecycle::Lifecycle;
@@ -64,6 +64,7 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
     let readiness = sources.health.readiness(&sources.lifecycle).await;
     let mut attention = connections_down(&readiness);
     let mut counted = Vec::new();
+    let mut change_feed = None;
     attention.extend(mapping_files(&state.diagnostics, snapshot.loaded()));
     if let Some(report) = &sources.change_feed {
         let events = report
@@ -71,6 +72,7 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
             .await
             .map_err(|error| super::dead_letters_unavailable(&error).into_response())?;
         attention.extend(parked(&events));
+        change_feed = Some(consumers(&events));
     }
     if let Some(history) = &sources.etl_history {
         let runs = history
@@ -119,8 +121,33 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
             total: readiness.indicators.len(),
             checked: at.to_string(),
         },
+        change_feed,
         attention,
     })
+}
+
+/// The change feed's consumers, those following and the events they park.
+fn consumers(events: &ferrobridge_operator_api::events::Events) -> ChangeFeed {
+    let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    ChangeFeed {
+        consumers: count(events.consumers.len()),
+        following: count(
+            events
+                .consumers
+                .iter()
+                .filter(|consumer| {
+                    consumer.state == ferrobridge_operator_api::events::State::Following
+                })
+                .count(),
+        ),
+        parked: count(
+            events
+                .consumers
+                .iter()
+                .map(|consumer| consumer.parked.len())
+                .sum(),
+        ),
+    }
 }
 
 /// An item for every readiness check that is not up, down first.
@@ -265,4 +292,68 @@ fn waiting(revisions: &ferrobridge_operator_api::revisions::Revisions) -> Vec<At
             resource: format!("/operator/revisions/{}", revision.id),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_operator_api::events::{Consumer, Events, Parked, Position, Source, State};
+    use ferrobridge_operator_api::overview::ChangeFeed;
+
+    use super::consumers;
+
+    fn position() -> Position {
+        Position {
+            stream: String::from("clinical"),
+            at: String::from("7"),
+            versions_at_instant: None,
+        }
+    }
+
+    fn consumer(state: State, parked: u64) -> Consumer {
+        Consumer {
+            name: format!("consumer-{parked}"),
+            source: Source::Ferroehr,
+            reader: String::from("ferrobridge-events"),
+            positions: vec![position()],
+            state,
+            published: 0,
+            last_published: None,
+            last_error: None,
+            parked: (0..parked)
+                .map(|id| Parked {
+                    id,
+                    position: position(),
+                    contribution_id: None,
+                    ehr_id: None,
+                    erasure: false,
+                    versions: Vec::new(),
+                    cause: String::from("the receiver refused it"),
+                    attempts: 3,
+                    at: String::from("2026-12-18T12:00:00Z"),
+                    replay_requested: false,
+                    decision: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn the_change_feed_counts_its_consumers_those_following_and_their_parked_events() {
+        let events = Events {
+            consumers: vec![
+                consumer(State::Following, 0),
+                consumer(State::Following, 2),
+                consumer(State::Stalled, 1),
+            ],
+            topology: None,
+        };
+        assert_eq!(
+            ChangeFeed {
+                consumers: 3,
+                following: 2,
+                parked: 3,
+            },
+            consumers(&events)
+        );
+    }
 }

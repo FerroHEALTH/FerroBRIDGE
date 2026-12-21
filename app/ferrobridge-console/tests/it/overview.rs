@@ -8,7 +8,8 @@
 use ferrobridge_operator_api::etl::{Compositions, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::health::{Build, Info, Lane};
 use ferrobridge_operator_api::overview::{
-    Attention, AttentionKind, AttentionState, Connections, Counts, Hour, Mappings, Overview,
+    Attention, AttentionKind, AttentionState, ChangeFeed, Connections, Counts, Hour, Mappings,
+    Overview,
 };
 use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
 use laravel::testing::MakesHttpRequests as _;
@@ -69,6 +70,7 @@ fn overview() -> Overview {
             start: String::from("2026-12-18T13:00:00Z"),
             fhir: 120,
             omop: 40,
+            hl7v2: 30,
         }],
         mappings: Mappings {
             fhirconnect: 12,
@@ -81,6 +83,11 @@ fn overview() -> Overview {
             total: 3,
             checked: String::from("2026-12-18T14:00:00Z"),
         },
+        change_feed: Some(ChangeFeed {
+            consumers: 2,
+            following: 1,
+            parked: 3,
+        }),
         attention: vec![Attention {
             kind: AttentionKind::Mapping,
             state: AttentionState::Warnings,
@@ -159,8 +166,18 @@ async fn the_overview_reads_the_bridge_with_the_operators_token() {
         .equals("overview.today.mapped", 1840)
         .equals("overview.yesterday.mapped", 1734)
         .equals("overview.hours.0.fhir", 120)
+        .equals("overview.hours.0.hl7v2", 30)
         .equals("overview.attention.0.state", "warnings")
-        .equals("lanes.1.listen", "0.0.0.0:2575")
+        .equals("lanes.0.name", "facade")
+        .equals("lanes.0.href", "/connections/fhir")
+        .equals("lanes.1.name", "etl")
+        .equals("lanes.1.enabled", false)
+        .equals("lanes.2.listen", "0.0.0.0:2575")
+        .equals("lanes.3.name", "change-feed")
+        .equals("lanes.3.enabled", true)
+        .equals("lanes.3.href", "/connections/change-feed")
+        .equals("lanes.3.change_feed.following", 1)
+        .equals("lanes.3.change_feed.parked", 3)
         .equals("open_failures.open", 7)
         .equals("open_failures.newest", "2026-12-18T13:42:00Z")
         .equals("status", "up");
