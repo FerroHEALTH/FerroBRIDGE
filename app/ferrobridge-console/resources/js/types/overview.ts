@@ -16,9 +16,10 @@ export type Overview = {
     today: Counts;
     yesterday: Counts | null;
     lanes: { lane: 'fhir' | 'omop' | 'hl7v2' | 'change-feed'; counts: Counts }[];
-    hours: { start: string; fhir: number; omop: number }[];
+    hours: { start: string; fhir: number; omop: number; hl7v2: number }[];
     mappings: { fhirconnect: number; omocl: number; errors: number; warnings: number };
     connections: { up: number; total: number; checked: string };
+    change_feed: ChangeFeed | null;
     attention: {
         kind: AttentionKind;
         state: AttentionState;
@@ -29,8 +30,18 @@ export type Overview = {
     }[];
 };
 
-/** One lane this deployment configures (`views::overview::Lane`). */
-export type Lane = { name: string; enabled: boolean; listen: string | null; up: boolean | null };
+/** The change feed's consumers and the events they park (`ferrobridge_operator_api::overview::ChangeFeed`). */
+export type ChangeFeed = { consumers: number; following: number; parked: number };
+
+/** One lane the overview lists (`views::overview::Lane`). */
+export type Lane = {
+    name: 'facade' | 'etl' | 'hl7v2' | 'change-feed';
+    enabled: boolean;
+    listen: string | null;
+    up: boolean | null;
+    href: string;
+    change_feed: ChangeFeed | null;
+};
 
 /** The failures the bridge's queue holds open (`views::overview::OpenFailures`). */
 export type OpenFailures = { open: number; newest: string | null };

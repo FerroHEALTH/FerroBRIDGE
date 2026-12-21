@@ -6,7 +6,8 @@
 
 use ferrobridge_operator_api::health::{Build, Info, Lane, Pin};
 use ferrobridge_operator_api::overview::{
-    Attention, AttentionKind, AttentionState, Connections, Counts, Hour, Mappings, Overview,
+    Attention, AttentionKind, AttentionState, ChangeFeed, Connections, Counts, Hour, Mappings,
+    Overview,
 };
 use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
 
@@ -52,9 +53,9 @@ pub(super) fn info() -> Info {
     }
 }
 
-/// The overview of a busy day, after the canvas: records per hour for FHIR
-/// and OMOP, and five things that need the operator.
-pub(super) fn overview() -> Overview {
+/// The records of a busy day per hour, after the canvas: FHIR, OMOP and
+/// HL7 v2.
+fn hours() -> Vec<Hour> {
     let fhir = [
         310, 280, 250, 240, 260, 300, 420, 610, 780, 820, 760, 700, 690, 730, 760, 720, 680, 640,
         560, 480, 430, 400, 380, 360,
@@ -63,11 +64,15 @@ pub(super) fn overview() -> Overview {
         120, 90, 80, 70, 80, 100, 180, 260, 300, 320, 290, 260, 250, 270, 300, 280, 250, 230, 210,
         180, 160, 150, 140, 130,
     ];
-    let hours = fhir
-        .iter()
+    let hl7v2 = [
+        40, 30, 25, 20, 25, 35, 60, 95, 130, 140, 125, 110, 105, 115, 120, 110, 100, 90, 80, 70,
+        60, 55, 50, 45,
+    ];
+    fhir.iter()
         .zip(omop)
+        .zip(hl7v2)
         .enumerate()
-        .map(|(hour, (fhir, omop))| Hour {
+        .map(|(hour, ((fhir, omop), hl7v2))| Hour {
             start: format!(
                 "2026-12-{}T{:02}:00:00Z",
                 if hour + 14 < 24 { 17 } else { 18 },
@@ -75,8 +80,14 @@ pub(super) fn overview() -> Overview {
             ),
             fhir: *fhir,
             omop,
+            hl7v2,
         })
-        .collect();
+        .collect()
+}
+
+/// The overview of a busy day, after the canvas: records per hour, the
+/// change feed's consumers, and five things that need the operator.
+pub(super) fn overview() -> Overview {
     let counts = |mapped, refused| Counts {
         mapped,
         refused,
@@ -95,7 +106,7 @@ pub(super) fn overview() -> Overview {
         today: counts(18_406, 7),
         yesterday: Some(counts(17_348, 10)),
         lanes: Vec::new(),
-        hours,
+        hours: hours(),
         mappings: Mappings {
             fhirconnect: 31,
             omocl: 11,
@@ -107,6 +118,11 @@ pub(super) fn overview() -> Overview {
             total: 4,
             checked: String::from("2026-12-18T13:59:20Z"),
         },
+        change_feed: Some(ChangeFeed {
+            consumers: 2,
+            following: 2,
+            parked: 1,
+        }),
         attention: vec![
             item(
                 AttentionKind::Connection,

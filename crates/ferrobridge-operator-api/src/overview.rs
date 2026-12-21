@@ -33,8 +33,23 @@ pub struct Overview {
     pub mappings: Mappings,
     /// The upstreams the bridge checks.
     pub connections: Connections,
+    /// The change feed's consumers; `null` when the bridge runs no change
+    /// feed.
+    pub change_feed: Option<ChangeFeed>,
     /// What needs the operator, the most urgent first.
     pub attention: Vec<Attention>,
+}
+
+/// The change feed's consumers and the events they hold parked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeFeed {
+    /// The consumers the bridge runs.
+    pub consumers: u64,
+    /// The consumers whose last pass completed.
+    pub following: u64,
+    /// The events every consumer holds parked.
+    pub parked: u64,
 }
 
 /// How many records a lane or the bridge mapped, refused and delivered.
@@ -73,26 +88,18 @@ pub struct LaneTraffic {
     pub counts: Counts,
 }
 
-/// Where a mapped record ends up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Target {
-    /// A FHIR resource.
-    Fhir,
-    /// A row of the OMOP CDM.
-    Omop,
-}
-
-/// The records mapped in one hour, by target.
+/// The records mapped in one hour, by the lane that mapped them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hour {
     /// The instant the hour starts, RFC 3339.
     pub start: String,
-    /// The records mapped to FHIR.
+    /// The records the FHIR facade and the change feed mapped to FHIR.
     pub fhir: u64,
-    /// The records mapped to the OMOP CDM.
+    /// The records the OMOP ETL mapped to the OMOP CDM.
     pub omop: u64,
+    /// The messages the HL7 v2 face accepted, each acknowledged `AA`.
+    pub hl7v2: u64,
 }
 
 /// The mappings running, by language.

@@ -32,6 +32,12 @@ async fn the_overview_reads_today_s_traffic_of_each_lane() -> Result<(), Box<dyn
     assert_eq!(4, fhir.counts.mapped);
     assert_eq!(24, overview.hours.len());
     assert_eq!(4, overview.hours.last().map_or(0, |hour| hour.fhir));
+    assert_eq!(
+        0,
+        overview.hours.last().map_or(1, |hour| hour.hl7v2),
+        "a refused HL7 v2 message is no accepted one"
+    );
+    assert_eq!(None, overview.change_feed, "the case runs no change feed");
     assert_eq!(1, overview.mappings.fhirconnect, "the one compiled context");
     assert_eq!(0, overview.connections.total, "the case registers no check");
     Ok(())

@@ -33,10 +33,11 @@ pub async fn show(
         bridge.read_kept::<Runs>(&token, &["operator", "etl", "runs"], &[]),
     )
     .map_err(|error| refused(&error))?;
+    let lanes = lanes(&info, overview.change_feed);
     let runs = runs.map(|runs| runs.runs.into_iter().take(RECENT).collect::<Vec<_>>());
     Ok(inertia::render(
         "Overview",
-        props! { overview => overview, lanes => lanes(info), open_failures => failures, runs => runs },
+        props! { overview => overview, lanes => lanes, open_failures => failures, runs => runs },
     )
     .into_response())
 }
