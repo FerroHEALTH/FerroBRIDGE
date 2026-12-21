@@ -176,7 +176,7 @@ pub async fn start(launch: &Launch) -> Result<FerroSmart, SmartError> {
     for (index, client) in launch.clients.iter().enumerate() {
         let name = format!("{ETC}/client-{index}.json");
         let body = serde_json::to_vec(client).map_err(SmartError::Json)?;
-        apply = apply.with_copy_to(name.clone(), CopyDataSource::Data(body));
+        apply = apply.with_copy_to(name.clone(), CopyDataSource::Data(body.into()));
         names.push(name);
     }
     let mut command = vec![String::from("client"), String::from("apply")];
@@ -228,12 +228,12 @@ fn request(image: GenericImage, launch: &Launch) -> ContainerRequest<GenericImag
         .with_env_var("FERROSMART__TELEMETRY__FILTER", "info")
         .with_copy_to(
             config,
-            CopyDataSource::Data(launch.config.clone().into_bytes()),
+            CopyDataSource::Data(launch.config.clone().into_bytes().into()),
         );
     for (name, content) in &launch.files {
         request = request.with_copy_to(
             format!("{ETC}/{name}"),
-            CopyDataSource::Data(content.clone()),
+            CopyDataSource::Data(content.clone().into()),
         );
     }
     request

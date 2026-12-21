@@ -2677,15 +2677,15 @@ highest event and gap, and the recovery leader recovers a gap through
 **Dependencies, verified against crates.io on 2026-09-12**, with `jiff`
 re-verified on 2026-09-15 when the facade added it, and recorded in
 `docs/VERSIONS.md`: `openehr-base`, `openehr-rm`, `openehr-its`,
-`openehr-sdt`, `openehr-query`, `openehr-term` 0.0.134 (re-verified on 2026-11-08); `serde-saphyr` 2.0.0 (the
+`openehr-sdt`, `openehr-query`, `openehr-term` 0.0.134 (re-verified on 2026-11-08); `serde-saphyr` 3.0.0 (the
 maintained serde YAML with anchors, aliases, merge keys and spans;
 `serde_yaml` is archived, `serde-yaml-ng` and `serde_yml` unmaintained);
-`jsonschema` 0.65.0 with `default-features = false`; `axum` 0.8.9, `tower-http`
+`jsonschema` 0.66.1 with `default-features = false`; `axum` 0.8.9, `tower-http`
 0.7.1, `reqwest` 0.13.5 with rustls, `backon` 1.6.0; `sqlx` 0.9.0 for checked
 queries and the state store, `tokio-postgres` 0.7.18 for binary `COPY`; `jiff` 1.0.3 for the bridge's own timestamps (openEHR partial
 dates stay in their lexical form in `openehr-base`; FHIR primitives keep theirs
 in `fhir-types`); `sha2` 0.11.0; `insta`, `proptest`, `wiremock`,
-`testcontainers` 0.28.0 for tests. Consuming `openehr-its` with
+`testcontainers` 0.29.2 for tests. Consuming `openehr-its` with
 `default-features = false` and the `opt14`, `json`, `rest` and `rest-client`
 features (since 0.0.71 the DTOs ride `rest` over serde and `http` alone, and
 `rest-client` is the generated client, so `axum` no longer arrives through the
@@ -3784,7 +3784,7 @@ playground, persisted ETL run reports, and the HL7 v2 ConceptMaps read-only.
 | Tenancy | one bridge per tenant; one mapping tree and one state store per configured CDR | a file tree has no row-level security; the retired connector's scoping was a database property | a tenant column in the state store |
 | One binary or two | one binary with subcommands | PID 1 and `args:` in Kubernetes; half the attestation surface | a server and an ETL binary |
 | Crates | published, lockstep line, Trusted Publishing | owner decision 2026-09-05 | unpublished |
-| YAML parser | `serde-saphyr` 2.0.0 | anchors, aliases, merge keys, spans, maintained | `serde_yaml` (archived), `serde-yaml-ng`, `serde_yml` |
+| YAML parser | `serde-saphyr` 3.0.0 | anchors, aliases, merge keys, spans, maintained | `serde_yaml` (archived), `serde-yaml-ng`, `serde_yml` |
 | Bulk load | binary `COPY` via `tokio-postgres`, `sqlx` for checked queries | throughput; the reference engine's per-row persist is its ceiling | ORM-style inserts |
 | Demographics | in order: the patient-to-EHR link through `EHR_STATUS.subject.external_ref`; `Patient` from EHR-side person templates through FHIRconnect; the FHIRconnect demographics endpoint as our own port over the identity store; `PARTY` objects over the ITS-REST Demographic API behind a feature labelled DEVELOPMENT; party-rooted mappings as our own extension; demographic AQL as Cadasto's experimental extension documents it, behind a feature labelled with that extension, backing demographic FHIR search (#465, #480) | the link and EHR-side templates rest on STABLE texts (RM Common IM §4.2.1.1, ITS-REST EHR); the Demographic API is `x-status: DEVELOPMENT` at 1.1.0 and on master and has no search; FHIRconnect `engine/demographics.adoc` defines no endpoint interface; AQL 1.1.0 defines no demographic semantics (QUERY §3.13.2), and the owner expects Cadasto's extension to become that specification (owner direction 2026-10-15) | demographics left outside |
 | Party context | a context whose OPT is rooted at a `PERSON`, `ORGANISATION` or `ROLE` archetype is a party context, recognised from the OPT root's RM type; `$composition`, the composition defaults, `ctx/`, `participationsFunction` onto `EVENT_CONTEXT`, `link` and a composition-slotting `slotContext` refused at load; read through `item_at_path`; the build through the `openehr-sdt` party build, with `ROLE.performer` passed whole under `|raw` (#906, #1000); the FHIR id the party's `versioned_object_uid`, with no identity-map entry (sections 4.11 and 9, #471) | FHIRconnect v1.0.0 admits an `openEHR-DEMOGRAPHIC-*` archetype id and defines no party root; Simplified Formats defines FLAT for compositions only; only the `object_id` of an `OBJECT_VERSION_ID` is stable across versions (RM Common §OBJECT_VERSION_ID); no specification governs this: our own design | a new context key; a per-resource Rust mapping; an identity-map entry per party; the full `OBJECT_VERSION_ID` as the FHIR id |
