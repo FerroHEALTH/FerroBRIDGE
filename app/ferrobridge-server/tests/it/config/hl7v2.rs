@@ -262,7 +262,10 @@ async fn the_mllp_listener_speaks_tls_1_2_only_where_min_version_lowers_it()
     assert_eq!(None, handshake(&strict, Peer::Tls12).await?);
     let lowered = format!("{strict}min_version = \"1.2\"\n");
     assert_eq!(
-        Some((rustls::ProtocolVersion::TLSv1_2, rustls::NamedGroup::X25519)),
+        Some((
+            rustls::ProtocolVersion::TLSv1_2,
+            rustls::NamedGroup::secp384r1
+        )),
         handshake(&lowered, Peer::Tls12).await?
     );
     assert_eq!(

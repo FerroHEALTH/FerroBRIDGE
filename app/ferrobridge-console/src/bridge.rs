@@ -518,7 +518,7 @@ mod key_exchange {
     use url::Url;
 
     use ferrobridge_testkit::mllp_tls::{Keys, Pki};
-    use ferrobridge_testkit::post_quantum::{Peer, Preamble, handshake_once};
+    use ferrobridge_testkit::post_quantum::{FAMILY_OFFER, Peer, Preamble, handshake_once};
     use ferrohealth_config::tls::TlsVersion;
     use rustls::{NamedGroup, ProtocolVersion};
 
@@ -541,13 +541,13 @@ mod key_exchange {
             (
                 TlsVersion::Tls13,
                 Peer::Classical,
-                Some((ProtocolVersion::TLSv1_3, NamedGroup::X25519)),
+                Some((ProtocolVersion::TLSv1_3, NamedGroup::secp384r1)),
             ),
             (TlsVersion::Tls13, Peer::Tls12, None),
             (
                 TlsVersion::Tls12,
                 Peer::Tls12,
-                Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+                Some((ProtocolVersion::TLSv1_2, NamedGroup::secp384r1)),
             ),
         ] {
             let (address, served) = handshake_once(&pki, peer, Preamble::None)
@@ -566,11 +566,19 @@ mod key_exchange {
             .expect("the client builds");
             let called = client.get(base.as_str()).send().await;
             assert!(called.is_err(), "the stand-in answers no request");
-            let negotiated = served
+            let handshake = served
                 .await
                 .expect("the stand-in task ends")
                 .expect("a client connects");
-            assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
+            assert_eq!(
+                FAMILY_OFFER.to_vec(),
+                handshake.offered,
+                "{min_version:?} against {peer:?}"
+            );
+            assert_eq!(
+                expected, handshake.negotiated,
+                "{min_version:?} against {peer:?}"
+            );
         }
     }
 }

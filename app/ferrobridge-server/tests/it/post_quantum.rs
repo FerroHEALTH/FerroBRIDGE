@@ -3,8 +3,9 @@
 
 //! The TLS 1.3 key exchange of the listener and of the CDR, terminology and
 //! outbound FHIR clients the configuration builds: each agrees on the hybrid
-//! group X25519MLKEM768 (RFC 10024) with a peer that offers it, and on X25519
-//! with a peer that offers only classical groups. The listener presents, and
+//! group X25519MLKEM768 (RFC 10024) with a peer that offers it, and on P-384
+//! with a peer that offers only classical groups, the classical group a
+//! rustls 0.23.49 server ranks highest. The listener presents, and
 //! the CDR client verifies to its trust roots, an ML-DSA chain (RFC 9881) in
 //! TLS 1.3. On Linux, the bridge's release target, the CDR client verifies an
 //! ML-DSA chain to a platform root, the root a child process reads from
@@ -23,7 +24,7 @@ use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::config::{Config, Process, Settings};
 use ferrobridge_server::serve_until;
 use ferrobridge_testkit::mllp_tls::{Keys, Pki, connect};
-use ferrobridge_testkit::post_quantum::{Peer, agreed, https_once};
+use ferrobridge_testkit::post_quantum::{FAMILY_OFFER, Peer, agreed, https_once};
 use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_server::section::{ServerSection, TlsSection};
 use tokio::net::TcpListener;
@@ -149,7 +150,9 @@ async fn the_cdr_client_agrees_on_the_hybrid_group_and_still_reaches_a_classical
         let text = format!("[cdr]\n{}", material.endpoint(address.port(), "/v1"));
         let cdr = settings(&text)?.cdr.ok_or("the CDR is configured")?;
         CdrClient::new(&cdr)?.reachability().await?;
-        assert_eq!(peer.agreed(), served.await??, "{peer:?}");
+        let served = served.await??;
+        assert_eq!(FAMILY_OFFER.to_vec(), served.offered, "{peer:?}");
+        assert_eq!(peer.agreed(), served.group, "{peer:?}");
     }
     Ok(())
 }
@@ -168,7 +171,9 @@ async fn the_terminology_client_agrees_on_the_hybrid_group_and_still_reaches_a_c
             .terminology
             .ok_or("the terminology server is configured")?;
         terminology.reachability().await?;
-        assert_eq!(peer.agreed(), served.await??, "{peer:?}");
+        let served = served.await??;
+        assert_eq!(FAMILY_OFFER.to_vec(), served.offered, "{peer:?}");
+        assert_eq!(peer.agreed(), served.group, "{peer:?}");
     }
     Ok(())
 }
@@ -187,7 +192,9 @@ async fn the_outbound_fhir_client_agrees_on_the_hybrid_group_and_still_reaches_a
             .fhir_outbound
             .ok_or("the outbound lane is on")?;
         outbound.sink.deliver(b"{}").await?;
-        assert_eq!(peer.agreed(), served.await??, "{peer:?}");
+        let served = served.await??;
+        assert_eq!(FAMILY_OFFER.to_vec(), served.offered, "{peer:?}");
+        assert_eq!(peer.agreed(), served.group, "{peer:?}");
     }
     Ok(())
 }
@@ -241,7 +248,9 @@ async fn the_cdr_client_verifies_an_ml_dsa_chain_to_its_trust_roots() -> Result<
     let text = format!("[cdr]\n{}", material.endpoint(address.port(), "/v1"));
     let cdr = settings(&text)?.cdr.ok_or("the CDR is configured")?;
     CdrClient::new(&cdr)?.reachability().await?;
-    assert_eq!(Peer::Hybrid.agreed(), served.await??);
+    let served = served.await??;
+    assert_eq!(FAMILY_OFFER.to_vec(), served.offered);
+    assert_eq!(Peer::Hybrid.agreed(), served.group);
     Ok(())
 }
 
@@ -301,7 +310,7 @@ mod platform_root {
             child(&material.path("ca.pem"), address.port()).await?,
             "the child trusting the ML-DSA root verifies the chain"
         );
-        assert_eq!(Peer::Hybrid.agreed(), served.await??);
+        assert_eq!(Peer::Hybrid.agreed(), served.await??.group);
 
         let stranger = tempfile::tempdir()?;
         let other = stranger.path().join("ca.pem");

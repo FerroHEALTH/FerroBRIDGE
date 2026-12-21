@@ -265,14 +265,13 @@ fn both_databases_speak_tls_1_2_only_where_tls_min_version_lowers_it()
     Ok(())
 }
 
-/// Returns what one handshake of the `[state]` connection `extra` configures
-/// agrees on with a PostgreSQL stand-in speaking as `peer`, or `None` when
-/// it fails.
+/// Returns what a PostgreSQL stand-in speaking as `peer` saw of one
+/// handshake of the `[state]` connection `extra` configures.
 async fn state_handshake(
     pki: &ferrobridge_testkit::mllp_tls::Pki,
     peer: ferrobridge_testkit::post_quantum::Peer,
     extra: &str,
-) -> Result<Option<ferrobridge_testkit::post_quantum::Negotiated>, Box<dyn std::error::Error>> {
+) -> Result<ferrobridge_testkit::post_quantum::Handshake, Box<dyn std::error::Error>> {
     let (address, served) = ferrobridge_testkit::post_quantum::handshake_once(
         pki,
         peer,
@@ -304,7 +303,7 @@ async fn state_handshake(
 // then offers only the four recommended TLS 1.2 suites.
 #[tokio::test]
 async fn the_state_connection_takes_the_family_tls() -> Result<(), Box<dyn std::error::Error>> {
-    use ferrobridge_testkit::post_quantum::Peer;
+    use ferrobridge_testkit::post_quantum::{FAMILY_OFFER, Peer};
     use rustls::{NamedGroup, ProtocolVersion};
     let pki = ferrobridge_testkit::mllp_tls::Pki::generate(
         ferrobridge_testkit::mllp_tls::Keys::EcdsaP256,
@@ -320,15 +319,17 @@ async fn the_state_connection_takes_the_family_tls() -> Result<(), Box<dyn std::
         (
             lowered,
             Peer::Tls12,
-            Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+            Some((ProtocolVersion::TLSv1_2, NamedGroup::secp384r1)),
         ),
         (lowered, Peer::Tls12ChaCha20, None),
     ] {
+        let handshake = state_handshake(&pki, peer, extra).await?;
         assert_eq!(
-            expected,
-            state_handshake(&pki, peer, extra).await?,
+            FAMILY_OFFER.to_vec(),
+            handshake.offered,
             "{extra:?} against {peer:?}"
         );
+        assert_eq!(expected, handshake.negotiated, "{extra:?} against {peer:?}");
     }
     Ok(())
 }

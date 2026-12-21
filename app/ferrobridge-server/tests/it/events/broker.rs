@@ -24,7 +24,7 @@ use ferrobridge_server::events::Settings;
 use ferrobridge_server::events::amqp::{AmqpBroker, client_config, webpki_roots};
 use ferrobridge_testkit::containers;
 use ferrobridge_testkit::mllp_tls::{Keys, Pki};
-use ferrobridge_testkit::post_quantum::{Peer, Preamble, handshake_once};
+use ferrobridge_testkit::post_quantum::{FAMILY_OFFER, Peer, Preamble, handshake_once};
 use ferrohealth_config::tls::TlsVersion;
 use lapin::options::BasicGetOptions;
 use rustls::pki_types::CertificateDer;
@@ -100,7 +100,7 @@ async fn the_broker_connection_speaks_tls_1_2_only_where_min_version_lowers_it()
         (
             TlsVersion::Tls12,
             Peer::Tls12,
-            Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+            Some((ProtocolVersion::TLSv1_2, NamedGroup::secp384r1)),
         ),
     ] {
         let (address, served) = handshake_once(&pki, peer, Preamble::None).await?;
@@ -110,8 +110,16 @@ async fn the_broker_connection_speaks_tls_1_2_only_where_min_version_lowers_it()
         ));
         let refused = broker.publish("COMPOSITION.249.-", b"{}").await;
         assert!(refused.is_err(), "the stand-in speaks no AMQP");
-        let negotiated = tokio::time::timeout(Duration::from_secs(10), served).await???;
-        assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
+        let handshake = tokio::time::timeout(Duration::from_secs(10), served).await???;
+        assert_eq!(
+            FAMILY_OFFER.to_vec(),
+            handshake.offered,
+            "{min_version:?} against {peer:?}"
+        );
+        assert_eq!(
+            expected, handshake.negotiated,
+            "{min_version:?} against {peer:?}"
+        );
     }
     Ok(())
 }

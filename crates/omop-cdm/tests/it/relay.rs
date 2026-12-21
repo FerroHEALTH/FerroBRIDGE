@@ -151,7 +151,7 @@ async fn the_pool_reaches_the_server_over_tls_trusting_the_configured_ca() -> Re
 }
 
 // NOTE: RFC 10024; the pool and the writer share one TLS configuration, which
-// agrees on X25519MLKEM768 with a server that offers it and on X25519 otherwise.
+// agrees on X25519MLKEM768 with a server that offers it and on P-384 otherwise.
 #[tokio::test]
 async fn the_pool_agrees_on_the_hybrid_group_and_still_reaches_a_classical_server()
 -> Result<(), BoxError> {

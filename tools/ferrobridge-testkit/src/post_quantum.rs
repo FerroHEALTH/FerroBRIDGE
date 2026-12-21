@@ -6,7 +6,9 @@
 //! One peer offers the hybrid group X25519MLKEM768 (RFC 10024), one offers
 //! only classical groups, one speaks TLS 1.2 alone, a stand-in HTTPS server
 //! answers one request and reports the group its handshake agreed on, and a
-//! stand-in TLS server reports the version and group of one handshake.
+//! stand-in TLS server reports the version and group of one handshake. Each
+//! stand-in also reports the groups the client's `ClientHello` offered, in
+//! the client's order, read through rustls's `Acceptor`.
 //!
 //! No specification governs the harness; it is FerroBRIDGE's own design.
 
@@ -21,9 +23,18 @@ use rustls::{NamedGroup, ProtocolVersion, ServerConfig, SupportedProtocolVersion
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::LazyConfigAcceptor;
 
 use crate::mllp_tls::{Pki, PkiError};
+
+/// The groups a FerroBRIDGE client offers, in its order: the order of
+/// `ferrohealth_server::tls::provider`.
+pub const FAMILY_OFFER: [NamedGroup; 4] = [
+    NamedGroup::X25519MLKEM768,
+    NamedGroup::X25519,
+    NamedGroup::secp256r1,
+    NamedGroup::secp384r1,
+];
 
 /// What a peer offers in the TLS 1.3 key exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,13 +85,18 @@ impl Peer {
         }
     }
 
-    /// Returns the group a bridge that prefers X25519MLKEM768 agrees on with
-    /// this peer.
+    /// Returns the group a bridge that offers X25519MLKEM768 first, then
+    /// X25519, P-256 and P-384, agrees on with this peer, in either role.
+    ///
+    /// A rustls server from 0.23.49 on picks the group by `NamedGroup::rank`,
+    /// whatever order the client lists: a post-quantum group first, then
+    /// P-384, then X25519 and P-256, in TLS 1.2 as in TLS 1.3. So the hybrid
+    /// peer agrees on X25519MLKEM768, and a classical peer on P-384.
     #[must_use]
     pub const fn agreed(self) -> NamedGroup {
         match self {
             Self::Hybrid => NamedGroup::X25519MLKEM768,
-            Self::Classical | Self::Tls12 | Self::Tls12ChaCha20 => NamedGroup::X25519,
+            Self::Classical | Self::Tls12 | Self::Tls12ChaCha20 => NamedGroup::secp384r1,
         }
     }
 }
@@ -110,9 +126,20 @@ pub fn server_config(pki: &Pki, peer: Peer) -> Result<ServerConfig, PkiError> {
         .with_single_cert(chain, key)?)
 }
 
-/// Starts an HTTPS stand-in on a local port that serves one request as
-/// `peer`, answers it with `answer`, a whole HTTP/1.1 response, and resolves
-/// to the group the handshake agreed on.
+/// What an HTTPS stand-in saw of its one exchange.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Served {
+    /// The groups the client's `ClientHello` offered, in the client's order.
+    pub offered: Vec<NamedGroup>,
+    /// The group the handshake agreed on.
+    pub group: NamedGroup,
+}
+
+/// Starts an HTTPS stand-in that serves one request as `peer`.
+///
+/// It answers the request with `answer`, a whole HTTP/1.1 response, and
+/// resolves to the groups the client offered and the group the handshake
+/// agreed on.
 ///
 /// # Errors
 ///
@@ -123,16 +150,17 @@ pub async fn https_once(
     pki: &Pki,
     peer: Peer,
     answer: &'static [u8],
-) -> Result<(SocketAddr, JoinHandle<Result<NamedGroup, PkiError>>), PkiError> {
+) -> Result<(SocketAddr, JoinHandle<Result<Served, PkiError>>), PkiError> {
     let (address, accepted) = accept_once(pki, peer, false).await?;
     let served = tokio::spawn(async move {
-        let mut tls = accepted.await??;
+        let (offered, tls) = accepted.await?;
+        let mut tls = tls?;
         let group = agreed(tls.get_ref().1)
             .ok_or_else(|| std::io::Error::other("the handshake agreed on no group"))?;
         read_request(&mut tls).await?;
         tls.write_all(answer).await?;
         tls.shutdown().await?;
-        Ok(group)
+        Ok(Served { offered, group })
     });
     Ok((address, served))
 }
@@ -145,9 +173,10 @@ type Accepted = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
 
 /// Binds a local port for `peer` and returns its address and the future of
-/// the one connection it accepts: `Err` when no client connects, `Ok(Err)`
-/// when the handshake fails. With `ssl_request`, the stand-in first takes
-/// PostgreSQL's `SSLRequest` and answers `S`.
+/// the one connection it accepts: `Err` when no client connects, and else
+/// the groups its `ClientHello` offered, none when no `ClientHello` arrived,
+/// beside the handshake, `Err` when it fails. With `ssl_request`, the
+/// stand-in first takes PostgreSQL's `SSLRequest` and answers `S`.
 async fn accept_once(
     pki: &Pki,
     peer: Peer,
@@ -155,11 +184,13 @@ async fn accept_once(
 ) -> Result<
     (
         SocketAddr,
-        impl Future<Output = Result<std::io::Result<Accepted>, PkiError>> + Send + 'static,
+        impl Future<Output = Result<(Vec<NamedGroup>, std::io::Result<Accepted>), PkiError>>
+        + Send
+        + 'static,
     ),
     PkiError,
 > {
-    let acceptor = TlsAcceptor::from(Arc::new(server_config(pki, peer)?));
+    let config = Arc::new(server_config(pki, peer)?);
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     Ok((address, async move {
@@ -172,12 +203,30 @@ async fn accept_once(
             }
             tcp.write_all(b"S").await?;
         }
-        Ok(acceptor.accept(tcp).await)
+        let start = match LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp).await {
+            Ok(start) => start,
+            Err(error) => return Ok((Vec::new(), Err(error))),
+        };
+        let offered = start
+            .client_hello()
+            .named_groups()
+            .map_or_default(<[_]>::to_vec);
+        Ok((offered, start.into_stream(config).await))
     }))
 }
 
 /// What one handshake agreed on: the protocol version and the group.
 pub type Negotiated = (ProtocolVersion, NamedGroup);
+
+/// What a TLS stand-in saw of its one handshake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handshake {
+    /// The groups the client's `ClientHello` offered, in the client's order,
+    /// none when no `ClientHello` arrived.
+    pub offered: Vec<NamedGroup>,
+    /// What the handshake agreed on, or `None` when it failed.
+    pub negotiated: Option<Negotiated>,
+}
 
 /// What a stand-in reads before its handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,11 +238,10 @@ pub enum Preamble {
     SslRequest,
 }
 
-/// Starts a TLS stand-in on a local port that takes one handshake as
-/// `peer`, then closes, and resolves to what the handshake agreed on, or
-/// `None` when it failed.
+/// Starts a TLS stand-in that takes one handshake as `peer`, then closes.
 ///
-/// The stand-in first reads `preamble`.
+/// The stand-in first reads `preamble`. It resolves to the groups the client
+/// offered and what the handshake agreed on, or `None` when it failed.
 ///
 /// # Errors
 ///
@@ -205,14 +253,18 @@ pub async fn handshake_once(
     pki: &Pki,
     peer: Peer,
     preamble: Preamble,
-) -> Result<(SocketAddr, JoinHandle<Result<Option<Negotiated>, PkiError>>), PkiError> {
+) -> Result<(SocketAddr, JoinHandle<Result<Handshake, PkiError>>), PkiError> {
     let (address, accepted) = accept_once(pki, peer, preamble == Preamble::SslRequest).await?;
     let served = tokio::spawn(async move {
-        let Ok(tls) = accepted.await? else {
-            return Ok(None);
-        };
-        let connection = tls.get_ref().1;
-        Ok(connection.protocol_version().zip(agreed(connection)))
+        let (offered, tls) = accepted.await?;
+        let negotiated = tls.ok().and_then(|tls| {
+            let connection = tls.get_ref().1;
+            connection.protocol_version().zip(agreed(connection))
+        });
+        Ok(Handshake {
+            offered,
+            negotiated,
+        })
     });
     Ok((address, served))
 }
