@@ -1,0 +1,178 @@
+# ╭─────────────────────────Commonly Used ImplementationGuide Properties───────────────────────────╮
+# │  The properties below are used to create the ImplementationGuide resource. The most commonly   │
+# │  used properties are included. For a list of all supported properties and their functions,     │
+# │  see: https://fshschool.org/docs/sushi/configuration/.                                         │
+# ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+id: hl7.fhir.uv.omop
+canonical: http://hl7.org/fhir/uv/omop
+name: FHIROMOP
+title: FHIR to OMOP FHIR IG
+description: An IG that provides the mappings and use cases for converting from FHIR to OMOP.
+status: active # draft | active | retired | unknown
+version: 2.0.0
+fhirVersion: 5.0.0 # https://www.hl7.org/fhir/valueset-FHIR-version.html
+copyrightYear: 2023+
+releaseLabel: STU 1
+license: CC0-1.0 # https://www.hl7.org/fhir/valueset-spdx-license.html
+jurisdiction: http://unstats.un.org/unsd/methods/m49/m49.htm#001 "World" # https://www.hl7.org/fhir/valueset-jurisdiction.html
+dependencies:
+  hl7.fhir.uv.ipa: 1.1.0
+publisher:
+  name: HL7 International / Biomedical Research and Regulation
+  url: http://www.hl7.org/Special/committees/rcrim
+extension:
+  - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+    valueCode: trial-use
+  - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-fmm
+    valueInteger: 2
+  - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-wg
+    valueCode: brr
+parameters:
+  produce-jekyll-data: true
+  auto-oid-root: 2.16.840.1.113883.4.642.40.80
+  requirements-category-vs: "http://hl7.org/fhir/uv/omop/ValueSet/cs-categories"
+  apply-publisher: true
+  apply-contact: true
+  shownav: true
+  pin-canonicals: pin-multiples
+  toggle-changes: true
+pages:
+  index.md:
+    title: Introduction
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: informative
+  the-omop-cdm.md:
+    title: OMOP CDM
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: informative
+  UseCases.md:
+    title: Use Cases
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  F2OGeneralIssues.md:
+    title: Common Challenges When Transforming FHIR to OMOP
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  SourceData.md:
+    title: Source Data Acquisition and Expectations
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  IdentifiersPrivacy.md:
+    title: Identifiers, De-identification and Privacy
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  FHIRModifierExtensions.md:
+    title: Understanding FHIR Modifier Extensions
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  StrategiesBestPractices.md:
+    title: Transformation Strategies & Best Practices
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  codemappings.md:
+    title: Coded Field Mapping Principles
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  CodeMappingBasePattern.md:
+    title: FHIR to OMOP Code Mapping Patterns
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  CodeableConceptPattern.md:
+    title: CodeableConcept Mapping Patterns
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  ValueAsConceptPattern.md:
+    title: Value-as-Concept Mapping Pattern
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  RaceAndEthnicity.md:
+    title: Populating Race and Ethnicity
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  technical_artifacts.md:
+    title: Technical Artifacts 
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  actors.md:
+    title: Actors
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  conformance.md:
+    title: Conformance Statements
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  TerminologyServer.md:
+    title: Terminology Server API Utilization
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: trial-use
+  changes.md:
+    title: Change Log
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: informative
+  credits.md:
+    title: Acknowledgements
+    extension:
+      - url: http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status
+        valueCode: informative
+
+menu:
+  Introduction: index.html
+  Background:
+    OMOP CDM: the-omop-cdm.html
+    Use Cases: UseCases.html
+    Acknowledgements: credits.html
+  General Guidance:
+    Common Challenges: F2OGeneralIssues.html
+    Source Data: SourceData.html
+    Identifiers and Privacy: IdentifiersPrivacy.html
+    Understanding FHIR Modifier Extensions: FHIRModifierExtensions.html
+    Best Practices: StrategiesBestPractices.html
+  Mapping Concepts:
+    Coded Field Mapping Principles: codemappings.html
+    Code Mapping Base Pattern: CodeMappingBasePattern.html
+    CodeableConcept Patterns: CodeableConceptPattern.html
+    Value-as-Concept Pattern: ValueAsConceptPattern.html
+    Populating Race and Ethnicity: RaceAndEthnicity.html
+  Technical Artifacts: technical_artifacts.html
+  Conformance:
+    Actors: actors.html
+    Conformance Statements: conformance.html
+  Terminology Server: TerminologyServer.html
+  Support:
+    Discussion Forum: https://chat.fhir.org/#narrow/stream/286658-omop-.2B-fhir
+    Project Page: https://confluence.hl7.org/spaces/VA/pages/325451879/FHIR+to+OMOP+2025
+    Specification Dashboard: https://jira.hl7.org/secure/Dashboard.jspa?selectPageId=17809
+    Propose a Change: https://jira.hl7.org/secure/CreateIssueDetails!init.jspa?pid=10405&amp;issuetype=10600&amp;customfield_11302=FHIR-omop
+  Change Log: changes.html
+
+#
+# ╭──────────────────────────────────────────SUSHI flags───────────────────────────────────────────╮
+# │  The flags below configure aspects of how SUSHI processes FSH.                                 │
+# ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+#
+# The instanceOptions property is used to configure certain aspects of how SUSHI processes instances.
+# See the individual option definitions below for more detail.
+#
+instanceOptions:
+  # When set to true, slices must be referred to by name and not only by a numeric index in order to be used
+  # in an Instance's assignment rule. All slices appear in the order in which they are specified in FSH rules.
+  # While SUSHI defaults to false for legacy reasons, manualSliceOrding is recommended for new projects.
+  manualSliceOrdering: true # true | false

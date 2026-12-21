@@ -1,0 +1,140 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "EncounterDischargeDisposition",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap EncounterDischargeDisposition</b></p><a name=\"EncounterDischargeDisposition\"> </a><a name=\"hcEncounterDischargeDisposition\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <a href=\"http://terminology.hl7.org/7.5.0/CodeSystem-discharge-disposition.html\">Discharge disposition</a> to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td><td><b>Comment</b></td></tr><tr><td>home</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>8536 (Home)</td><td/></tr><tr><td>alt-home (Alternative home)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>8536 (Home)</td><td/></tr><tr><td>other-hcf (Other healthcare facility)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>33007 (Alternate care site (ACS))</td><td/></tr><tr><td>hosp (Hospice)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>8546 (Hospice)</td><td/></tr><tr><td>long (Long-term care)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-broader-than-target\" title=\"source-is-broader-than-target\">is broader than</a></td><td>38004277 (Long Term Care Hospital)</td><td>The source code does not imply a hospital but any long term care facility</td></tr><tr><td>aadvice (Left against advice)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>32216 (Left against medical advice or discontinued care.)</td><td/></tr><tr><td>exp (Expired)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>32218 (Expired)</td><td/></tr><tr><td>psy (Psychiatric hospital)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-broader-than-target\" title=\"source-is-broader-than-target\">is broader than</a></td><td>8971 (Inpatient Psychiatric Facility)</td><td>The source code does not imply an inpatient facility</td></tr><tr><td>rehab (Rehabilitation)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-broader-than-target\" title=\"source-is-broader-than-target\">is broader than</a></td><td>32266 (Clinic-Outpatient Rehab Facility (ORF))</td><td>The source code does not imply an outpatient facility</td></tr><tr><td>snf (Skilled nursing facility)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>8863 (Skilled Nursing Facility)</td><td/></tr><tr><td>oth (Other)</td><td colspan=\"3\" style=\"background-color: #efefef\">(not mapped)</td></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/EncounterDischargeDisposition",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.8"
+  }],
+  "version" : "2.0.0",
+  "name" : "EncounterDischargeDispositionOMOPMapping",
+  "title" : "Encounter Discharge Disposition codes to OMOP",
+  "status" : "active",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of FHIR Encounter discharge disposition codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://terminology.hl7.org/CodeSystem/discharge-disposition",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "home",
+      "target" : [{
+        "code" : "8536",
+        "display" : "Home",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "alt-home",
+      "target" : [{
+        "code" : "8536",
+        "display" : "Home",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    },
+    {
+      "code" : "other-hcf",
+      "target" : [{
+        "code" : "33007",
+        "display" : "Alternate care site (ACS)",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "hosp",
+      "target" : [{
+        "code" : "8546",
+        "display" : "Hospice",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "long",
+      "target" : [{
+        "code" : "38004277",
+        "display" : "Long Term Care Hospital",
+        "relationship" : "source-is-broader-than-target",
+        "comment" : "The source code does not imply a hospital but any long term care facility"
+      }]
+    },
+    {
+      "code" : "aadvice",
+      "target" : [{
+        "code" : "32216",
+        "display" : "Left against medical advice or discontinued care.",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "exp",
+      "target" : [{
+        "code" : "32218",
+        "display" : "Expired",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "psy",
+      "target" : [{
+        "code" : "8971",
+        "display" : "Inpatient Psychiatric Facility",
+        "relationship" : "source-is-broader-than-target",
+        "comment" : "The source code does not imply an inpatient facility"
+      }]
+    },
+    {
+      "code" : "rehab",
+      "target" : [{
+        "code" : "32266",
+        "display" : "Clinic-Outpatient Rehab Facility (ORF)",
+        "relationship" : "source-is-broader-than-target",
+        "comment" : "The source code does not imply an outpatient facility"
+      }]
+    },
+    {
+      "code" : "snf",
+      "target" : [{
+        "code" : "8863",
+        "display" : "Skilled Nursing Facility",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "oth",
+      "noMap" : true
+    }]
+  }]
+}

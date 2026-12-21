@@ -1,0 +1,102 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "EncounterClass",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap EncounterClass</b></p><a name=\"EncounterClass\"> </a><a name=\"hcEncounterClass\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <a href=\"http://terminology.hl7.org/7.5.0/CodeSystem-v3-ActCode.html\">ActCode (version: 11.0.0)</a> to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td><td><b>Comment</b></td></tr><tr><td>IMP (inpatient encounter)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>9201 (Inpatient Visit)</td><td/></tr><tr><td>AMB (ambulatory)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>9202 (Outpatient Visit)</td><td/></tr><tr><td>OBSENC (observation encounter)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-broader-than-target\" title=\"source-is-broader-than-target\">is broader than</a></td><td>262 (Emergency Room and Inpatient Visit)</td><td>The source code does not necessarily mean that the patient has moved to an inpatient visit</td></tr><tr><td>EMER (emergency)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>9203 (Emergency Room Visit)</td><td/></tr><tr><td>VR (virtual)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>722455 (Telehealth)</td><td/></tr><tr><td>HH (home health)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>581476 (Home Visit)</td><td/></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/EncounterClass",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.7"
+  }],
+  "version" : "2.0.0",
+  "name" : "EncounterClassOMOPMapping",
+  "title" : "Encounter Class codes to OMOP",
+  "status" : "active",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of FHIR Encounter class codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://terminology.hl7.org/CodeSystem/v3-ActCode|11.0.0",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "IMP",
+      "target" : [{
+        "code" : "9201",
+        "display" : "Inpatient Visit",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "AMB",
+      "target" : [{
+        "code" : "9202",
+        "display" : "Outpatient Visit",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "OBSENC",
+      "target" : [{
+        "code" : "262",
+        "display" : "Emergency Room and Inpatient Visit",
+        "relationship" : "source-is-broader-than-target",
+        "comment" : "The source code does not necessarily mean that the patient has moved to an inpatient visit"
+      }]
+    },
+    {
+      "code" : "EMER",
+      "target" : [{
+        "code" : "9203",
+        "display" : "Emergency Room Visit",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "VR",
+      "target" : [{
+        "code" : "722455",
+        "display" : "Telehealth",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "HH",
+      "target" : [{
+        "code" : "581476",
+        "display" : "Home Visit",
+        "relationship" : "equivalent"
+      }]
+    }]
+  }]
+}

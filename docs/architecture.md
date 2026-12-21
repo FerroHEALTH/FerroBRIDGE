@@ -2155,70 +2155,70 @@ stays as it is while only such writers remain).
 ### 5.6 FHIR to OMOP with no CDR
 
 A site that exposes FHIR and runs no openEHR CDR reaches the CDM through the
-two hops the bridge already holds: FHIRconnect maps a FHIR resource into an
-openEHR composition (section 4.7, `$toopenehr`), and OMOCL maps a composition
-to CDM rows (section 5.2). The decision is to chain them in memory: the
-composition is built, mapped by OMOCL and written through the same
-record-graph writer, and never committed anywhere. No third mapping language
-is introduced, each hop stays governed by its own specification, and openEHR
-is the internal model the operator never runs. No specification governs the
-chaining: our own design.
+HL7 FHIR to OMOP Implementation Guide 2.0.0 (`hl7.fhir.uv.omop`, STU 1,
+<https://hl7.org/fhir/uv/omop/2.0.0/>), vendored under
+`docs/specs/fhir-omop-ig/`. The guide maps FHIR to OMOP CDM v5.4 only. It
+describes each CDM table as a logical model, a `StructureDefinition` of
+`kind = logical`, and publishes its maps in the FHIR Mapping Language for R5
+and, from 2.0.0, for R4 (the maps whose name ends in `V4`). The bridge runs
+the R4 maps on its FHIR Mapping Language engine (section 7,
+`src/structuremap/`) and builds no openEHR composition on this route. openEHR
+to OMOP stays on OMOCL (section 5.2). The route is the owner's decision of
+2026-12-21 (#2908).
 
-The coverage that decides what the path delivers is measured over the
-vendored libraries (#407): of the resources the published FHIRconnect library
-maps, Patient (`person_data` into `PERSON`), Condition (`problem_diagnosis`
-into `CONDITION_OCCURRENCE`), Procedure (`ACTION.procedure` into
-`PROCEDURE_OCCURRENCE`), the laboratory DiagnosticReport (the analytes into
-`MEASUREMENT`) and MedicationStatement and MedicationAdministration (into
-`DRUG_EXPOSURE`) have an archetype both libraries map. Two of those do not
-reach the CDM through the published files: the FHIRconnect library's
-`procedure.v1` and `report.v1.MedicationAdministration` are left out of every
-context at load (`fc-condition-target-root-mismatch`), and the engine cannot
-yet write `ACTION.time` (#1226), so a site maps those resources itself.
-Encounter reaches none,
-because the two libraries map sibling archetypes
-(`episode_institution_local.v0` against `episode_institution.v0`), and
-MedicationRequest has no FHIRconnect mapping. A site extends the path with
-mappings of its own in either language, never with code.
+The guide's R4 maps and the table each one writes:
+
+| FHIR R4 resource | Map | CDM table |
+|---|---|---|
+| `Patient` | `PersonMapV4` | `PERSON` |
+| `Condition` | `ConditionMapV4` | `CONDITION_OCCURRENCE` |
+| `Encounter` | `EncounterVisitV4` | `VISIT_OCCURRENCE` |
+| `Procedure` | `ProcedureV4` | `PROCEDURE_OCCURRENCE` |
+| `Immunization` | `ImmunizationMapV4` | `DRUG_EXPOSURE` |
+| `MedicationStatement` | `medicationV4` | `DRUG_EXPOSURE` |
+| `AllergyIntolerance` | `AllergyV4` | `OBSERVATION` |
+| `Observation` | `MeasurementV4`, `SimpleVitalSignsMapV4`, `BloodPressureVitalSignsMapV4` | `MEASUREMENT` |
+| `Observation` | `ObservationV4` | `OBSERVATION` |
+
+The source of each map is an IPA profile (`hl7.fhir.uv.ipa` 1.1.0, pinned
+with the profile packages) or the R4 resource itself, and the target is the
+guide's logical model of the table.
 
 The shape:
 
-- **A batch job first.** `ferrobridge etl fhir` reads a FHIR R4 Bundle or an
-  NDJSON export, runs each resource through the FHIRconnect program its
-  profile selects, and hands each composition to the OMOCL engine and the
-  writer as the CDR path does, one composition per commit. A facade route is
-  not part of this decision: a client posting to the facade already reaches a
-  CDR.
-- **Identity without a CDR.** A composition built in memory has no versioned
-  object id from a CDR, so the bridge derives one: a name-based UUID
-  (RFC 9562 version 5) of the resource's `type/id`, with a numeric
-  `meta.versionId` as the version and 1 otherwise, under the system id
-  `ferrobridge.fhir`. A re-run of the same input is idempotent and a new
-  numeric version of a resource replaces its rows. The EHR id is the same kind
-  of UUID of the resource's subject reference (`Patient/{id}` for a Patient),
-  so every resource of one patient lands on one person. The bridge schema's
-  `resource_origin` table records each composition's resource type, id and
-  version in the commit's transaction, so every row traces to its resource
-  and back through the natural-key side table (#409).
-- **Every element accounted for.** The run report carries one ledger per
-  input resource that gives every element exactly one of four outcomes
-  (#408): mapped, naming the openEHR node a FHIRconnect mapping read it into
-  and the CDM columns an OMOCL column reads there; dropped, where a mapping
-  declared it does not run (a FHIRconnect `Loss::Skipped`); refused, with the
-  reason the resource or its composition was refused; and unmapped, where no
-  mapping names the element or no column reads where it went. FHIRconnect
-  v1.0.0 is silent on an input element no mapping names, so `unmapped` is an
-  outcome of its own rather than a kind of `dropped`: our own design. The
-  FHIRconnect engine records every element a mapping reads going into
-  openEHR (`Outcome::reads`), a data-type cell reading its element whole, and
-  the OMOCL program names the node each column reads
-  (`Program::column_reads`); a column counts for a node it reads or an
-  attribute of it, never for every node below an ancestor it reads.
-- **Visits.** With no AQL to read visits from, a run derives no
-  `VISIT_OCCURRENCE` until an Encounter mapping exists in both languages; the
-  rows carry no visit, as a CDR run without `[etl.visits]` does.
-
-The work is filed as sub-issues of #407.
+- **A batch job.** `ferrobridge etl fhir` reads a FHIR R4 Bundle or an NDJSON
+  export and runs each resource, a Bundle's entries one by one, through the
+  guide's R4 map for its type. The bridge does not run `RecordSetMapV4`,
+  which imports the R5 maps and routes no `Immunization` or
+  `MedicationStatement` entry; that defect is an `upstream-report` issue. The
+  engine's target instance is a row of the logical model, and the CDM
+  writer of section 5.1 writes it, one resource per transaction. A facade
+  route is not part of this decision: a client posting to the facade
+  already reaches a CDR.
+- **Concepts.** A `*_concept_id` is the OHDSI vocabulary's answer for the
+  code and system the resource carries, resolved as section 5.3 resolves
+  every code. The guide's maps call `translate` through ConceptMaps the guide
+  marks `experimental` and describes as "an example mapping", each covering
+  1 to 12 codes, so a map that translates through one is a defect in the
+  guide for this route. The bridge answers each such `translate` from the
+  vocabulary, and records the defect in an `upstream-report` issue.
+- **Identity.** The guide leaves the keys open: its maps note that a CDM id
+  "would be a map from FHIR ID to an external key". The bridge assigns each
+  row's key and resolves its `person_id` and `visit_occurrence_id` through
+  the bridge schema's natural-key table, keyed by the resource's `type/id`
+  and by the `Patient` and `Encounter` its references name, so every
+  resource of one patient lands on one person and a visit's rows join it. A
+  re-run of the same input is idempotent, and a new `meta.versionId` of a
+  resource replaces its rows. Our own design.
+- **Every resource accounted for.** A resource whose type no map of the
+  guide reads (`MedicationRequest`, `DiagnosticReport`,
+  `MedicationAdministration` among them) is reported in the run report with
+  its type and id, never dropped silently. A resource a map refuses, or whose
+  rows the writer refuses, is reported with the reason. Our own design.
+- **Where the guide is wrong or silent.** Each place has an
+  `upstream-report` issue. The guide publishes no example instances, which
+  is one of them, so the conformance cases run each map over synthetic
+  resources valid against its IPA profile and assert the rows.
 
 ### 5.7 Pseudonymisation
 

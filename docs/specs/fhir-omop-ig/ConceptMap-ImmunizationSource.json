@@ -1,0 +1,85 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "ImmunizationSource",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap ImmunizationSource</b></p><a name=\"ImmunizationSource\"> </a><a name=\"hcImmunizationSource\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <a href=\"http://terminology.hl7.org/7.5.0/CodeSystem-immunization-origin.html\">Immunization Origin Codes</a> to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td></tr><tr><td>recall (Parent/Guardian/Patient Recall)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>32865 (Patient self-report)</td></tr><tr><td>record (Written Record)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>32848 (Government report)</td></tr><tr><td>school (School Record)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>32848 (Government report)</td></tr><tr><td>provider (Other Provider)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>32818 (EHR administration record)</td></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/ImmunizationSource",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.11"
+  }],
+  "version" : "2.0.0",
+  "name" : "ImmunizationSourceOMOPMapping",
+  "title" : "Immunization information source codes to OMOP",
+  "status" : "draft",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of FHIR Immunization information source codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://terminology.hl7.org/CodeSystem/immunization-origin",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "recall",
+      "target" : [{
+        "code" : "32865",
+        "display" : "Patient self-report",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "record",
+      "target" : [{
+        "code" : "32848",
+        "display" : "Government report",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    },
+    {
+      "code" : "school",
+      "target" : [{
+        "code" : "32848",
+        "display" : "Government report",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    },
+    {
+      "code" : "provider",
+      "target" : [{
+        "code" : "32818",
+        "display" : "EHR administration record",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    }]
+  }]
+}

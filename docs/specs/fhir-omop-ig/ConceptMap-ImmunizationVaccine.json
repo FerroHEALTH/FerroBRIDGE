@@ -1,0 +1,61 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "ImmunizationVaccine",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap ImmunizationVaccine</b></p><a name=\"ImmunizationVaccine\"> </a><a name=\"hcImmunizationVaccine\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-CVX.html\">Vaccine Administered Code Set (CVX)</a> to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td></tr><tr><td>171 (Influenza, Madin Darby Canine Kidney, subunit, quadrivalent, injectable, preservative free)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>40213143 (Influenza, Madin Darby Canine Kidney, subunit, quadrivalent, injectable, preservative free)</td></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/ImmunizationVaccine",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.12"
+  }],
+  "version" : "2.0.0",
+  "name" : "ImmunizationVaccineOMOPMapping",
+  "title" : "Immunization vaccine codes to OMOP",
+  "status" : "draft",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of FHIR Immunization vaccine codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://hl7.org/fhir/sid/cvx",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "171",
+      "target" : [{
+        "code" : "40213143",
+        "display" : "Influenza, Madin Darby Canine Kidney, subunit, quadrivalent, injectable, preservative free",
+        "relationship" : "equivalent"
+      }]
+    }]
+  }]
+}
