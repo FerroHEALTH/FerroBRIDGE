@@ -12,11 +12,11 @@ here: change the pin in docs/VERSIONS.md and re-run the script.
   `../release-1.1.0/`.
 - Source: <https://github.com/openEHR/specifications-RM>, published at
   <https://specifications.openehr.org/releases/RM/development/>
-- Pin: commit `09e481e9f2ed9e3f9d5b9257bd68c0679d80c7cc` of the `master` branch, committed 2026-11-02T00:52:44Z,
+- Pin: commit `96efa9292f5c72222f1233872ae56a327757bb65` of the `master` branch, committed 2026-12-18T10:19:00Z,
   the commit FerroHEALTH/FerroEHR vendors and generates from. The
   `manifest.json` of that commit lists no 1.2.0 release: the generation is
   unreleased.
-- Fetched: 2026-11-05, each file from raw.githubusercontent.com at the commit
+- Fetched: 2026-12-21, each file from raw.githubusercontent.com at the commit
   and checked against the git blob id the commit records
 - Upstream licence: Creative Commons Attribution-ShareAlike 3.0 Unported,
   the repository's `LICENSE` file at the commit, vendored beside this
