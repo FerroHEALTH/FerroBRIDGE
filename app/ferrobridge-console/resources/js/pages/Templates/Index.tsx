@@ -159,24 +159,28 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
             id: 'source',
             header: t.source,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => (row.original.source ? t.sources[row.original.source] : ''),
         },
         {
             id: 'archetypes',
             header: () => <span className="block text-right">{t.archetypes}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => count(row.original.archetypes.length),
         },
         {
             id: 'contexts',
             header: () => <span className="block text-right">{t.contexts}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => count(row.original.contexts.length),
         },
         {
             id: 'omocl',
             header: () => <span className="block text-right">{t.omocl}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => count(row.original.mappings.length),
         },
         {

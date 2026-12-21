@@ -79,12 +79,9 @@ export default function FhirOverview({
                         title={t.perHour}
                         description={t.perHourLine}
                         kind="stacked-bars"
-                        data={facade.hours.map((hour) => ({
-                            hour: format.shortTime(hour.start),
-                            read: hour.read,
-                            write: hour.write,
-                        }))}
-                        xKey="hour"
+                        data={facade.hours}
+                        xKey="start"
+                        timeAxis={{ tick: format.shortTime, point: format.moment }}
                         series={[
                             { key: 'read', label: t.read },
                             { key: 'write', label: t.write },

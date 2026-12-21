@@ -271,7 +271,9 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                 >
                     {mappingName(row.original)}
                 </AppLink>
-                <span className="font-mono text-xs text-muted-foreground">{row.original.path}</span>
+                <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {row.original.path}
+                </span>
             </div>
         ),
     };
@@ -291,6 +293,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
         id,
         header,
         enableSorting: false,
+        meta: { phone: 'under' },
         cell: ({ row }) => <span className="font-mono text-xs">{list(row.original).join(', ')}</span>,
     });
     const tabs: MappingsTab[] = ['mappings', 'omocl', 'files', 'diagnostics'];
@@ -338,6 +341,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                             id: 'language',
                             header: t.language,
                             enableSorting: false,
+                            meta: { phone: 'under' },
                             cell: ({ row }) => t.languages[row.original.language],
                         },
                         listCell('template', t.template, (file) => file.templates),
@@ -346,6 +350,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                             id: 'owner',
                             header: t.owner,
                             enableSorting: false,
+                            meta: { phone: 'under' },
                             cell: ({ row }) => t.owners[row.original.owner],
                         },
                         stateCell,
@@ -365,6 +370,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                             id: 'rows',
                             header: () => <span className="block text-right">{t.rowsLastRun}</span>,
                             enableSorting: false,
+                            meta: { phone: 'hide' },
                             cell: ({ row }) => (
                                 <span className="block text-right tabular-nums">
                                     {row.original.rows_last_run === undefined
@@ -396,7 +402,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                                 cell: ({ row }) => (
                                     <AppLink
                                         href={fileHref('source', row.original.path)}
-                                        className="font-mono text-xs underline-offset-4 hover:underline"
+                                        className="font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline"
                                     >
                                         {row.original.path}
                                     </AppLink>
@@ -406,6 +412,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                                 id: 'kind',
                                 header: t.kind,
                                 enableSorting: false,
+                                meta: { phone: 'under' },
                                 cell: ({ row }) =>
                                     row.original.kind
                                         ? `${t.languages[row.original.language]} ${row.original.kind}`
@@ -415,6 +422,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                                 id: 'owner',
                                 header: t.owner,
                                 enableSorting: false,
+                                meta: { phone: 'under' },
                                 cell: ({ row }) => t.owners[row.original.owner],
                             },
                             {

@@ -224,7 +224,6 @@ export default function Overview({
         .filter(Boolean)
         .join(' ');
     const shown = overview.hours.slice(-hours);
-    const hour = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
     return (
         <>
             <Head title={o.title} />
@@ -269,7 +268,7 @@ export default function Overview({
                         periods: periods.map((count) => ({ value: String(count), label: o.hours(count) })),
                         period: String(hours),
                         onPeriodChange: (value) => setHours(Number(value)),
-                        formatX: (start) => hour.format(new Date(start)),
+                        timeAxis: { tick: format.shortTime, point: format.moment },
                     },
                 ]}
                 details={{

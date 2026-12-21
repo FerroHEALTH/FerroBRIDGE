@@ -65,20 +65,23 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             id: 'actor',
             header: t.actor,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => assigneeName(row.original.actor, trail.actors),
         },
         {
             id: 'action',
             header: t.action,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => actionWord(row.original.action, t.actions),
         },
         {
             id: 'object',
             header: t.object,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => (
-                <code className="block min-w-48 text-xs whitespace-normal [overflow-wrap:anywhere]">
+                <code className="text-xs sm:block sm:min-w-48 whitespace-normal [overflow-wrap:anywhere]">
                     {row.original.object}
                 </code>
             ),
@@ -87,8 +90,9 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             id: 'reason',
             header: t.reason,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => (
-                <span className="block min-w-40 whitespace-normal text-muted-foreground">
+                <span className="whitespace-normal text-muted-foreground sm:block sm:min-w-40">
                     {row.original.reason ?? t.noReason}
                 </span>
             ),
