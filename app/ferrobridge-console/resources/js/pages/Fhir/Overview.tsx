@@ -21,6 +21,7 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
 import type { Facts } from '@/types/connections';
 import type { Capability, Facade } from '@/types/fhir';
@@ -79,12 +80,9 @@ export default function FhirOverview({
                         title={t.perHour}
                         description={t.perHourLine}
                         kind="stacked-bars"
-                        data={facade.hours.map((hour) => ({
-                            hour: format.shortTime(hour.start),
-                            read: hour.read,
-                            write: hour.write,
-                        }))}
-                        xKey="hour"
+                        data={facade.hours}
+                        xKey="start"
+                        timeAxis={{ tick: format.shortTime, point: format.moment }}
                         series={[
                             { key: 'read', label: t.read },
                             { key: 'write', label: t.write },
@@ -106,35 +104,50 @@ export default function FhirOverview({
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>{t.type}</TableHead>
-                                            <TableHead>{t.interactions}</TableHead>
-                                            <TableHead className="text-right">{t.search}</TableHead>
-                                            <TableHead>{t.operations}</TableHead>
-                                            <TableHead className="text-right">{t.mappings}</TableHead>
+                                            <TableHead className={wide}>{t.interactions}</TableHead>
+                                            <TableHead className={`${wide} text-right`}>{t.search}</TableHead>
+                                            <TableHead className={wide}>{t.operations}</TableHead>
+                                            <TableHead className={`${wide} text-right`}>{t.mappings}</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {capability.resources.map((resource) => (
-                                            <TableRow key={resource.type}>
-                                                <TableCell className="font-medium">{resource.type}</TableCell>
-                                                <TableCell className="whitespace-normal">
-                                                    {resource.interactions.join(', ')}
-                                                </TableCell>
-                                                <TableCell className="text-right tabular-nums">
-                                                    {format.number(resource.search_params.length)}
-                                                </TableCell>
-                                                <TableCell className="font-mono">
-                                                    {resource.operations.length === 0
-                                                        ? t.noOperations
-                                                        : resource.operations.map((name) => `$${name}`).join(', ')}
-                                                </TableCell>
-                                                <TableCell className="text-right tabular-nums">
-                                                    {format.number(
-                                                        facade.resources.find((served) => served.type === resource.type)
-                                                            ?.mappings.length ?? 0,
-                                                    )}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
+                                        {capability.resources.map((resource) => {
+                                            const interactions = resource.interactions.join(', ');
+                                            const search = format.number(resource.search_params.length);
+                                            const operations =
+                                                resource.operations.length === 0
+                                                    ? t.noOperations
+                                                    : resource.operations.map((name) => `$${name}`).join(', ');
+                                            const mappings = format.number(
+                                                facade.resources.find((served) => served.type === resource.type)
+                                                    ?.mappings.length ?? 0,
+                                            );
+                                            return (
+                                                <TableRow key={resource.type}>
+                                                    <TableCell className={phoneFirst}>
+                                                        <span className="font-medium">{resource.type}</span>
+                                                        <PhoneLine
+                                                            cells={[
+                                                                { label: t.interactions, value: interactions },
+                                                                { label: t.search, value: search },
+                                                                { label: t.operations, value: operations },
+                                                                { label: t.mappings, value: mappings },
+                                                            ]}
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell className={`${wide} whitespace-normal`}>
+                                                        {interactions}
+                                                    </TableCell>
+                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                        {search}
+                                                    </TableCell>
+                                                    <TableCell className={`${wide} font-mono`}>{operations}</TableCell>
+                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                        {mappings}
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
                                     </TableBody>
                                 </Table>
                             )}

@@ -7,7 +7,19 @@ import { expect, test, type Page } from '@playwright/test';
 /** Saves the page as `screens/<project>/<name>.png` and holds it to WCAG 2.2 AA. */
 async function capture(page: Page, name: string) {
     await page.waitForLoadState('networkidle');
+    // A capture photographs past the screen at scroll 0, where the sticky phone action bar sits on
+    // the first screen's edge, so a page with that bar is laid out in a screen as tall as itself.
+    const screen = page.viewportSize();
+    const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+    const stretch =
+        screen !== null && tall > screen.height && (await page.locator('[data-slot="page-actions"]').isVisible());
+    if (stretch && screen) {
+        await page.setViewportSize({ width: screen.width, height: tall });
+    }
     await page.screenshot({ path: `screens/${test.info().project.name}/${name}.png`, fullPage: true });
+    if (stretch && screen) {
+        await page.setViewportSize(screen);
+    }
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(axe.violations, `axe on ${name}`).toEqual([]);
 }
@@ -360,6 +372,53 @@ for (const [tab, href, heading] of [
         await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
         await expect(page.locator('a[aria-current="page"]', { hasText: heading })).toBeVisible();
         await capture(page, `settings-${tab}`);
+    });
+}
+
+/** Every page that draws a list or a table, over the fixtures of `examples/screens/`. */
+const LISTS = [
+    '/',
+    '/runs',
+    '/runs/5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11',
+    '/failures',
+    '/failures?tab=resolved',
+    '/failures?tab=dismissed',
+    '/mappings',
+    '/mappings/omocl',
+    '/mappings/files',
+    '/mappings/diagnostics',
+    '/templates',
+    '/connections',
+    '/connections/cdr',
+    '/connections/terminology',
+    '/connections/fhir',
+    '/connections/fhir/capability',
+    '/connections/fhir/security',
+    '/connections/omop',
+    '/connections/omop/tables',
+    '/connections/omop/vocabulary',
+    '/connections/hl7v2',
+    '/connections/change-feed',
+    '/versions',
+    '/audit',
+    '/settings/users',
+];
+
+for (const path of LISTS) {
+    test(`every table of ${path} fits the screen, its last column and row menu included`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(path);
+        await expect(page.getByRole('table').first()).toBeVisible();
+        const width = page.viewportSize()?.width ?? 0;
+        for (const table of await page.getByRole('table').all()) {
+            const last = table.getByRole('row').nth(1).getByRole('cell').last();
+            const box = await last.boundingBox();
+            expect(box, 'the last cell of the first row is drawn').not.toBeNull();
+            expect((box?.x ?? width) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+            expect(await table.evaluate((node) => node.scrollWidth <= (node.parentElement?.clientWidth ?? 0))).toBe(
+                true,
+            );
+        }
     });
 }
 

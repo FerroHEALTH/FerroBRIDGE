@@ -24,6 +24,7 @@ import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { checkTones, connectionPage } from '@/lib/connections';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { ConnectionRow } from '@/types/connections';
 
 /** Check all: runs every check of the bridge, which goes back to the list with a notice. */
@@ -68,11 +69,11 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{t.connection}</TableHead>
-                                    <TableHead>{t.direction}</TableHead>
-                                    <TableHead>{t.usedBy}</TableHead>
-                                    <TableHead>{t.today}</TableHead>
+                                    <TableHead className={wide}>{t.direction}</TableHead>
+                                    <TableHead className={wide}>{t.usedBy}</TableHead>
+                                    <TableHead className={wide}>{t.today}</TableHead>
                                     <TableHead>{t.state}</TableHead>
-                                    <TableHead>{t.checked}</TableHead>
+                                    <TableHead className={wide}>{t.checked}</TableHead>
                                     <TableHead>
                                         <span className="sr-only">{t.openColumn}</span>
                                     </TableHead>
@@ -82,25 +83,32 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                 {connections.map((row) => {
                                     const name = t.kinds[row.kind];
                                     const href = connectionPage(row.kind, row.id);
+                                    const lanes = row.lanes.map((lane) => words.lanes[lane]?.name ?? lane).join(', ');
+                                    const today = row.today === null ? '' : t.calls(format.number(row.today));
+                                    const checked = row.checked ? format.shortTime(row.checked.at) : '';
                                     return (
                                         <TableRow key={row.id}>
-                                            <TableCell>
+                                            <TableCell className={phoneFirst}>
                                                 <AppLink href={href} className="flex flex-col gap-0.5">
                                                     <span className="font-medium">{name}</span>
                                                     {row.address ? (
-                                                        <span className="font-mono text-xs text-muted-foreground">
+                                                        <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                                                             {row.address}
                                                         </span>
                                                     ) : null}
                                                 </AppLink>
+                                                <PhoneLine
+                                                    cells={[
+                                                        { label: t.direction, value: t.directions[row.direction] },
+                                                        { label: t.usedBy, value: lanes },
+                                                        { label: t.today, value: today },
+                                                        { label: t.checked, value: checked },
+                                                    ]}
+                                                />
                                             </TableCell>
-                                            <TableCell>{t.directions[row.direction]}</TableCell>
-                                            <TableCell>
-                                                {row.lanes.map((lane) => words.lanes[lane]?.name ?? lane).join(', ')}
-                                            </TableCell>
-                                            <TableCell className="tabular-nums">
-                                                {row.today === null ? '' : t.calls(format.number(row.today))}
-                                            </TableCell>
+                                            <TableCell className={wide}>{t.directions[row.direction]}</TableCell>
+                                            <TableCell className={wide}>{lanes}</TableCell>
+                                            <TableCell className={`${wide} tabular-nums`}>{today}</TableCell>
                                             <TableCell>
                                                 {row.checked ? (
                                                     <StatusBadge tone={checkTones[row.checked.state]}>
@@ -110,9 +118,7 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                                     <StatusBadge tone="neutral">{t.states.unchecked}</StatusBadge>
                                                 )}
                                             </TableCell>
-                                            <TableCell className="tabular-nums">
-                                                {row.checked ? format.shortTime(row.checked.at) : ''}
-                                            </TableCell>
+                                            <TableCell className={`${wide} tabular-nums`}>{checked}</TableCell>
                                             <TableCell>
                                                 <AppLink href={href} className="flex">
                                                     <span className="sr-only">{t.open(name)}</span>

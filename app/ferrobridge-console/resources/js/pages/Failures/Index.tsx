@@ -120,18 +120,21 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             id: 'first-seen',
             header: t.firstSeen,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.first_seen)}</span>,
         },
         {
             id: 'last-seen',
             header: t.lastSeen,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.last_seen)}</span>,
         },
         {
             id: 'tries',
             header: () => <span className="block text-right">{t.tries}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.tries)}</span>
             ),
@@ -140,6 +143,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             id: 'assignee',
             header: t.assignee,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => (row.original.assignee ? assigneeName(row.original.assignee, queue.assignees) : ''),
         },
         {
@@ -147,7 +151,9 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.state,
             enableSorting: false,
             cell: ({ row }) => (
-                <StatusBadge tone={stateTones[row.original.state]}>{t.states[row.original.state]}</StatusBadge>
+                <StatusBadge tone={stateTones[row.original.state]} className="h-auto whitespace-normal text-left">
+                    {t.states[row.original.state]}
+                </StatusBadge>
             ),
         },
     ];
@@ -159,6 +165,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                       id: 'settled-by',
                       header: t.settledBy[tab],
                       enableSorting: false,
+                      meta: { phone: 'under' },
                       cell: ({ row }) => {
                           const settled = row.original.settled;
                           return [settled?.by ? assigneeName(settled.by, queue.assignees) : null, settled?.detail]
@@ -170,6 +177,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                       id: 'settled-at',
                       header: t.settledAt,
                       enableSorting: false,
+                      meta: { phone: 'under' },
                       cell: ({ row }) =>
                           row.original.settled ? (
                               <span className="whitespace-nowrap">{format.moment(row.original.settled.at)}</span>
@@ -184,7 +192,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.failure,
             enableSorting: false,
             cell: ({ row }) => (
-                <div className="flex min-w-56 flex-col gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
+                <div className="flex flex-col sm:min-w-56 gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
                     <AppLink
                         href={`/failures/${row.original.id}`}
                         className="font-medium underline-offset-4 hover:underline"
@@ -197,11 +205,18 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                 </div>
             ),
         },
-        { id: 'lane', header: t.lane, enableSorting: false, cell: ({ row }) => t.lanes[row.original.lane] },
+        {
+            id: 'lane',
+            header: t.lane,
+            enableSorting: false,
+            meta: { phone: 'under' },
+            cell: ({ row }) => t.lanes[row.original.lane],
+        },
         {
             id: 'mapping',
             header: t.mapping,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => <span className="font-mono text-xs">{row.original.mapping ?? ''}</span>,
         },
         ...(tab === 'open' ? openColumns : settledColumns),

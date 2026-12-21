@@ -101,23 +101,32 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
                 </AppLink>
             ),
         },
-        { id: 'kind', header: r.kind, enableSorting: false, cell: ({ row }) => r.kinds[row.original.kind] },
+        {
+            id: 'kind',
+            header: r.kind,
+            enableSorting: false,
+            meta: { phone: 'under' },
+            cell: ({ row }) => r.kinds[row.original.kind],
+        },
         {
             id: 'started',
             header: r.started,
             enableSorting: false,
+            meta: { phone: 'under' },
             cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.started)}</span>,
         },
         {
             id: 'took',
             header: r.took,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => took(row.original, format.duration),
         },
         {
             id: 'read',
             header: () => <span className="block text-right">{r.read}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.compositions.read)}</span>
             ),
@@ -126,6 +135,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'rows',
             header: () => <span className="block text-right">{r.rows}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.rows)}</span>
             ),
@@ -134,6 +144,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'refused',
             header: () => <span className="block text-right">{r.refused}</span>,
             enableSorting: false,
+            meta: { phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.refusals)}</span>
             ),
@@ -168,7 +179,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
                     { key: 'refused', label: r.refused },
                 ]}
                 summary={r.perRunSummary(runs.bars.length, averageRows, averageRefused)}
-                formatX={format.date}
+                timeAxis={{ tick: format.dayMonth, point: format.moment }}
             />
             <DataTable
                 caption={r.caption(format.number(runs.total))}
