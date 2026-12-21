@@ -153,7 +153,7 @@ mod tests {
 
     use ferrobridge_operator_api::sources::Kind;
     use ferrobridge_testkit::mllp_tls::{Keys, Pki};
-    use ferrobridge_testkit::post_quantum::{Peer, Preamble, handshake_once};
+    use ferrobridge_testkit::post_quantum::{FAMILY_OFFER, Peer, Preamble, handshake_once};
     use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
     use rustls::{NamedGroup, ProtocolVersion};
     use secrecy::SecretString;
@@ -268,7 +268,7 @@ mod tests {
             (
                 TlsVersion::Tls12,
                 Peer::Tls12,
-                Some((ProtocolVersion::TLSv1_2, NamedGroup::X25519)),
+                Some((ProtocolVersion::TLSv1_2, NamedGroup::secp384r1)),
             ),
         ] {
             let (address, served) = handshake_once(&pki, peer, Preamble::None)
@@ -288,12 +288,20 @@ mod tests {
                 .send(&http::Method::POST, &url, |request| request)
                 .await;
             assert!(called.is_err(), "the stand-in answers no request");
-            let negotiated = tokio::time::timeout(Duration::from_secs(10), served)
+            let handshake = tokio::time::timeout(Duration::from_secs(10), served)
                 .await
                 .expect("the handshake ends in time")
                 .expect("the stand-in task ends")
                 .expect("a client connects");
-            assert_eq!(expected, negotiated, "{min_version:?} against {peer:?}");
+            assert_eq!(
+                FAMILY_OFFER.to_vec(),
+                handshake.offered,
+                "{min_version:?} against {peer:?}"
+            );
+            assert_eq!(
+                expected, handshake.negotiated,
+                "{min_version:?} against {peer:?}"
+            );
         }
     }
 }
