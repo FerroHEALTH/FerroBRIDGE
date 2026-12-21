@@ -2179,7 +2179,6 @@ The guide's R4 maps and the table each one writes:
 | `AllergyIntolerance` | `AllergyV4` | `OBSERVATION` |
 | `Observation` | `MeasurementV4`, `SimpleVitalSignsMapV4`, `BloodPressureVitalSignsMapV4` | `MEASUREMENT` |
 | `Observation` | `ObservationV4` | `OBSERVATION` |
-| `Bundle` | `RecordSetMapV4` | the entries, through the maps above |
 
 The source of each map is an IPA profile (`hl7.fhir.uv.ipa` 1.1.0, pinned
 with the profile packages) or the R4 resource itself, and the target is the
@@ -2188,11 +2187,14 @@ guide's logical model of the table.
 The shape:
 
 - **A batch job.** `ferrobridge etl fhir` reads a FHIR R4 Bundle or an NDJSON
-  export and runs each resource through the guide's map for its type, as the
-  guide's `RecordSetMapV4` selects it for a Bundle entry. The engine's target
-  instance is a row of the logical model, and the CDM writer of section 5.1
-  writes it, one resource per transaction. A facade route is not part of
-  this decision: a client posting to the facade already reaches a CDR.
+  export and runs each resource, a Bundle's entries one by one, through the
+  guide's R4 map for its type. The bridge does not run `RecordSetMapV4`,
+  which imports the R5 maps and routes no `Immunization` or
+  `MedicationStatement` entry; that defect is an `upstream-report` issue. The
+  engine's target instance is a row of the logical model, and the CDM
+  writer of section 5.1 writes it, one resource per transaction. A facade
+  route is not part of this decision: a client posting to the facade
+  already reaches a CDR.
 - **Concepts.** A `*_concept_id` is the OHDSI vocabulary's answer for the
   code and system the resource carries, resolved as section 5.3 resolves
   every code. The guide's maps call `translate` through ConceptMaps the guide
@@ -2214,8 +2216,9 @@ The shape:
   its type and id, never dropped silently. A resource a map refuses, or whose
   rows the writer refuses, is reported with the reason. Our own design.
 - **Where the guide is wrong or silent.** Each place has an
-  `upstream-report` issue, and the conformance cases run the guide's maps
-  over its own examples and assert the rows.
+  `upstream-report` issue. The guide publishes no example instances, which
+  is one of them, so the conformance cases run each map over synthetic
+  resources valid against its IPA profile and assert the rows.
 
 ### 5.7 Pseudonymisation
 
