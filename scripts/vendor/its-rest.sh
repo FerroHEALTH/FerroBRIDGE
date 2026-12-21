@@ -61,8 +61,7 @@ trap 'rm -rf "$tmp"' EXIT
 say "$repo tag $tag resolves to $commit"
 tree_root="$(corpus_fetch "$repo" "$commit" "$tmp")"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 corpus_take "$tree_root" "$dest" "${paths[@]}"
 
 # Each document must be the STABLE one, and each says `info.version: latest`,

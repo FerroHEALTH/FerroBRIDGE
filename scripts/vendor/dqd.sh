@@ -132,8 +132,7 @@ for check in "${temporal[@]}"; do
     die "$check is no date-comparing Plausibility check in the catalogue"
 done
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 corpus_take "$tree_root" "$dest" "${paths[@]}"
 
 rows=""

@@ -42,9 +42,8 @@ say "$repo at $commit"
 tree_root="$(corpus_fetch "$repo" "$commit" "$tmp")"
 [ -f "$tree_root/LICENSE" ] || die "the archive has no LICENSE"
 
-rm -rf "$dest"
-mkdir -p "$(dirname "$dest")"
-mv "$tree_root" "$dest"
+corpus_clear "$dest"
+cp -R "$tree_root/." "$dest/"
 
 files="$(corpus_file_count "$dest")"
 yaml="$(find "$dest" -type f \( -name '*.yml' -o -name '*.yaml' \) | wc -l | tr -d '[:space:]')"

@@ -83,9 +83,8 @@ else
   [ "$digest" = "$want_digest" ] || die "the suite stages the digest $digest, the pin records $want_digest"
 fi
 
-rm -rf "$dest"
-mkdir -p "$(dirname "$dest")"
-mv "$stage" "$dest"
+corpus_clear "$dest"
+cp -R "$stage/." "$dest/"
 fetched="$(corpus_fetched)"
 
 cat > "$dest/PROVENANCE.md" << PROV

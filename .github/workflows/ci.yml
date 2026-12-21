@@ -408,6 +408,8 @@ jobs:
       # (#2420), against fixed metadata.
       - run: bash scripts/checks/fast.sh --self-test
       - run: bash scripts/checks/upstream-rows.sh --self-test
+      # The patches that correct a vendored text, against fixture trees (#2928).
+      - run: bash scripts/checks/spec-patches.sh --self-test
       # Every released changelog section against its text at its tag, which
       # it fetches from origin when the shallow checkout lacks it.
       - run: bash scripts/checks/changelog-released.sh
@@ -565,6 +567,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/checks/upstream-rows.sh
+      # Every patch under docs/specs/*/patches/ is named by an upstream-report
+      # issue and applies at its stated lines to the pinned text (#2928).
+      - name: Every spec patch names its upstream report and applies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/checks/spec-patches.sh
 
   # The tracker helpers, the release milestone script, the deployment probe and
   # the destructive-command hook, each with a self-test. The probe self-test drives a stub curl. The helpers' real branches run only

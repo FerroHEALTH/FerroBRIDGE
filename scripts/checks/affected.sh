@@ -214,7 +214,7 @@ classify() {
     scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh) echo inert ;;
     scripts/checks/vex-coverage.sh | scripts/checks/advisory-exceptions.sh) echo inert ;;
     scripts/security/* | security/* | trivy.yaml | .trivyignore.yaml) echo inert ;;
-    scripts/checks/todo-issues.sh | scripts/checks/usage-report-off.sh) echo inert ;;
+    scripts/checks/todo-issues.sh | scripts/checks/usage-report-off.sh | scripts/checks/spec-patches.sh) echo inert ;;
     scripts/checks/upstream-rows.sh) echo inert ;;
     scripts/deploy-probe.sh) echo inert ;;
     # The post-quantum inventory, its table and its badge are read by the CI
@@ -234,7 +234,7 @@ classify() {
     # suites write, so a change to it runs those suites and the lane.
     scripts/checks/fhir-validator.sh) echo "packages eehrxf" ;;
     # Writes only the vendored FerroPULSE schema the server's tests read.
-    scripts/vendor/ferropulse-schemas.sh) echo "packages ferrobridge-server" ;;
+    scripts/vendor/ferropulse-schemas.sh | scripts/vendor/apply-patches.sh) echo "packages ferrobridge-server" ;;
     # Writes only the agreement corpus's reference outcomes the validator's tests read.
     scripts/vendor/hl7-validator-agreement.sh) echo "packages ferrobridge-validator" ;;
     # Write only the KDS templates under the testkit's fixtures: the testkit

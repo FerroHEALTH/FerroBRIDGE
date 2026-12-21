@@ -52,8 +52,7 @@ say "$repo at $commit"
 tree_root="$(corpus_fetch "$repo" "$commit" "$tmp")"
 [ -f "$tree_root/LICENSE" ] || die "the archive has no LICENSE"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 yaml_paths=()
 while IFS= read -r path; do
   yaml_paths+=("${path#"$tree_root/"}")

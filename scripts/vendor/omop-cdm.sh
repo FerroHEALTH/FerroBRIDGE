@@ -63,8 +63,7 @@ tree_root="$(corpus_fetch "$repo" "$commit" "$tmp")"
 licence="$(sed -nE 's/^License:[[:space:]]*//p' "$tree_root/DESCRIPTION" | head -n1)"
 [ -n "$licence" ] || die "DESCRIPTION declares no License"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 corpus_take "$tree_root" "$dest" "${paths[@]}"
 
 rows=""

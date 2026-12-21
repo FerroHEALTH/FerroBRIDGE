@@ -69,8 +69,7 @@ grep -qF 'In v2.0 tokens, this value is always the client ID of the API.' \
   "$tmp/tree/$base/access-token-claims-reference.md" ||
   die "the access token claims reference no longer states the v2.0 aud"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 cp -R "$tmp/tree/." "$dest/"
 
 rows=""
