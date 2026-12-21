@@ -1032,7 +1032,7 @@ jobs:
   # HL7's FHIR Validator over the patient summary, laboratory and imaging report
   # documents the eehrxf suites write, and the patient summaries the server's
   # Patient/$summary and SMART Health Link suites serve, the link ones from
-  # the e2e job, which may be skipped (#1318, #2015, #2243; no
+  # the e2e shards, which may be skipped (#1318, #2015, #2243; no
   # specification governs the lane: our own design), each patient summary also
   # with the xShare Yellow Button guide 0.3.0 loaded against the Patient Summary
   # content it names (#2029), the evidence the component's page cites for the
@@ -1065,6 +1065,16 @@ jobs:
         with:
           pattern: eehrxf-documents-*
           path: ${{ runner.temp }}/eehrxf-documents
+      # Only the e2e shards whose partition holds a link suite or the journey
+      # upload documents, so the shards are held to them together (#2893).
+      - name: The e2e shards wrote the documents of the link suites
+        if: needs.e2e.result == 'success' && contains(needs.detect.outputs.e2e-packages, 'ferrobridge-server')
+        run: |
+          set -euo pipefail
+          if ! compgen -G "$RUNNER_TEMP/eehrxf-documents/eehrxf-documents-e2e-*/*" > /dev/null; then
+            echo "::error::no e2e shard wrote a document of the link suites or the journey"
+            exit 1
+          fi
       - name: Read the pinned profile packages
         id: profile-packages
         run: echo "key=$(bash scripts/vendor/profile-packages.sh --cache-key)" >> "$GITHUB_OUTPUT"
@@ -1215,16 +1225,25 @@ jobs:
   # generated giants side by side and the runner runs out of memory. The
   # packages are the ones of omop-cdm, ferrobridge-server, ferrobridge-term
   # and ferrobridge-testkit that the change reaches (affected.sh names them).
+  # Three shards split the tests with nextest's count partition, so every
+  # test runs in exactly one shard and each shard runs well inside its
+  # budget; each builds the same test binaries from the same package list
+  # (#2893).
   e2e:
-    name: e2e (containers)
+    name: e2e (containers ${{ matrix.shard }}/3)
     needs: [detect, profile-packages]
     if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       FERROBRIDGE_E2E: "1"
+      PARTITION: count:${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1275,7 +1294,8 @@ jobs:
       # under EEHRXF_EMIT_DIR for the fhir-validator job (#2243). The plain
       # Patient/$summary suites run here too, with no EEHRXF_EMIT_DIR: the
       # test lane already writes their documents, and the validator judges
-      # each document once (#2318).
+      # each document once (#2318). Both runs name the same packages, so the
+      # second reuses the first one's build (#2893).
       - env:
           PACKAGES: ${{ needs.detect.outputs.e2e-packages }}
           EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
@@ -1285,21 +1305,23 @@ jobs:
           args=()
           for package in "${packages[@]}"; do args+=(-p "$package"); done
           plain='package(ferrobridge-server) & test(/^facade::summary::/)'
-          EEHRXF_EMIT_DIR="$EMIT_DIR" cargo nextest run --locked "${args[@]}" --no-tests=pass -E "not ($plain)"
+          EEHRXF_EMIT_DIR="$EMIT_DIR" cargo nextest run --locked "${args[@]}" --partition "$PARTITION" --no-tests=pass -E "not ($plain)"
           if [[ " ${packages[*]} " == *" ferrobridge-server "* ]]; then
-            cargo nextest run --locked -p ferrobridge-server --no-tests=pass -E "$plain"
+            cargo nextest run --locked "${args[@]}" --partition "$PARTITION" --no-tests=pass -E "$plain"
           fi
           if compgen -G "$EMIT_DIR/server-summary-*" > /dev/null; then
             echo "::error::the e2e lane wrote a plain Patient/\$summary document, which the test lane writes"
             exit 1
           fi
+      # A shard whose partition holds none of those suites writes no document;
+      # fhir-validator requires the shards together to have written one.
       - name: Upload the documents the link suites and the journey opened
         if: contains(needs.detect.outputs.e2e-packages, 'ferrobridge-server')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: eehrxf-documents-e2e
+          name: eehrxf-documents-e2e-${{ matrix.shard }}
           path: ${{ runner.temp }}/eehrxf-documents/
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7
 
   # The sqlx query metadata of omop-cdm (#89). The crate's queries compile
