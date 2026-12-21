@@ -121,7 +121,7 @@ pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
         .with_cmd(std::iter::once("postgres").chain(NON_DURABLE))
         .with_copy_to(
             "/docker-entrypoint-initdb.d/ferropix.sql",
-            CopyDataSource::Data(INIT.as_bytes().to_vec()),
+            CopyDataSource::Data(INIT.as_bytes().into()),
         )
         .start()
         .await
@@ -149,15 +149,15 @@ pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
         .with_env_var("FERROPIX__USAGE_REPORT__ENABLED", "false")
         .with_copy_to(
             format!("{RUN}/ferropix.toml"),
-            CopyDataSource::Data(full.into_bytes()),
+            CopyDataSource::Data(full.into_bytes().into()),
         )
         .with_copy_to(
             format!("{RUN}/db-url"),
-            CopyDataSource::Data(database_url.into_bytes()),
+            CopyDataSource::Data(database_url.into_bytes().into()),
         )
         .with_copy_to(
             format!("{RUN}/data-key"),
-            CopyDataSource::Data(data_key()?.into_bytes()),
+            CopyDataSource::Data(data_key()?.into_bytes().into()),
         )
         .start()
         .await
