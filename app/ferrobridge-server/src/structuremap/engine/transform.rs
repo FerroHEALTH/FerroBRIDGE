@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The target transforms of FHIR R4 §7.7.0.7.2: how a target value is made
+//! The target transforms of FHIR R5 §7.8.0.8.2: how a target value is made
 //! from literals and variables.
 //!
 //! `translate` runs through the terminology server (`translate.rs`), and

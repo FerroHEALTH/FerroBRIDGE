@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The FHIR Mapping Language parser, by the R4 grammar `mapping.g4`.
+//! The FHIR Mapping Language parser, by the FHIR R5 mapping language page
+//! (§7.8) and its grammar `mapping.g4`.
 //!
-//! The grammar leaves its `fhirPath` production a placeholder and the
-//! language page embeds FHIRPath after `default`, `where`, `check` and `log`
-//! and in the `(expression)` shorthand of `evaluate` (FHIR R4 §7.7.0.7). An
-//! embedded expression is either parenthesized, its parentheses balanced, or
-//! runs to the first `,`, `;`, `->` or clause keyword outside a string or a
-//! bracket, which is how the tutorial writes it. Comments are `//` to the end
-//! of the line and `/* */` (§7.7.0.2, `mapping.g4` COMMENT).
+//! A map opens with its metadata header, `/// url = '...'` and
+//! `/// name = '...'` among the `StructureMap` elements (§7.8.0.3); the
+//! grammar's older `map "url" = name` line is not the page's form and is
+//! refused. The grammar leaves its `fhirPath` production a placeholder: an
+//! embedded expression is written `'(' fhirPath ')'`, its parentheses
+//! balanced. Comments are `//` to the end of the line and `/* */` (§7.8.0.2,
+//! `mapping.g4` COMMENT).
 
 use super::syntax::{
     Dependent, Expression, Group, InputMode, Invocation, Literal, ModelMode, Param, Parameter,
@@ -52,20 +53,6 @@ enum Token {
 /// The punctuation the grammar uses, longest first.
 const PUNCTUATION: [&str; 14] = [
     "->", "<<", ">>", "..", "{", "}", "(", ")", ",", ";", ":", ".", "=", "*",
-];
-
-/// The words that end an unparenthesized embedded expression.
-const CLAUSE_WORDS: [&str; 10] = [
-    "as",
-    "where",
-    "check",
-    "log",
-    "then",
-    "first",
-    "not_first",
-    "last",
-    "not_last",
-    "only_one",
 ];
 
 /// The parser's position in the map text.
@@ -232,30 +219,26 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    /// Reads an embedded FHIRPath expression.
+    /// Reads an embedded FHIRPath expression, which R5 always writes in
+    /// parentheses: `'(' fhirPath ')'` after `default`, `where`, `check` and
+    /// `log` and as a transform (FHIR R5 §7.8.0.8, `mapping.g4`).
     fn expression(&mut self) -> Result<Expression, ParseError> {
         self.skip();
         let rest = self.rest();
-        if rest.starts_with('(') {
-            let length = balanced(rest).ok_or(ParseError {
-                at: self.at,
-                expected: "a closing parenthesis",
-            })?;
-            let inner = rest
-                .get(1..length - 1)
-                .unwrap_or_default()
-                .trim()
-                .to_owned();
-            self.at += length;
-            return Ok(Expression(inner));
+        if !rest.starts_with('(') {
+            return self.fail("a FHIRPath expression in parentheses");
         }
-        let length = unparenthesized(rest);
-        if length == 0 {
-            return self.fail("a FHIRPath expression");
-        }
-        let text = rest.get(..length).unwrap_or_default().trim().to_owned();
+        let length = balanced(rest).ok_or(ParseError {
+            at: self.at,
+            expected: "a closing parenthesis",
+        })?;
+        let inner = rest
+            .get(1..length - 1)
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
         self.at += length;
-        Ok(Expression(text))
+        Ok(Expression(inner))
     }
 }
 
@@ -316,67 +299,13 @@ fn balanced(text: &str) -> Option<usize> {
     None
 }
 
-/// Returns the bytes of the unparenthesized expression at the start of
-/// `text`: up to a `,`, `;`, `->` or clause word at depth zero.
-fn unparenthesized(text: &str) -> usize {
-    let mut depth = 0usize;
-    let mut index = 0usize;
-    let bytes = text.as_bytes();
-    while index < bytes.len() {
-        let rest = text.get(index..).unwrap_or_default();
-        let Some(c) = rest.chars().next() else {
-            break;
-        };
-        if depth == 0 && (c == ',' || c == ';' || rest.starts_with("->")) {
-            break;
-        }
-        if depth == 0 && (c.is_ascii_alphabetic() || c == '_') {
-            let previous = text.get(..index).and_then(|head| head.chars().last());
-            let boundary =
-                previous.is_none_or(|p| !(p.is_ascii_alphanumeric() || p == '_' || p == '.'));
-            let word: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if boundary && CLAUSE_WORDS.contains(&word.as_str()) {
-                break;
-            }
-            index += word.len();
-            continue;
-        }
-        match c {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => {
-                if depth == 0 {
-                    break;
-                }
-                depth -= 1;
-            }
-            '\'' | '"' | '`' => {
-                if let Some((_, length)) = quoted(rest, c) {
-                    index += length;
-                    continue;
-                }
-            }
-            _ => {}
-        }
-        index += c.len_utf8();
-    }
-    index
-}
-
 /// Parses `text` as one map.
 ///
 /// # Errors
 /// Returns [`ParseError`] at the first place the text leaves the grammar.
 pub fn parse(text: &str) -> Result<StructureMap, ParseError> {
-    let mut cursor = Cursor { text, at: 0 };
-    if !cursor.eat_word("map")? {
-        return cursor.fail("`map`");
-    }
-    let url = read_url(&mut cursor)?;
-    cursor.expect("=", "`=` after the map URL")?;
-    let name = cursor.identifier("the map name")?;
+    let super::metadata::Header { url, name, end } = super::metadata::header(text)?;
+    let mut cursor = Cursor { text, at: end };
     let mut uses = Vec::new();
     while cursor.eat_word("uses")? {
         let url = read_url(&mut cursor)?;
@@ -481,15 +410,12 @@ fn group(cursor: &mut Cursor<'_>) -> Result<Group, ParseError> {
     })
 }
 
-/// Reads `{ rule+ }`.
+/// Reads `{ rule* }` (FHIR R5 `mapping.g4`, `rules`).
 fn rules(cursor: &mut Cursor<'_>) -> Result<Vec<Rule>, ParseError> {
     cursor.expect("{", "`{` and the rules")?;
     let mut rules = Vec::new();
     while !cursor.eat("}")? {
         rules.push(rule(cursor)?);
-    }
-    if rules.is_empty() {
-        return cursor.fail("at least one rule");
     }
     Ok(rules)
 }

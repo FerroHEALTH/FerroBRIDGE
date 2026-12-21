@@ -3,13 +3,13 @@
 
 //! Runs a map: the first group of the map over a source instance into a new
 //! target, each rule applied once per combination of its sources' selected
-//! occurrences (FHIR R4 §7.7.0.7).
+//! occurrences (FHIR R5 §7.8.0.8).
 //!
 //! Variables hold either a source value or a place in a target tree, so a
 //! later statement writes into what an earlier one created. Groups resolve
-//! by name across every map the engine holds (§7.7.0.7.3); the simple form
+//! by name across every map the engine holds (§7.8.0.8.4); the simple form
 //! `src.a -> tgt.a` copies a primitive and runs the default group of the
-//! type pair for a complex value (§7.7.0.8, §7.7.0.9).
+//! type pair for a complex value (§7.8.0.9, §7.8.0.10).
 
 mod rule;
 mod transform;
@@ -459,7 +459,7 @@ impl Run<'_> {
             .get(&source.context)
             .ok_or_else(|| MapError::UnknownVariable(source.context.clone()))?;
         let (value, type_name) = self.value_of(bound);
-        // NOTE: R4 §7.7.0.7.1; `where` and `check` are evaluated on the context, the variable read.
+        // NOTE: R5 §7.8.0.8.1; `where` and `check` are evaluated on the context, the variable read.
         let context = value.clone();
         let mut items: Vec<(Value, Option<String>)> = match &source.element {
             None => vec![(value, type_name)],
@@ -593,7 +593,7 @@ impl Run<'_> {
     }
 
     /// Returns a new value of the complex `type_name` for the auto-created
-    /// `element` (§7.7.0.7.2: a primitive or open type is an error).
+    /// `element` (§7.8.0.8.2: a primitive or open type is an error).
     fn created(&self, type_name: Option<&str>, element: &str) -> Result<Value, MapError> {
         match type_name {
             Some(type_name) if !self.engine.structures.is_primitive(type_name) => {
@@ -717,7 +717,7 @@ impl Run<'_> {
 
 /// Returns whether `rule` is the simple form: one source element with no
 /// variable, one target element with no transform or variable, and no
-/// dependent rules (§7.7.0.8).
+/// dependent rules (§7.8.0.9).
 fn simple_form(rule: &Rule) -> bool {
     matches!((rule.sources.as_slice(), rule.targets.as_slice()), ([source], [target])
         if source.element.is_some()

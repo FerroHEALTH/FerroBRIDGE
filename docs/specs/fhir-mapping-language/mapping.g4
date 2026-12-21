@@ -8,7 +8,7 @@
 // structureMap : mapId conceptMap* structure* imports* group+
 
 structureMap
-    : mapId structure* imports* group+ EOF
+    : mapId structure* imports* const* group+ EOF
     ;
 
 mapId
@@ -36,12 +36,15 @@ imports
 	: 'imports' url
 	;
 
+const 
+    : 'let' id '=' fhirPath ';' // which might just be a literal
+
 group
-	: 'group' identifier parameters extends? typeMode? rules
+	: 'group' id parameters extends? typeMode? rules
 	;
 
 rules
-    : '{' rule+ '}'
+    : '{' rule* '}'
     ;
 
 typeMode
@@ -49,7 +52,7 @@ typeMode
     ;
 
 extends
-    : 'extends' identifier
+    : 'extends' id
     ;
 
 parameters
@@ -57,7 +60,7 @@ parameters
     ;
 
 parameter
-    : inputMode identifier type?
+    : inputMode id type?
 	;
 
 type
@@ -69,7 +72,7 @@ rule
  	;
 
 ruleName
-    : DELIMITEDIDENTIFIER
+    : id
     ;
 
 ruleSources
@@ -77,7 +80,7 @@ ruleSources
     ;
 
 ruleSource
-    :  ruleContext sourceType? sourceDefault? sourceListMode? alias? whereClause? checkClause? log?
+    :  ruleContext sourceType? sourceCardinality? sourceDefault? sourceListMode? alias? whereClause? checkClause? log?
     ;
 
 ruleTargets
@@ -85,7 +88,11 @@ ruleTargets
     ;
 
 sourceType
-    : ':' identifier (INTEGER '..' upperBound)?
+    : ':' identifier
+    ;
+
+sourceCardinality
+    : INTEGER '..' upperBound
     ;
 
 upperBound
@@ -94,11 +101,11 @@ upperBound
     ;
 
 ruleContext
-	: identifier ('.' identifier)?
+	: identifier ('.' identifier)*
 	;
 
 sourceDefault
-    : 'default' fhirPath
+    : 'default' '(' fhirPath ')'
     ;
 
 alias
@@ -106,19 +113,19 @@ alias
 	;
 
 whereClause
-    : 'where' fhirPath
+    : 'where' '(' fhirPath ')'
     ;
 
 checkClause
-    : 'check' fhirPath
+    : 'check' '(' fhirPath ')'
     ;
 
 log
-    : 'log' fhirPath
+    : 'log' '(' fhirPath ')'
     ;
 
 dependent
-    : 'then' (invocation | rules)
+    : 'then' (invocation (',' invocation)* rules? | rules)
     ;
 
 ruleTarget
@@ -142,21 +149,22 @@ paramList
 
 param
     : literal
-    | identifier
+    | id
     ;
 
 fhirPath
     : literal       // insert reference to FhirPath grammar here
     ;
 
-    literal
-        : INTEGER
-        | NUMBER
-        | STRING
-        | DATETIME
-        | TIME
-        | BOOL
-        ;
+literal
+    : INTEGER
+    | NUMBER
+    | STRING
+    | DATETIME
+    | DATE
+    | TIME
+    | BOOL
+    ;
 
 groupTypeMode
     : 'types' | 'type+'
@@ -167,7 +175,7 @@ sourceListMode
     ;
 
 targetListMode
-   : 'first' | 'share' | 'last' | 'collate'
+   : 'first' | 'share' | 'last' | 'single'
    ;
 
 inputMode
@@ -212,29 +220,32 @@ BOOL
         | 'false'
         ;
 
+DATE
+        : '@' DATEFORMAT
+        ;
+
 DATETIME
-        : '@'
-            [0-9][0-9][0-9][0-9] // year
-            (
-                '-'[0-9][0-9] // month
-                (
-                    '-'[0-9][0-9] // day
-                    (
-                        'T' TIMEFORMAT
-                    )?
-                 )?
-             )?
-             'Z'? // UTC specifier
+        : '@' DATEFORMAT 'T' (TIMEFORMAT TIMEZONEOFFSETFORMAT?)?
         ;
 
 TIME
         : '@' 'T' TIMEFORMAT
         ;
 
+fragment DATEFORMAT
+        : [0-9][0-9][0-9][0-9] ('-'[0-9][0-9] ('-'[0-9][0-9])?)?
+        ;
+
 fragment TIMEFORMAT
-        :
-            [0-9][0-9] (':'[0-9][0-9] (':'[0-9][0-9] ('.'[0-9]+)?)?)?
-            ('Z' | ('+' | '-') [0-9][0-9]':'[0-9][0-9])? // timezone
+        : [0-9][0-9] (':'[0-9][0-9] (':'[0-9][0-9] ('.'[0-9]+)?)?)?
+        ;
+
+fragment TIMEZONEOFFSETFORMAT
+        : ('Z' | ('+' | '-') [0-9][0-9]':'[0-9][0-9])
+        ;
+
+id
+        : ([A-Za-z] )([A-Za-z0-9])*            
         ;
 
 IDENTIFIER
@@ -242,8 +253,7 @@ IDENTIFIER
         ;
 
 DELIMITEDIDENTIFIER
-        : '"' (ESC | .)*? '"'
-        | '`' (ESC | .)*? '`'
+        '`' (ESC | .)*? '`'
         ;
 
 STRING

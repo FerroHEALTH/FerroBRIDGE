@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The FHIR Mapping Language grammar (FHIR R4 `mapping.g4`), over the
+//! The FHIR Mapping Language grammar (FHIR R5 `mapping.g4`, §7.8), over the
 //! header and rules the mapping language page and the tutorial write.
 
 use std::error::Error;
@@ -16,7 +16,8 @@ use ferrobridge_server::structuremap::syntax::{
 /// its group.
 fn tutorial(rules: &str) -> String {
     format!(
-        "map \"http://hl7.org/fhir/StructureMap/tutorial\" = tutorial\n\
+        "/// url = 'http://hl7.org/fhir/StructureMap/tutorial'\n\
+         /// name = 'tutorial'\n\
          uses \"http://hl7.org/fhir/StructureDefinition/tutorial-left\" as source\n\
          uses \"http://hl7.org/fhir/StructureDefinition/tutorial-right\" as target\n\
          group tutorial(source src : TLeft, target tgt : TRight) {{\n{rules}\n}}\n"
@@ -26,7 +27,10 @@ fn tutorial(rules: &str) -> String {
 #[test]
 fn the_header_and_a_group_read_as_the_grammar_writes_them() -> Result<(), Box<dyn Error>> {
     let map = parse(
-        "map \"http://hl7.org/fhir/StructureMap/CodeSystem3to4\" = \"R3 to R4 Conversions for CodeSystem\"\n\
+        "/// url = 'http://hl7.org/fhir/StructureMap/CodeSystem3to4'\n\
+         /// name = 'CodeSystemR3R4'\n\
+         /// title = 'R3 to R4 Conversions for CodeSystem'\n\
+         /// status = 'active'\n\
          uses \"http://hl7.org/fhir/3.0/StructureDefinition/CodeSystem\" alias CodeSystemR3 as source // documentation\n\
          uses \"http://hl7.org/fhir/StructureDefinition/CodeSystem\" as target\n\
          imports \"http://hl7.org/fhir/StructureMap/*3to4\"\n\
@@ -35,7 +39,7 @@ fn the_header_and_a_group_read_as_the_grammar_writes_them() -> Result<(), Box<dy
          }",
     )?;
     assert_eq!("http://hl7.org/fhir/StructureMap/CodeSystem3to4", map.url);
-    assert_eq!("R3 to R4 Conversions for CodeSystem", map.name);
+    assert_eq!("CodeSystemR3R4", map.name);
     assert_eq!(Some("CodeSystemR3"), map.uses[0].alias.as_deref());
     assert_eq!(ModelMode::Source, map.uses[0].mode);
     assert_eq!(ModelMode::Target, map.uses[1].mode);
@@ -76,15 +80,15 @@ fn the_tutorial_rules_read() -> Result<(), Box<dyn Error>> {
         "src.a as a -> tgt.a = a \"rule_a\";\n\
          src.a -> tgt.a;\n\
          src.a2 as a -> tgt.a2 = truncate(a, 20); // just cut it off at 20 characters\n\
-         src.a2 as a where a2.length <= 20 -> tgt.a2 = a; // ignore it\n\
-         src.a2 as a check a2.length <= 20 -> tgt.a2 = a;\n\
-         src.a21 as a where a.isInteger -> tgt.a21 = cast(a, \"integer\");\n\
+         src.a2 as a where (a2.length <= 20) -> tgt.a2 = a; // ignore it\n\
+         src.a2 as a check (a2.length <= 20) -> tgt.a2 = a;\n\
+         src.a21 as a where (a.isInteger) -> tgt.a21 = cast(a, \"integer\");\n\
          src.a23 only_one as a -> tgt.a23 = a;\n\
          src.a23 first as a -> tgt.a23 = a;\n\
          src.aa as s_aa -> tgt.aa as t_aa then { s_aa.ab as ab -> t_aa.ab = ab; };\n\
          src.aa as s_aa -> tgt.aa as t_aa then ab_content(s_aa, t_aa);\n\
          src.d as d -> tgt.d = translate(d, 'uri-of-concept-map', 'code');\n\
-         src.i as i where m < 2 -> tgt.j = i;\n\
+         src.i as i where (m < 2) -> tgt.j = i;\n\
          src.f as s_f -> tgt.e as t_e first then { s_f -> t_e.f = s_f, t_e.g = 'g2'; };\n\
          src.f1 as s_f1 -> create(\"TRight2\") as rr, tgt.ptr = reference(rr) then { s_f1 -> rr.f2 = s_f1; };",
     ))?;
@@ -106,7 +110,7 @@ fn the_tutorial_rules_read() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn an_embedded_expression_may_be_parenthesized_and_hold_clause_words_in_strings()
+fn an_embedded_expression_is_parenthesized_and_may_hold_clause_words_in_strings()
 -> Result<(), Box<dyn Error>> {
     let map = parse(&tutorial(
         "src.a as a where (a.contains(', where ') and a != 'then') -> tgt.b = (a.upper()), tgt.c = 'x';",
@@ -128,27 +132,40 @@ fn an_embedded_expression_may_be_parenthesized_and_hold_clause_words_in_strings(
 
 #[test]
 fn a_text_outside_the_grammar_is_refused_at_its_place() {
+    const HEADER: &str = "/// url = 'u'\n/// name = 'n'\n";
+    const NO_HEADER: &str = "`/// url = '...'` and `/// name = '...'`";
     for (text, expected) in [
-        ("group g(source s, target t) { s -> t; }", "`map`"),
-        ("map \"u\" = n", "at least one group"),
         (
-            "map \"u\" = n group g(source s, target t) { s.a -> t.a }",
+            String::from("group g(source s, target t) { s -> t; }"),
+            NO_HEADER,
+        ),
+        (
+            String::from("map \"u\" = n group g(source s, target t) { s -> t; }"),
+            NO_HEADER,
+        ),
+        (String::from(HEADER), "at least one group"),
+        (
+            format!("{HEADER}group g(source s, target t) {{ s.a -> t.a }}"),
             "`;` at the end of the rule",
         ),
         (
-            "map \"u\" = n group g(source s, target t) { }",
-            "at least one rule",
-        ),
-        (
-            "map \"u\" = n uses \"x\" as consumer group g(source s, target t) { s -> t; }",
+            format!("{HEADER}uses \"x\" as consumer group g(source s, target t) {{ s -> t; }}"),
             "source, queried, target or produced",
         ),
-        ("map \"u = n", "a closing quote"),
         (
-            "map \"u\" = n group g(input s) { s -> t; }",
+            String::from("/// url = 'u\n/// name = 'n'\ngroup g(source s, target t) { s -> t; }"),
+            "a FHIRPath string literal",
+        ),
+        (
+            format!("{HEADER}group g(input s) {{ s -> t; }}"),
             "source or target",
         ),
+        (
+            format!("{HEADER}group g(source s, target t) {{ s.a as a where a = 1 -> t.a = a; }}"),
+            "a FHIRPath expression in parentheses",
+        ),
     ] {
+        let text = text.as_str();
         let refused = parse(text);
         assert!(
             refused
@@ -157,4 +174,13 @@ fn a_text_outside_the_grammar_is_refused_at_its_place() {
             "{text}: {refused:?}"
         );
     }
+}
+
+#[test]
+fn a_group_and_a_dependent_block_may_hold_no_rule() -> Result<(), Box<dyn Error>> {
+    let map = parse(&tutorial("src.a as a -> tgt.a as t then { };"))?;
+    assert!(map.groups[0].rules[0].dependent.is_some());
+    let empty = parse("/// url = 'u'\n/// name = 'n'\ngroup g(source s, target t) { }")?;
+    assert_eq!(0, empty.groups[0].rules.len());
+    Ok(())
 }

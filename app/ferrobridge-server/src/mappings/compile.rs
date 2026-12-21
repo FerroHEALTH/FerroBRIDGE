@@ -42,7 +42,7 @@ pub const NO_TEMPLATE_ID: &str = "fb-no-template-id";
 pub const SEARCH_DECLARATION: &str = "fb-search-declaration";
 
 /// The code of a FHIR Mapping Language map outside the grammar of
-/// `mapping.g4` (FHIR R4 §7.7).
+/// `mapping.g4` (FHIR R5 §7.8).
 pub const STRUCTUREMAP_SYNTAX: &str = "fb-structuremap-syntax";
 
 /// The code of a map whose URL another map of the set carries.

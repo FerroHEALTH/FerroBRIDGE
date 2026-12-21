@@ -5,7 +5,7 @@
 //! map's variables.
 //!
 //! A map names its variables bare (`where a.length() <= 20`, FHIR R4
-//! §7.7.0.7.1), and FHIRPath names an environment variable with `%`
+//! §7.8.0.8.1), and FHIRPath names an environment variable with `%`
 //! (FHIRPath N1 §2.9.1), so each bare identifier that names a variable and
 //! is no member or function name is read as that variable. A logical-model
 //! instance carries no FHIR type, so its values are untyped nodes, whose

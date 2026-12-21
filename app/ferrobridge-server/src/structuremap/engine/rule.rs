@@ -3,7 +3,7 @@
 
 //! One rule applied once per combination of its sources' selected
 //! occurrences: its targets, then the rules or the group that depend on it
-//! (FHIR R4 §7.7.0.7).
+//! (FHIR R5 §7.8.0.8).
 
 use std::collections::BTreeMap;
 

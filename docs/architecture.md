@@ -2735,8 +2735,10 @@ without its default `xattr` feature for the `.tgz` form of a FHIR package,
 the pair FerroFED reads its packages with.
 
 The FHIR Mapping Language engine (#2051, `src/structuremap/`) renders a
-source's own JSON as FHIR R4: a map in the R4 language
-(<https://hl7.org/fhir/R4/mapping-language.html>, grammar `mapping.g4`)
+source's own JSON as FHIR R4: a map in the R5 mapping language
+(<https://hl7.org/fhir/R5/mapping-language.html>, section 7.8, grammar
+`mapping.g4`; a map opens with its `/// url` and `/// name` metadata,
+section 7.8.0.3, and #2925 records where the grammar disagrees)
 runs over an instance of a logical model, a `StructureDefinition` of `kind =
 logical`, which `structuremap::openapi` generates from the schema a
 source's `OpenAPI` document publishes. The maps are console files of the
