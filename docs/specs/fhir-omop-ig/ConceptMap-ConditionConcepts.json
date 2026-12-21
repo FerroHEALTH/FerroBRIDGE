@@ -1,0 +1,149 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "ConditionConcepts",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap ConditionConcepts</b></p><a name=\"ConditionConcepts\"> </a><a name=\"hcConditionConcepts\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <code>http://snomed.info/sct</code> (SNOMED\u00a0CT International Edition) to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td></tr><tr><td>258710007 (degrees C)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>586323 (degree Celsius)</td></tr><tr><td>386661006 (Fever)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>437663 (Fever)</td></tr><tr><td>36225005 (Acute renal failure due to procedure)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>4264681 (Acute renal failure due to procedure)</td></tr><tr><td>363346000 (Malignant neoplastic disease)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>443392 (Malignant neoplastic disease)</td></tr><tr><td>87628006 (Bacterial infectious disease)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>432545 (Bacterial infectious disease)</td></tr><tr><td>368009 (Heart valve disorder)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>4281749 (Heart valve disorder)</td></tr><tr><td>254637007 (Non-small cell lung cancer)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>4115276 (Non-small cell lung cancer)</td></tr><tr><td>18099001 (Retropharyngeal abscess)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>437580 (Retropharyngeal abscess)</td></tr><tr><td>422504002 (Ischemic stroke)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>4310996 (Ischemic stroke)</td></tr><tr><td>312824007 (Family history of cancer of colon)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>4195970 (Family history of cancer of colon)</td></tr><tr><td>90560007 (Gout)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>440674 (Gout)</td></tr><tr><td>962000 (Disability evaluation disability 6 percent)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>4319729 (Disability evaluation disability 6 percent)</td></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/ConditionConcepts",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.4"
+  }],
+  "version" : "2.0.0",
+  "name" : "ClinicalFindingsOMOPMapping",
+  "title" : "Clinical Findings codes to OMOP",
+  "status" : "active",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of SNOMED Clinical Findings codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://snomed.info/sct",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "258710007",
+      "target" : [{
+        "code" : "586323",
+        "display" : "degree Celsius",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "386661006",
+      "target" : [{
+        "code" : "437663",
+        "display" : "Fever",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "36225005",
+      "target" : [{
+        "code" : "4264681",
+        "display" : "Acute renal failure due to procedure",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "363346000",
+      "target" : [{
+        "code" : "443392",
+        "display" : "Malignant neoplastic disease",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "87628006",
+      "target" : [{
+        "code" : "432545",
+        "display" : "Bacterial infectious disease",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "368009",
+      "target" : [{
+        "code" : "4281749",
+        "display" : "Heart valve disorder",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "254637007",
+      "target" : [{
+        "code" : "4115276",
+        "display" : "Non-small cell lung cancer",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "18099001",
+      "target" : [{
+        "code" : "437580",
+        "display" : "Retropharyngeal abscess",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "422504002",
+      "target" : [{
+        "code" : "4310996",
+        "display" : "Ischemic stroke",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "312824007",
+      "target" : [{
+        "code" : "4195970",
+        "display" : "Family history of cancer of colon",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "90560007",
+      "target" : [{
+        "code" : "440674",
+        "display" : "Gout",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "962000",
+      "target" : [{
+        "code" : "4319729",
+        "display" : "Disability evaluation disability 6 percent",
+        "relationship" : "equivalent"
+      }]
+    }]
+  }]
+}

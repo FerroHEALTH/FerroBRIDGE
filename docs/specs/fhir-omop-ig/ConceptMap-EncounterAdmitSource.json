@@ -1,0 +1,131 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "EncounterAdmitSource",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap EncounterAdmitSource</b></p><a name=\"EncounterAdmitSource\"> </a><a name=\"hcEncounterAdmitSource\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <a href=\"http://terminology.hl7.org/7.5.0/CodeSystem-admit-source.html\">Admit source (version: 2.0.0)</a> to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td><td><b>Comment</b></td></tr><tr><td>hosp-trans (Transferred from other hospital)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>38004515 (Hospital)</td><td/></tr><tr><td>emd (From accident/emergency department)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>8870 (Emergency Room - Hospital)</td><td/></tr><tr><td>outp (From outpatient department)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-broader-than-target\" title=\"source-is-broader-than-target\">is broader than</a></td><td>8756 (Outpatient Hospital)</td><td>The source code implies any outpatient facility and not just a hospital</td></tr><tr><td>born (Born in hospital)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>38004515 (Hospital)</td><td/></tr><tr><td>gp (General Practitioner referral)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>8940 (Office)</td><td/></tr><tr><td>mp (Medical Practitioner/physician referral)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-narrower-than-target\" title=\"source-is-narrower-than-target\">is narrower than</a></td><td>8940 (Office)</td><td/></tr><tr><td>nursing (From nursing home)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>8676 (Nursing Facility)</td><td/></tr><tr><td>psych (From psychiatric hospital)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-source-is-broader-than-target\" title=\"source-is-broader-than-target\">is broader than</a></td><td>8971 (Inpatient Psychiatric Facility)</td><td>The source code does not imply an inpatient facility</td></tr><tr><td>rehab (From rehabilitation facility)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>38004254 (Rehabilitation Clinic/Center)</td><td/></tr><tr><td>other</td><td colspan=\"3\" style=\"background-color: #efefef\">(not mapped)</td></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/EncounterAdmitSource",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.6"
+  }],
+  "version" : "2.0.0",
+  "name" : "EncounterAdmitSourceOMOPMapping",
+  "title" : "Encounter Admission Source codes to OMOP",
+  "status" : "active",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of FHIR Encounter admission source codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://terminology.hl7.org/CodeSystem/admit-source|2.0.0",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "hosp-trans",
+      "target" : [{
+        "code" : "38004515",
+        "display" : "Hospital",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "emd",
+      "target" : [{
+        "code" : "8870",
+        "display" : "Emergency Room - Hospital",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "outp",
+      "target" : [{
+        "code" : "8756",
+        "display" : "Outpatient Hospital",
+        "relationship" : "source-is-broader-than-target",
+        "comment" : "The source code implies any outpatient facility and not just a hospital"
+      }]
+    },
+    {
+      "code" : "born",
+      "target" : [{
+        "code" : "38004515",
+        "display" : "Hospital",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    },
+    {
+      "code" : "gp",
+      "target" : [{
+        "code" : "8940",
+        "display" : "Office",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    },
+    {
+      "code" : "mp",
+      "target" : [{
+        "code" : "8940",
+        "display" : "Office",
+        "relationship" : "source-is-narrower-than-target"
+      }]
+    },
+    {
+      "code" : "nursing",
+      "target" : [{
+        "code" : "8676",
+        "display" : "Nursing Facility",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "psych",
+      "target" : [{
+        "code" : "8971",
+        "display" : "Inpatient Psychiatric Facility",
+        "relationship" : "source-is-broader-than-target",
+        "comment" : "The source code does not imply an inpatient facility"
+      }]
+    },
+    {
+      "code" : "rehab",
+      "target" : [{
+        "code" : "38004254",
+        "display" : "Rehabilitation Clinic/Center",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "other",
+      "noMap" : true
+    }]
+  }]
+}
