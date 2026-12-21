@@ -28,7 +28,7 @@ crates on crates.io.
 
 ## [0.0.40] - 2026-12-21
 
-The console on a phone. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, with each row's state and menu on the screen. The Overview draws the HL7 v2 messages accepted per hour beside the records mapped to FHIR and to the OMOP CDM, and its Lanes card lists the FHIR facade, the OMOP ETL, the HL7 v2 listener and the change feed, each linking to its page.
+The console on a phone. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, with each row's state and menu on the screen. The Overview draws the HL7 v2 messages accepted per hour beside the records mapped to FHIR and to the OMOP CDM, and its Lanes card lists the FHIR facade, the OMOP ETL, the HL7 v2 listener and the change feed, each linking to its page. The mapping crates move to `serde-saphyr` 3 and `jsonschema` 0.66, publishing `openehr-mapping-core` 0.16.0, `fhirconnect` 0.30.0, `ferrobridge-hl7v2` 0.61.0 and `eehrxf` 0.74.0.
 
 ### Added
 
@@ -42,6 +42,13 @@ The console on a phone. Every list and table of the operator console fits a phon
 
 ### Changed
 
+- The mapping crates move to `serde-saphyr` 3 and `jsonschema` 0.66, which
+  their public APIs name: `openehr-mapping-core` 0.16.0 and `fhirconnect`
+  0.30.0, with `ferrobridge-hl7v2` 0.61.0 and `eehrxf` 0.74.0 on them. A
+  dependant that names a `serde-saphyr` or `jsonschema` type moves with them.
+  Under `serde-saphyr` 3 a quoted or block scalar in a mapping file is a
+  string unless a `!!` tag types it, and `!int` and `!str` are application
+  tags; the mapping files this repository ships load unchanged (#2904).
 - The operator console runs on `@ferrohealth/ui` 0.29.0, and every plain
   table takes the library's phone options, a column left out or written under
   the row's first cell, in place of the console's own copy of them (#2898).
