@@ -194,7 +194,7 @@ async fn the_outbox_feed_drives_the_incremental_load_through_a_deletion()
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    let case = case().await?;
+    let case = Box::pin(case()).await?;
     let reader = ReaderName::new(containers::CDR_READERS[0])?;
     let (feed, term) = feed(
         Source::FerroEhr {
@@ -248,7 +248,7 @@ async fn the_aql_source_drives_the_incremental_load_over_the_same_commits()
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    let case = case().await?;
+    let case = Box::pin(case()).await?;
     let reader = ReaderName::new("ferrobridge-aql")?;
     let (feed, term) = feed(
         Source::Aql {
