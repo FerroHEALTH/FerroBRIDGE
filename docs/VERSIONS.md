@@ -50,7 +50,7 @@ fails when it names a different commit, tag or pin-set digest.
 | OHDSI Athena vocabulary download | `OHDSI/Athena` commit `2aab8cac738d407211d9f5582827262899dc7603` (the application that writes the download; read from code, never a specification) | `docs/architecture.md` §5.3, `scripts/vendor/athena.sh`, `docs/specs/athena/PROVENANCE.md` |
 | openEHR ITS-REST OpenAPI | `openEHR/specifications-ITS-REST` tag `Release-1.1.0`, modules Overview, System, EHR, Query, Definition (`STABLE`) and Demographic (`DEVELOPMENT`), and the Simplified Formats and Simplified Data Template sources | `docs/architecture.md` §2, `scripts/vendor/its-rest.sh`, `docs/specs/its-rest/PROVENANCE.md` |
 | openEHR Reference Model class definitions (Release 1.1.0) | `openEHR/specifications-RM` tag `Release-1.1.0` commit `355eb63e201c6b805c44c8809c70d63f79d54f92`, the released RM 1.1.0 (FerroEHR `spec_profile = "stable"`), the `EVENT_CONTEXT`, `FEEDER_AUDIT`, `FEEDER_AUDIT_DETAILS` and `PARTY_IDENTIFIED` class definitions (CC-BY-SA-3.0) | `scripts/vendor/openehr-rm.sh`, `docs/specs/openehr-rm/release-1.1.0/PROVENANCE.md` |
-| openEHR Reference Model class definitions (development) | `openEHR/specifications-RM` commit `09e481e9f2ed9e3f9d5b9257bd68c0679d80c7cc` on `master`, the development RM 1.2.0 (FerroEHR's default `spec_profile = "development"`, the commit its RM row pins), the same four class definitions under their package-qualified file names (CC-BY-SA-3.0) | `scripts/vendor/openehr-rm.sh`, `docs/specs/openehr-rm/development/PROVENANCE.md` |
+| openEHR Reference Model class definitions (development) | `openEHR/specifications-RM` commit `96efa9292f5c72222f1233872ae56a327757bb65` on `master`, the development RM 1.2.0 (FerroEHR's default `spec_profile = "development"`, the commit its RM row pins), the same four class definitions under their package-qualified file names (CC-BY-SA-3.0) | `scripts/vendor/openehr-rm.sh`, `docs/specs/openehr-rm/development/PROVENANCE.md` |
 | IETF OAuth RFCs | RFC 6749, RFC 7523, RFC 8693, RFC 8707 and RFC 9964 from `www.rfc-editor.org`, each by its sha256, pin-set digest `de6788138f349f385c8a6a09f23c710381ccedb072b58dc998157b877409aba7` | `scripts/vendor/ietf-oauth.sh`, `docs/specs/ietf-oauth/PROVENANCE.md` |
 | Subscriptions R5 Backport | the R4 notification Bundle examples, the `$events` OperationDefinition and the ImplementationGuide resource of STU 1.1.0 from `hl7.org/fhir/uv/subscriptions-backport/STU1.1`, each by its sha256, pin-set digest `f4fb164abe1e3c4fd4f8aab5d6f4c67acf1f564a4b50a62328a0fea854d18e09` | `scripts/vendor/subscriptions-backport.sh`, `docs/specs/subscriptions-backport/PROVENANCE.md` |
 | Nedap Ons API | the Ons API OpenAPI document and webhooks specification from `ons-api.nl/assets`, each by its sha256, cached and never committed (no licence stated), pin-set digest `622728ab6c9d7a3da19874bcbbbf5fa130c1a3009e3a2e257bd0004d861fc856` | `scripts/vendor/nedap-ons.sh`, `docs/specs/nedap-ons/PROVENANCE.md` |
@@ -143,8 +143,8 @@ dependency pins below.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| `serde-saphyr` | 2.0.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
-| `jsonschema` | 0.65.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` (the FHIRconnect mapping schemas) |
+| `serde-saphyr` | 3.0.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
+| `jsonschema` | 0.66.1 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` (the FHIRconnect mapping schemas) |
 | `reqwest` | 0.13.5 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
 | `backon` | 1.6.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
 | `url` | 2.5.8 | the root `Cargo.toml` `[workspace.dependencies]` |
@@ -160,7 +160,7 @@ dependency pins below.
 | `futures-core`, `futures-util` | 0.3.34 | the root `Cargo.toml` `[workspace.dependencies]` |
 | `tokio` | 1.53.1 | the root `Cargo.toml` `[workspace.dependencies]` |
 | `wiremock` | 0.6.5 | the root `Cargo.toml` `[workspace.dependencies]` (tests only) |
-| `testcontainers` | 0.28.0 | the root `Cargo.toml` `[workspace.dependencies]` (tests only) |
+| `testcontainers` | 0.29.2 | the root `Cargo.toml` `[workspace.dependencies]` (tests only) |
 | `tokio-postgres` | 0.7.18 | the root `Cargo.toml` `[workspace.dependencies]` (the CDM writer's client, and the tests that read the CDM back) |
 | `tokio-postgres-rustls` | 0.14.0 | the root `Cargo.toml` `[workspace.dependencies]` (the CDM writer's TLS connector, on the aws-lc-rs provider) |
 | `rustls` | 0.23.45 | the root `Cargo.toml` `[workspace.dependencies]` (the CDM writer's certificate checks after `sslmode`) |
@@ -492,7 +492,7 @@ holds the current version, which each release moves.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Product version | 0.0.39 | root `Cargo.toml` `[workspace.package]` `version` (#20), `CITATION.cff` `version` (#18), the `ghcr.io/ferrohealth/ferrobridge` image tag default in `compose.yaml` (#22) |
+| Product version | 0.0.40 | root `Cargo.toml` `[workspace.package]` `version` (#20), `CITATION.cff` `version` (#18), the `ghcr.io/ferrohealth/ferrobridge` image tag default in `compose.yaml` (#22) |
 
 `CITATION.cff` tracks this row exactly, and the guard compares the two whenever
 `CITATION.cff` exists. Once the root `Cargo.toml` lands, the guard also compares
