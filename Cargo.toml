@@ -294,7 +294,7 @@ wiremock = "0.6.5"
 lapin = { version = "4.12.3", default-features = false, features = ["tokio", "rustls--aws_lc_rs", "rustls-webpki-roots-certs"] }
 # The end-to-end lane's container harness and the PostgreSQL client the CDM
 # catalogue is read with (docs/VERSIONS.md).
-testcontainers = "0.28.0"
+testcontainers = "0.29.2"
 tokio-postgres = "0.7.18"
 # The CDM writer's TLS: the tokio-postgres connector over rustls with the
 # aws-lc-rs provider reqwest and sqlx already carry, and the webpki root set
