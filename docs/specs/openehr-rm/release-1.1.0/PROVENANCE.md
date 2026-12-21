@@ -13,7 +13,7 @@ here: change the pin in docs/VERSIONS.md and re-run the script.
   <https://specifications.openehr.org/releases/RM/Release-1.1.0/>
 - Pin: tag `Release-1.1.0`, which resolves to commit `355eb63e201c6b805c44c8809c70d63f79d54f92`; the
   `manifest.json` of that commit dates release `1.1.0` `2020-09-29`
-- Fetched: 2026-11-05, each file from raw.githubusercontent.com at the commit
+- Fetched: 2026-12-21, each file from raw.githubusercontent.com at the commit
   and checked against the git blob id the commit records
 - Upstream licence: Creative Commons Attribution-ShareAlike 3.0 Unported,
   the repository's `LICENSE` file at the commit, vendored beside this
