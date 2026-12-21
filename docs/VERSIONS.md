@@ -142,8 +142,8 @@ dependency pins below.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| `serde-saphyr` | 2.0.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
-| `jsonschema` | 0.65.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` (the FHIRconnect mapping schemas) |
+| `serde-saphyr` | 3.0.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
+| `jsonschema` | 0.66.1 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` (the FHIRconnect mapping schemas) |
 | `reqwest` | 0.13.5 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
 | `backon` | 1.6.0 | `docs/architecture.md` §7, the root `Cargo.toml` `[workspace.dependencies]` |
 | `url` | 2.5.8 | the root `Cargo.toml` `[workspace.dependencies]` |
@@ -159,7 +159,7 @@ dependency pins below.
 | `futures-core`, `futures-util` | 0.3.34 | the root `Cargo.toml` `[workspace.dependencies]` |
 | `tokio` | 1.53.1 | the root `Cargo.toml` `[workspace.dependencies]` |
 | `wiremock` | 0.6.5 | the root `Cargo.toml` `[workspace.dependencies]` (tests only) |
-| `testcontainers` | 0.28.0 | the root `Cargo.toml` `[workspace.dependencies]` (tests only) |
+| `testcontainers` | 0.29.2 | the root `Cargo.toml` `[workspace.dependencies]` (tests only) |
 | `tokio-postgres` | 0.7.18 | the root `Cargo.toml` `[workspace.dependencies]` (the CDM writer's client, and the tests that read the CDM back) |
 | `tokio-postgres-rustls` | 0.14.0 | the root `Cargo.toml` `[workspace.dependencies]` (the CDM writer's TLS connector, on the aws-lc-rs provider) |
 | `rustls` | 0.23.45 | the root `Cargo.toml` `[workspace.dependencies]` (the CDM writer's certificate checks after `sslmode`) |
