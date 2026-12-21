@@ -1,0 +1,125 @@
+{
+  "resourceType" : "ConceptMap",
+  "id" : "VitalSignsCodes",
+  "text" : {
+    "status" : "generated",
+    "div" : "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>Generated Narrative: ConceptMap VitalSignsCodes</b></p><a name=\"VitalSignsCodes\"> </a><a name=\"hcVitalSignsCodes\"> </a><p>This mapping does not specify any particular context of use.</p><br/><p>Mapping from <a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-v3-loinc.html\">Logical Observation Identifiers, Names and Codes (LOINC)</a> to<a href=\"http://terminology.hl7.org/6.2.0/CodeSystem-OMOP.html\">OHDSI Standardized Vocabularies</a></p><table class=\"grid\"><tr><td><b>Source Code</b></td><td><b>Relationship</b></td><td><b>Target Code</b></td></tr><tr><td>85353-1 (Vital signs, weight, height, head circumference, oxygen saturation and BMI panel)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>36203184 (Vital signs, weight, height, head circumference, oxygen saturation and BMI panel)</td></tr><tr><td>9279-1 (Respiratory rate)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3024171 (Respiratory rate)</td></tr><tr><td>8867-4 (Heart rate)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3027018 (Heart rate)</td></tr><tr><td>2708-6 (Oxygen saturation in Arterial blood)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3016502 (Oxygen saturation in Arterial blood)</td></tr><tr><td>8310-5 (Body temperature)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3020891 (Body temperature)</td></tr><tr><td>8302-2 (Body height)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3036277 (Body height)</td></tr><tr><td>9843-4 (Head Occipital-frontal circumference)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3000053 (Head Occipital-frontal circumference)</td></tr><tr><td>29463-7 (Body weight)</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3025315 (Body weight)</td></tr><tr><td>39156-5 (Body mass index (BMI) [Ratio])</td><td><a href=\"http://hl7.org/fhir/R5/codesystem-concept-map-relationship.html#concept-map-relationship-equivalent\" title=\"equivalent\">is equivalent to</a></td><td>3038553 (Body mass index (BMI) [Ratio])</td></tr></table></div>"
+  },
+  "extension" : [{
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-wg",
+    "valueCode" : "brr"
+  },
+  {
+    "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status",
+    "valueCode" : "informative",
+    "_valueCode" : {
+      "extension" : [{
+        "url" : "http://hl7.org/fhir/StructureDefinition/structuredefinition-conformance-derivedFrom",
+        "valueCanonical" : "http://hl7.org/fhir/uv/omop/ImplementationGuide/hl7.fhir.uv.omop"
+      }]
+    }
+  }],
+  "url" : "http://hl7.org/fhir/uv/omop/ConceptMap/VitalSignsCodes",
+  "identifier" : [{
+    "system" : "urn:ietf:rfc:3986",
+    "value" : "urn:oid:2.16.840.1.113883.4.642.40.77.18.14"
+  }],
+  "version" : "2.0.0",
+  "name" : "VitalSignsOMOPMapping",
+  "title" : "VitalSign codes to OMOP",
+  "status" : "active",
+  "experimental" : true,
+  "date" : "2026-12-18T02:54:22+11:00",
+  "publisher" : "HL7 International / Biomedical Research and Regulation",
+  "contact" : [{
+    "name" : "HL7 International / Biomedical Research and Regulation",
+    "telecom" : [{
+      "system" : "url",
+      "value" : "http://www.hl7.org/Special/committees/rcrim"
+    }]
+  }],
+  "description" : "An example mapping of FHIR Observation-vitalsigns codes to OMOP concept ids",
+  "jurisdiction" : [{
+    "coding" : [{
+      "system" : "http://unstats.un.org/unsd/methods/m49/m49.htm",
+      "code" : "001",
+      "display" : "World"
+    }]
+  }],
+  "group" : [{
+    "source" : "http://loinc.org",
+    "target" : "https://fhir-terminology.ohdsi.org",
+    "element" : [{
+      "code" : "85353-1",
+      "target" : [{
+        "code" : "36203184",
+        "display" : "Vital signs, weight, height, head circumference, oxygen saturation and BMI panel",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "9279-1",
+      "target" : [{
+        "code" : "3024171",
+        "display" : "Respiratory rate",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "8867-4",
+      "target" : [{
+        "code" : "3027018",
+        "display" : "Heart rate",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "2708-6",
+      "target" : [{
+        "code" : "3016502",
+        "display" : "Oxygen saturation in Arterial blood",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "8310-5",
+      "target" : [{
+        "code" : "3020891",
+        "display" : "Body temperature",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "8302-2",
+      "target" : [{
+        "code" : "3036277",
+        "display" : "Body height",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "9843-4",
+      "target" : [{
+        "code" : "3000053",
+        "display" : "Head Occipital-frontal circumference",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "29463-7",
+      "target" : [{
+        "code" : "3025315",
+        "display" : "Body weight",
+        "relationship" : "equivalent"
+      }]
+    },
+    {
+      "code" : "39156-5",
+      "target" : [{
+        "code" : "3038553",
+        "display" : "Body mass index (BMI) [Ratio]",
+        "relationship" : "equivalent"
+      }]
+    }]
+  }]
+}
