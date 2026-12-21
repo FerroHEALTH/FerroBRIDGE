@@ -22,6 +22,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import { runState, shortId } from '@/lib/runs';
 import type { AttentionState, Lane, OpenFailures, Overview as OverviewDocument } from '@/types/overview';
 import type { RunSummary } from '@/types/runs';
@@ -185,7 +186,7 @@ function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words
             <TableHeader>
                 <TableRow>
                     <TableHead>{r.run}</TableHead>
-                    <TableHead>{r.started}</TableHead>
+                    <TableHead className={wide}>{r.started}</TableHead>
                     <TableHead className="text-right">{r.rows}</TableHead>
                     <TableHead>{r.state}</TableHead>
                 </TableRow>
@@ -195,15 +196,16 @@ function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words
                     const state = runState(run);
                     return (
                         <TableRow key={run.id}>
-                            <TableCell>
+                            <TableCell className={phoneFirst}>
                                 <AppLink
                                     href={`/runs/${run.id}`}
                                     className="font-mono text-link underline-offset-4 hover:underline"
                                 >
                                     {shortId(run.id)}
                                 </AppLink>
+                                <PhoneLine cells={[{ label: r.started, value: format.moment(run.started) }]} />
                             </TableCell>
-                            <TableCell>{format.moment(run.started)}</TableCell>
+                            <TableCell className={wide}>{format.moment(run.started)}</TableCell>
                             <TableCell className="text-right tabular-nums">{format.number(run.rows)}</TableCell>
                             <TableCell>
                                 <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{r.states[state]}</StatusBadge>
@@ -243,7 +245,6 @@ export default function Overview({
         .filter(Boolean)
         .join(' ');
     const shown = overview.hours.slice(-hours);
-    const hour = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
     return (
         <>
             <Head title={o.title} />
@@ -290,7 +291,7 @@ export default function Overview({
                         periods: periods.map((count) => ({ value: String(count), label: o.hours(count) })),
                         period: String(hours),
                         onPeriodChange: (value) => setHours(Number(value)),
-                        formatX: (start) => hour.format(new Date(start)),
+                        timeAxis: { tick: format.shortTime, point: format.moment },
                     },
                 ]}
                 details={{

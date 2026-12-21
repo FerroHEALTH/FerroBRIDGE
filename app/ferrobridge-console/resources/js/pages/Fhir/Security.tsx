@@ -19,6 +19,7 @@ import {
 import { useConsoleMessages } from '@/lang';
 import { ConfigFacts } from '@/lib/connections';
 import { FhirFrame, configString } from '@/lib/targets';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { Facts } from '@/types/connections';
 import type { Security } from '@/types/fhir';
 
@@ -73,7 +74,7 @@ export default function FhirSecurity({ security, facts }: Readonly<{ security: S
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>{t.scope}</TableHead>
-                                            <TableHead className="text-right">{t.clients}</TableHead>
+                                            <TableHead className={`${wide} text-right`}>{t.clients}</TableHead>
                                             <TableHead className="text-right">{t.requests}</TableHead>
                                             <TableHead className="text-right">{t.refused}</TableHead>
                                         </TableRow>
@@ -81,8 +82,17 @@ export default function FhirSecurity({ security, facts }: Readonly<{ security: S
                                     <TableBody>
                                         {security.scopes.map((scope) => (
                                             <TableRow key={scope.scope}>
-                                                <TableCell className="font-mono">{scope.scope}</TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell className={phoneFirst}>
+                                                    <span className="font-mono [overflow-wrap:anywhere]">
+                                                        {scope.scope}
+                                                    </span>
+                                                    <PhoneLine
+                                                        cells={[
+                                                            { label: t.clients, value: format.number(scope.clients) },
+                                                        ]}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className={`${wide} text-right tabular-nums`}>
                                                     {format.number(scope.clients)}
                                                 </TableCell>
                                                 <TableCell className="text-right tabular-nums">

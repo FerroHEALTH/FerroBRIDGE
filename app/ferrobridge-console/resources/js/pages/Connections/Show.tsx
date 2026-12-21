@@ -21,6 +21,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
+import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { Check, ConnectionDetail, Facts, OperationCalls } from '@/types/connections';
 
 /** The line under the state: when the last check ran, and today's calls when the bridge counts them. */
@@ -121,25 +122,34 @@ export default function ConnectionsShow({
                                 <TableRow>
                                     <TableHead>{t.operation}</TableHead>
                                     <TableHead className="text-right">{t.callCount}</TableHead>
-                                    <TableHead className="text-right">{t.p95}</TableHead>
-                                    <TableHead className="text-right">{t.refused}</TableHead>
-                                    <TableHead>{words.connections.usedBy}</TableHead>
+                                    <TableHead className={`${wide} text-right`}>{t.p95}</TableHead>
+                                    <TableHead className={`${wide} text-right`}>{t.refused}</TableHead>
+                                    <TableHead className={wide}>{words.connections.usedBy}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {calls.map((call) => (
                                     <TableRow key={call.operation}>
-                                        <TableCell className="font-mono">{call.operation}</TableCell>
+                                        <TableCell className={phoneFirst}>
+                                            <span className="font-mono [overflow-wrap:anywhere]">{call.operation}</span>
+                                            <PhoneLine
+                                                cells={[
+                                                    { label: t.p95, value: t.latency(format.number(call.p95_ms)) },
+                                                    { label: t.refused, value: format.number(call.refused) },
+                                                    { label: words.connections.usedBy, value: lanes(call.lanes) },
+                                                ]}
+                                            />
+                                        </TableCell>
                                         <TableCell className="text-right tabular-nums">
                                             {format.number(call.calls)}
                                         </TableCell>
-                                        <TableCell className="text-right tabular-nums">
+                                        <TableCell className={`${wide} text-right tabular-nums`}>
                                             {t.latency(format.number(call.p95_ms))}
                                         </TableCell>
-                                        <TableCell className="text-right tabular-nums">
+                                        <TableCell className={`${wide} text-right tabular-nums`}>
                                             {format.number(call.refused)}
                                         </TableCell>
-                                        <TableCell>{lanes(call.lanes)}</TableCell>
+                                        <TableCell className={wide}>{lanes(call.lanes)}</TableCell>
                                     </TableRow>
                                 ))}
                             </TableBody>

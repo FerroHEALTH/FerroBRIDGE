@@ -162,10 +162,12 @@ Versions) and Operations (Runs, Failures and Audit trail), with Settings and
 Help at its foot and the user menu below them: Profile, Preferences, the
 language and the theme, Keyboard shortcuts and Log out. Failures carries
 the count of open failures when the bridge keeps a queue. On a phone the
-sidebar is a menu sheet. The top bar holds the breadcrumb, the bridge's
-status and ⌘K, which opens every page by its title. The status is a word as
-well as a colour, from the bridge's readiness document: `Bridge up`,
-`Bridge degraded`, `Bridge not ready` or `Bridge unreachable`.
+sidebar is a menu sheet, and every list fits the screen: its secondary
+columns sit under the row's first cell, and the rest are left out. The top
+bar holds the breadcrumb, the bridge's status and ⌘K, which opens every
+page by its title. The status is a word as well as a colour, from the
+bridge's readiness document: `Bridge up`, `Bridge degraded`, `Bridge not
+ready` or `Bridge unreachable`.
 
 The console draws each page in the browser from the props its server sends,
 and every page's history entry is encrypted, so the browser's back button
