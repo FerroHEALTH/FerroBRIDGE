@@ -24,7 +24,6 @@ import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { checkTones, connectionPage } from '@/lib/connections';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { ConnectionRow } from '@/types/connections';
 
 /** Check all: runs every check of the bridge, which goes back to the list with a notice. */
@@ -69,11 +68,11 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{t.connection}</TableHead>
-                                    <TableHead className={wide}>{t.direction}</TableHead>
-                                    <TableHead className={wide}>{t.usedBy}</TableHead>
-                                    <TableHead className={wide}>{t.today}</TableHead>
+                                    <TableHead phone="under">{t.direction}</TableHead>
+                                    <TableHead phone="under">{t.usedBy}</TableHead>
+                                    <TableHead phone="under">{t.today}</TableHead>
                                     <TableHead>{t.state}</TableHead>
-                                    <TableHead className={wide}>{t.checked}</TableHead>
+                                    <TableHead phone="under">{t.checked}</TableHead>
                                     <TableHead>
                                         <span className="sr-only">{t.openColumn}</span>
                                     </TableHead>
@@ -88,7 +87,15 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                     const checked = row.checked ? format.shortTime(row.checked.at) : '';
                                     return (
                                         <TableRow key={row.id}>
-                                            <TableCell className={phoneFirst}>
+                                            <TableCell
+                                                className="max-sm:whitespace-normal"
+                                                under={[
+                                                    { label: t.direction, value: t.directions[row.direction] },
+                                                    { label: t.usedBy, value: lanes },
+                                                    { label: t.today, value: today },
+                                                    { label: t.checked, value: checked },
+                                                ]}
+                                            >
                                                 <AppLink href={href} className="flex flex-col gap-0.5">
                                                     <span className="font-medium">{name}</span>
                                                     {row.address ? (
@@ -97,18 +104,12 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                                         </span>
                                                     ) : null}
                                                 </AppLink>
-                                                <PhoneLine
-                                                    cells={[
-                                                        { label: t.direction, value: t.directions[row.direction] },
-                                                        { label: t.usedBy, value: lanes },
-                                                        { label: t.today, value: today },
-                                                        { label: t.checked, value: checked },
-                                                    ]}
-                                                />
                                             </TableCell>
-                                            <TableCell className={wide}>{t.directions[row.direction]}</TableCell>
-                                            <TableCell className={wide}>{lanes}</TableCell>
-                                            <TableCell className={`${wide} tabular-nums`}>{today}</TableCell>
+                                            <TableCell phone="under">{t.directions[row.direction]}</TableCell>
+                                            <TableCell phone="under">{lanes}</TableCell>
+                                            <TableCell phone="under" className="tabular-nums">
+                                                {today}
+                                            </TableCell>
                                             <TableCell>
                                                 {row.checked ? (
                                                     <StatusBadge tone={checkTones[row.checked.state]}>
@@ -118,7 +119,9 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                                     <StatusBadge tone="neutral">{t.states.unchecked}</StatusBadge>
                                                 )}
                                             </TableCell>
-                                            <TableCell className={`${wide} tabular-nums`}>{checked}</TableCell>
+                                            <TableCell phone="under" className="tabular-nums">
+                                                {checked}
+                                            </TableCell>
                                             <TableCell>
                                                 <AppLink href={href} className="flex">
                                                     <span className="sr-only">{t.open(name)}</span>

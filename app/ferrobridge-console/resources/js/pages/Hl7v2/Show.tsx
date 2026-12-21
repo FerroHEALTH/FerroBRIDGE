@@ -25,7 +25,6 @@ import { RadioTowerIcon } from 'lucide-react';
 
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { ConnectionDetail, Facts } from '@/types/connections';
 import type { ConceptMaps, Today } from '@/types/hl7v2';
 
@@ -156,11 +155,13 @@ export default function Hl7v2Show({
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>{t.map}</TableHead>
-                                            <TableHead className={wide}>{t.kind}</TableHead>
-                                            <TableHead className={wide}>{t.ends}</TableHead>
-                                            <TableHead className={wide}>{t.origin}</TableHead>
+                                            <TableHead phone="under">{t.kind}</TableHead>
+                                            <TableHead phone="under">{t.ends}</TableHead>
+                                            <TableHead phone="under">{t.origin}</TableHead>
                                             <TableHead className="text-right">{t.rows}</TableHead>
-                                            <TableHead className={`${wide} text-right`}>{t.messages}</TableHead>
+                                            <TableHead phone="under" className="text-right">
+                                                {t.messages}
+                                            </TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -170,7 +171,18 @@ export default function Hl7v2Show({
                                                 .join('; ');
                                             return (
                                                 <TableRow key={map.id}>
-                                                    <TableCell className={phoneFirst}>
+                                                    <TableCell
+                                                        className="max-sm:whitespace-normal"
+                                                        under={[
+                                                            { label: t.kind, value: t.kinds[map.kind] },
+                                                            { label: t.ends, value: ends },
+                                                            { label: t.origin, value: t.origins[map.origin] },
+                                                            {
+                                                                label: t.messages,
+                                                                value: format.number(map.messages),
+                                                            },
+                                                        ]}
+                                                    >
                                                         <span className="flex min-w-0 flex-col">
                                                             <span className="font-mono [overflow-wrap:anywhere]">
                                                                 {map.id}
@@ -181,27 +193,16 @@ export default function Hl7v2Show({
                                                                 </span>
                                                             ) : null}
                                                         </span>
-                                                        <PhoneLine
-                                                            cells={[
-                                                                { label: t.kind, value: t.kinds[map.kind] },
-                                                                { label: t.ends, value: ends },
-                                                                { label: t.origin, value: t.origins[map.origin] },
-                                                                {
-                                                                    label: t.messages,
-                                                                    value: format.number(map.messages),
-                                                                },
-                                                            ]}
-                                                        />
                                                     </TableCell>
-                                                    <TableCell className={wide}>{t.kinds[map.kind]}</TableCell>
-                                                    <TableCell className={`${wide} whitespace-normal`}>
+                                                    <TableCell phone="under">{t.kinds[map.kind]}</TableCell>
+                                                    <TableCell phone="under" className="whitespace-normal">
                                                         {ends}
                                                     </TableCell>
-                                                    <TableCell className={wide}>{t.origins[map.origin]}</TableCell>
+                                                    <TableCell phone="under">{t.origins[map.origin]}</TableCell>
                                                     <TableCell className="text-right tabular-nums">
                                                         {format.number(map.rows)}
                                                     </TableCell>
-                                                    <TableCell className={`${wide} text-right tabular-nums`}>
+                                                    <TableCell phone="under" className="text-right tabular-nums">
                                                         {format.number(map.messages)}
                                                     </TableCell>
                                                 </TableRow>

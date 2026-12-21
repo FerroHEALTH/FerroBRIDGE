@@ -32,7 +32,6 @@ import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { fileHref, mappingName, stateTones } from '@/lib/mappings';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { Language, Listed, MappingState, MappingsPage, MappingsTab } from '@/types/mappings';
 
 const states: readonly MappingState[] = ['running', 'warnings', 'errors', 'unused'];
@@ -171,8 +170,8 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                         <TableHeader>
                             <TableRow>
                                 <TableHead>{t.severity}</TableHead>
-                                <TableHead className={wide}>{t.fileAndLine}</TableHead>
-                                <TableHead className={wide}>{t.code}</TableHead>
+                                <TableHead phone="under">{t.fileAndLine}</TableHead>
+                                <TableHead phone="under">{t.code}</TableHead>
                                 <TableHead>{t.message}</TableHead>
                                 <TableHead>
                                     <span className="sr-only">{t.fix}</span>
@@ -197,19 +196,21 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                                     <TableRow
                                         key={`${diagnostic.file}-${diagnostic.line ?? 'none'}-${diagnostic.code}-${index}`}
                                     >
-                                        <TableCell className={phoneFirst}>
+                                        <TableCell
+                                            className="max-sm:whitespace-normal"
+                                            under={[
+                                                { label: t.fileAndLine, value: link },
+                                                { label: t.code, value: <code>{diagnostic.code}</code> },
+                                            ]}
+                                        >
                                             <StatusBadge tone={diagnostic.severity === 'error' ? 'bad' : 'warn'}>
                                                 {t.severities[diagnostic.severity]}
                                             </StatusBadge>
-                                            <PhoneLine
-                                                cells={[
-                                                    { label: t.fileAndLine, value: link },
-                                                    { label: t.code, value: <code>{diagnostic.code}</code> },
-                                                ]}
-                                            />
                                         </TableCell>
-                                        <TableCell className={wide}>{link}</TableCell>
-                                        <TableCell className={`${wide} font-mono text-xs`}>{diagnostic.code}</TableCell>
+                                        <TableCell phone="under">{link}</TableCell>
+                                        <TableCell phone="under" className="font-mono text-xs">
+                                            {diagnostic.code}
+                                        </TableCell>
                                         <TableCell className="whitespace-normal [overflow-wrap:anywhere] sm:min-w-64">
                                             {diagnostic.message}
                                         </TableCell>

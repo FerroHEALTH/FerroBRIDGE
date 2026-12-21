@@ -21,7 +21,6 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
-import { PhoneLine, phoneFirst, wide } from '@/lib/phone';
 import type { Check, ConnectionDetail, Facts, OperationCalls } from '@/types/connections';
 
 /** The line under the state: when the last check ran, and today's calls when the bridge counts them. */
@@ -122,34 +121,38 @@ export default function ConnectionsShow({
                                 <TableRow>
                                     <TableHead>{t.operation}</TableHead>
                                     <TableHead className="text-right">{t.callCount}</TableHead>
-                                    <TableHead className={`${wide} text-right`}>{t.p95}</TableHead>
-                                    <TableHead className={`${wide} text-right`}>{t.refused}</TableHead>
-                                    <TableHead className={wide}>{words.connections.usedBy}</TableHead>
+                                    <TableHead phone="under" className="text-right">
+                                        {t.p95}
+                                    </TableHead>
+                                    <TableHead phone="under" className="text-right">
+                                        {t.refused}
+                                    </TableHead>
+                                    <TableHead phone="under">{words.connections.usedBy}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {calls.map((call) => (
                                     <TableRow key={call.operation}>
-                                        <TableCell className={phoneFirst}>
+                                        <TableCell
+                                            className="max-sm:whitespace-normal"
+                                            under={[
+                                                { label: t.p95, value: t.latency(format.number(call.p95_ms)) },
+                                                { label: t.refused, value: format.number(call.refused) },
+                                                { label: words.connections.usedBy, value: lanes(call.lanes) },
+                                            ]}
+                                        >
                                             <span className="font-mono [overflow-wrap:anywhere]">{call.operation}</span>
-                                            <PhoneLine
-                                                cells={[
-                                                    { label: t.p95, value: t.latency(format.number(call.p95_ms)) },
-                                                    { label: t.refused, value: format.number(call.refused) },
-                                                    { label: words.connections.usedBy, value: lanes(call.lanes) },
-                                                ]}
-                                            />
                                         </TableCell>
                                         <TableCell className="text-right tabular-nums">
                                             {format.number(call.calls)}
                                         </TableCell>
-                                        <TableCell className={`${wide} text-right tabular-nums`}>
+                                        <TableCell phone="under" className="text-right tabular-nums">
                                             {t.latency(format.number(call.p95_ms))}
                                         </TableCell>
-                                        <TableCell className={`${wide} text-right tabular-nums`}>
+                                        <TableCell phone="under" className="text-right tabular-nums">
                                             {format.number(call.refused)}
                                         </TableCell>
-                                        <TableCell className={wide}>{lanes(call.lanes)}</TableCell>
+                                        <TableCell phone="under">{lanes(call.lanes)}</TableCell>
                                     </TableRow>
                                 ))}
                             </TableBody>
