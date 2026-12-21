@@ -26,6 +26,22 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.39] - 2026-12-21
+
+The mapping flow. A mapping file's new Flow tab draws the graph the bridge derives from its compiled program on React Flow, from the openEHR source through the mappings and the terminology look-ups to the FHIR or OMOP targets, with each node's health, count and open issues, which completes the console rebuild. The console moves to `@ferrohealth/ui` 0.23.0, so English dates read day, month, year and tab rows scroll on a phone.
+
+### Added
+
+- The console draws a mapping file's flow on its new Flow tab: a view-only graph on React Flow
+  from the openEHR source through the mappings and the terminology look-ups to the FHIR or OMOP
+  targets, as the bridge derives it from the compiled program, with each node's health, count and
+  open issues, an Only issues filter, and the picked node's fields and failure link beside it.
+  Below 40 rem the flow is an outline of the same nodes (#2821).
+
+### Changed
+
+- The console pins `@ferrohealth/ui` 0.23.0: Settings' tabs scroll in one row on a phone, a list search sizes its field from its placeholder, and English dates read day, month, year on a 24-hour clock (#2887).
+
 ## [0.0.38] - 2026-12-20
 
 What v0.0.37 held, published: v0.0.37 was tagged and never published, since MyHealth@EU rebuilt four of its CI-build packages in place after the tag and the release lane's validation evidence refused the new bytes. The pins name the rebuilt Core, Hospital Discharge Report, Imaging and Master Value Sets Catalogue builds, and the bridge's documents validate against them. The operator console gains the Audit trail, Settings over the bridge's runtime registers, Preferences and Help.
@@ -8438,7 +8454,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.38...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.39...HEAD
+[0.0.39]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.36...v0.0.37
 [0.0.36]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.35...v0.0.36
