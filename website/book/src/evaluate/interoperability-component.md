@@ -84,8 +84,8 @@ four ways:
   profiles also write it to the directory `EEHRXF_EMIT_DIR` names, and so
   does the suite that maps a prescription and a dispensation to their MPD
   resources. The server's suites that open the patient summary through a
-  SMART Health Link write it there too, in the CI `e2e (containers)` job,
-  which writes only the documents no other job writes: the plain
+  SMART Health Link write it there too, in the CI `e2e (containers)` shards,
+  which write only the documents no other job writes: the plain
   `Patient/$summary` documents come from the `test` job alone, so each
   document is validated once. The CI `fhir-validator` job runs HL7's FHIR Validator over every one of them, offline, against `hl7.fhir.eu.eps` 1.0.0-ballot,
   `hl7.fhir.eu.base` 2.0.1, `hl7.fhir.eu.laboratory` 2.1.0,
