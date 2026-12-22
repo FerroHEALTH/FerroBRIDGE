@@ -55,7 +55,9 @@ invocation and the failure shape.
   refusal fails closed and is never a missing translation.
 - **Retry covers connect failures, timeouts and `5xx` only**, and the `POST`
   form is retried because the five operations declare `affectsState: false`;
-  the `CodeSystem` count search is a `GET`.
+  the searches (`client/search.rs`) are `GET`s. A `next` link is the server's
+  own and is followed only below the configured base, since the request carries
+  the credentials.
   The predicate is `Error::is_retryable` and it is tested.
 - **The log carries the operation, the URL path and the status.** A code is a
   clinical fact: never log a body, a code, or a query.

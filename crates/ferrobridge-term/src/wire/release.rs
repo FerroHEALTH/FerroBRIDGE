@@ -102,12 +102,14 @@ macro_rules! per_release {
                         version,
                         date,
                         display_language,
+                        properties,
                     } => CodeSystemLookupRequest {
                         system: Some(system.as_str().into()),
                         code: Some(code.as_str().into()),
                         version: version.as_deref().map(Into::into),
                         date: date.as_deref().map(Into::into),
                         display_language: display_language.as_deref().map(Into::into),
+                        property: properties.iter().map(|code| code.as_str().into()).collect(),
                         ..Default::default()
                     }
                     .into_parameters(),
@@ -653,6 +655,51 @@ macro_rules! per_release {
                     }
                 }
                 Ok(systems)
+            }
+
+            /// Returns the page of value sets the `searchset` `body` carries,
+            /// its `next` link resolved against `url`, the address it was
+            /// answered at.
+            #[cfg(feature = "client")]
+            pub(crate) fn value_set_page(
+                body: &str,
+                url: &url::Url,
+            ) -> Result<crate::outcome::ValueSetPage, BodyError> {
+                let bundle = searchset(body)?;
+                let mut value_sets = Vec::new();
+                let mut notices = Vec::new();
+                for entry in &bundle.entry {
+                    match entry.resource.as_ref() {
+                        Some(Resource::ValueSet(found)) => {
+                            value_sets.push(crate::outcome::ValueSetSummary {
+                                url: found.url.as_ref().and_then(|uri| uri.value.clone()),
+                                version: found.version.as_ref().and_then(|text| text.value.clone()),
+                                name: found.name.as_ref().and_then(|text| text.value.clone()),
+                                title: found.title.as_ref().and_then(|text| text.value.clone()),
+                                status: super::required(found.status.value.clone(), "status")?,
+                            });
+                        }
+                        Some(notice @ Resource::OperationOutcome(_)) => {
+                            notices.push(outcome(&serde_json::to_string(notice)?)?);
+                        }
+                        _ => {}
+                    }
+                }
+                let next = bundle
+                    .link
+                    .iter()
+                    .find(|link| link.relation.value.as_deref() == Some("next"))
+                    .map(|link| {
+                        let address = super::required(link.url.value.clone(), "link.url")?;
+                        url.join(&address).map_err(BodyError::NextLink)
+                    })
+                    .transpose()?;
+                Ok(crate::outcome::ValueSetPage {
+                    value_sets,
+                    total: bundle.total.as_ref().and_then(|total| total.value),
+                    next,
+                    notices,
+                })
             }
 
             /// Returns `coding` in the release-neutral shape.

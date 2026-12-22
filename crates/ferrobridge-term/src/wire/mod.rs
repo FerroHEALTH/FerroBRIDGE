@@ -377,6 +377,17 @@ pub(crate) fn identifier_systems(
     dispatch!(version, identifier_systems(body, value))
 }
 
+/// Returns the page of value sets the `searchset` `body` answered at `url`
+/// carries.
+#[cfg(feature = "client")]
+pub(crate) fn value_set_page(
+    version: WireVersion,
+    body: &str,
+    url: &url::Url,
+) -> Result<crate::outcome::ValueSetPage, BodyError> {
+    dispatch!(version, value_set_page(body, url))
+}
+
 #[cfg(test)]
 #[cfg(all(feature = "r4", feature = "client"))]
 mod tests {
@@ -392,6 +403,7 @@ mod tests {
             version: Some("1.0.0".to_owned()),
             date: None,
             display_language: None,
+            properties: Vec::new(),
         }
     }
 

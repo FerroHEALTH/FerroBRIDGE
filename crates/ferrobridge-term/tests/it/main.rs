@@ -71,3 +71,5 @@ mod transport;
 mod validate;
 #[cfg(feature = "r4")]
 mod validate_forms;
+#[cfg(all(feature = "r4", feature = "r4b"))]
+mod value_set_search;

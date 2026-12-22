@@ -34,6 +34,7 @@ fn requests() -> Vec<Request> {
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
         Request::Lookup {
             system: fixtures::TERM_SOURCE_SYSTEM.to_owned(),
@@ -41,6 +42,7 @@ fn requests() -> Vec<Request> {
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
         Request::ValidateCode(Validation {
             value_set: Target::Canonical(fixtures::TERM_VALUE_SET_URL.to_owned()),
@@ -228,6 +230,7 @@ async fn a_failed_entry_is_that_entrys_typed_error() -> Result<(), Box<dyn std::
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
     ];
     let fresh = client(&server, WireVersion::R4)?.batch_fresh(&sent).await?;

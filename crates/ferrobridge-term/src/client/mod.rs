@@ -29,6 +29,7 @@ use crate::client::transport::dispatch;
 #[error("the outbound client resolved an authorization this client does not carry")]
 struct UnknownAuthorization;
 
+mod search;
 mod transport;
 
 /// The FHIR JSON media type (<https://hl7.org/fhir/R4/http.html#mime-type>).
@@ -378,15 +379,33 @@ impl Client {
         version: Option<&str>,
         language: &str,
     ) -> Result<LookupOutcome, Error> {
-        self.send_lookup(Request::Lookup {
-            system: system.to_owned(),
-            code: code.to_owned(),
-            version: version.map(str::to_owned),
-            date: None,
-            display_language: Some(language.to_owned()),
-        })
-        .await
-        .map(|fresh| fresh.value)
+        self.send_lookup(wanting(system, code, version, Some(language), &[]))
+            .await
+            .map(|fresh| fresh.value)
+    }
+
+    /// Resolves `code` in `system` with the `properties` the caller wants
+    /// answered, each a property code sent as one `property` input
+    /// (<https://hl7.org/fhir/R4/codesystem-operation-lookup.html>).
+    ///
+    /// The answered values are the `properties` of [`LookupOutcome::Found`],
+    /// a property with several values (`child`) once per value. A property
+    /// the code system does not define or the code does not carry is absent
+    /// there. With no property named the server chooses what to answer, as
+    /// for [`Client::lookup`].
+    ///
+    /// # Errors
+    /// As [`Client::lookup`].
+    pub async fn lookup_properties(
+        &self,
+        system: &str,
+        code: &str,
+        version: Option<&str>,
+        properties: &[&str],
+    ) -> Result<LookupOutcome, Error> {
+        self.send_lookup(wanting(system, code, version, None, properties))
+            .await
+            .map(|fresh| fresh.value)
     }
 
     /// Returns the outcome of the `$lookup` `request`, with its freshness.
@@ -435,66 +454,6 @@ impl Client {
         let request = Request::Subsumes(subsumption.clone());
         let answer = self.operation(&request).await?;
         crate::decode::subsumes(self.config.wire_version, &answer)
-    }
-
-    /// Returns how many `CodeSystem` resources the server holds under the
-    /// canonical URL `system`, asked as
-    /// `GET [base]/CodeSystem?url=<system>&_summary=count`
-    /// (<https://hl7.org/fhir/R4/search.html#summary>).
-    ///
-    /// A count of `0` says the server does not serve the code system, which
-    /// tells an unknown code from an unserved system after a bare `404` from
-    /// [`Client::lookup`].
-    ///
-    /// # Errors
-    /// Returns [`Error::Refused`] when the server refused the search, and
-    /// [`Error::Body`] when the answer is not a `searchset` `Bundle` stating
-    /// its `total`; [`Error`] otherwise when the call did not reach an
-    /// answer.
-    pub async fn code_system_count(&self, system: &str) -> Result<u32, Error> {
-        let mut url = self.url("CodeSystem")?;
-        url.query_pairs_mut()
-            .append_pair("url", system)
-            .append_pair("_summary", "count");
-        let answer = self
-            .execute(Call {
-                operation: crate::CODE_SYSTEM_SEARCH,
-                url,
-                body: None,
-            })
-            .await?;
-        crate::decode::search_total(self.config.wire_version, &answer)
-    }
-
-    /// Returns the identifier systems the server registers under the unique
-    /// id `value`, asked as
-    /// `GET [base]/NamingSystem?kind=identifier&value=<value>`
-    /// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
-    ///
-    /// Each is the `uri` unique id of a `NamingSystem` that is not retired
-    /// and holds a unique id equal to `value`, the preferred one first, so an
-    /// empty list says the server registers no identifier system under it.
-    /// The `value` search parameter is a `string`, which matches by prefix
-    /// without regard to case (<https://hl7.org/fhir/R4/search.html#string>),
-    /// so the equality is checked on the answer.
-    ///
-    /// # Errors
-    /// Returns [`Error::Refused`] when the server refused the search, and
-    /// [`Error::Body`] when the answer is not a `searchset` `Bundle`;
-    /// [`Error`] otherwise when the call did not reach an answer.
-    pub async fn identifier_systems(&self, value: &str) -> Result<Vec<String>, Error> {
-        let mut url = self.url("NamingSystem")?;
-        url.query_pairs_mut()
-            .append_pair("kind", "identifier")
-            .append_pair("value", value);
-        let answer = self
-            .execute(Call {
-                operation: crate::NAMING_SYSTEM_SEARCH,
-                url,
-                body: None,
-            })
-            .await?;
-        crate::decode::identifier_systems(self.config.wire_version, &answer, value)
     }
 
     /// Translates the code `translation` names, through the concept map,
@@ -937,6 +896,25 @@ impl Client {
             url: answer.url.clone(),
             upstream: Box::new(self.upstream(answer)),
         }
+    }
+}
+
+/// Returns the `CodeSystem/$lookup` of `code` in `system` that names what its
+/// answer holds: the display language and the properties the caller wants.
+fn wanting(
+    system: &str,
+    code: &str,
+    version: Option<&str>,
+    language: Option<&str>,
+    properties: &[&str],
+) -> Request {
+    Request::Lookup {
+        system: system.to_owned(),
+        code: code.to_owned(),
+        version: version.map(str::to_owned),
+        date: None,
+        display_language: language.map(str::to_owned),
+        properties: properties.iter().copied().map(str::to_owned).collect(),
     }
 }
 

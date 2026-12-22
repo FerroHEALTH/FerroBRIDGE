@@ -188,6 +188,9 @@ pub enum Request {
         date: Option<String>,
         /// `displayLanguage`, the language the displays are wanted in.
         display_language: Option<String>,
+        /// `property`, the codes of the properties wanted in the answer, each
+        /// sent as one input; when empty the server chooses what to answer.
+        properties: Vec<String>,
     },
     /// `ConceptMap/$translate`.
     Translate(Translation),
@@ -203,7 +206,7 @@ pub enum Request {
 
 impl Request {
     /// Returns the `CodeSystem/$lookup` of `code` in `system`, at `version`
-    /// and `date` when given, with no display language.
+    /// and `date` when given, with no display language and no property named.
     #[must_use]
     pub fn lookup(system: &str, code: &str, version: Option<&str>, date: Option<&str>) -> Self {
         Self::Lookup {
@@ -212,6 +215,7 @@ impl Request {
             version: version.map(str::to_owned),
             date: date.map(str::to_owned),
             display_language: None,
+            properties: Vec::new(),
         }
     }
 
@@ -585,6 +589,48 @@ impl Subsumption {
     }
 }
 
+/// One search of the server's value sets, a page at a time
+/// (<https://hl7.org/fhir/R4/valueset.html#search>).
+///
+/// Every criterion set must match, and none set lists every value set the
+/// server holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ValueSetSearch {
+    /// `title`, a `string` search: a value set matches when its title starts
+    /// with this text, without regard to case or accents
+    /// (<https://hl7.org/fhir/R4/search.html#string>).
+    pub title: Option<String>,
+    /// `url`, a `uri` search: a value set matches when its canonical URL is
+    /// this one (<https://hl7.org/fhir/R4/search.html#uri>).
+    pub url: Option<String>,
+    /// `_count`, the most matches a page may hold; `0` asks for the total
+    /// alone (<https://hl7.org/fhir/R4/search.html#count>).
+    pub count: Option<u32>,
+}
+
+impl ValueSetSearch {
+    /// Narrows the search to titles that start with `title`.
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Narrows the search to the canonical URL `url`.
+    #[must_use]
+    pub fn with_url(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    /// Asks for pages of at most `count` matches.
+    #[must_use]
+    pub const fn with_count(mut self, count: u32) -> Self {
+        self.count = Some(count);
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Expansion, Request, Subsumption, Target};
@@ -597,6 +643,7 @@ mod tests {
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         };
         assert_eq!("CodeSystem/$lookup", lookup.operation());
         assert_eq!(

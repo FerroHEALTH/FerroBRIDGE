@@ -102,3 +102,20 @@ async fn a_refused_search_is_a_typed_error() -> Result<(), Box<dyn std::error::E
     assert_eq!(&ferrobridge_term::NAMING_SYSTEM_SEARCH, operation);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_unique_id_holding_a_separator_is_searched_escaped()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    let registered =
+        terminology::naming_systems(&[("NORTH,LAB", "http://example.org/sid/northlab")]);
+    mount(&server, WireVersion::R4, r"NORTH\,LAB", registered).await;
+    let systems = client(&server, WireVersion::R4)?
+        .identifier_systems("NORTH,LAB")
+        .await?;
+    assert_eq!(
+        vec![String::from("http://example.org/sid/northlab")],
+        systems
+    );
+    Ok(())
+}

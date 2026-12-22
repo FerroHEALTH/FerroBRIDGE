@@ -550,6 +550,7 @@ async fn an_stu3_batch_answers_each_entry_by_position() -> Result<(), Box<dyn st
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
         Request::Translate(
             Translation::new(fixtures::TERM_SOURCE_SYSTEM, fixtures::TERM_MEMBER_CODE)
@@ -606,6 +607,7 @@ async fn an_stu3_batch_with_an_unsupported_parameter_sends_nothing()
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
         Request::Translate(
             Translation::new(fixtures::TERM_SOURCE_SYSTEM, fixtures::TERM_MEMBER_CODE)

@@ -5,6 +5,7 @@
 //! (<https://hl7.org/fhir/R4/codesystem-operation-lookup.html>).
 
 use crate::support::{RELEASES, client, parameter, release_path, request_body, request_header};
+use ferrobridge_term::concept::PropertyValue;
 use ferrobridge_term::config::WireVersion;
 use ferrobridge_term::error::Error;
 use ferrobridge_term::outcome::LookupOutcome;
@@ -375,5 +376,125 @@ async fn an_answer_that_is_not_parameters_is_a_decode_error()
         .await
         .expect_err("a Bundle is not the operation's answer");
     assert_eq!("body", error.kind());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn each_named_property_is_one_input_and_its_values_come_back()
+-> Result<(), Box<dyn std::error::Error>> {
+    for &version in RELEASES {
+        let server = MockServer::start().await;
+        mount(
+            &server,
+            version,
+            terminology::lookup_detailed(
+                "FerroBridgeSyntheticSource",
+                fixtures::TERM_MEMBER_DISPLAY,
+                None,
+                &[],
+                &[
+                    ("parent", "valueCode", serde_json::Value::from("root")),
+                    ("child", "valueCode", serde_json::Value::from("alpha-1")),
+                    ("child", "valueCode", serde_json::Value::from("alpha-2")),
+                ],
+            ),
+        )
+        .await;
+
+        let outcome = client(&server, version)?
+            .lookup_properties(
+                fixtures::TERM_SOURCE_SYSTEM,
+                fixtures::TERM_MEMBER_CODE,
+                None,
+                &["parent", "child"],
+            )
+            .await?;
+
+        let body = request_body(&server, 0).await?;
+        let sent: Vec<&serde_json::Value> = body
+            .get("parameter")
+            .and_then(serde_json::Value::as_array)
+            .ok_or("the request carries no parameter")?
+            .iter()
+            .filter(|parameter| {
+                parameter.get("name").and_then(serde_json::Value::as_str) == Some("property")
+            })
+            .collect();
+        assert_eq!(
+            vec![
+                &serde_json::json!({"name": "property", "valueCode": "parent"}),
+                &serde_json::json!({"name": "property", "valueCode": "child"}),
+            ],
+            sent
+        );
+        let LookupOutcome::Found { properties, .. } = outcome else {
+            return Err(format!("expected a found code, got {outcome:?}").into());
+        };
+        let answered: Vec<(&str, Option<&str>)> = properties
+            .iter()
+            .map(|property| {
+                (
+                    property.code.as_str(),
+                    property.value.as_ref().and_then(PropertyValue::as_str),
+                )
+            })
+            .collect();
+        assert_eq!(
+            vec![
+                ("parent", Some("root")),
+                ("child", Some("alpha-1")),
+                ("child", Some("alpha-2")),
+            ],
+            answered
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lookup_that_names_no_property_sends_none() -> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        WireVersion::R4,
+        terminology::lookup("FerroBridgeSyntheticSource", "Alpha finding", None),
+    )
+    .await;
+    client(&server, WireVersion::R4)?
+        .lookup(
+            fixtures::TERM_SOURCE_SYSTEM,
+            fixtures::TERM_MEMBER_CODE,
+            None,
+        )
+        .await?;
+    let body = request_body(&server, 0).await?;
+    assert_eq!(None, parameter(&body, "property"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refused_property_is_a_typed_error() -> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        WireVersion::R4,
+        terminology::outcome(400, "not-supported", None, "the property is not supported"),
+    )
+    .await;
+    let error = client(&server, WireVersion::R4)?
+        .lookup_properties(
+            fixtures::TERM_SOURCE_SYSTEM,
+            fixtures::TERM_MEMBER_CODE,
+            None,
+            &["parent"],
+        )
+        .await
+        .expect_err("a 400 is a refusal");
+    assert_eq!("refused", error.kind());
+    assert_eq!(Some(http::StatusCode::BAD_REQUEST), error.upstream_status());
     Ok(())
 }

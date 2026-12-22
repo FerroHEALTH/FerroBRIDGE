@@ -55,6 +55,7 @@ impl Lookup {
             version: self.version.clone(),
             date: None,
             display_language: None,
+            properties: Vec::new(),
         }
     }
 }
