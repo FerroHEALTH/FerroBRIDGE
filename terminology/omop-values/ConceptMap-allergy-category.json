@@ -1,0 +1,60 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "allergy-category",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/allergy-category",
+  "version": "0.1.0",
+  "name": "AllergyTypeToOmop",
+  "title": "AllergyIntolerance.category of an allergy to the OMOP observation concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/AllergyType of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://hl7.org/fhir/allergy-intolerance-category",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "food",
+          "target": [
+            {
+              "code": "4188027",
+              "display": "Allergy to food",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "medication",
+          "target": [
+            {
+              "code": "439224",
+              "display": "Allergy to drug",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "environment",
+          "target": [
+            {
+              "code": "4144450",
+              "display": "Environmental allergy",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "biologic",
+          "target": [
+            {
+              "code": "43530807",
+              "display": "Allergic disposition",
+              "equivalence": "wider"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

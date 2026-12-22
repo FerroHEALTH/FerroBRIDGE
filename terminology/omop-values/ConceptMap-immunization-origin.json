@@ -1,0 +1,60 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "immunization-origin",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/immunization-origin",
+  "version": "0.1.0",
+  "name": "ImmunizationSourceToOmop",
+  "title": "Immunization.reportOrigin to the OMOP type concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/ImmunizationSource of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://terminology.hl7.org/CodeSystem/immunization-origin",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "recall",
+          "target": [
+            {
+              "code": "32865",
+              "display": "Patient self-report",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "record",
+          "target": [
+            {
+              "code": "32848",
+              "display": "Government report",
+              "equivalence": "wider"
+            }
+          ]
+        },
+        {
+          "code": "school",
+          "target": [
+            {
+              "code": "32848",
+              "display": "Government report",
+              "equivalence": "wider"
+            }
+          ]
+        },
+        {
+          "code": "provider",
+          "target": [
+            {
+              "code": "32818",
+              "display": "EHR administration record",
+              "equivalence": "wider"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

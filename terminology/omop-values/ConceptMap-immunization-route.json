@@ -1,0 +1,80 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "immunization-route",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/immunization-route",
+  "version": "0.1.0",
+  "name": "ImmunizationRouteToOmop",
+  "title": "Immunization.route to the OMOP route concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/ImmunizationRoute of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "IDINJ",
+          "target": [
+            {
+              "code": "4156706",
+              "display": "Intradermal",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "IM",
+          "target": [
+            {
+              "code": "4302612",
+              "display": "Intramuscular",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "IVINJ",
+          "target": [
+            {
+              "code": "4171047",
+              "display": "Intravenous",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "PO",
+          "target": [
+            {
+              "code": "4132161",
+              "display": "Oral",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "SQ",
+          "target": [
+            {
+              "code": "4142048",
+              "display": "Subcutaneous",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "TRNSDERM",
+          "target": [
+            {
+              "code": "4262099",
+              "display": "Transdermal",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
