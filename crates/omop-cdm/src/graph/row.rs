@@ -27,7 +27,11 @@ pub enum Reference {
     Person(HierObjectId),
     /// A derived visit, for a column that references `visit_occurrence`.
     Visit(VisitKey),
-    /// Another row, in the table the column's foreign key names.
+    /// A row a mapping writes, in the table the column's foreign key names,
+    /// by its natural key: a row of this graph, or one an earlier commit
+    /// recorded in the side table. It fits every foreign key to a CDM table
+    /// with an integer key, `person`, `visit_occurrence`, `visit_detail` and
+    /// `provider` included.
     Row(RecordKey),
     /// A `PROVIDER` by its source, for a column that references `provider`.
     Provider(ProviderSource),
@@ -426,7 +430,8 @@ impl RowBuilder {
     /// whose foreign key is `provider.provider_id`, a
     /// [`Reference::VisitDetail`] one whose foreign key is
     /// `visit_detail.visit_detail_id`, and a [`Reference::Row`] one whose
-    /// foreign key names any other CDM table with an integer key.
+    /// foreign key names any CDM table with an integer key, those four
+    /// included.
     ///
     /// # Errors
     ///
@@ -442,15 +447,12 @@ impl RowBuilder {
             | (Reference::Visit(_), Some("visit_occurrence"))
             | (Reference::Provider(_), Some("provider"))
             | (Reference::VisitDetail(_), Some("visit_detail")) => true,
-            (Reference::Row(_), Some(table)) => {
-                !matches!(
-                    table,
-                    "person" | "visit_occurrence" | "provider" | "visit_detail"
-                ) && crate::meta::table(table)
-                    .filter(|target| target.cdm_schema == CdmSchema::Cdm)
-                    .and_then(primary_key)
-                    .is_some()
-            }
+            // NOTE: OMOP CDM v5.4 Field Level CSV, `isForeignKey` and `fkTableName`: the column's
+            // foreign key names the table, so a mapped row of it resolves like any other.
+            (Reference::Row(_), Some(table)) => crate::meta::table(table)
+                .filter(|target| target.cdm_schema == CdmSchema::Cdm)
+                .and_then(primary_key)
+                .is_some(),
             _ => false,
         };
         if !fits {

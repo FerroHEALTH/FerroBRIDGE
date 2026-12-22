@@ -12,6 +12,7 @@
 
 mod death;
 mod foreign;
+mod mapped_rows;
 mod origin;
 mod person;
 mod pseudonym;
