@@ -80,7 +80,7 @@ pub enum Etl {
         since: Option<String>,
     },
     /// Loads FHIR R4 resources, a Bundle or an NDJSON file, into the CDM
-    /// database through FHIRconnect and OMOCL, with no CDR.
+    /// database through the HL7 FHIR to OMOP guide's R4 maps, with no CDR.
     Fhir {
         /// The Bundle, the resource or the NDJSON file to load.
         #[arg(value_name = "PATH")]

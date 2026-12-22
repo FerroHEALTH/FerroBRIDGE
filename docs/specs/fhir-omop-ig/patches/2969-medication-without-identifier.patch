@@ -1,0 +1,12 @@
+Issue: #2969
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+medicationV4 writes no row for a MedicationStatement with no identifier,
+which FHIR R4 leaves optional; the patch guards the map by the effective
+time alone, as the other maps are.
+
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -11 +11 @@
+-    src where (src.effective.empty().not() and src.identifier.empty().not()) then {
++    src where (src.effective.empty().not()) then {

@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `etl fhir` into a CDM v5.4 PostgreSQL through the guide's maps
+//! (`docs/architecture.md` §5.6), behind the `FERROBRIDGE_E2E` gate: the rows
+//! name each other, a blood pressure writes its panel and both components, a
+//! second run changes nothing, and a resource whose newer
+//! version the guide's status rules exclude loses its rows.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the resources are FHIR JSON written for the case"
+)]
+
+use std::error::Error;
+
+use ferrobridge_server::config::{DeletionPolicy, EtlSettings};
+use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::{Resources, run};
+use ferrobridge_server::etl::mapper::CdmVocabulary;
+use ferrobridge_testkit::containers;
+use omop_cdm::database::{self, CdmPool};
+use omop_cdm::ddl::SchemaName;
+use omop_cdm::vocabulary::ConceptResolver;
+use omop_cdm::writer::CdmWriter;
+use omop_cdm::writer::input::{PersonPolicy, RunId};
+use serde_json::{Value, json};
+
+use crate::structuremap::omop_guide::patched;
+
+/// The settings of the run.
+fn settings() -> Result<EtlSettings, Box<dyn Error>> {
+    Ok(EtlSettings {
+        compositions: None,
+        page_size: ferrobridge_server::cdr::query::PageSize::new(100)?,
+        type_concept_id: 32817,
+        observation_period_type_concept_id: 32880,
+        visits: None,
+        deletions: DeletionPolicy::Remove,
+        aliases: omocl::engine::concept::VocabularyAliases::default(),
+        quality_checks: false,
+        derived_tables: omop_cdm::derived::Scope::OwnedPersons,
+    })
+}
+
+/// A synthetic Condition at `version`, verified as `verification`.
+fn condition(version: &str, verification: &str) -> Value {
+    json!({
+        "resourceType": "Condition",
+        "id": "c-1",
+        "meta": {"versionId": version},
+        "verificationStatus": {"coding": [
+            {"system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+             "code": verification}]},
+        "code": {"coding": [{"system": "http://snomed.info/sct", "code": "SYN-COND-1",
+                             "display": "Synthetic condition"}]},
+        "subject": {"reference": "Patient/p-1"},
+        "encounter": {"reference": "Encounter/e-1"},
+        "onsetDateTime": "2026-10-01T09:00:00Z"
+    })
+}
+
+/// A synthetic blood pressure of 128 over 84.
+fn blood_pressure() -> Value {
+    let component = |code: &str, value: i32| {
+        json!({"code": {"coding": [{"system": "http://loinc.org", "code": code}]},
+               "valueQuantity": {"value": value, "unit": "mmHg",
+                                 "system": "http://unitsofmeasure.org", "code": "mm[Hg]"}})
+    };
+    json!({
+        "resourceType": "Observation",
+        "id": "bp-1",
+        "status": "final",
+        "category": [{"coding": [
+            {"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+             "code": "vital-signs"}]}],
+        "code": {"coding": [{"system": "http://loinc.org", "code": "85354-9"}]},
+        "subject": {"reference": "Patient/p-1"},
+        "effectiveDateTime": "2026-10-01T09:05:00Z",
+        "component": [component("8480-6", 128), component("8462-4", 84)]
+    })
+}
+
+/// The Condition and the blood pressure before the Encounter and the Patient,
+/// the reverse of the order the rows need.
+fn resources(condition: Value) -> Vec<Value> {
+    vec![
+        condition,
+        blood_pressure(),
+        json!({"resourceType": "Encounter", "id": "e-1", "status": "finished",
+               "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
+               "subject": {"reference": "Patient/p-1"},
+               "period": {"start": "2026-10-01T08:30:00Z", "end": "2026-10-01T09:30:00Z"}}),
+        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+               "birthDate": "1970-03-14"}),
+    ]
+}
+
+/// Counts the rows `query` selects.
+async fn count(pool: &CdmPool, query: &'static str) -> Result<i64, Box<dyn Error>> {
+    Ok(sqlx::query_scalar(query).fetch_one(pool.pool()).await?)
+}
+
+/// Asserts the blood pressure is three `MEASUREMENT` rows of the one person:
+/// the panel with no value, the systolic and the diastolic.
+async fn assert_blood_pressure(pool: &CdmPool) -> Result<(), Box<dyn Error>> {
+    let rows: Vec<(String, Option<i32>)> = sqlx::query_as(
+        "SELECT c.concept_code::text, m.value_as_number::int
+         FROM measurement m
+         JOIN person p ON p.person_id = m.person_id
+         JOIN concept c ON c.concept_id = m.measurement_concept_id
+         ORDER BY c.concept_code",
+    )
+    .fetch_all(pool.pool())
+    .await?;
+    assert_eq!(
+        vec![
+            (String::from("8462-4"), Some(84)),
+            (String::from("8480-6"), Some(128)),
+            (String::from("85354-9"), None),
+        ],
+        rows,
+        "one row each for the diastolic, the systolic and the panel"
+    );
+    assert_eq!(
+        3,
+        count(pool, "SELECT count(*) FROM measurement").await?,
+        "no measurement beside the blood pressure's three"
+    );
+    Ok(())
+}
+
+/// Returns what `report` counted for its resources.
+fn counted(
+    report: &ferrobridge_server::etl::report::RunReport,
+) -> Result<&Resources, Box<dyn Error>> {
+    Ok(report
+        .resources
+        .as_ref()
+        .ok_or("the run counts its resources")?)
+}
+
+#[tokio::test]
+async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let pool = CdmPool::connect(
+        sqlx::postgres::PgPoolOptions::new().max_connections(2),
+        postgres.url().parse()?,
+        SchemaName::new("cdm")?,
+    )
+    .await?;
+    database::init(&pool).await?;
+    let download = omop_cdm::athena::Export::read(&ferrobridge_testkit::vocabulary::directory())?;
+    omop_cdm::athena::load(&pool, &download).await?;
+    let mut writer = CdmWriter::connect(
+        postgres.url(),
+        SchemaName::new("cdm")?,
+        SchemaName::new("ferrobridge")?,
+        PersonPolicy::CreateOnFirstSight,
+    )
+    .await?;
+    writer.init().await?;
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(pool.clone()));
+    let settings = settings()?;
+
+    for run_id in ["run-1", "run-2"] {
+        let report = run(
+            &resources(condition("1", "confirmed")),
+            &guide,
+            &concepts,
+            &settings,
+            &mut writer,
+            &RunId::new(run_id)?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!(
+            (4, 4, 0, 0),
+            (
+                resources.read,
+                resources.written,
+                resources.refused,
+                resources.retracted
+            ),
+            "{run_id}: {report}"
+        );
+        assert_eq!(
+            1,
+            count(
+                &pool,
+                "SELECT count(*) FROM condition_occurrence c
+                 JOIN person p ON p.person_id = c.person_id
+                 JOIN visit_occurrence v ON v.visit_occurrence_id = c.visit_occurrence_id
+                  AND v.person_id = p.person_id"
+            )
+            .await?,
+            "{run_id}: the condition names the person and the visit"
+        );
+        assert_eq!(1, count(&pool, "SELECT count(*) FROM person").await?);
+        assert_eq!(
+            1,
+            count(&pool, "SELECT count(*) FROM visit_occurrence").await?
+        );
+        assert_blood_pressure(&pool).await?;
+    }
+
+    let refuted = run(
+        &resources(condition("2", "refuted")),
+        &guide,
+        &concepts,
+        &settings,
+        &mut writer,
+        &RunId::new("run-3")?,
+    )
+    .await?;
+    let resources = counted(&refuted)?;
+    assert_eq!(
+        (4, 3, 1),
+        (resources.read, resources.written, resources.retracted),
+        "{refuted}"
+    );
+    assert_eq!(
+        Some(&1),
+        resources
+            .excluded
+            .get("Condition")
+            .and_then(|reasons| reasons.get("refuted")),
+        "{refuted}"
+    );
+    assert_eq!(
+        0,
+        count(&pool, "SELECT count(*) FROM condition_occurrence").await?,
+        "the refuted condition's row is gone"
+    );
+    assert_eq!(1, count(&pool, "SELECT count(*) FROM person").await?);
+    assert_blood_pressure(&pool).await?;
+    pool.pool().close().await;
+    Ok(())
+}
