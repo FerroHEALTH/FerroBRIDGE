@@ -26,6 +26,38 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.41] - 2026-12-22
+
+What v0.0.40 held, published: v0.0.40 was tagged and never published, since MyHealth@EU rebuilt its Core 1.0.1 CI build in place after the tag and the release lane's validation evidence refused the new bytes. The five MyHealth@EU CI builds the profile validator reads are now committed in the repository and read from there, so a rebuild upstream no longer stops a release, and Core and Laboratory are pinned to their builds of 2026-12-21. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, and the Overview draws the HL7 v2 messages accepted per hour and lists the bridge's lanes. The mapping crates move to `serde-saphyr` 3 and `jsonschema` 0.66, publishing `openehr-mapping-core` 0.16.0, `fhirconnect` 0.30.0, `ferrobridge-hl7v2` 0.61.0 and `eehrxf` 0.74.0. The TLS stack moves to rustls 0.23.49, and FHIR Mapping Language maps are read in the FHIR R5 form.
+
+### Added
+
+- The FHIR to OMOP route has its conformance inputs (#2922): synthetic FHIR
+  R4 resources for each of the 12 R4 maps of the HL7 FHIR to OMOP guide
+  2.0.0, and resources no map reads. Each claims the input profile its
+  map names, International Patient Access 1.1.0 or the R4 resource, and a
+  test validates each against that profile with the bridge's validator.
+
+### Changed
+
+- FerroBRIDGE builds on rustls 0.23.49 (#2910). A rustls server from that
+  release picks the key exchange group by its own rank, whatever order the
+  client lists: a post-quantum group first, then P-384, then X25519 and
+  P-256, in TLS 1.2 as in TLS 1.3. The listeners agree on X25519MLKEM768
+  with every client that offers it, and on P-384 with a classical client
+  that offers it. The clients still offer X25519MLKEM768 first, then X25519,
+  P-256 and P-384, and agree on X25519MLKEM768 with every peer that supports
+  it. With a classical peer the group is the peer's choice, P-384 from a
+  rustls peer. The test stand-ins record the groups each `ClientHello`
+  offers, and the client tests assert that order. `docs/post-quantum.md`
+  states both.
+- FHIR Mapping Language maps are read by the FHIR R5 mapping language (section 7.8). A map opens with its metadata header, `/// url = '...'` and `/// name = '...'`, in place of `map "url" = name`, and every embedded FHIRPath expression after `where`, `check`, `default` and `log` is written in parentheses. A group may hold no rule. The Nedap Ons template map is updated; a map saved in the older form is refused at save and at load until it is rewritten (#2926).
+- The operator console is built on `@ferrohealth/ui` 0.33.0. The mapping flow opens with nothing picked, so the whole flow is in view. A picked node opens its details as a dialog over the graph, and Close, Escape or the pane gives the whole flow back (#2944).
+
+### Fixed
+
+- The R4 profile validator reads the MyHealth@EU CI builds (Core 1.0.1, Laboratory 9.2.0, Hospital Discharge Report 9.2.0, Master Value Sets Catalogue 10.1.0 and Imaging 9.1.1) from copies committed under `docs/specs/ehdsi-ci-builds/`, never from build-fhir.ehdsi.eu. That server overwrites a build in place under the same version, and the overwrite of Core 1.0.1 stopped the v0.0.40 release. Core and Laboratory are pinned to their builds of 2026-12-21 (#2931).
+
 ## [0.0.40] - 2026-12-21
 
 The console on a phone. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, with each row's state and menu on the screen. The Overview draws the HL7 v2 messages accepted per hour beside the records mapped to FHIR and to the OMOP CDM, and its Lanes card lists the FHIR facade, the OMOP ETL, the HL7 v2 listener and the change feed, each linking to its page. The mapping crates move to `serde-saphyr` 3 and `jsonschema` 0.66, publishing `openehr-mapping-core` 0.16.0, `fhirconnect` 0.30.0, `ferrobridge-hl7v2` 0.61.0 and `eehrxf` 0.74.0.
@@ -8485,7 +8517,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...HEAD
+[0.0.41]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.37...v0.0.38
