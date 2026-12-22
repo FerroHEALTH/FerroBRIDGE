@@ -26,15 +26,6 @@ const healthTones: Record<Health, Tone> = { ok: 'ok', warning: 'warn', error: 'b
 /** The width of a node, wide enough for a template id or a mapping name. */
 const NODE_WIDTH = 200;
 
-/** The node the page opens on: the first with an issue, else the first mapping, else the first. */
-function firstPicked(graph: Graph): string | null {
-    const node =
-        graph.nodes.find((each) => each.issues > 0) ??
-        graph.nodes.find((each) => each.kind === 'mapping') ??
-        graph.nodes[0];
-    return node?.id ?? null;
-}
-
 /** The failures behind a node: those of its mapping for a mapping, else every open one. */
 function failuresHref(node: GraphNode): string {
     return node.kind === 'mapping' ? `/failures?mapping=${encodeURIComponent(node.title)}` : '/failures';
@@ -140,7 +131,7 @@ function FlowOf({ file, graph }: Readonly<{ file: Listed; graph: Graph }>) {
         [graph, kinds, t, format],
     );
     const layout = useElkLayout(flow, 'pipeline');
-    const [picked, setPicked] = useState<string | null>(() => firstPicked(graph));
+    const [picked, setPicked] = useState<string | null>(null);
     const [onlyIssues, setOnlyIssues] = useState(false);
     const quiet = useMemo(
         () =>
@@ -158,14 +149,13 @@ function FlowOf({ file, graph }: Readonly<{ file: Listed; graph: Graph }>) {
             ready={layout.ready}
             nodes={layout.nodes.map((each) => ({
                 ...each,
-                ...(each.id === picked ? { selected: true } : {}),
                 ...(onlyIssues && quiet.has(each.id) ? { className: 'opacity-40' } : {}),
             }))}
             edges={layout.edges.map((each) =>
                 onlyIssues && quiet.has(each.id) ? { ...each, className: 'opacity-25' } : each,
             )}
             selected={picked}
-            onSelect={(id) => setPicked(id ?? picked)}
+            onSelect={setPicked}
             legend={
                 <div className="flex flex-wrap items-center gap-3">
                     <Toggle
