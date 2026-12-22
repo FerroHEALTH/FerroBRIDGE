@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use ferrobridge_term::client::Client;
-use ferrobridge_term::outcome::TranslateOutcome;
+use ferrobridge_term::outcome::{LookupOutcome, TranslateOutcome};
 use ferrobridge_term::request::Translation;
 use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::{ConceptId, ConceptResolver, LookupError};
@@ -32,6 +32,9 @@ pub struct ValueMap {
     system: &'static str,
     /// A code the map holds, which shows a server has it loaded.
     held: &'static str,
+    /// Every code of the value set the element is bound to as `required`,
+    /// empty for an element that takes other codes.
+    bound: &'static [&'static str],
 }
 
 /// The base of the guide's `ConceptMap` URLs.
@@ -43,6 +46,9 @@ const PACKAGE_BASE: &str = "https://ferrobridge.eu/fhir/omop/ConceptMap/";
 /// The code system `AllergyIntolerance.category` is bound to.
 const ALLERGY_CATEGORY: &str = "http://hl7.org/fhir/allergy-intolerance-category";
 
+/// Every code of `AllergyIntolerance.category`.
+const ALLERGY_CATEGORIES: [&str; 4] = ["food", "medication", "environment", "biologic"];
+
 /// Every value map of the package.
 pub const VALUE_MAPS: [ValueMap; 9] = [
     ValueMap {
@@ -50,54 +56,63 @@ pub const VALUE_MAPS: [ValueMap; 9] = [
         id: "patient-gender",
         system: "http://hl7.org/fhir/administrative-gender",
         held: "male",
+        bound: &["male", "female", "other", "unknown"],
     },
     ValueMap {
         guide: "EncounterClass",
         id: "encounter-class",
         system: "http://terminology.hl7.org/CodeSystem/v3-ActCode",
         held: "AMB",
+        bound: &[],
     },
     ValueMap {
         guide: "EncounterAdmitSource",
         id: "encounter-admit-source",
         system: "http://terminology.hl7.org/CodeSystem/admit-source",
         held: "emd",
+        bound: &[],
     },
     ValueMap {
         guide: "EncounterDischargeDisposition",
         id: "encounter-discharge-disposition",
         system: "http://terminology.hl7.org/CodeSystem/discharge-disposition",
         held: "home",
+        bound: &[],
     },
     ValueMap {
         guide: "ImmunizationRoute",
         id: "immunization-route",
         system: "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration",
         held: "IM",
+        bound: &[],
     },
     ValueMap {
         guide: "ImmunizationSource",
         id: "immunization-origin",
         system: "http://terminology.hl7.org/CodeSystem/immunization-origin",
         held: "recall",
+        bound: &[],
     },
     ValueMap {
         guide: "AllergyType",
         id: "allergy-category",
         system: ALLERGY_CATEGORY,
         held: "food",
+        bound: &ALLERGY_CATEGORIES,
     },
     ValueMap {
         guide: "IntoleranceType",
         id: "intolerance-category",
         system: ALLERGY_CATEGORY,
         held: "food",
+        bound: &ALLERGY_CATEGORIES,
     },
     ValueMap {
         guide: "ConditionStatusConcepts",
         id: "condition-status",
         system: "http://terminology.hl7.org/CodeSystem/condition-clinical",
         held: "resolved",
+        bound: &[],
     },
 ];
 
@@ -114,6 +129,18 @@ impl ValueMap {
     #[must_use]
     pub fn url(&self) -> String {
         format!("{PACKAGE_BASE}{}", self.id)
+    }
+
+    /// Returns the name the run report counts the value set under.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        self.id
+    }
+
+    /// Returns whether `text` is a code of the value set, `None` when the
+    /// element takes codes this map does not list.
+    fn lists(&self, text: &str) -> Option<bool> {
+        (!self.bound.is_empty()).then(|| self.bound.contains(&text))
     }
 
     /// Returns the code system the source element is bound to.
@@ -156,17 +183,30 @@ pub enum ValueError {
     Vocabulary(#[source] LookupError),
 }
 
+/// What a [`ValueSource`] answers for one code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// The Standard concept the code is equivalent to.
+    Concept(ConceptId),
+    /// The map holds no equivalent concept for the code.
+    NoEquivalent,
+    /// The vocabulary holds the code's concept as no Standard one.
+    NotStandard,
+}
+
 /// What answers the codes of a [`ValueMap`].
 pub trait ValueSource: Sync {
-    /// Returns the Standard concept `map` translates `code` to on `date`,
-    /// `None` when the map holds no equivalent for it or the vocabulary
-    /// holds the concept as no Standard one.
+    /// Returns what `map` answers for `code` on `date`.
     fn concept(
         &self,
         map: &'static ValueMap,
         code: &str,
         date: &CdmDate,
-    ) -> impl Future<Output = Result<Option<ConceptId>, ValueError>> + Send;
+    ) -> impl Future<Output = Result<Answer, ValueError>> + Send;
+
+    /// Returns whether `text` is known to be a code of the value set of
+    /// `map`, so a report may name it.
+    fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send;
 }
 
 /// The value maps on the `[terminology]` server, each code asked once a run.
@@ -195,6 +235,20 @@ impl<'a> ServerMaps<'a> {
             }
         }
         Ok(values)
+    }
+
+    /// Returns whether `text` is a code the value set of `map` lists, or one
+    /// the server finds in its code system (`CodeSystem/$lookup`).
+    pub async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
+        if let Some(listed) = map.lists(text) {
+            return listed;
+        }
+        // NOTE: no specification governs this: our own design; a text the server does not
+        // confirm, a failed lookup included, is counted and never named.
+        matches!(
+            self.client.lookup(map.system, text, None).await,
+            Ok(LookupOutcome::Found { .. })
+        )
     }
 
     /// Returns the concept id the server translates `code` to through `map`.
@@ -271,9 +325,9 @@ impl ValueSource for ServerValues<'_> {
         map: &'static ValueMap,
         code: &str,
         date: &CdmDate,
-    ) -> Result<Option<ConceptId>, ValueError> {
+    ) -> Result<Answer, ValueError> {
         let Some(concept) = self.maps.translated(map, code).await? else {
-            return Ok(None);
+            return Ok(Answer::NoEquivalent);
         };
         // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-031; a *_concept_id column takes a Standard concept
         // alone, and the vocabulary release loaded decides which one is.
@@ -282,6 +336,14 @@ impl ValueSource for ServerValues<'_> {
             .is_standard(concept, date)
             .await
             .map_err(ValueError::Vocabulary)?;
-        Ok(standard.then_some(concept))
+        Ok(if standard {
+            Answer::Concept(concept)
+        } else {
+            Answer::NotStandard
+        })
+    }
+
+    async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
+        self.maps.is_code(map, text).await
     }
 }

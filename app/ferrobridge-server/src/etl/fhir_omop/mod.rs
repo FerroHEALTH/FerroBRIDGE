@@ -27,6 +27,7 @@ pub mod input;
 pub mod keys;
 pub mod rows;
 pub mod screen;
+pub mod tally;
 pub mod values;
 
 use std::collections::BTreeMap;
@@ -43,6 +44,7 @@ use serde_json::Value;
 
 use self::rows::Stop;
 use self::screen::Verdict;
+use self::tally::{Counts, Tally};
 use self::values::ValueSource;
 
 use crate::config::EtlSettings;
@@ -67,6 +69,12 @@ pub struct Resources {
     /// The resources an earlier run committed whose version read now writes no
     /// row, so none of their rows stays.
     pub retracted: u64,
+    /// The codes that wrote concept 0 because the terminology server's map
+    /// holds no equivalent concept, counted by value set and code (§f2o-063).
+    pub no_equivalent: Counts,
+    /// The codes that wrote concept 0 because the loaded vocabulary holds
+    /// their concept as no Standard one, counted by value set and code.
+    pub not_standard: Counts,
 }
 
 impl std::fmt::Display for Resources {
@@ -84,6 +92,20 @@ impl std::fmt::Display for Resources {
         for (kind, reasons) in &self.excluded {
             for (reason, count) in reasons {
                 write!(f, "; {count} {kind} excluded: {reason}")?;
+            }
+        }
+        for (sets, why) in [
+            (&self.no_equivalent, "no equivalent concept"),
+            (
+                &self.not_standard,
+                "a concept the loaded vocabulary does not hold as Standard",
+            ),
+        ] {
+            for (set, codes) in sets {
+                write!(f, "\nwritten as concept 0, {set}, {why}:")?;
+                for (code, count) in codes {
+                    write!(f, " {code} ({count})")?;
+                }
             }
         }
         Ok(())
@@ -113,6 +135,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
     let mut counts = Resources::default();
+    let mut tally = Tally::default();
     // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
     // another resource's map writes, so Patients commit first, then Encounters.
     let mut ordered: Vec<&Value> = resources.iter().collect();
@@ -158,14 +181,15 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let graph = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
-            Ok(graph) => graph,
+        let mapped = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
+            Ok(mapped) => mapped,
             Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
             Err(Stop::Resource(reason)) => {
                 refused(&mut report, &mut counts, Some(&source), &reason);
                 continue;
             }
         };
+        let graph = mapped.graph;
         if graph.rows().is_empty() {
             unmapped(&mut counts);
             retract(writer, &source, run_id, &origin, &mut counts).await?;
@@ -175,6 +199,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         match writer.commit(&graph, run_id, Some(&origin)).await {
             Ok(written) => {
                 counts.written = counts.written.saturating_add(1);
+                tally.add(mapped.untranslated);
                 report.committed(&source, &written);
             }
             Err(error) if writer.is_closed() => return Err(RunError::Database(error)),
@@ -185,6 +210,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
             }
         }
     }
+    (counts.no_equivalent, counts.not_standard) = tally.counts(values).await;
     report.resources = Some(counts);
     crate::etl::derive(settings, writer, &mut report, None).await?;
     Ok(report)

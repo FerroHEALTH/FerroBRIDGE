@@ -13,11 +13,15 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use ferrobridge_server::etl::RunError;
+use ferrobridge_server::etl::fhir_omop::Resources;
+use ferrobridge_server::etl::fhir_omop::tally::{NOT_A_CODE, Tally, Untranslated};
 use ferrobridge_server::etl::fhir_omop::values::{
-    ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
+    Answer, ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
 };
 use ferrobridge_term::client::Client;
 use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
+use ferrobridge_term::request::Translation;
 use ferrobridge_testkit::containers;
 use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::ConceptId;
@@ -69,9 +73,19 @@ impl ValueSource for Package {
         map: &'static ValueMap,
         code: &str,
         _date: &CdmDate,
-    ) -> impl Future<Output = Result<Option<ConceptId>, ValueError>> + Send {
+    ) -> impl Future<Output = Result<Answer, ValueError>> + Send {
         let key = (map.url(), map.system().to_owned(), code.to_owned());
-        std::future::ready(Ok(self.0.get(&key).copied().map(ConceptId::new)))
+        std::future::ready(Ok(self
+            .0
+            .get(&key)
+            .map_or(Answer::NoEquivalent, |concept| {
+                Answer::Concept(ConceptId::new(*concept))
+            })))
+    }
+
+    fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send {
+        let known = [("condition-status", "active"), ("patient-gender", "other")];
+        std::future::ready(known.contains(&(map.name(), text)))
     }
 }
 
@@ -240,6 +254,174 @@ async fn the_reference_server_answers_every_value_map_of_the_package() -> Result
     let server =
         containers::terminology_with_values("omop-values", &containers::V2_PACKAGES).await?;
     let client = Client::new(Config::new(server.base_url("r4").parse()?, WireVersion::R4))?;
-    ServerMaps::connect(&client).await?;
+    let maps = ServerMaps::connect(&client).await?;
+    let class = map("EncounterClass")?;
+    assert!(maps.is_code(class, "OBSENC").await, "a code of v3-ActCode");
+    assert!(!maps.is_code(class, TYPED_NAME).await, "a name is no code");
+    Ok(())
+}
+
+/// The name a sender typed into a code element, invented for these cases.
+const TYPED_NAME: &str = "Synthetica";
+
+/// Returns the value map of the guide's `ConceptMap` `name`.
+fn map(name: &str) -> Result<&'static ValueMap, Box<dyn Error>> {
+    ValueMap::of(&format!("http://hl7.org/fhir/uv/omop/ConceptMap/{name}"))
+        .ok_or_else(|| format!("{name} is a value map").into())
+}
+
+/// The values a server at the `client`'s address answers, without the
+/// vocabulary the cases here do not reach.
+struct Unchecked<'a>(ServerMaps<'a>);
+
+impl ValueSource for Unchecked<'_> {
+    fn concept(
+        &self,
+        _map: &'static ValueMap,
+        _code: &str,
+        _date: &CdmDate,
+    ) -> impl Future<Output = Result<Answer, ValueError>> + Send {
+        std::future::ready(Ok(Answer::NoEquivalent))
+    }
+
+    async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
+        self.0.is_code(map, text).await
+    }
+}
+
+/// A server that translates every code to `8507` and knows the code `OBSENC`
+/// alone.
+async fn knowing_obsenc() -> MockServer {
+    let server = answering(ResponseTemplate::new(200).set_body_json(json!({
+        "resourceType": "Parameters",
+        "parameter": [
+            {"name": "result", "valueBoolean": true},
+            {"name": "match", "part": [
+                {"name": "equivalence", "valueCode": "equivalent"},
+                {"name": "concept", "valueCoding": {
+                    "system": "https://fhir-terminology.ohdsi.org", "code": "8507"}}]}]
+    })))
+    .await;
+    Mock::given(path_regex("lookup$"))
+        .respond_with(|request: &wiremock::Request| {
+            let asked = format!("{} {}", request.url, String::from_utf8_lossy(&request.body));
+            if asked.contains("OBSENC") {
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "resourceType": "Parameters",
+                    "parameter": [
+                        {"name": "name", "valueString": "ActCode"},
+                        {"name": "display", "valueString": "observation encounter"}]
+                }))
+            } else {
+                ResponseTemplate::new(404).set_body_json(json!({
+                    "resourceType": "OperationOutcome",
+                    "issue": [{"severity": "error", "code": "not-found"}]
+                }))
+            }
+        })
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn a_name_typed_into_a_code_element_is_counted_and_never_shown() -> Result<(), Box<dyn Error>>
+{
+    let logs = crate::support::Logs::default();
+    let _capture = tracing::subscriber::set_default(crate::support::subscriber(
+        ferrohealth_telemetry::section::Rendering::Json,
+        "trace",
+        false,
+        logs.clone(),
+    ));
+    let server = knowing_obsenc().await;
+    let client = client(&server)?;
+    let values = Unchecked(ServerMaps::connect(&client).await?);
+    let code = |map, code: &str, not_standard| Untranslated {
+        map,
+        code: code.to_owned(),
+        not_standard,
+    };
+    let (class, gender) = (map("EncounterClass")?, map("GenderClass")?);
+    let codes = vec![
+        code(class, "OBSENC", false),
+        code(class, "OBSENC", false),
+        code(class, TYPED_NAME, false),
+        code(gender, "other", false),
+        code(gender, TYPED_NAME, false),
+        code(class, TYPED_NAME, true),
+    ];
+    let untold = format!("{codes:?}");
+    let mut tally = Tally::default();
+    tally.add(codes);
+    let untold = format!("{untold}{tally:?}");
+    let (no_equivalent, not_standard) = tally.counts(&values).await;
+    let counted = |pairs: &[(&str, u64)]| -> BTreeMap<String, u64> {
+        pairs
+            .iter()
+            .map(|(code, count)| ((*code).to_owned(), *count))
+            .collect()
+    };
+    assert_eq!(
+        BTreeMap::from([
+            (
+                String::from("encounter-class"),
+                counted(&[("OBSENC", 2), (NOT_A_CODE, 1)])
+            ),
+            (
+                String::from("patient-gender"),
+                counted(&[("other", 1), (NOT_A_CODE, 1)])
+            ),
+        ]),
+        no_equivalent
+    );
+    let resources = Resources {
+        no_equivalent,
+        not_standard,
+        ..Resources::default()
+    };
+    let shown = format!(
+        "{untold}{resources}{resources:?}{}",
+        serde_json::to_string(&resources)?
+    );
+    assert!(!shown.contains(TYPED_NAME), "{shown}");
+    let logged = logs.text();
+    assert!(
+        logged.contains("the terminology server answered"),
+        "the lookups are logged"
+    );
+    assert!(!logged.contains(TYPED_NAME), "{logged}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_error_that_stops_the_load_shows_no_typed_name() -> Result<(), Box<dyn Error>> {
+    for status in [400, 404, 500] {
+        // A server that repeats what it was asked in the text of its answer.
+        let server = MockServer::start().await;
+        Mock::given(path_regex("translate$"))
+            .respond_with(move |request: &wiremock::Request| {
+                let asked = format!("{} {}", request.url, String::from_utf8_lossy(&request.body));
+                ResponseTemplate::new(status).set_body_json(json!({
+                    "resourceType": "OperationOutcome",
+                    "issue": [{"severity": "error", "code": "invalid", "diagnostics": asked}]
+                }))
+            })
+            .mount(&server)
+            .await;
+        let client = client(&server)?;
+        let map = map("EncounterClass")?;
+        let source = client
+            .translate(&Translation::new(map.system(), TYPED_NAME).with_concept_map(map.url()))
+            .await
+            .err()
+            .ok_or("the server refuses")?;
+        let stopped = RunError::Value(Box::new(ValueError::Server {
+            url: map.url(),
+            source: Box::new(source),
+        }));
+        let shown = ferrohealth_server::run::chain(&stopped);
+        assert!(!shown.contains(TYPED_NAME), "{status}: {shown}");
+    }
     Ok(())
 }

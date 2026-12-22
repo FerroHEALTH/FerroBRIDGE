@@ -196,7 +196,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
             let source = keys::source_of(&resource, kind)?;
             let graph =
                 match rows::graph(&guide, (&vocabulary, &values), &resource, kind, &source).await {
-                    Ok(graph) => graph,
+                    Ok(mapped) => mapped.graph,
                     Err(reason) => {
                         writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
                         refused.push(format!("{group}/{file}"));

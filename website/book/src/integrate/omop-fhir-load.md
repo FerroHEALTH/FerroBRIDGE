@@ -60,6 +60,12 @@ for the value sets; it needs no `[cdr]`.
   and origin, the allergy category and the clinical status, through the value
   package below. A code the package does not hold, or whose concept your
   vocabulary release does not hold as Standard, writes concept 0.
+  The end of the run report lists those codes with their count, one line per
+  value set, so you see what was not mapped. A text the terminology
+  server does not know as a code is counted as "not a known code" and never
+  shown. When the server stops answering
+  during a load, the load stops; run it again over the same input to finish
+  it, and the rows are those of one load.
 - **Identity.** Each row is keyed by its resource's type and id, so running
   the job again over the same input writes the same rows under the same ids,
   and a resource whose `meta.versionId` moves replaces its rows. A

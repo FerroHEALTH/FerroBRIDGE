@@ -2254,7 +2254,13 @@ The shape:
   the record date (§f2o-031). `etl fhir` needs a `[terminology]` server and has
   it answer a code of each map before the database is reached. A server that
   does not answer stops the run with a typed error, and never becomes concept
-  0. The package and the check are our own design.
+  0. The run report counts each code of a value set that wrote concept 0, by
+  value set and code, apart for a code with no equivalent and for a concept
+  the vocabulary does not hold as Standard (§f2o-063); a code is named only
+  when it is on the fixed list of its value set or the server finds it in its
+  code system (`CodeSystem/$lookup`), and every other text is counted as "not a
+  known code" and never shown. The package, the check and the count are our
+  own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
   by the resource's `type/id`, the map and the row's place in the map's

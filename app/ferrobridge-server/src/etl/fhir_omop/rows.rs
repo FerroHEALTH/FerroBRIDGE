@@ -33,7 +33,8 @@ use serde_json::{Map, Value};
 
 use super::guide::{Guide, Route};
 use super::keys;
-use super::values::{ValueError, ValueMap, ValueSource};
+use super::tally::Untranslated;
+use super::values::{Answer, ValueError, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
 
 /// The guide's map that writes a `Patient`'s person, whose row a `person_id`
@@ -50,6 +51,15 @@ struct Written<'a> {
     table: &'static TableMeta,
     occurrence: String,
     columns: &'a Map<String, Value>,
+}
+
+/// One resource's rows, and the codes that wrote concept 0 in them.
+#[derive(Debug)]
+pub struct Mapped {
+    /// The rows.
+    pub graph: RecordGraph,
+    /// The codes of the value sets that no concept answered.
+    pub untranslated: Vec<Untranslated>,
 }
 
 /// Why a resource gets no record graph.
@@ -70,9 +80,11 @@ impl From<String> for Stop {
     }
 }
 
-/// Returns the record graph of `resource`, of type `kind`, which `source`
-/// names: every row the guide's maps write for it, with its concepts
-/// resolved through `concepts` and `values`.
+/// Returns the rows of `resource`, of type `kind`, which `source` names.
+///
+/// They are every row the guide's maps write for it, with its concepts
+/// resolved through `concepts` and `values`, and beside them the codes of the
+/// value sets that no concept answered.
 ///
 /// # Errors
 ///
@@ -85,7 +97,7 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
     resource: &Value,
     kind: &str,
     source: &Source,
-) -> Result<RecordGraph, Stop> {
+) -> Result<Mapped, Stop> {
     let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
         .get("id")
@@ -93,6 +105,7 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
         .unwrap_or_default();
     let root = format!("{kind}/{id}");
     let mut graph = RecordGraph::new(source.clone());
+    let mut untranslated = Vec::new();
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -111,7 +124,7 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
                     route.name
                 )
             })?;
-            answer((concepts, values), &mut output, &date, route).await?;
+            untranslated.extend(answer((concepts, values), &mut output, &date, route).await?);
         }
         let target = serde_json::to_value(&output.target)
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
@@ -122,7 +135,10 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
             graph.push_row(row).map_err(|error| error.to_string())?;
         }
     }
-    Ok(graph)
+    Ok(Mapped {
+        graph,
+        untranslated,
+    })
 }
 
 /// Returns the rows `route` wrote into `target`: the target itself for a
@@ -181,7 +197,7 @@ fn record_date(row: &Written<'_>) -> Option<CdmDate> {
 /// Answers every `translate` of `output` on `date`, from `values` when the
 /// map it names is a value map and from `concepts` otherwise: the standard
 /// concept the codes of the question name, concept 0 when they name none
-/// (section 5.3).
+/// (section 5.3). Returns the codes of the value sets that wrote concept 0.
 ///
 /// # Errors
 ///
@@ -192,19 +208,29 @@ async fn answer<C: ConceptSource, V: ValueSource>(
     output: &mut Output,
     date: &CdmDate,
     route: &Route,
-) -> Result<(), Stop> {
+) -> Result<Vec<Untranslated>, Stop> {
+    let mut untranslated = Vec::new();
     let mut answers = Vec::with_capacity(output.questions.len());
     for question in &output.questions {
         let mut standard = BTreeSet::new();
         let value_map = ValueMap::of(question.map());
+        let mut unanswered = Vec::new();
         if let Some(map) = value_map {
             for (_system, code) in question
                 .codes()
                 .iter()
                 .filter(|(system, _)| system.as_deref().is_none_or(|uri| uri == map.system()))
             {
-                let concept = values.concept(map, code, date).await.map_err(Stop::Value)?;
-                standard.extend(concept.map(ConceptId::get));
+                let answer = values.concept(map, code, date).await.map_err(Stop::Value)?;
+                if let Answer::Concept(concept) = answer {
+                    standard.insert(concept.get());
+                } else {
+                    unanswered.push(Untranslated {
+                        map,
+                        code: code.clone(),
+                        not_standard: answer == Answer::NotStandard,
+                    });
+                }
             }
         }
         let keys = match value_map {
@@ -228,6 +254,9 @@ async fn answer<C: ConceptSource, V: ValueSource>(
                 Resolution::Unmapped { .. } => {}
             }
         }
+        if standard.is_empty() {
+            untranslated.append(&mut unanswered);
+        }
         let mut ids = standard.into_iter();
         answers.push(match (ids.next(), ids.next()) {
             (None, _) => ConceptId::NO_MATCHING_CONCEPT,
@@ -242,7 +271,8 @@ async fn answer<C: ConceptSource, V: ValueSource>(
     }
     output
         .answer(&answers)
-        .map_err(|error| Stop::Resource(format!("{}: {error}", route.name)))
+        .map_err(|error| Stop::Resource(format!("{}: {error}", route.name)))?;
+    Ok(untranslated)
 }
 
 /// Returns the row of `written`, keyed by `key`.
