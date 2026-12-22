@@ -30,6 +30,14 @@ crates on crates.io.
 
 What v0.0.40 held, published: v0.0.40 was tagged and never published, since MyHealth@EU rebuilt its Core 1.0.1 CI build in place after the tag and the release lane's validation evidence refused the new bytes. The five MyHealth@EU CI builds the profile validator reads are now committed in the repository and read from there, so a rebuild upstream no longer stops a release, and Core and Laboratory are pinned to their builds of 2026-12-21. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, and the Overview draws the HL7 v2 messages accepted per hour and lists the bridge's lanes. The mapping crates move to `serde-saphyr` 3 and `jsonschema` 0.66, publishing `openehr-mapping-core` 0.16.0, `fhirconnect` 0.30.0, `ferrobridge-hl7v2` 0.61.0 and `eehrxf` 0.74.0. The TLS stack moves to rustls 0.23.49, and FHIR Mapping Language maps are read in the FHIR R5 form.
 
+### Added
+
+- The FHIR to OMOP route has its conformance inputs (#2922): synthetic FHIR
+  R4 resources for each of the 12 R4 maps of the HL7 FHIR to OMOP guide
+  2.0.0, and resources no map reads. Each claims the input profile its
+  map names, International Patient Access 1.1.0 or the R4 resource, and a
+  test validates each against that profile with the bridge's validator.
+
 ### Changed
 
 - FerroBRIDGE builds on rustls 0.23.49 (#2910). A rustls server from that
