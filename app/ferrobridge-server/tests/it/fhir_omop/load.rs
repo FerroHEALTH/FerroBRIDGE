@@ -122,7 +122,11 @@ async fn assert_blood_pressure(pool: &CdmPool) -> Result<(), Box<dyn Error>> {
         rows,
         "one row each for the diastolic, the systolic and the panel"
     );
-    assert_eq!(3, count(pool, "SELECT count(*) FROM measurement").await?);
+    assert_eq!(
+        3,
+        count(pool, "SELECT count(*) FROM measurement").await?,
+        "no measurement beside the blood pressure's three"
+    );
     Ok(())
 }
 
