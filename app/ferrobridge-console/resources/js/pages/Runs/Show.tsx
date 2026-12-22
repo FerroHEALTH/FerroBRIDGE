@@ -145,7 +145,7 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                                         >
                                             {refusal.reason}
                                         </TableCell>
-                                        <TableCell phone="under" className="font-mono break-all">
+                                        <TableCell phone="under" className="font-mono">
                                             {refusal.composition ?? ''}
                                         </TableCell>
                                         <TableCell phone="under">{refusal.mapping ?? ''}</TableCell>

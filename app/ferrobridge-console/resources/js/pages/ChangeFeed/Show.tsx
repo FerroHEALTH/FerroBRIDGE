@@ -278,9 +278,7 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                             {events.topology.queues.map((queue) => (
                                                 <TableRow key={queue.name}>
                                                     <TableCell className="font-mono">{queue.name}</TableCell>
-                                                    <TableCell className="font-mono break-all">
-                                                        {queue.binding}
-                                                    </TableCell>
+                                                    <TableCell className="font-mono">{queue.binding}</TableCell>
                                                 </TableRow>
                                             ))}
                                         </TableBody>
