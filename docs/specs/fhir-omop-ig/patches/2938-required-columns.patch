@@ -2,15 +2,17 @@ Issue: #2938
 Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
 
 The maps leave columns unwritten that their logical models hold to 1..1;
-the patch writes concept 0 into race_concept_id and ethnicity_concept_id,
+the patch writes concept 0 into race_concept_id and ethnicity_concept_id and
+into the observation_concept_id of an allergy with no type or no category,
 the guide's EHR type concept 32817 into every *_type_concept_id left
 unwritten or filled from a category, and the subject rule of the other maps
-into the two vital signs maps.
+into the two vital signs maps, in the simple one under its code condition.
 
 --- a/AllergyV4.fml
 +++ b/AllergyV4.fml
-@@ -50,0 +51 @@
+@@ -50,0 +51,2 @@
 +        src -> tgt.observation_type_concept_id = 32817 "allergyType";
++        src where (src.type.empty() or src.category.empty()) -> tgt.observation_concept_id = 0 "allergyWithoutType";
 --- a/BloodPressureVitalSignsMapV4.fml
 +++ b/BloodPressureVitalSignsMapV4.fml
 @@ -36,0 +37,3 @@
@@ -44,10 +46,10 @@ into the two vital signs maps.
 +        src -> tgt.procedure_type_concept_id = 32817 "procedureType";
 --- a/SimpleVitalSignsMapV4.fml
 +++ b/SimpleVitalSignsMapV4.fml
-@@ -12,0 +13,3 @@
-+            src.subject as subject -> tgt then {
-+                subject.reference as s -> tgt.person_id = (%s.substring(%s.indexOf('/') + 1));
-+            } "vitalSignPerson";
+@@ -17,0 +18,3 @@
++                            src.subject as subject -> tgt then {
++                                subject.reference as s -> tgt.person_id = (%s.substring(%s.indexOf('/') + 1));
++                            } "vitalSignPerson";
 --- a/medicationV4.fml
 +++ b/medicationV4.fml
 @@ -42,5 +42 @@
