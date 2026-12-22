@@ -14,7 +14,6 @@ use std::path::Path;
 
 use ferrobridge_server::structuremap::engine::vocabulary::Systems;
 use ferrobridge_server::structuremap::engine::{Engine, MapError, Output};
-use ferrobridge_server::structuremap::expression::ExpressionError;
 use ferrobridge_server::structuremap::model::Known;
 use ferrobridge_server::structuremap::parse::parse;
 use fhir_types::codec::Value;
@@ -72,6 +71,14 @@ fn vocabulary() -> Result<BTreeMap<SourceKey, ConceptId>, Box<dyn Error>> {
         (key("LOINC", "8867-4")?, ConceptId::new(9_000_004)),
         (key("LOINC", "85354-9")?, ConceptId::new(9_000_005)),
         (key("SNOMED", "91935009")?, ConceptId::new(9_000_006)),
+        (key("RxNorm", "197361")?, ConceptId::new(9_000_007)),
+        (key("LOINC", "2339-0")?, ConceptId::new(9_000_008)),
+        (key("LOINC", "72166-2")?, ConceptId::new(9_000_009)),
+        (key("LOINC", "8480-6")?, ConceptId::new(9_000_010)),
+        (key("LOINC", "8462-4")?, ConceptId::new(9_000_011)),
+        (key("UCUM", "mmol/L")?, ConceptId::new(9_000_012)),
+        (key("UCUM", "/min")?, ConceptId::new(9_000_013)),
+        (key("UCUM", "mm[Hg]")?, ConceptId::new(9_000_014)),
     ]))
 }
 
@@ -144,7 +151,8 @@ fn person_map_writes_a_person_with_the_gender_left_to_the_vocabulary() -> Result
         written,
         json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "female",
                "birth_datetime": "1970-03-14", "year_of_birth": 1970,
-               "month_of_birth": 3, "day_of_birth": 14})
+               "month_of_birth": 3, "day_of_birth": 14,
+               "race_concept_id": 0, "ethnicity_concept_id": 0})
     );
     Ok(())
 }
@@ -169,7 +177,8 @@ fn condition_map_asks_the_vocabulary_for_the_snomed_code() -> Result<(), Box<dyn
         json!({"condition_occurrence_id": 2001, "person_id": "p1", "visit_occurrence_id": "e1",
                "condition_concept_id": 9_000_001, "condition_source_value": "Hypertensive disorder",
                "condition_start_datetime": "2020-05-01T10:00:00Z", "condition_start_date": "2020-05-01",
-               "condition_status_concept_id": 0, "condition_status_source_value": "active"})
+               "condition_status_concept_id": 0, "condition_status_source_value": "active",
+               "condition_type_concept_id": 32817})
     );
     Ok(())
 }
@@ -192,7 +201,8 @@ fn encounter_map_writes_a_visit() -> Result<(), Box<dyn Error>> {
         written,
         json!({"visit_occurrence_id": 3001, "person_id": "p1", "visit_concept_id": 0, "visit_source_value": "AMB",
                "visit_start_date": "2020-05-01", "visit_start_datetime": "2020-05-01T09:00:00Z",
-               "visit_end_date": "2020-05-01", "visit_end_datetime": "2020-05-01T11:00:00Z"})
+               "visit_end_date": "2020-05-01", "visit_end_datetime": "2020-05-01T11:00:00Z",
+               "visit_type_concept_id": 32817})
     );
     Ok(())
 }
@@ -215,7 +225,8 @@ fn procedure_map_writes_a_procedure() -> Result<(), Box<dyn Error>> {
         written,
         json!({"procedure_occurrence_id": 4001, "person_id": "p1", "visit_occurrence_id": "e1",
                "procedure_concept_id": 9_000_002, "procedure_source_value": "80146002",
-               "procedure_date": "2020-05-01", "procedure_datetime": "2020-05-01T10:30:00Z"})
+               "procedure_date": "2020-05-01", "procedure_datetime": "2020-05-01T10:30:00Z",
+               "procedure_type_concept_id": 32817})
     );
     Ok(())
 }
@@ -266,7 +277,8 @@ fn allergy_map_writes_an_observation() -> Result<(), Box<dyn Error>> {
         json!({"observation_id": 6001, "person_id": "p1", "observation_concept_id": 0,
                "value_as_concept_id": 9_000_006, "value_source_value": "91935009",
                "value_as_string": "Allergy to peanuts",
-               "observation_date": "2019-02-02", "observation_datetime": "2019-02-02T12:00:00Z"})
+               "observation_date": "2019-02-02", "observation_datetime": "2019-02-02T12:00:00Z",
+               "observation_type_concept_id": 32817})
     );
     Ok(())
 }
@@ -285,10 +297,10 @@ fn medication_map_writes_a_drug_exposure() -> Result<(), Box<dyn Error>> {
                "effectivePeriod": {"start": "2020-01-01T00:00:00Z", "end": "2020-02-01T00:00:00Z"}}),
         "DrugExposure",
     )?;
-    // NOTE: FerroBRIDGE #2936; the map writes the RxNorm code itself into drug_concept_id until its patch lands.
     assert_eq!(
         written,
-        json!({"drug_exposure_id": 7001, "person_id": "p1", "drug_concept_id": "197361",
+        json!({"drug_exposure_id": 7001, "person_id": "p1", "drug_concept_id": 9_000_007,
+               "drug_type_concept_id": 32817,
                "drug_exposure_start_date": "2020-01-01", "drug_exposure_start_datetime": "2020-01-01T00:00:00Z",
                "drug_exposure_end_date": "2020-02-01", "drug_exposure_end_datetime": "2020-02-01T00:00:00Z",
                "verbatim_end_date": "2020-02-01"})
@@ -311,13 +323,12 @@ fn measurement_map_writes_a_laboratory_result() -> Result<(), Box<dyn Error>> {
                "valueQuantity": {"value": 5.4, "unit": "mmol/L", "system": "http://unitsofmeasure.org", "code": "mmol/L"}}),
         "Measurement",
     )?;
-    // NOTE: FerroBRIDGE #2936; the map writes the LOINC code and the unit into concept columns until its patch lands.
     assert_eq!(
         written,
-        json!({"measurement_id": "8001", "person_id": "p1", "measurement_concept_id": "2339-0",
+        json!({"measurement_id": "8001", "person_id": "p1", "measurement_concept_id": 9_000_008,
                "measurement_type_concept_id": 32817, "measurement_date": "2020-05-01",
                "measurement_datetime": "2020-05-01T10:00:00Z", "value_as_number": 5.4,
-               "unit_concept_id": "mmol/L"})
+               "unit_concept_id": 9_000_012})
     );
     Ok(())
 }
@@ -327,10 +338,9 @@ fn measurement_map_writes_a_laboratory_result() -> Result<(), Box<dyn Error>> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn observation_map_refuses_its_seven_item_contains() -> Result<(), Box<dyn Error>> {
-    // NOTE: FerroBRIDGE #2939; the first condition is a `contains` over seven items, which the
-    // FHIRPath evaluator refuses, so the map fails until its patch lands.
-    let error = run(
+fn observation_map_writes_an_observation_of_one_of_its_seven_categories()
+-> Result<(), Box<dyn Error>> {
+    let written = row(
         "ObservationMapV4",
         json!({"resourceType": "Observation", "id": "o2", "identifier": [{"value": "8002"}], "status": "final",
                "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "social-history"}]}],
@@ -338,15 +348,13 @@ fn observation_map_refuses_its_seven_item_contains() -> Result<(), Box<dyn Error
                "subject": {"reference": "Patient/p1"}, "effectiveDateTime": "2020-05-01T10:00:00Z",
                "valueString": "never smoker"}),
         "Observation",
-    )
-    .err()
-    .ok_or("the map ran")?;
-    assert!(
-        matches!(
-            error.downcast_ref::<MapError>(),
-            Some(MapError::Expression(ExpressionError::Evaluate(_)))
-        ),
-        "{error}"
+    )?;
+    // NOTE: FerroBRIDGE #2939; the patched condition is `intersect(...).exists()` (FHIRPath N1 §5.4.2).
+    assert_eq!(
+        written,
+        json!({"observation_id": 8002, "person_id": "p1", "observation_concept_id": 9_000_009,
+               "observation_type_concept_id": 32817, "observation_date": "2020-05-01",
+               "observation_datetime": "2020-05-01T10:00:00Z", "value_as_string": "never smoker"})
     );
     Ok(())
 }
@@ -366,13 +374,12 @@ fn simple_vital_signs_map_writes_a_heart_rate() -> Result<(), Box<dyn Error>> {
                "valueQuantity": {"value": 72, "unit": "/min", "system": "http://unitsofmeasure.org", "code": "/min"}}),
         "Measurement",
     )?;
-    // NOTE: FerroBRIDGE #2936 and #2937; the display and the unit land in concept columns and the
-    // concept in the type column until their patches land.
     assert_eq!(
         written,
-        json!({"measurement_type_concept_id": 9_000_004, "measurement_concept_id": "Heart rate",
+        json!({"person_id": "p1", "measurement_type_concept_id": 32817, "measurement_concept_id": 9_000_004,
+               "measurement_source_value": "8867-4",
                "measurement_date": "2020-05-01", "measurement_datetime": "2020-05-01T10:00:00Z",
-               "value_as_number": 72, "unit_concept_id": "/min"})
+               "value_as_number": 72, "unit_concept_id": 9_000_013})
     );
     Ok(())
 }
@@ -396,25 +403,23 @@ fn blood_pressure_map_writes_a_record_set_of_measurements() -> Result<(), Box<dy
                   "valueQuantity": {"value": 80, "unit": "mm[Hg]", "system": "http://unitsofmeasure.org", "code": "mm[Hg]"}}]}),
         "RecordSet",
     )?;
-    // NOTE: FerroBRIDGE #2936 and #2937; as for the simple vital signs, until their patches land.
-    let at =
-        json!({"measurement_date": "2020-05-01", "measurement_datetime": "2020-05-01T10:00:00Z"});
+    let at = json!({"person_id": "p1", "measurement_type_concept_id": 32817,
+                    "measurement_date": "2020-05-01", "measurement_datetime": "2020-05-01T10:00:00Z"});
     let mut panel = at.clone();
     let mut systolic = at.clone();
     let mut diastolic = at;
     for (row, columns) in [
-        (
-            &mut panel,
-            json!({"measurement_type_concept_id": 9_000_005, "measurement_concept_id": "Blood pressure panel"}),
-        ),
+        (&mut panel, json!({"measurement_concept_id": 9_000_005})),
         (
             &mut systolic,
-            json!({"value_as_number": 120, "unit_concept_id": "mm[Hg]"}),
+            json!({"measurement_concept_id": 9_000_010, "value_as_number": 120,
+                   "unit_concept_id": 9_000_014}),
         ),
         (
             &mut diastolic,
-            json!({"value_as_number": 80, "value_source_value": "80",
-                   "unit_concept_id": "mm[Hg]", "unit_source_value": "mm[Hg]"}),
+            json!({"measurement_concept_id": 9_000_011, "value_as_number": 80,
+                   "value_source_value": "80", "unit_concept_id": 9_000_014,
+                   "unit_source_value": "mm[Hg]"}),
         ),
     ] {
         let (Some(row), Some(columns)) = (row.as_object_mut(), columns.as_object()) else {
@@ -470,7 +475,8 @@ fn the_target_named_by_its_alias_is_the_model_its_url_names() -> Result<(), Box<
     assert_eq!(by_url.target, by_alias.target);
     // NOTE: FerroBRIDGE #2947; a Patient with no gender writes the text the patched rule names.
     assert_eq!(
-        json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "unknown"}),
+        json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "unknown",
+               "race_concept_id": 0, "ethnicity_concept_id": 0}),
         serde_json::to_value(&by_alias.target)?
     );
     Ok(())

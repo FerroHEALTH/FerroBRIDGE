@@ -2236,9 +2236,9 @@ The shape:
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
-  dates an OMOCL row. Codes that name more than one standard concept refuse the resource,
-  as section 5.3 refuses an ambiguous match. The table
-  and the deferred answer are our own design.
+  dates an OMOCL row. Codes that name more than one standard concept refuse the
+  resource, as section 5.3 refuses an ambiguous match. The table and the
+  deferred answer are our own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
   by the resource's `type/id`, the map and the row's place in the map's
