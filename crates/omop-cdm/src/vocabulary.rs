@@ -375,6 +375,28 @@ impl ConceptResolver {
         Ok(rows.into_iter().collect())
     }
 
+    /// Returns whether `descendant` lies below `ancestor` in
+    /// `CONCEPT_ANCESTOR`; no concept lies below itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LookupError::Query`] when the database fails the query.
+    pub async fn descends(&self, descendant: i32, ancestor: i32) -> Result<bool, LookupError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM concept_ancestor
+               WHERE descendant_concept_id = $1 AND ancestor_concept_id = $2
+                 AND descendant_concept_id <> ancestor_concept_id)",
+        )
+        .bind(descendant)
+        .bind(ancestor)
+        .fetch_one(self.pool.pool())
+        .await
+        .map_err(|source| LookupError::Query {
+            what: format!("the ancestors of the concept {descendant}"),
+            source: Box::new(source),
+        })
+    }
+
     /// Returns whether the vocabulary holds `concept` as a Standard concept
     /// valid on `date`, the only kind a `*_concept_id` column takes (CDM
     /// conventions, "Concepts").

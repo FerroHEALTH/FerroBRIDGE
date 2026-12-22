@@ -91,9 +91,9 @@ fn answered(mut output: Output) -> Result<Output, Box<dyn Error>> {
         .iter()
         .map(|question| {
             question
-                .keys()
+                .codes()
                 .iter()
-                .flatten()
+                .flat_map(|asked| asked.keys.iter().flatten())
                 .find_map(|key| vocabulary.get(key).copied())
                 .unwrap_or(ConceptId::NO_MATCHING_CONCEPT)
                 .into()

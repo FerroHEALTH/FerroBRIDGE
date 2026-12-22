@@ -444,10 +444,15 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
         no_equivalent: codes("patient-gender", "other", 3),
         not_standard: codes("encounter-class", "VR", 2),
         refused_by_rule: codes("Immunization", "the vaccine dose is marked as subpotent", 4),
+        unread_systems: BTreeMap::from([
+            (String::from("http://hl7.org/fhir/sid/icd-10-nl"), 5),
+            (String::from("other code system"), 2),
+        ]),
         ..Resources::default()
     };
     assert_eq!(
         "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
+         codes not looked up, by code system: http://hl7.org/fhir/sid/icd-10-nl (5) other code system (2)\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",

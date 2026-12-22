@@ -107,11 +107,20 @@ fn each_translate_asks_the_keys_of_its_code_and_is_answered_after_the_run()
          };\n\
          src.concept as cc -> tgt.second = translate(cc, 'urn:map:b', 'code');")?;
     assert_eq!(
-        vec![vec![Some(key("c-1")?)], vec![None, Some(key("c-2")?)]],
+        vec![
+            vec![Some(vec![key("c-1")?])],
+            vec![None, Some(vec![key("c-2")?])]
+        ],
         output
             .questions
             .iter()
-            .map(|question| question.keys().to_vec())
+            .map(|question| {
+                question
+                    .codes()
+                    .iter()
+                    .map(|asked| asked.keys.clone())
+                    .collect::<Vec<_>>()
+            })
             .collect::<Vec<_>>()
     );
     assert_eq!(
@@ -144,8 +153,10 @@ fn a_code_with_no_system_asks_with_no_key() -> Result<(), Box<dyn Error>> {
     let [question] = output.questions.as_slice() else {
         return Err("one question".into());
     };
-    assert_eq!(question.keys(), &[None]);
-    assert_eq!(1, question.codes().len(), "the code itself is kept");
+    let [asked] = question.codes() else {
+        return Err("the code itself is kept".into());
+    };
+    assert_eq!(None, asked.keys);
     Ok(())
 }
 

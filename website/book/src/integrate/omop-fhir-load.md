@@ -53,12 +53,17 @@ for the value sets; it needs no `[cdr]`.
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
   on the row's record date. A code of a system the bridge does not know
-  (SNOMED CT, LOINC, RxNorm, CVX and UCUM so far), or of no system, writes
-  concept 0. The guide's own ConceptMaps are examples and are never read.
+  or of no system, writes concept 0, and the run report counts it by code
+  system. It knows SNOMED CT, LOINC, RxNorm, CVX, UCUM, ICD-10 (WHO),
+  ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA
+  and MeSH. A national edition of ICD-10, the Dutch or the German one for
+  example, is not among them. The guide's own ConceptMaps are examples and are never read.
 - **Several codings.** All codings of an element count, whatever their order:
   a condition coded in SNOMED CT and in your own system gets the SNOMED CT
-  concept. Codings that name two different Standard concepts refuse the
-  resource. The source value holds the code the concept came from, and your own
+  concept. When SNOMED CT and ICD-10 name different concepts, SNOMED CT
+  decides; RxNorm decides for drugs and LOINC for measurements. After that the
+  more specific code of one system wins, then the coding marked
+  `userSelected`. Codings that still differ refuse the resource. The source value holds the code the concept came from, and your own
   code when no coding has a concept.
 - **Value sets.** The terminology server translates the gender, the encounter
   class, the admit source, the discharge disposition, the immunization route
@@ -125,6 +130,8 @@ work. Each one leaves data out and says so in the run report:
 - **Another table.** A resource whose concept belongs to another CDM table than
   the one its map writes is refused and not moved. The count under "does not
   belong in" shows how many of your resources wait for this.
+- **One code, several concepts.** A code that maps to several Standard concepts
+  is refused, where the CDM wants a record for each.
 - **No end date.** An encounter in progress and a medication statement with no
   end are refused, since the CDM requires an end date.
 - **Uncertain diagnoses.** A provisional, differential or refuted condition is

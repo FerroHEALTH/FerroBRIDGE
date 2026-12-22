@@ -20,8 +20,6 @@
     reason = "a map's rows are read as the JSON the engine writes"
 )]
 
-use std::collections::BTreeSet;
-
 use fhir_types::codec;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
@@ -34,6 +32,7 @@ use serde_json::{Map, Value};
 
 use super::guide::{Guide, Route};
 use super::keys;
+use super::priority::{self, Candidate, Choice, Hierarchy};
 use super::tally::Untranslated;
 use super::values::{Answer, ValueError, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
@@ -62,6 +61,8 @@ pub struct Mapped {
     pub graph: RecordGraph,
     /// The codes of the value sets that no concept answered.
     pub untranslated: Vec<Untranslated>,
+    /// The code system of each code the vocabulary was not asked for.
+    pub unread: Vec<String>,
 }
 
 /// Why a resource gets no record graph.
@@ -79,6 +80,13 @@ pub enum Stop {
         domain: String,
         /// The table the map writes.
         table: &'static str,
+    },
+    /// The resource is refused, since one of its codes names several Standard
+    /// concepts, each a row of its own; the run counts it by this reason.
+    #[error("one code names several Standard concepts for {column}")]
+    Several {
+        /// The concept column.
+        column: String,
     },
     /// A value could not be translated, so the run stops.
     #[error("a value of the resource could not be translated")]
@@ -102,7 +110,7 @@ impl From<String> for Stop {
 /// Returns [`Stop::Resource`] when a map refuses the resource, a concept is
 /// ambiguous or cannot be looked up, or a row does not fit its table, and
 /// [`Stop::Value`] when the terminology server does not answer a value.
-pub async fn graph<C: ConceptSource, V: ValueSource>(
+pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     guide: &Guide,
     (concepts, values): (&C, &V),
     resource: &Value,
@@ -117,6 +125,7 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
     let root = format!("{kind}/{id}");
     let mut graph = RecordGraph::new(source.clone());
     let mut untranslated = Vec::new();
+    let mut unread = Vec::new();
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -143,6 +152,7 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
                 route.name
             )));
         }
+        unread.extend(unread_systems(&output));
         if !output.questions.is_empty() {
             let date = written.iter().find_map(record_date).ok_or_else(|| {
                 format!(
@@ -164,7 +174,21 @@ pub async fn graph<C: ConceptSource, V: ValueSource>(
     Ok(Mapped {
         graph,
         untranslated,
+        unread,
     })
+}
+
+/// Returns the system of each code of `output` that no value map answers and
+/// whose system names no vocabulary, once for each column.
+fn unread_systems(output: &Output) -> Vec<String> {
+    output
+        .questions
+        .iter()
+        .filter(|question| ValueMap::of(question.map()).is_none())
+        .flat_map(Question::codes)
+        .filter(|asked| asked.keys.is_none())
+        .filter_map(|asked| asked.system.clone())
+        .collect()
 }
 
 /// Returns the rows `route` wrote into `target`: the target itself for a
@@ -228,6 +252,10 @@ struct Coded {
     standard: Vec<(i32, Option<String>)>,
     /// The concept the vocabulary holds for the code itself.
     source: Option<i32>,
+    /// The vocabulary the code was looked up in, or the value map's name.
+    vocabulary: String,
+    /// Whether a user chose the coding.
+    selected: bool,
 }
 
 /// Answers every `translate` of `output` on `date`, from `values` when the
@@ -243,7 +271,7 @@ struct Coded {
 /// Returns why when a code cannot be looked up, or when the codes of a column
 /// name more than one Standard concept, which section 5.3 refuses as
 /// ambiguous.
-async fn answer<C: ConceptSource, V: ValueSource>(
+async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
     (concepts, values): (&C, &V),
     output: &mut Output,
     date: &CdmDate,
@@ -268,19 +296,22 @@ async fn answer<C: ConceptSource, V: ValueSource>(
                     .map_err(|error| format!("{}: {error}", route.name))?,
             }
         }
-        let standard: BTreeSet<i32> = codes
-            .iter()
-            .flat_map(|coded| &coded.standard)
-            .map(|(id, _domain)| *id)
-            .collect();
-        let mut ids = standard.into_iter();
-        let concept = match (ids.next(), ids.next()) {
-            (None, _) => {
+        let element = question.element().map_or("", |(_row, element)| element);
+        let chosen = priority::choose(concepts, element, &candidates(&codes))
+            .await
+            .map_err(|error| format!("{}: {error}", route.name))?;
+        let concept = match chosen {
+            None => {
                 untranslated.append(&mut unanswered);
                 ConceptId::NO_MATCHING_CONCEPT
             }
-            (Some(id), None) => ConceptId::new(id),
-            (Some(_), Some(_)) => {
+            Some(Choice::Concept(id)) => ConceptId::new(id),
+            Some(Choice::Several) => {
+                return Err(Stop::Several {
+                    column: element.to_owned(),
+                });
+            }
+            Some(Choice::Ambiguous) => {
                 return Err(Stop::Resource(format!(
                     "the codes {} reads for one column name more than one Standard concept",
                     route.name
@@ -301,6 +332,21 @@ async fn answer<C: ConceptSource, V: ValueSource>(
         .answer(&answers)
         .map_err(|error| Stop::Resource(format!("{}: {error}", route.name)))?;
     Ok(untranslated)
+}
+
+/// Returns the Standard concepts `codes` name, for [`priority::choose`].
+fn candidates(codes: &[Coded]) -> Vec<Candidate> {
+    codes
+        .iter()
+        .flat_map(|coded| {
+            coded.standard.iter().map(|(concept, _domain)| Candidate {
+                vocabulary: coded.vocabulary.clone(),
+                concept: *concept,
+                selected: coded.selected,
+                several: coded.standard.len() > 1,
+            })
+        })
+        .collect()
 }
 
 /// The domains whose concepts MUST go to a table of their own, with the column
@@ -373,11 +419,13 @@ async fn translate<V: ValueSource>(
     date: &CdmDate,
     (codes, unanswered): (&mut Vec<Coded>, &mut Vec<Untranslated>),
 ) -> Result<(), Stop> {
-    for (_system, code) in question
-        .codes()
-        .iter()
-        .filter(|(system, _)| system.as_deref().is_none_or(|uri| uri == map.system()))
-    {
+    for asked in question.codes().iter().filter(|asked| {
+        asked
+            .system
+            .as_deref()
+            .is_none_or(|uri| uri == map.system())
+    }) {
+        let code = &asked.code;
         let answer = values.concept(map, code, date).await.map_err(Stop::Value)?;
         let mut standard = Vec::new();
         if let Answer::Concept(concept) = answer {
@@ -393,6 +441,8 @@ async fn translate<V: ValueSource>(
             code: code.clone(),
             standard,
             source: None,
+            vocabulary: map.name().to_owned(),
+            selected: asked.selected,
         });
     }
     Ok(())
@@ -405,13 +455,21 @@ async fn resolve<C: ConceptSource>(
     date: &CdmDate,
     codes: &mut Vec<Coded>,
 ) -> Result<(), ResolveError> {
-    for ((_system, code), key) in question.codes().iter().zip(question.keys()) {
-        let resolution = match key {
-            Some(key) => Some(concepts.resolve(key, date).await?),
-            None => None,
-        };
+    for asked in question.codes() {
+        let mut resolution = None;
+        let mut vocabulary = String::new();
+        // NOTE: ICD-9-CM is one FHIR system and two OHDSI vocabularies; the first that holds the
+        // code answers it.
+        for key in asked.keys.iter().flatten() {
+            let found = concepts.resolve(key, date).await?;
+            if found.source_concept().is_some() {
+                key.vocabulary().as_str().clone_into(&mut vocabulary);
+                resolution = Some(found);
+                break;
+            }
+        }
         codes.push(Coded {
-            code: code.clone(),
+            code: asked.code.clone(),
             standard: resolution.as_ref().map_or_default(|found| {
                 found
                     .standard_concepts()
@@ -427,6 +485,8 @@ async fn resolve<C: ConceptSource>(
             source: resolution
                 .as_ref()
                 .and_then(|found| Some(found.source_concept()?.concept_id)),
+            vocabulary,
+            selected: asked.selected,
         });
     }
     Ok(())
@@ -482,7 +542,10 @@ fn source_columns(
         beside.push((value, codec::Value::String(naming.code.clone())));
     }
     let source = format!("{name}_source_concept_id");
-    if let (Some(_), Some(id)) = (table.column(&source), naming.source) {
+    // NOTE: OMOP CDM conventions, "Mapping"; "If the source code is not found in a vocabulary, the
+    // SOURCE_CONCEPT_ID field is set to 0".
+    if table.column(&source).is_some() {
+        let id = naming.source.unwrap_or_default();
         beside.push((source, codec::Value::Number(codec::Number::from(id))));
     }
     beside
