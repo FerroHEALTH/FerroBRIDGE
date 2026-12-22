@@ -9,7 +9,8 @@ use omop_cdm::graph::{
     RecordGraph, key::ArchetypeRootPath, key::Discriminator, key::MappingName, key::OccurrencePath,
     key::ProviderSource, key::RecordKey, key::Source, key::Visit, key::VisitDetailKey,
     key::VisitDetailSource, key::VisitKey, key::VisitSource, link::Link, link::LinkEnd,
-    report::Refusal, row::GraphError, row::Reference, row::Row, row::RowBuilder, row::Value,
+    report::Refusal, row::Cell, row::GraphError, row::Reference, row::Row, row::RowBuilder,
+    row::Value,
 };
 use omop_cdm::value::CdmDate;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -203,7 +204,7 @@ fn a_reference_must_fit_the_columns_foreign_key() -> Result<(), Box<dyn Error>> 
         ("provider_id", Reference::Person(HierObjectId::new(EHR)?)),
         ("measurement_concept_id", Reference::Row(key("/")?)),
         ("measurement_source_value", visit.clone()),
-        ("visit_occurrence_id", Reference::Row(key("/")?)),
+        ("measurement_source_value", Reference::Row(key("/")?)),
     ];
     let builder = Row::builder("measurement", key("/")?)?;
     for (column, reference) in refused {
@@ -216,6 +217,31 @@ fn a_reference_must_fit_the_columns_foreign_key() -> Result<(), Box<dyn Error>> 
             "{column}: {error:?}"
         );
     }
+    Ok(())
+}
+
+// NOTE: OMOP CDM v5.4 Field Level CSV, `measurement`: `person_id`, `provider_id`,
+// `visit_occurrence_id` and `visit_detail_id` are foreign keys to tables a mapping writes.
+#[test]
+fn a_row_reference_fits_every_foreign_key_to_a_mapped_table() -> Result<(), Box<dyn Error>> {
+    let mut builder = Row::builder("measurement", key("/")?)?;
+    for column in [
+        "person_id",
+        "provider_id",
+        "visit_occurrence_id",
+        "visit_detail_id",
+    ] {
+        builder = builder.reference(column, Reference::Row(key("/encounter")?))?;
+    }
+    let row = builder
+        .value("measurement_concept_id", Value::Integer(1001))?
+        .value("measurement_date", date("2026-06-15")?)?
+        .value("measurement_type_concept_id", Value::Integer(32817))?
+        .build()?;
+    assert_eq!(
+        Some(&Cell::Reference(Reference::Row(key("/encounter")?))),
+        row.cell("visit_occurrence_id")
+    );
     Ok(())
 }
 
