@@ -8,7 +8,7 @@
   "status": "active",
   "experimental": false,
   "publisher": "Cadasto B.V. (FerroBRIDGE)",
-  "description": "The OMOP concepts of ConceptMap/IntoleranceType of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "description": "The OMOP concepts of ConceptMap/IntoleranceType of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
   "group": [
     {
       "source": "http://hl7.org/fhir/allergy-intolerance-category",
@@ -31,26 +31,6 @@
               "code": "4240582",
               "display": "Intolerance to drug",
               "equivalence": "equivalent"
-            }
-          ]
-        },
-        {
-          "code": "environment",
-          "target": [
-            {
-              "code": "4172024",
-              "display": "Propensity to adverse reaction",
-              "equivalence": "wider"
-            }
-          ]
-        },
-        {
-          "code": "biologic",
-          "target": [
-            {
-              "code": "36684107",
-              "display": "Intolerance to substance",
-              "equivalence": "wider"
             }
           ]
         }

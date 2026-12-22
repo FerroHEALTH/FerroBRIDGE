@@ -67,6 +67,7 @@ impl Systems {
 pub struct Question {
     place: Place,
     keys: Vec<SourceKey>,
+    codes: Vec<(Option<String>, String)>,
     map: String,
 }
 
@@ -76,6 +77,13 @@ impl Question {
     #[must_use]
     pub fn keys(&self) -> &[SourceKey] {
         &self.keys
+    }
+
+    /// Returns the codes the source carried, in its order, each with its
+    /// system when it states one.
+    #[must_use]
+    pub fn codes(&self) -> &[(Option<String>, String)] {
+        &self.codes
     }
 
     /// Returns the concept map URL the map named.
@@ -159,29 +167,34 @@ impl Run<'_> {
                 "asks the OHDSI vocabulary for a concept id, which only the output code names",
             ));
         }
-        let keys = codes(&transform::coded(self, source, scope))
-            .into_iter()
-            .filter_map(|(system, code)| systems.key(&system, &code))
+        let codes = codes(&transform::coded(self, source, scope));
+        let keys = codes
+            .iter()
+            .filter_map(|(system, code)| systems.key(system.as_deref()?, code))
             .collect();
         let written = self.write(place, element, Value::Null, many, element_type)?;
         self.questions.push(Question {
             place: written.clone(),
             keys,
+            codes,
             map,
         });
         Ok(Some(Bound::Target(written)))
     }
 }
 
-/// Returns the `(system, code)` pairs of a coded `source`, in order: a
-/// `Coding`, each coding of a `CodeableConcept`, or a `code` that carries
-/// its system. A code of no system names none.
-fn codes(source: &Value) -> Vec<(String, String)> {
+/// Returns the codes of a coded `source`, in order, each with its system when
+/// it states one: a `Coding`, each coding of a `CodeableConcept`, or a bare
+/// `code`.
+fn codes(source: &Value) -> Vec<(Option<String>, String)> {
     let pair = |coding: &Value| {
-        let system = coding.get("system").and_then(Value::as_str)?;
+        let system = coding.get("system").and_then(Value::as_str);
         let code = coding.get("code").and_then(Value::as_str)?;
-        Some((system.to_owned(), code.to_owned()))
+        Some((system.map(str::to_owned), code.to_owned()))
     };
+    if let Value::String(code) = source {
+        return vec![(None, code.clone())];
+    }
     match source.get("coding") {
         Some(Value::Array(codings)) => codings.iter().filter_map(pair).collect(),
         _ => pair(source).into_iter().collect(),

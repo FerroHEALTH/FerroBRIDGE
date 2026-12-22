@@ -8,7 +8,7 @@
   "status": "active",
   "experimental": false,
   "publisher": "Cadasto B.V. (FerroBRIDGE)",
-  "description": "The OMOP concepts of ConceptMap/AllergyType of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "description": "The OMOP concepts of ConceptMap/AllergyType of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
   "group": [
     {
       "source": "http://hl7.org/fhir/allergy-intolerance-category",
@@ -41,16 +41,6 @@
               "code": "4144450",
               "display": "Environmental allergy",
               "equivalence": "equivalent"
-            }
-          ]
-        },
-        {
-          "code": "biologic",
-          "target": [
-            {
-              "code": "43530807",
-              "display": "Allergic disposition",
-              "equivalence": "wider"
             }
           ]
         }

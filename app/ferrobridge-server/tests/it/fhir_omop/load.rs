@@ -168,12 +168,13 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
     let guide = Guide::load(&patched(scratch.path())?)?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(pool.clone()));
     let settings = settings()?;
+    let values = super::values::Package::load()?;
 
     for run_id in ["run-1", "run-2"] {
         let report = run(
             &resources(condition("1", "confirmed")),
             &guide,
-            &concepts,
+            (&concepts, &values),
             &settings,
             &mut writer,
             &RunId::new(run_id)?,
@@ -213,7 +214,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
     let refuted = run(
         &resources(condition("2", "refuted")),
         &guide,
-        &concepts,
+        (&concepts, &values),
         &settings,
         &mut writer,
         &RunId::new("run-3")?,

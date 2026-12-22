@@ -375,6 +375,33 @@ impl ConceptResolver {
         Ok(rows.into_iter().collect())
     }
 
+    /// Returns whether the vocabulary holds `concept` as a Standard concept
+    /// valid on `date`, the only kind a `*_concept_id` column takes (CDM
+    /// conventions, "Concepts").
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LookupError::Query`] when the database fails the query.
+    pub async fn is_standard(
+        &self,
+        concept: ConceptId,
+        date: &CdmDate,
+    ) -> Result<bool, LookupError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM concept
+               WHERE concept_id = $1 AND standard_concept = 'S' AND invalid_reason IS NULL
+                 AND valid_start_date <= $2::text::date AND $2::text::date <= valid_end_date)",
+        )
+        .bind(concept.get())
+        .bind(date.as_str())
+        .fetch_one(self.pool.pool())
+        .await
+        .map_err(|source| LookupError::Query {
+            what: format!("the concept {}", concept.get()),
+            source: Box::new(source),
+        })
+    }
+
     /// Returns the `domain_concept_id` the `DOMAIN` table holds for `domain`,
     /// `None` when it holds no such domain.
     ///

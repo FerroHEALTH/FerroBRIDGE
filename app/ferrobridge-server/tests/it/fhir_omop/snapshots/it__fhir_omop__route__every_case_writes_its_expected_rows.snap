@@ -3,7 +3,7 @@ source: app/ferrobridge-server/tests/it/fhir_omop/route.rs
 expression: outcomes
 ---
 AllergyMapV4/allergy-food.json: AllergyMapV4 observation
-    observation_concept_id = 0
+    observation_concept_id = 4188027
     observation_date = 2019-04-02
     observation_datetime = 2019-04-02T09:00:00
     observation_type_concept_id = 32817
@@ -13,7 +13,7 @@ AllergyMapV4/allergy-food.json: AllergyMapV4 observation
     value_source_value = "762952008"
     visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 AllergyMapV4/intolerance-medication-onset.json: AllergyMapV4 observation
-    observation_concept_id = 0
+    observation_concept_id = 4240582
     observation_date = 2015-07-21
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
@@ -80,7 +80,7 @@ ConditionMapV4/onset-abatement.json: ConditionMapV4 condition_occurrence
     condition_source_value = "Hypertensive disorder"
     condition_start_date = 2019-04-02
     condition_start_datetime = 2019-04-02T08:15:00
-    condition_status_concept_id = 0
+    condition_status_concept_id = 32906
     condition_status_source_value = "resolved"
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
@@ -103,7 +103,7 @@ ConditionMapV4/recorded-only.json: ConditionMapV4 condition_occurrence
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
 EncounterVisitMapV4/ambulatory.json: EncounterVisitMapV4 visit_occurrence
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
-    visit_concept_id = 0
+    visit_concept_id = 9202
     visit_end_date = 2022-10-11
     visit_end_datetime = 2022-10-11T09:30:00
     visit_source_value = "AMB"
@@ -111,12 +111,12 @@ EncounterVisitMapV4/ambulatory.json: EncounterVisitMapV4 visit_occurrence
     visit_start_datetime = 2022-10-11T09:00:00
     visit_type_concept_id = 32817
 EncounterVisitMapV4/inpatient.json: EncounterVisitMapV4 visit_occurrence
-    admitted_from_concept_id = 0
+    admitted_from_concept_id = 8870
     admitted_from_source_value = "emd"
-    discharged_to_concept_id = 0
+    discharged_to_concept_id = 8536
     discharged_to_source_value = "home"
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    visit_concept_id = 0
+    visit_concept_id = 9201
     visit_end_date = 2019-04-05
     visit_end_datetime = 2019-04-05T11:00:00
     visit_source_value = "IMP"
@@ -136,7 +136,7 @@ ImmunizationMapV4/administered.json: ImmunizationMapV4 drug_exposure
     lot_number = "SYN-LOT-0001"
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
     quantity = 0.5
-    route_concept_id = 0
+    route_concept_id = 4302612
     route_source_value = "IM"
     visit_occurrence_id = row Encounter/fo-encounter-2 EncounterVisitMapV4#0.0
 ImmunizationMapV4/occurrence-string.json: refused: ImmunizationMapV4 writes Immunization/fo-immunization-3 with no date to resolve its codes on
@@ -217,7 +217,7 @@ ObservationMapV4/survey-string-instant.json: ObservationMapV4 observation
 PersonMapV4/female-born.json: PersonMapV4 person
     day_of_birth = 7
     ethnicity_concept_id = 0
-    gender_concept_id = 0
+    gender_concept_id = 8532
     gender_source_value = "female"
     month_of_birth = 3
     race_concept_id = 0
@@ -225,7 +225,7 @@ PersonMapV4/female-born.json: PersonMapV4 person
 PersonMapV4/male-born.json: PersonMapV4 person
     day_of_birth = 23
     ethnicity_concept_id = 0
-    gender_concept_id = 0
+    gender_concept_id = 8507
     gender_source_value = "male"
     month_of_birth = 11
     race_concept_id = 0

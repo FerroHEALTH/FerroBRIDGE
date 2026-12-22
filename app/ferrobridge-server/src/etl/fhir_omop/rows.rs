@@ -33,6 +33,7 @@ use serde_json::{Map, Value};
 
 use super::guide::{Guide, Route};
 use super::keys;
+use super::values::{ValueError, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
 
 /// The guide's map that writes a `Patient`'s person, whose row a `person_id`
@@ -51,21 +52,40 @@ struct Written<'a> {
     columns: &'a Map<String, Value>,
 }
 
+/// Why a resource gets no record graph.
+#[derive(Debug, thiserror::Error)]
+pub enum Stop {
+    /// The resource is refused, for the reason the run reports, and the run
+    /// goes on.
+    #[error("{0}")]
+    Resource(String),
+    /// A value could not be translated, so the run stops.
+    #[error("a value of the resource could not be translated")]
+    Value(#[source] ValueError),
+}
+
+impl From<String> for Stop {
+    fn from(reason: String) -> Self {
+        Self::Resource(reason)
+    }
+}
+
 /// Returns the record graph of `resource`, of type `kind`, which `source`
 /// names: every row the guide's maps write for it, with its concepts
-/// resolved through `concepts`.
+/// resolved through `concepts` and `values`.
 ///
 /// # Errors
 ///
-/// Returns why the resource is refused: a map refuses it, a concept is
-/// ambiguous or cannot be looked up, or a row does not fit its table.
-pub async fn graph<C: ConceptSource>(
+/// Returns [`Stop::Resource`] when a map refuses the resource, a concept is
+/// ambiguous or cannot be looked up, or a row does not fit its table, and
+/// [`Stop::Value`] when the terminology server does not answer a value.
+pub async fn graph<C: ConceptSource, V: ValueSource>(
     guide: &Guide,
-    concepts: &C,
+    (concepts, values): (&C, &V),
     resource: &Value,
     kind: &str,
     source: &Source,
-) -> Result<RecordGraph, String> {
+) -> Result<RecordGraph, Stop> {
     let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
         .get("id")
@@ -91,7 +111,7 @@ pub async fn graph<C: ConceptSource>(
                     route.name
                 )
             })?;
-            answer(concepts, &mut output, &date, route).await?;
+            answer((concepts, values), &mut output, &date, route).await?;
         }
         let target = serde_json::to_value(&output.target)
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
@@ -158,24 +178,40 @@ fn record_date(row: &Written<'_>) -> Option<CdmDate> {
         })
 }
 
-/// Answers every `translate` of `output` from `concepts` on `date`: the
-/// standard concept the codes of the question name, concept 0 when they name
-/// none (section 5.3).
+/// Answers every `translate` of `output` on `date`, from `values` when the
+/// map it names is a value map and from `concepts` otherwise: the standard
+/// concept the codes of the question name, concept 0 when they name none
+/// (section 5.3).
 ///
 /// # Errors
 ///
 /// Returns why when a code cannot be looked up, or when the codes name more
 /// than one standard concept, which section 5.3 refuses as ambiguous.
-async fn answer<C: ConceptSource>(
-    concepts: &C,
+async fn answer<C: ConceptSource, V: ValueSource>(
+    (concepts, values): (&C, &V),
     output: &mut Output,
     date: &CdmDate,
     route: &Route,
-) -> Result<(), String> {
+) -> Result<(), Stop> {
     let mut answers = Vec::with_capacity(output.questions.len());
     for question in &output.questions {
         let mut standard = BTreeSet::new();
-        for key in question.keys() {
+        let value_map = ValueMap::of(question.map());
+        if let Some(map) = value_map {
+            for (_system, code) in question
+                .codes()
+                .iter()
+                .filter(|(system, _)| system.as_deref().is_none_or(|uri| uri == map.system()))
+            {
+                let concept = values.concept(map, code, date).await.map_err(Stop::Value)?;
+                standard.extend(concept.map(ConceptId::get));
+            }
+        }
+        let keys = match value_map {
+            Some(_) => &[],
+            None => question.keys(),
+        };
+        for key in keys {
             match concepts
                 .resolve(key, date)
                 .await
@@ -197,16 +233,16 @@ async fn answer<C: ConceptSource>(
             (None, _) => ConceptId::NO_MATCHING_CONCEPT,
             (Some(id), None) => ConceptId::new(id),
             (Some(_), Some(_)) => {
-                return Err(format!(
+                return Err(Stop::Resource(format!(
                     "the codes a translate of {} reads name more than one standard concept",
                     route.name
-                ));
+                )));
             }
         });
     }
     output
         .answer(&answers)
-        .map_err(|error| format!("{}: {error}", route.name))
+        .map_err(|error| Stop::Resource(format!("{}: {error}", route.name)))
 }
 
 /// Returns the row of `written`, keyed by `key`.

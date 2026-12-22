@@ -23,6 +23,7 @@ use omop_cdm::value::{CdmDate, Varchar};
 use omop_cdm::vocabulary::{Resolution, ResolveError, SourceKey};
 
 use super::read_cases;
+use super::values::Package;
 use crate::structuremap::omop_guide::patched;
 
 /// The cases the route refuses, since the resource lacks what a CDM-required
@@ -158,6 +159,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
     let vocabulary = Fixture::load()?;
+    let values = Package::load()?;
     let mut outcomes = String::new();
     let mut refused = Vec::new();
     for ((group, file), case) in read_cases()? {
@@ -192,14 +194,15 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                 Verdict::Refused(reason) => return Err(format!("{group}/{file}: {reason}").into()),
             }
             let source = keys::source_of(&resource, kind)?;
-            let graph = match rows::graph(&guide, &vocabulary, &resource, kind, &source).await {
-                Ok(graph) => graph,
-                Err(reason) => {
-                    writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
-                    refused.push(format!("{group}/{file}"));
-                    continue;
-                }
-            };
+            let graph =
+                match rows::graph(&guide, (&vocabulary, &values), &resource, kind, &source).await {
+                    Ok(graph) => graph,
+                    Err(reason) => {
+                        writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
+                        refused.push(format!("{group}/{file}"));
+                        continue;
+                    }
+                };
             if graph.rows().is_empty() {
                 writeln!(outcomes, "{group}/{file}: no row")?;
             }

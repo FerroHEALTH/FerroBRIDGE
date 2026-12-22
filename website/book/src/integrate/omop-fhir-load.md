@@ -11,6 +11,21 @@ maps of the HL7 FHIR to OMOP Implementation Guide 2.0.0
 Language engine. No openEHR composition is built on this route. The CDM side
 works as [The OMOP ETL](omop-etl.md) describes.
 
+## Loading the value maps
+
+The value package is `terminology/omop-values/` in the repository. Pack it from
+the FerroBRIDGE release you run, then load it into the terminology server
+beside HL7 Terminology (`hl7.terminology`):
+
+```sh
+scripts/terminology/pack-values.sh omop-values /tmp/omop-values
+# /tmp/omop-values/package/ and /tmp/omop-values/eu.ferrobridge.omop.values-0.1.0.tgz
+```
+
+For FerroTERM, name the `package/` directory in `terminology.code_systems` of
+FerroTERM's own configuration file. `etl fhir` asks the server for a code of
+each map before it reaches the database, and stops when one is not answered.
+
 ## Running a load
 
 `ferrobridge etl fhir PATH` reads a Bundle, one resource or an NDJSON file of
@@ -32,13 +47,19 @@ entries one by one, through the guide's maps for its type:
 The job reads the maps and the guide's logical models from the directory
 `[mappings] fhir_omop` names, which holds the patched copy of the guide
 `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes. It reads
-`[etl]` and `[cdm]` for the database and the vocabulary; it needs no `[cdr]`.
+`[etl]` and `[cdm]` for the database and the vocabulary, and `[terminology]`
+for the value sets; it needs no `[cdr]`.
 
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
   on the row's record date. A code of a system the bridge does not know
   (SNOMED CT, LOINC, RxNorm, CVX and UCUM so far), or of no system, writes
   concept 0. The guide's own ConceptMaps are examples and are never read.
+- **Value sets.** The terminology server translates the gender, the encounter
+  class, the admit source, the discharge disposition, the immunization route
+  and origin, the allergy category and the clinical status, through the value
+  package below. A code the package does not hold, or whose concept your
+  vocabulary release does not hold as Standard, writes concept 0.
 - **Identity.** Each row is keyed by its resource's type and id, so running
   the job again over the same input writes the same rows under the same ids,
   and a resource whose `meta.versionId` moves replaces its rows. A

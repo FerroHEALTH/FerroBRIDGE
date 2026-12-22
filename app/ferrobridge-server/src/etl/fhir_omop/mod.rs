@@ -27,6 +27,7 @@ pub mod input;
 pub mod keys;
 pub mod rows;
 pub mod screen;
+pub mod values;
 
 use std::collections::BTreeMap;
 
@@ -40,7 +41,9 @@ use omop_cdm::writer::origin::ResourceOrigin;
 use serde::Serialize;
 use serde_json::Value;
 
+use self::rows::Stop;
 use self::screen::Verdict;
+use self::values::ValueSource;
 
 use crate::config::EtlSettings;
 use crate::etl::RunError;
@@ -88,7 +91,8 @@ impl std::fmt::Display for Resources {
 }
 
 /// Runs `resources` through `guide` into the CDM through `writer`, answering
-/// each `translate` from `concepts`, and returns the run's report.
+/// each `translate` from `concepts`, or from `values` when the map it names
+/// is a value map, and returns the run's report.
 ///
 /// A resource the guide maps no row for and one a map or the writer refuses
 /// are each counted in the report and the run goes on; the visit derivation
@@ -96,11 +100,13 @@ impl std::fmt::Display for Resources {
 ///
 /// # Errors
 ///
-/// Returns [`RunError::Database`] when the CDM database stops the run.
-pub async fn run<C: ConceptSource>(
+/// Returns [`RunError::Database`] when the CDM database stops the run and
+/// [`RunError::Value`] when the terminology server does not answer a value;
+/// the resources committed before it stay committed.
+pub async fn run<C: ConceptSource, V: ValueSource>(
     resources: &[Value],
     guide: &guide::Guide,
-    concepts: &C,
+    (concepts, values): (&C, &V),
     settings: &EtlSettings,
     writer: &mut CdmWriter,
     run_id: &RunId,
@@ -152,9 +158,10 @@ pub async fn run<C: ConceptSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let graph = match rows::graph(guide, concepts, resource, kind, &source).await {
+        let graph = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
             Ok(graph) => graph,
-            Err(reason) => {
+            Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
+            Err(Stop::Resource(reason)) => {
                 refused(&mut report, &mut counts, Some(&source), &reason);
                 continue;
             }

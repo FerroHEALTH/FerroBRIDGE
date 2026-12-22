@@ -8,7 +8,7 @@
   "status": "active",
   "experimental": false,
   "publisher": "Cadasto B.V. (FerroBRIDGE)",
-  "description": "The OMOP concepts of ConceptMap/EncounterAdmitSource of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "description": "The OMOP concepts of ConceptMap/EncounterAdmitSource of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
   "group": [
     {
       "source": "http://terminology.hl7.org/CodeSystem/admit-source",
@@ -35,64 +35,12 @@
           ]
         },
         {
-          "code": "outp",
-          "target": [
-            {
-              "code": "8756",
-              "display": "Outpatient Hospital",
-              "equivalence": "narrower",
-              "comment": "The guide maps the code to a narrower concept."
-            }
-          ]
-        },
-        {
-          "code": "born",
-          "target": [
-            {
-              "code": "38004515",
-              "display": "Hospital",
-              "equivalence": "wider"
-            }
-          ]
-        },
-        {
-          "code": "gp",
-          "target": [
-            {
-              "code": "8940",
-              "display": "Office",
-              "equivalence": "wider"
-            }
-          ]
-        },
-        {
-          "code": "mp",
-          "target": [
-            {
-              "code": "8940",
-              "display": "Office",
-              "equivalence": "wider"
-            }
-          ]
-        },
-        {
           "code": "nursing",
           "target": [
             {
               "code": "8676",
               "display": "Nursing Facility",
               "equivalence": "equivalent"
-            }
-          ]
-        },
-        {
-          "code": "psych",
-          "target": [
-            {
-              "code": "8971",
-              "display": "Inpatient Psychiatric Facility",
-              "equivalence": "narrower",
-              "comment": "The guide maps the code to a narrower concept."
             }
           ]
         },

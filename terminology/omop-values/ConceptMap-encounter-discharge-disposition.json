@@ -8,7 +8,7 @@
   "status": "active",
   "experimental": false,
   "publisher": "Cadasto B.V. (FerroBRIDGE)",
-  "description": "The OMOP concepts of ConceptMap/EncounterDischargeDisposition of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is the guide's. A code whose target the guide leaves empty, or names as no Standard concept, is left out, so it writes concept 0.",
+  "description": "The OMOP concepts of ConceptMap/EncounterDischargeDisposition of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
   "group": [
     {
       "source": "http://terminology.hl7.org/CodeSystem/discharge-disposition",
@@ -21,16 +21,6 @@
               "code": "8536",
               "display": "Home",
               "equivalence": "equivalent"
-            }
-          ]
-        },
-        {
-          "code": "alt-home",
-          "target": [
-            {
-              "code": "8536",
-              "display": "Home",
-              "equivalence": "wider"
             }
           ]
         },
@@ -55,17 +45,6 @@
           ]
         },
         {
-          "code": "long",
-          "target": [
-            {
-              "code": "38004277",
-              "display": "Long Term Care Hospital",
-              "equivalence": "narrower",
-              "comment": "The guide maps the code to a narrower concept."
-            }
-          ]
-        },
-        {
           "code": "aadvice",
           "target": [
             {
@@ -82,28 +61,6 @@
               "code": "32218",
               "display": "Expired",
               "equivalence": "equivalent"
-            }
-          ]
-        },
-        {
-          "code": "psy",
-          "target": [
-            {
-              "code": "8971",
-              "display": "Inpatient Psychiatric Facility",
-              "equivalence": "narrower",
-              "comment": "The guide maps the code to a narrower concept."
-            }
-          ]
-        },
-        {
-          "code": "rehab",
-          "target": [
-            {
-              "code": "32266",
-              "display": "Clinic-Outpatient Rehab Facility (ORF)",
-              "equivalence": "narrower",
-              "comment": "The guide maps the code to a narrower concept."
             }
           ]
         },

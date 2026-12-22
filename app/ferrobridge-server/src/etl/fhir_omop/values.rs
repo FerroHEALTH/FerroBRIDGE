@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The small FHIR value sets the guide's maps translate, answered by the
+//! terminology server (`docs/architecture.md` §5.6).
+//!
+//! `Patient.gender`, `Encounter.class` and the like are codes of FHIR and HL7
+//! code systems the OHDSI vocabulary does not hold, so no `CONCEPT` row
+//! answers them. The guide has them translated with
+//! `ConceptMap/$translate` (§f2o-038) and ships example maps only, so the
+//! bridge ships its own as the FHIR package `terminology/omop-values/`. No
+//! specification governs the package: our own design.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
+use ferrobridge_term::client::Client;
+use ferrobridge_term::outcome::TranslateOutcome;
+use ferrobridge_term::request::Translation;
+use omop_cdm::value::CdmDate;
+use omop_cdm::vocabulary::{ConceptId, ConceptResolver, LookupError};
+
+/// One value set the guide's maps translate and the `ConceptMap` of
+/// `terminology/omop-values/` that answers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValueMap {
+    /// The name the guide's own `ConceptMap` URL ends in.
+    guide: &'static str,
+    /// The `id` the package's `ConceptMap` URL ends in.
+    id: &'static str,
+    /// The code system the source element is bound to.
+    system: &'static str,
+    /// A code the map holds, which shows a server has it loaded.
+    held: &'static str,
+}
+
+/// The base of the guide's `ConceptMap` URLs.
+const GUIDE_BASE: &str = "http://hl7.org/fhir/uv/omop/ConceptMap/";
+
+/// The base of the package's `ConceptMap` URLs.
+const PACKAGE_BASE: &str = "https://ferrobridge.eu/fhir/omop/ConceptMap/";
+
+/// The code system `AllergyIntolerance.category` is bound to.
+const ALLERGY_CATEGORY: &str = "http://hl7.org/fhir/allergy-intolerance-category";
+
+/// Every value map of the package.
+pub const VALUE_MAPS: [ValueMap; 9] = [
+    ValueMap {
+        guide: "GenderClass",
+        id: "patient-gender",
+        system: "http://hl7.org/fhir/administrative-gender",
+        held: "male",
+    },
+    ValueMap {
+        guide: "EncounterClass",
+        id: "encounter-class",
+        system: "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+        held: "AMB",
+    },
+    ValueMap {
+        guide: "EncounterAdmitSource",
+        id: "encounter-admit-source",
+        system: "http://terminology.hl7.org/CodeSystem/admit-source",
+        held: "emd",
+    },
+    ValueMap {
+        guide: "EncounterDischargeDisposition",
+        id: "encounter-discharge-disposition",
+        system: "http://terminology.hl7.org/CodeSystem/discharge-disposition",
+        held: "home",
+    },
+    ValueMap {
+        guide: "ImmunizationRoute",
+        id: "immunization-route",
+        system: "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration",
+        held: "IM",
+    },
+    ValueMap {
+        guide: "ImmunizationSource",
+        id: "immunization-origin",
+        system: "http://terminology.hl7.org/CodeSystem/immunization-origin",
+        held: "recall",
+    },
+    ValueMap {
+        guide: "AllergyType",
+        id: "allergy-category",
+        system: ALLERGY_CATEGORY,
+        held: "food",
+    },
+    ValueMap {
+        guide: "IntoleranceType",
+        id: "intolerance-category",
+        system: ALLERGY_CATEGORY,
+        held: "food",
+    },
+    ValueMap {
+        guide: "ConditionStatusConcepts",
+        id: "condition-status",
+        system: "http://terminology.hl7.org/CodeSystem/condition-clinical",
+        held: "resolved",
+    },
+];
+
+impl ValueMap {
+    /// Returns the value map that answers the guide's `ConceptMap` `url`,
+    /// `None` when the OHDSI vocabulary answers it.
+    #[must_use]
+    pub fn of(url: &str) -> Option<&'static Self> {
+        let name = url.strip_prefix(GUIDE_BASE)?;
+        VALUE_MAPS.iter().find(|map| map.guide == name)
+    }
+
+    /// Returns the canonical URL of the package's `ConceptMap`.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("{PACKAGE_BASE}{}", self.id)
+    }
+
+    /// Returns the code system the source element is bound to.
+    #[must_use]
+    pub fn system(&self) -> &'static str {
+        self.system
+    }
+}
+
+/// A value the terminology server did not answer, which stops the run: the
+/// answer is unknown, and concept 0 would say the code has none.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ValueError {
+    /// The server refused or failed the translation.
+    #[error("the terminology server did not translate through {url}")]
+    Server {
+        /// The `ConceptMap`.
+        url: String,
+        /// Why.
+        #[source]
+        source: Box<ferrobridge_term::error::Error>,
+    },
+    /// The server does not answer a code the `ConceptMap` holds.
+    #[error(
+        "the terminology server holds no {url}: load the package terminology/omop-values into it"
+    )]
+    NotLoaded {
+        /// The `ConceptMap`.
+        url: String,
+    },
+    /// The server's answer names no one concept id.
+    #[error("the terminology server's answer through {url} names no one OMOP concept id")]
+    NoConcept {
+        /// The `ConceptMap`.
+        url: String,
+    },
+    /// The concept could not be looked up in the CDM's vocabulary.
+    #[error("the vocabulary was not asked whether a translated concept is Standard")]
+    Vocabulary(#[source] LookupError),
+}
+
+/// What answers the codes of a [`ValueMap`].
+pub trait ValueSource: Sync {
+    /// Returns the Standard concept `map` translates `code` to on `date`,
+    /// `None` when the map holds no equivalent for it or the vocabulary
+    /// holds the concept as no Standard one.
+    fn concept(
+        &self,
+        map: &'static ValueMap,
+        code: &str,
+        date: &CdmDate,
+    ) -> impl Future<Output = Result<Option<ConceptId>, ValueError>> + Send;
+}
+
+/// The value maps on the `[terminology]` server, each code asked once a run.
+#[derive(Debug)]
+pub struct ServerMaps<'a> {
+    client: &'a Client,
+    answers: Mutex<BTreeMap<(&'static str, String), Option<ConceptId>>>,
+}
+
+impl<'a> ServerMaps<'a> {
+    /// Returns the value maps `client` answers, once the server has shown it
+    /// holds each of them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueError`] when the server does not answer, or answers no
+    /// translation for a code a map holds.
+    pub async fn connect(client: &'a Client) -> Result<Self, ValueError> {
+        let values = Self {
+            client,
+            answers: Mutex::new(BTreeMap::new()),
+        };
+        for map in &VALUE_MAPS {
+            if values.translated(map, map.held).await?.is_none() {
+                return Err(ValueError::NotLoaded { url: map.url() });
+            }
+        }
+        Ok(values)
+    }
+
+    /// Returns the concept id the server translates `code` to through `map`.
+    async fn translated(
+        &self,
+        map: &'static ValueMap,
+        code: &str,
+    ) -> Result<Option<ConceptId>, ValueError> {
+        let asked = (map.id, code.to_owned());
+        // NOTE: no specification governs this: our own design; an answer is inserted whole, so
+        // a map a panicking thread left behind is still sound.
+        let held = self
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&asked)
+            .copied();
+        if let Some(answer) = held {
+            return Ok(answer);
+        }
+        let question = Translation::new(map.system, code).with_concept_map(map.url());
+        let outcome =
+            self.client
+                .translate(&question)
+                .await
+                .map_err(|source| ValueError::Server {
+                    url: map.url(),
+                    source: Box::new(source),
+                })?;
+        let answer = match outcome {
+            TranslateOutcome::NoMatch { .. } => None,
+            TranslateOutcome::Translated { matches, .. } => {
+                let mut codes: Vec<&str> = matches
+                    .iter()
+                    .filter(|found| found.accepted())
+                    .filter_map(|found| found.concept.as_ref()?.code.as_deref())
+                    .collect();
+                codes.sort_unstable();
+                codes.dedup();
+                match codes.as_slice() {
+                    [] => None,
+                    [only] => Some(
+                        only.parse::<i32>()
+                            .map(ConceptId::new)
+                            .map_err(|_text| ValueError::NoConcept { url: map.url() })?,
+                    ),
+                    _ => return Err(ValueError::NoConcept { url: map.url() }),
+                }
+            }
+            // NOTE: `TranslateOutcome` may grow; an outcome this code does not know is no answer.
+            _ => return Err(ValueError::NoConcept { url: map.url() }),
+        };
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(asked, answer);
+        Ok(answer)
+    }
+}
+
+/// The value maps on the terminology server, each concept checked against the
+/// vocabulary the CDM database holds.
+#[derive(Debug)]
+pub struct ServerValues<'a> {
+    /// The maps the server answers.
+    pub maps: ServerMaps<'a>,
+    /// The vocabulary of the CDM database.
+    pub vocabulary: ConceptResolver,
+}
+
+impl ValueSource for ServerValues<'_> {
+    async fn concept(
+        &self,
+        map: &'static ValueMap,
+        code: &str,
+        date: &CdmDate,
+    ) -> Result<Option<ConceptId>, ValueError> {
+        let Some(concept) = self.maps.translated(map, code).await? else {
+            return Ok(None);
+        };
+        // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-031; a *_concept_id column takes a Standard concept
+        // alone, and the vocabulary release loaded decides which one is.
+        let standard = self
+            .vocabulary
+            .is_standard(concept, date)
+            .await
+            .map_err(ValueError::Vocabulary)?;
+        Ok(standard.then_some(concept))
+    }
+}

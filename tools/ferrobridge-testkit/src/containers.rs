@@ -46,11 +46,12 @@ pub const TERMINOLOGY_FIXTURES: [(&str, &str); 1] = [(
     "/data/codesystems",
 )];
 
-/// The vendored packages a terminology server for the HL7 v2 face loads: HL7
-/// Terminology, which holds the v2 tables and the value sets the guide's
-/// table maps name as their source, and the v2-to-FHIR guide, each a
-/// `package` directory with its `package.json`.
-const V2_PACKAGES: [(&str, &str); 2] = [
+/// The vendored packages a terminology server for the HL7 v2 face loads.
+///
+/// HL7 Terminology holds the v2 tables and the value sets the guide's table
+/// maps name as their source, and the second is the v2-to-FHIR guide. Each is
+/// a `package` directory with its `package.json`.
+pub const V2_PACKAGES: [(&str, &str); 2] = [
     (
         concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -74,12 +75,8 @@ const VALUES_PACKER: &str = concat!(
     "/../../scripts/terminology/pack-values.sh"
 );
 
-/// The value package the HL7 v2 face translates through, under
-/// `terminology/`.
-const V2_VALUES: &str = "hl7v2-values";
-
 /// Where the unpacked value package is mounted in the container.
-const VALUES_MOUNT: &str = "/data/hl7v2-values";
+const VALUES_MOUNT: &str = "/data/value-package";
 
 /// The login role, its password and its database in the PostgreSQL container.
 const POSTGRES_ROLE: &str = "ferrobridge";
@@ -409,19 +406,23 @@ impl Terminology {
     }
 }
 
-/// Starts the reference terminology server loaded as the HL7 v2 face needs it.
+/// Starts the reference terminology server over the host directories
+/// `directories` and FerroBRIDGE's value package `package`, a directory under
+/// `terminology/`.
 ///
-/// It holds HL7 Terminology, the v2-to-FHIR guide `hl7.fhir.uv.v2mappings`
-/// and FerroBRIDGE's value package in its packed form: the tarball
-/// `scripts/terminology/pack-values.sh hl7v2-values` writes, unpacked, as an
-/// operator loads it. It is returned once its readiness endpoint answers.
+/// The server reads the package in its packed form: the tarball
+/// `scripts/terminology/pack-values.sh` writes, unpacked, as an operator loads
+/// it. It is returned once its readiness endpoint answers.
 ///
 /// # Errors
 ///
 /// Returns [`HarnessError::Pack`] or [`HarnessError::PackRefused`] when the
 /// value package cannot be packed or unpacked, and the errors of
 /// [`terminology`].
-pub async fn v2_terminology() -> Result<Terminology, HarnessError> {
+pub async fn terminology_with_values(
+    package: &str,
+    directories: &[(&str, &str)],
+) -> Result<Terminology, HarnessError> {
     let packed = tempfile::tempdir().map_err(|source| HarnessError::Pack {
         step: "make a scratch directory",
         source,
@@ -430,7 +431,7 @@ pub async fn v2_terminology() -> Result<Terminology, HarnessError> {
         "pack the value package",
         tokio::process::Command::new("bash")
             .arg(VALUES_PACKER)
-            .arg(V2_VALUES)
+            .arg(package)
             .arg(packed.path().join("packed")),
     )
     .await?;
@@ -451,7 +452,7 @@ pub async fn v2_terminology() -> Result<Terminology, HarnessError> {
     )
     .await?;
     let values = unpacked.join("package").display().to_string();
-    let mut directories: Vec<(&str, &str)> = V2_PACKAGES.to_vec();
+    let mut directories = directories.to_vec();
     directories.push((values.as_str(), VALUES_MOUNT));
     let mut server = terminology(&directories).await?;
     server.packed = Some(packed);

@@ -2239,6 +2239,22 @@ The shape:
   dates an OMOCL row. Codes that name more than one standard concept refuse the
   resource, as section 5.3 refuses an ambiguous match. The table and the
   deferred answer are our own design.
+- **Value sets.** The gender, the encounter class, the admit source, the
+  discharge disposition, the immunization route and origin, the allergy
+  category and the clinical status are codes of FHIR and HL7 code systems
+  the OHDSI vocabulary does not hold. The guide asks for
+  `ConceptMap/$translate` over a crosswalk in the transformation
+  (§f2o-038), so the `[terminology]` server translates them, through the FHIR
+  package `terminology/omop-values/`. Its rows are the ones the guide's example
+  maps mark `equivalent`; a code the guide maps to a wider or narrower
+  concept, or to one it names as not Standard, writes concept 0 and keeps its
+  source value where a map writes one. Neither the guide nor its reference
+  tooling names the vocabulary release of the concept ids, so the route writes
+  a translated concept only when the loaded vocabulary holds it as Standard on
+  the record date (§f2o-031). `etl fhir` needs a `[terminology]` server and has
+  it answer a code of each map before the database is reached. A server that
+  does not answer stops the run with a typed error, and never becomes concept
+  0. The package and the check are our own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
   by the resource's `type/id`, the map and the row's place in the map's
