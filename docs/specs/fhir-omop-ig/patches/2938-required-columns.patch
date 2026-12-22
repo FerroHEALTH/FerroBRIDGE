@@ -1,0 +1,59 @@
+Issue: #2938
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The maps leave columns unwritten that their logical models hold to 1..1;
+the patch writes concept 0 into race_concept_id and ethnicity_concept_id,
+the guide's EHR type concept 32817 into every *_type_concept_id left
+unwritten or filled from a category, and the subject rule of the other maps
+into the two vital signs maps.
+
+--- a/AllergyV4.fml
++++ b/AllergyV4.fml
+@@ -50,0 +51 @@
++        src -> tgt.observation_type_concept_id = 32817 "allergyType";
+--- a/BloodPressureVitalSignsMapV4.fml
++++ b/BloodPressureVitalSignsMapV4.fml
+@@ -36,0 +37,3 @@
++    src.subject as subject -> tgt then {
++        subject.reference as s -> tgt.person_id = (%s.substring(%s.indexOf('/') + 1));
++    } "bpPerson";
+@@ -51,0 +55,3 @@
++    parent.subject as subject -> tgt then {
++        subject.reference as s -> tgt.person_id = (%s.substring(%s.indexOf('/') + 1));
++    } "componentPerson";
+@@ -65,0 +72,3 @@
++    parent.subject as subject -> tgt then {
++        subject.reference as s -> tgt.person_id = (%s.substring(%s.indexOf('/') + 1));
++    } "componentPerson";
+--- a/ConditionMapV4.fml
++++ b/ConditionMapV4.fml
+@@ -45 +45 @@
+-        src.category -> tgt.condition_type_concept_id = 32817 "default";
++        src -> tgt.condition_type_concept_id = 32817 "default";
+--- a/EncounterVisitV4.fml
++++ b/EncounterVisitV4.fml
+@@ -45,0 +46 @@
++		src -> tgt.visit_type_concept_id = 32817 "visitType";
+--- a/PersonMapV4.fml
++++ b/PersonMapV4.fml
+@@ -21,0 +22 @@
++	src -> tgt.race_concept_id = 0, tgt.ethnicity_concept_id = 0 "raceEthnicity";
+--- a/ProcedureV4.fml
++++ b/ProcedureV4.fml
+@@ -36,0 +37 @@
++        src -> tgt.procedure_type_concept_id = 32817 "procedureType";
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -12,0 +13,3 @@
++            src.subject as subject -> tgt then {
++                subject.reference as s -> tgt.person_id = (%s.substring(%s.indexOf('/') + 1));
++            } "vitalSignPerson";
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -42,5 +42 @@
+-        src.category : CodeableConcept as s -> tgt then {
+-            s.coding as sc -> tgt then {
+-                sc.code as a -> tgt.drug_type_concept_id = a;
+-            };
+-        };
++        src -> tgt.drug_type_concept_id = 32817 "drugType";
