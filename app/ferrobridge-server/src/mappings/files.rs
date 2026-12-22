@@ -30,7 +30,7 @@ pub enum Language {
     Fhirconnect,
     /// OMOCL files.
     Omocl,
-    /// FHIR Mapping Language maps (FHIR R4 §7.7), one map per file, and
+    /// FHIR Mapping Language maps (FHIR R5 §7.8), one map per file, and
     /// the logical models they read, one `StructureDefinition` per JSON file.
     Structuremap,
 }

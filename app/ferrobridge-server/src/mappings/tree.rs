@@ -263,10 +263,13 @@ mod tests {
     #[test]
     fn a_map_outside_the_grammar_and_a_repeated_url_are_refused_at_their_files() {
         let mut tree = Tree::default();
-        let map = "map \"http://example.org/StructureMap/a\" = a\ngroup g(source s : A, target t : B) { s.x -> t.x; }\n";
+        let map = "/// url = 'http://example.org/StructureMap/a'\n/// name = 'a'\ngroup g(source s : A, target t : B) { s.x -> t.x; }\n";
         tree.insert("structuremap/a.map", Arc::from(map.as_bytes()));
         tree.insert("structuremap/b.map", Arc::from(map.as_bytes()));
-        tree.insert("structuremap/c.map", Arc::from(&b"map\n  = broken"[..]));
+        tree.insert(
+            "structuremap/c.map",
+            Arc::from(&b"/// url = 'u'\n/// name broken"[..]),
+        );
         let diagnostics = structuremap_set(&tree).expect_err("two files are refused");
         assert_eq!(2, diagnostics.len());
         assert_eq!(Path::new("structuremap/b.map"), diagnostics[0].file());
@@ -284,7 +287,7 @@ mod tests {
         let mut tree = Tree::default();
         for name in ["b", "a"] {
             let map = format!(
-                "map \"http://example.org/StructureMap/{name}\" = {name}\ngroup g(source s : A, target t : B) {{ s.x -> t.x; }}\n"
+                "/// url = 'http://example.org/StructureMap/{name}'\n/// name = '{name}'\ngroup g(source s : A, target t : B) {{ s.x -> t.x; }}\n"
             );
             tree.insert(
                 format!("structuremap/{name}.map"),

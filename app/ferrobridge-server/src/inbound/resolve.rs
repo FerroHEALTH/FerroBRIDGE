@@ -11,7 +11,7 @@
 //! the item's tenant, for a source that takes the tenant in a header. A call presents the tenant's client certificate
 //! through the source's client in `inbound::clients`, and an answer is read
 //! as JSON up to the declared size. The answers are the map's sources, in
-//! call order (FHIR R4 §7.7, mapping-language.html). No specification
+//! call order (FHIR R5 §7.8, mapping-language.html). No specification
 //! governs an inbound resolution: our own design.
 
 #![expect(

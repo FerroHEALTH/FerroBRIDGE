@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A map as the FHIR Mapping Language writes it: the abstract syntax of the
-//! R4 grammar (`mapping.g4`), which the `StructureMap` resource carries in
-//! its own form (FHIR R4 §7.7, structuremap.html).
+//! R5 language (§7.8, `mapping.g4`), which the R4 `StructureMap` resource carries in
+//! its own form (FHIR R4 structuremap.html).
 
-/// One map: `map "url" = name`, its structures, imports and groups.
+/// One map: its `url` and `name` metadata, its structures, imports and groups.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureMap {
     /// The canonical URL.

@@ -126,7 +126,7 @@ pub enum Language {
     Fhirconnect,
     /// OMOCL files.
     Omocl,
-    /// FHIR Mapping Language maps (FHIR R4 §7.7).
+    /// FHIR Mapping Language maps (FHIR R5 §7.8).
     Structuremap,
 }
 

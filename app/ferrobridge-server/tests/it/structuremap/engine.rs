@@ -84,7 +84,7 @@ fn run(
     source: serde_json::Value,
 ) -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn Error>> {
     let map = parse(&format!(
-        "map \"http://hl7.org/fhir/StructureMap/tutorial\" = tutorial\n{groups}"
+        "/// url = 'http://hl7.org/fhir/StructureMap/tutorial'\n/// name = 'tutorial'\n{groups}"
     ))?;
     let engine = Engine::new(vec![map], structures()?);
     let output = engine.transform(
@@ -107,7 +107,7 @@ fn run(
 )]
 fn refused(groups: &str, source: serde_json::Value) -> Result<MapError, Box<dyn Error>> {
     let map = parse(&format!(
-        "map \"http://hl7.org/fhir/StructureMap/tutorial\" = tutorial\n{groups}"
+        "/// url = 'http://hl7.org/fhir/StructureMap/tutorial'\n/// name = 'tutorial'\n{groups}"
     ))?;
     let engine = Engine::new(vec![map], structures()?);
     match engine.transform(
@@ -149,10 +149,10 @@ fn truncate_where_and_cast() -> Result<(), Box<dyn Error>> {
     let (target, _) = run(
         "group tutorial(source src : TLeft, target tgt : TRight) {\n\
            src.a as a -> tgt.a = truncate(a, 3);\n\
-           src.a2 as a where a.length() <= 3 -> tgt.a2 = a;\n\
-           src.a21 as a where a.convertsToInteger() -> tgt.a21 = cast(a, 'integer');\n\
-           src.i as i where m < 2 -> tgt.j = i;\n\
-           src.i as i where m >= 2 -> tgt.k = i;\n\
+           src.a2 as a where (a.length() <= 3) -> tgt.a2 = a;\n\
+           src.a21 as a where (a.convertsToInteger()) -> tgt.a21 = cast(a, 'integer');\n\
+           src.i as i where (m < 2) -> tgt.j = i;\n\
+           src.i as i where (m >= 2) -> tgt.k = i;\n\
          }",
         json!({"a": "abcdef", "a2": "toolong", "a21": "42", "i": "v", "m": 1}),
     )?;
@@ -170,7 +170,7 @@ fn a_failed_check_and_two_only_one_occurrences_fail_the_map() -> Result<(), Box<
         MapError::Check(String::from("checked")),
         refused(
             "group tutorial(source src : TLeft, target tgt : TRight) {\n\
-               src.a2 as a check a.length() <= 3 -> tgt.a2 = a \"checked\";\n\
+               src.a2 as a check (a.length() <= 3) -> tgt.a2 = a \"checked\";\n\
              }",
             json!({"a2": "toolong"}),
         )?
@@ -269,7 +269,7 @@ fn a_created_instance_is_produced_and_referenced() -> Result<(), Box<dyn Error>>
 )]
 fn the_datatype_transforms_build_r4_datatypes() -> Result<(), Box<dyn Error>> {
     let map = parse(
-        "map \"urn:m\" = m\n\
+        "/// url = 'urn:m'\n/// name = 'm'\n\
          group g(source src : TLeft, target tgt : Patient) {\n\
            src.a as a -> tgt.identifier = id('urn:s', a, 'MR');\n\
            src.a2 as v -> tgt.telecom = cp(v);\n\

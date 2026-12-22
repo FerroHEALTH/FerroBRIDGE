@@ -15,7 +15,7 @@ use super::Case;
 use crate::operator::bytes;
 
 /// A map the R4 tutorial's rules write (mapping-tutorial.html).
-const MAP: &str = "map \"http://example.org/StructureMap/tutorial\" = tutorial\n\
+const MAP: &str = "/// url = 'http://example.org/StructureMap/tutorial'\n/// name = 'tutorial'\n\
 group tutorial(source src : TLeft, target tgt : TRight) {\n  src.a as a -> tgt.a = a;\n}\n";
 
 /// Returns the URLs of the maps a reload swapped in.

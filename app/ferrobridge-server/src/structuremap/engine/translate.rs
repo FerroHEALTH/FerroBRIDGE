@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The `translate` transform of FHIR R4 §7.7.0.7.2.
+//! The `translate` transform of FHIR R5 §7.8.0.8.2.
 //!
 //! The source and the map URL go to `ConceptMap/$translate`, and the output
 //! names the part of the match the transform writes (`code`, `system`,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The `translate` transform (FHIR R4 §7.7.0.7.2) through `ConceptMap/$translate`
+//! The `translate` transform (FHIR R5 §7.8.0.8.2) through `ConceptMap/$translate`
 //! on a `wiremock` terminology server: every output kind, the codings of a
 //! `CodeableConcept` in order, and the refusals.
 
@@ -83,7 +83,7 @@ async fn server(answer: ResponseTemplate) -> MockServer {
 /// The engine running `rules` with `translate` through `server`.
 fn engine(rules: &str, server: &MockServer) -> Result<Arc<Engine>, Box<dyn Error>> {
     let map = parse(&format!(
-        "map \"{URL}\" = translate\n\
+        "/// url = '{URL}'\n/// name = 'translate'\n\
          group main(source src : TSource, target tgt : TTarget) {{ {rules} }}"
     ))?;
     let base = format!("{}/r4", server.uri()).parse()?;

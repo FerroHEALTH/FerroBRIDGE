@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The FHIR Mapping Language: a map parsed from its text and run over a
-//! source instance into FHIR R4 (FHIR R4 §7.7, mapping-language.html, and
+//! source instance into FHIR R4 (FHIR R5 §7.8, mapping-language.html, and
 //! the `StructureMap` resource, structuremap.html).
 //!
 //! A source that sends its own JSON is described by a logical model, a
@@ -11,6 +11,7 @@
 
 pub mod engine;
 pub mod expression;
+mod metadata;
 pub mod model;
 pub mod openapi;
 pub mod parse;
