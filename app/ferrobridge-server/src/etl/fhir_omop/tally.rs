@@ -76,27 +76,36 @@ impl Tally {
 
     /// Returns the counts of the codes with no equivalent concept, and of the
     /// codes whose concept is not Standard, naming each code `values` knows
-    /// and counting every other text under [`NOT_A_CODE`].
+    /// and counting every other text under [`NOT_A_CODE`]. It asks `values`
+    /// once for each text of a value set.
     pub async fn counts<V: ValueSource>(self, values: &V) -> (Counts, Counts) {
+        let mut known = Known::new();
         (
-            named(self.no_equivalent, values).await,
-            named(self.not_standard, values).await,
+            named(self.no_equivalent, values, &mut known).await,
+            named(self.not_standard, values, &mut known).await,
         )
     }
 }
 
+/// Whether each text asked so far is a code, by its value set and the text.
+type Known = BTreeMap<(&'static str, String), bool>;
+
 /// Returns the counts of `sets`, with every text `values` does not know as a
-/// code under [`NOT_A_CODE`].
-async fn named<V: ValueSource>(sets: Texts, values: &V) -> Counts {
+/// code under [`NOT_A_CODE`]; `known` holds the answers already given.
+async fn named<V: ValueSource>(sets: Texts, values: &V, known: &mut Known) -> Counts {
     let mut counts = Counts::new();
     for (set, (map, texts)) in sets {
         let codes = counts.entry(set.to_owned()).or_default();
         for (text, count) in texts {
-            let name = if values.is_code(map, &text).await {
-                text
+            let asked = (set, text.clone());
+            let is_code = if let Some(answer) = known.get(&asked) {
+                *answer
             } else {
-                NOT_A_CODE.to_owned()
+                let answer = values.is_code(map, &text).await;
+                known.insert(asked, answer);
+                answer
             };
+            let name = if is_code { text } else { NOT_A_CODE.to_owned() };
             let total = codes.entry(name).or_default();
             *total = total.saturating_add(count);
         }

@@ -356,6 +356,29 @@ async fn a_name_typed_into_a_code_element_is_counted_and_never_shown() -> Result
     tally.add(codes);
     let untold = format!("{untold}{tally:?}");
     let (no_equivalent, not_standard) = tally.counts(&values).await;
+    client
+        .translate(&Translation::new(class.system(), TYPED_NAME).with_concept_map(class.url()))
+        .await?;
+    let sent = server
+        .received_requests()
+        .await
+        .ok_or("the server records its requests")?;
+    let naming: Vec<&str> = sent
+        .iter()
+        .filter(|request| String::from_utf8_lossy(&request.body).contains(TYPED_NAME))
+        .filter_map(|request| request.url.path().rsplit('$').next())
+        .collect();
+    assert_eq!(
+        vec!["lookup", "translate"],
+        naming,
+        "each asks once, in the body"
+    );
+    for request in &sent {
+        // NOTE: a server and a proxy log the request line, never the body.
+        assert_eq!(wiremock::http::Method::POST, request.method);
+        assert_eq!(None, request.url.query(), "{}", request.url.path());
+        assert!(!request.url.as_str().contains(TYPED_NAME));
+    }
     let counted = |pairs: &[(&str, u64)]| -> BTreeMap<String, u64> {
         pairs
             .iter()
