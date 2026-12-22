@@ -1,0 +1,9 @@
+{
+  "resourceType": "Procedure",
+  "id": "fo-procedure-2",
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/procedure", "value": "4002"}],
+  "status": "completed",
+  "code": {"coding": [{"system": "http://snomed.info/sct", "code": "73761001", "display": "Colonoscopy"}]},
+  "subject": {"reference": "Patient/fo-patient-2"},
+  "performedPeriod": {"start": "2022-10-11T09:05:00+02:00", "end": "2022-10-11T09:25:00+02:00"}
+}
