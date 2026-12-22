@@ -598,10 +598,40 @@ jobs:
           bash scripts/gh/migrate-fields.sh --self-test
           bash scripts/gh/watch-prs.sh --self-test
           bash scripts/gh/queue-stuck.sh --self-test
+          bash scripts/checks/queue-entries-green.sh --self-test
           bash scripts/deploy-probe.sh --self-test
           bash scripts/release/milestone.sh --self-test
           bash .claude/hooks/block_dangerous.sh --self-test
           bash .claude/hooks/lib/target_test.sh
+
+  # A merge group runs the light set and leans on each pull request's own run
+  # for the rest, and a pull request can enter the queue before that run ends
+  # (#2918, after FerroHEALTH/FerroEHR#7938). The group passes only when every
+  # pull request in it has a green `conclusion` on its exact head commit,
+  # waited for while it runs (scripts/checks/queue-entries-green.sh).
+  queue-entries-green:
+    name: queue entries green
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every pull request of the group passed its own run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/checks/queue-entries-green.sh --repo "$REPO" \
+            --base "${BASE_REF#refs/heads/}" --head-ref "$HEAD_REF" --head-sha "$HEAD_SHA"
 
   # ---- Tier 2: the Rust lanes, gated on the workspace existing --------------
   # The one job that decides whether the cargo tier runs at all, and which of
@@ -2034,6 +2064,7 @@ jobs:
       - fhir-manifests
       - todo-issues
       - tracker-helpers
+      - queue-entries-green
       - detect
       - fmt
       - clippy

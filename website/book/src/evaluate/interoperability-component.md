@@ -98,8 +98,8 @@ four ways:
   documents the component writes.
 - **The MyHealth@EU guides on their CI line:** the same job measures the
   component's documents against five MyHealth@EU guides as built on
-  `build-fhir.ehdsi.eu`, each pinned by sha256 because the publisher
-  overwrites a build in place: each laboratory report against Laboratory
+  `build-fhir.ehdsi.eu`, each pinned by sha256 and read from a copy committed
+  in the repository, because the publisher overwrites a build in place: each laboratory report against Laboratory
   9.2.0, each discharge report against HDR 9.2.0, each imaging report against
   Imaging 9.1.1, every entry of a type Core
   1.0.1 profiles against that profile, and every coding against the value

@@ -13,18 +13,18 @@ script with `--stamp`, and record the count and digest it prints.
 - Version: 1.0.1
 - Source: the guide's canonical site, http://fhir.ehdsi.eu/core
 - Tarball: https://build-fhir.ehdsi.eu/core/package.tgz
-- SHA-1 (tarball): e520080d1371df71f1b3e43468f3df26de10a5d3
-- SHA-256 (tarball): fd5f31f5a696997d528bdd3a24d6fb60a736c2ed4005060fdcb9054c703e9fde
+- SHA-1 (tarball): 96b4b54c23e8274a84f12f0a283717e9feab7745
+- SHA-256 (tarball): 00c0386933fdca788767b16c80bbe108410e1b53cd97d278645d4977151488bb
 - Upstream license: CC0-1.0 (the `license` field of `package/package.json`)
 - Author: MyHealth@EU (the `author` field of `package/package.json`)
 - Layout: the tarball's `package/` directory, extracted unchanged
 - Files: 135
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `a4d499c4abab6e422faee40257547ee9dc2c347f194d6eb2e4046e8b615d100b`
-- Built: 20261217154151 (the `date` field of `package/package.json`), a CI build
+  `PROVENANCE.md` excluded): `e3386fc90a3b30ac45d22b5b325bd1c95473dc2e392ac70463d6632fc741e183`
+- Built: 20261221131732 (the `date` field of `package/package.json`), a CI build
 - Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.1, `hl7.fhir.uv.ips` 2.0.1, `hl7.fhir.uv.xver-r5.r4` 0.1.0, `hl7.fhir.eu.base` 2.0.1, `myhealth.eu.fhir.mvc-package` 9.1.0, `xtehr.eu.ehds.models` 1.0.0, `hl7.fhir.eu.extensions.r4` 1.3.1, `ihe.pharm.mpd.r4` 1.0.0-comment-2
 - FHIR versions (`fhirVersions` of `package/package.json`): 4.0.1
-- Stamped: 2026-12-20
+- Stamped: 2026-12-21
 
 Each declared dependency is fetched beside this tree at the version named,
 except `hl7.fhir.r4.core` 4.0.1, which is read from the committed
@@ -47,6 +47,8 @@ download.
 
 The FHIR package registry lists no 1.0.1 of myhealth.eu.fhir.core: the version is a
 continuous-integration build of the guide, served at an unversioned URL its
-publisher overwrites with every build. The pin is the sha256 in
-docs/VERSIONS.md, so a moved build is refused here and reported by
-`scripts/checks/pin-freshness.sh`, and a re-pin records the new build.
+publisher overwrites with every build, after which the old bytes are gone.
+The tarball is therefore read from the copy `scripts/vendor/ehdsi-ci-builds.sh`
+committed under `docs/specs/ehdsi-ci-builds/`, never from that URL. The pin
+is the sha256 in docs/VERSIONS.md; `scripts/checks/pin-freshness.sh` reports
+a newer build, and a re-pin commits it and records it here.
