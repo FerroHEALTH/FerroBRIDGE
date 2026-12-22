@@ -10,7 +10,8 @@
 //! [`client::Client::expand`] lists the codes of a value set, and
 //! [`client::Client::subsumes`] tests how two codes relate in their code system.
 //! [`client::Client::code_system_count`] asks whether the server serves a code
-//! system at all.
+//! system at all, and [`client::Client::value_sets`] lists its value sets a page
+//! at a time.
 //! [`client::Client::batch`] sends several of them as one `batch` `Bundle` and answers
 //! them by position. [`client::Client::send`] sends any [`request::Request`],
 //! `CodeSystem/$validate-code` and the instance-level forms included, and
@@ -95,3 +96,7 @@ pub const CODE_SYSTEM_SEARCH: &str = "CodeSystem?_summary=count";
 /// The `NamingSystem` search for the identifier systems registered under a
 /// unique id (<https://hl7.org/fhir/R4/namingsystem.html#search>).
 pub const NAMING_SYSTEM_SEARCH: &str = "NamingSystem?kind=identifier";
+
+/// The `ValueSet` search that lists a server's value sets a page at a time
+/// (<https://hl7.org/fhir/R4/valueset.html#search>).
+pub const VALUE_SET_SEARCH: &str = "ValueSet?_elements";

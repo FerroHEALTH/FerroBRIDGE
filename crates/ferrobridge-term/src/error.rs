@@ -200,6 +200,9 @@ pub enum BodyError {
         /// The `Bundle.type` the answer declared.
         found: String,
     },
+    /// A `next` link of a search is not a URL.
+    #[error("the `next` link of the search is not a URL")]
+    NextLink(#[source] url::ParseError),
 }
 
 /// A call into the terminology server that did not reach an answer.
@@ -421,6 +424,14 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// The link to a further page does not lie below the configured base URL, so
+    /// nothing was sent: the request would carry the credentials elsewhere.
+    #[cfg(feature = "client")]
+    #[error("the link to the next page is not below {base}; nothing was sent")]
+    ForeignLink {
+        /// The configured base URL.
+        base: Url,
+    },
 }
 
 impl Error {
@@ -454,6 +465,8 @@ impl Error {
             Self::BatchArity { .. } => "batch-arity",
             #[cfg(feature = "smart")]
             Self::Endpoint { .. } => "endpoint",
+            #[cfg(feature = "client")]
+            Self::ForeignLink { .. } => "foreign-link",
         }
     }
 

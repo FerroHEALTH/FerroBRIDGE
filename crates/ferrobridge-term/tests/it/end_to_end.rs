@@ -206,6 +206,7 @@ async fn answer_a_batch_by_position(
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
         Request::Lookup {
             system: fixtures::TERM_SOURCE_SYSTEM.to_owned(),
@@ -213,6 +214,7 @@ async fn answer_a_batch_by_position(
             version: None,
             date: None,
             display_language: None,
+            properties: Vec::new(),
         },
     ];
     let outcomes = client.batch(&requests).await?;

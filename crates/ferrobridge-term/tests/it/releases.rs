@@ -287,6 +287,7 @@ fn an_r5_lookup_reads_its_definition() -> Result<(), Error> {
         version: None,
         date: None,
         display_language: Some("nl".to_owned()),
+        properties: Vec::new(),
     };
     let invocation = Invocation::new(WireVersion::R5, Form::Post, &lookup)?;
     assert_eq!(
