@@ -8,9 +8,10 @@
 //! `dateOp` and `escape` are left undocumented by R4, so each answers a
 //! typed refusal.
 
+use ferrobridge_fhirpath::temporal::DateTime;
 use fhir_types::codec::{Number, Object, Value};
 
-use super::{Bound, MapError, Run, Scope, translate};
+use super::{Bound, Concepts, MapError, Run, Scope, translate};
 use crate::structuremap::syntax::{Invocation, Literal, Param, Transform};
 
 /// Returns the value `literal` writes.
@@ -77,20 +78,40 @@ fn single(values: Vec<Value>) -> Result<Option<Value>, MapError> {
     }
 }
 
-/// Returns the values of `invocation`'s parameters: a variable's current
-/// value, or a literal; a name no variable holds is a string, as a type name
-/// is written.
+/// Returns the value of one parameter of an invocation: a variable's
+/// current value, or a literal; a name no variable holds is a string, as a
+/// type name is written.
+pub(super) fn parameter(run: &Run<'_>, param: &Param, scope: &Scope) -> Value {
+    match param {
+        Param::Literal(constant) => literal(constant),
+        Param::Variable(name) => scope.get(name).map_or_else(
+            || Value::String(name.clone()),
+            |bound: &Bound| run.value_of(bound).0,
+        ),
+    }
+}
+
+/// Returns the value of `param` as a coded value: a variable holding a
+/// `code` read from a `Coding` or a `Quantity` as a `Coding` of that
+/// system, any other value as it is.
+pub(super) fn coded(run: &Run<'_>, param: &Param, scope: &Scope) -> Value {
+    // NOTE: R5 §7.8.0.8.2; the translate source "is some type of code or coded datatype";
+    // R4 datatypes.html: a code read from a Coding belongs to the Coding's system.
+    if let Param::Variable(name) = param
+        && let Some(Bound::Source(held)) = scope.get(name)
+        && let (Some(system), Value::String(code)) = (&held.system, &held.value)
+    {
+        return system.coding(code);
+    }
+    parameter(run, param, scope)
+}
+
+/// Returns the values of `invocation`'s parameters.
 fn parameters(run: &Run<'_>, invocation: &Invocation, scope: &Scope) -> Vec<Value> {
     invocation
         .params
         .iter()
-        .map(|param| match param {
-            Param::Literal(constant) => literal(constant),
-            Param::Variable(name) => scope.get(name).map_or_else(
-                || Value::String(name.clone()),
-                |bound: &Bound| run.value_of(bound).0,
-            ),
-        })
+        .map(|param| parameter(run, param, scope))
         .collect()
 }
 
@@ -152,19 +173,7 @@ pub(super) fn invoke(
         ),
         ("cast", [value, ..]) => {
             let source = text(value).ok_or_else(|| refused(name, "takes a primitive"))?;
-            match string(1).as_deref() {
-                None | Some("string") => Value::String(source),
-                Some("integer" | "decimal") => source
-                    .parse::<Number>()
-                    .map(Value::Number)
-                    .map_err(|_lexical| refused(name, "reads no number"))?,
-                Some("boolean") => match source.as_str() {
-                    "true" => Value::Bool(true),
-                    "false" => Value::Bool(false),
-                    _ => return Err(refused(name, "reads no boolean")),
-                },
-                Some(_) => return Err(refused(name, "names a type it cannot cast to")),
-            }
+            cast(&source, string(1).as_deref())?
         }
         ("uuid", []) => Value::String(uuid::Uuid::new_v4().to_string()),
         ("reference" | "pointer", [resource]) => {
@@ -176,11 +185,24 @@ pub(super) fn invoke(
             }
         }
         ("evaluate", [focus, Value::String(expression)]) => {
-            return single(run.evaluate(expression, Some(focus), scope)?);
+            return single(run.evaluate(expression, Some((focus, None)), scope)?);
         }
-        ("translate", [source, map, output]) => {
-            return translate::translate(run.engine.translator.as_deref(), source, map, output)
-                .map(Some);
+        ("translate", [_, map, output]) => {
+            let translator = match &run.engine.concepts {
+                Some(Concepts::Terminology(translator)) => Some(translator.as_ref()),
+                Some(Concepts::Vocabulary(_)) => {
+                    return Err(refused(
+                        name,
+                        "asks the OHDSI vocabulary only for a concept id an element holds",
+                    ));
+                }
+                None => None,
+            };
+            let source = invocation
+                .params
+                .first()
+                .map_or(Value::Null, |param| coded(run, param, scope));
+            return translate::translate(translator, &source, map, output).map(Some);
         }
         ("dateOp" | "escape", _) => {
             return Err(refused(name, "is not run by this engine"));
@@ -262,4 +284,37 @@ fn datatype(name: &str, values: &[Value]) -> Result<Option<Value>, MapError> {
         ("cp", [_, _]) => object(&[("system", string_value(0)), ("value", string_value(1))]),
         _ => return Ok(None),
     }))
+}
+
+/// Returns `source`, the text of a primitive, cast to `type_name`.
+///
+/// A number, a boolean, a date and a date-time are read from their FHIR
+/// lexical forms and anything else is refused; a `date` is the date part of
+/// a date or a date-time (FHIRPath N1 §5.5.4, `toDate()`).
+fn cast(source: &str, type_name: Option<&str>) -> Result<Value, MapError> {
+    // NOTE: R5 §7.8.0.8.2 and §7.8.0.8.3; `cast` converts by the FHIRPath implicit conversions.
+    let refusal = |reason| refused("cast", reason);
+    Ok(match type_name {
+        None | Some("string" | "code") => Value::String(source.to_owned()),
+        Some("integer") => source
+            .parse::<i64>()
+            .map(|number| Value::Number(Number::from(number)))
+            .map_err(|_lexical| refusal("reads no integer"))?,
+        Some("decimal") => source
+            .parse::<Number>()
+            .map(Value::Number)
+            .map_err(|_lexical| refusal("reads no number"))?,
+        Some("boolean") => match source {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ => return Err(refusal("reads no boolean")),
+        },
+        Some("date") => DateTime::parse(source)
+            .map(|moment| Value::String(moment.date().to_string()))
+            .ok_or_else(|| refusal("reads no date"))?,
+        Some("dateTime") => DateTime::parse(source)
+            .map(|_moment| Value::String(source.to_owned()))
+            .ok_or_else(|| refusal("reads no date-time"))?,
+        Some(_) => return Err(refusal("names a type it cannot cast to")),
+    })
 }

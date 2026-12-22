@@ -7,7 +7,10 @@
 
 use std::collections::BTreeMap;
 
-use super::{Bound, DEPTH, MapError, Place, Run, Scope, product, simple_form, transform};
+use fhir_types::codec::Value;
+
+use super::{Bound, DEPTH, Held, MapError, Place, Run, Scope, product, transform};
+use crate::structuremap::model::Structures;
 use crate::structuremap::syntax::{Dependent, Param, Rule, TargetListMode};
 
 impl Run<'_> {
@@ -32,13 +35,13 @@ impl Run<'_> {
         let count = combinations.len();
         for (position, combination) in combinations.into_iter().enumerate() {
             let mut inner = scope.clone();
-            for (variable, value, type_name) in &combination {
+            for (variable, held) in &combination {
                 if let Some(variable) = variable {
-                    inner = inner.with(variable, Bound::Source(value.clone(), type_name.clone()));
+                    inner = inner.with(variable, Bound::Source(held.clone()));
                 }
             }
-            if let (true, Some((_, value, type_name))) = (simple, combination.first()) {
-                self.simple(rule, &inner, value, type_name.as_deref(), depth)?;
+            if let (true, Some((_, held))) = (simple, combination.first()) {
+                self.simple(rule, &inner, &held.value, held.type_name.as_deref(), depth)?;
                 continue;
             }
             let inner = self.targets(rule, inner, (position, count), &mut shared)?;
@@ -107,7 +110,7 @@ impl Run<'_> {
                             .cloned()
                             .ok_or_else(|| MapError::UnknownVariable(variable.clone())),
                         Param::Literal(literal) => {
-                            Ok(Bound::Source(transform::literal(literal), None))
+                            Ok(Bound::Source(Held::of(transform::literal(literal), None)))
                         }
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -117,4 +120,72 @@ impl Run<'_> {
         }
         Ok(())
     }
+
+    /// Applies the simple form `src.a -> tgt.a` to one occurrence.
+    fn simple(
+        &mut self,
+        rule: &Rule,
+        scope: &Scope,
+        value: &Value,
+        source_type: Option<&str>,
+        depth: usize,
+    ) -> Result<(), MapError> {
+        let (Some(target), Some(_)) = (rule.targets.first(), rule.sources.first()) else {
+            return Ok(());
+        };
+        let (Some(context), Some(element)) = (&target.context, &target.element) else {
+            return Ok(());
+        };
+        let Some(Bound::Target(place)) = scope.get(context).cloned() else {
+            return Err(MapError::NotTarget(context.clone()));
+        };
+        let definition = place
+            .type_name
+            .as_deref()
+            .and_then(|type_name| self.engine.structures.element(type_name, element));
+        let many = definition
+            .as_ref()
+            .is_some_and(|definition| definition.many);
+        let target_type = definition.and_then(|definition| definition.type_name);
+        if !matches!(value, Value::Object(_)) {
+            self.write(&place, element, value.clone(), many, target_type)?;
+            return Ok(());
+        }
+        let (Some(source_type), Some(target_type)) = (source_type, target_type) else {
+            return Err(MapError::NoDefaultGroup {
+                source_type: source_type.unwrap_or("(untyped)").to_owned(),
+                target_type: String::from("(untyped)"),
+            });
+        };
+        let group = self
+            .engine
+            .default_group(source_type, &target_type)
+            .ok_or_else(|| MapError::NoDefaultGroup {
+                source_type: source_type.to_owned(),
+                target_type: target_type.clone(),
+            })?;
+        let created = self.engine.instance(&target_type);
+        let written = self.write(&place, element, created, many, Some(target_type))?;
+        self.group(
+            group,
+            vec![
+                Bound::Source(Held::of(value.clone(), Some(source_type.to_owned()))),
+                Bound::Target(written),
+            ],
+            depth + 1,
+        )
+    }
+}
+
+/// Returns whether `rule` is the simple form: one source element with no
+/// variable, one target element with no transform or variable, and no
+/// dependent rules (§7.8.0.9).
+fn simple_form(rule: &Rule) -> bool {
+    matches!((rule.sources.as_slice(), rule.targets.as_slice()), ([source], [target])
+        if source.element.is_some()
+            && source.variable.is_none()
+            && target.element.is_some()
+            && target.transform.is_none()
+            && target.variable.is_none())
+        && rule.dependent.is_none()
 }

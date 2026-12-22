@@ -15,13 +15,13 @@ use ferrobridge_server::structuremap::parse::parse;
 use fhir_types::codec::Value;
 
 /// The repository root.
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+pub(super) const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// The corpus under `docs/specs/`.
 const CORPUS: &str = "fhir-omop-ig";
 
 /// The R4 maps the guide ships.
-const MAPS: [&str; 12] = [
+pub(super) const MAPS: [&str; 12] = [
     "AllergyV4.fml",
     "BloodPressureVitalSignsMapV4.fml",
     "ConditionMapV4.fml",
@@ -37,7 +37,7 @@ const MAPS: [&str; 12] = [
 ];
 
 /// Writes the patched copy of the guide under `into` and returns its path.
-fn patched(into: &Path) -> Result<PathBuf, Box<dyn Error>> {
+pub(super) fn patched(into: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let output = Command::new("bash")
         .arg(format!("{ROOT}/scripts/vendor/apply-patches.sh"))
         .arg("--into")

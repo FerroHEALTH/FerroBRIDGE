@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The FHIR Mapping Language: a map parsed from its text and run over a
-//! source instance into FHIR R4 (FHIR R5 §7.8, mapping-language.html, and
-//! the `StructureMap` resource, structuremap.html).
+//! source instance into a target instance (FHIR R5 §7.8, mapping-language.html,
+//! and the `StructureMap` resource, structuremap.html).
 //!
-//! A source that sends its own JSON is described by a logical model, a
-//! `StructureDefinition` of `kind = logical`, and a map turns an instance of
-//! it into R4 resources. The engine holds no knowledge of any source.
+//! A logical model, a `StructureDefinition` of `kind = logical`, describes
+//! a structure FHIR R4 does not: the JSON a source sends, which a map turns
+//! into R4 resources, or a table an R4 resource is mapped into, as the HL7
+//! FHIR to OMOP guide's maps do. The engine holds no knowledge of any
+//! source or table.
 
 pub mod engine;
 pub mod expression;
