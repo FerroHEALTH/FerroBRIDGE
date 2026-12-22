@@ -120,21 +120,21 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             id: 'first-seen',
             header: t.firstSeen,
             enableSorting: false,
-            meta: { phone: 'under' },
-            cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.first_seen)}</span>,
+            meta: { oneLine: true, phone: 'under' },
+            cell: ({ row }) => format.moment(row.original.first_seen),
         },
         {
             id: 'last-seen',
             header: t.lastSeen,
             enableSorting: false,
-            meta: { phone: 'hide' },
-            cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.last_seen)}</span>,
+            meta: { oneLine: true, phone: 'hide' },
+            cell: ({ row }) => format.moment(row.original.last_seen),
         },
         {
             id: 'tries',
             header: () => <span className="block text-right">{t.tries}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.tries)}</span>
             ),
@@ -151,7 +151,10 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.state,
             enableSorting: false,
             cell: ({ row }) => (
-                <StatusBadge tone={stateTones[row.original.state]} className="h-auto whitespace-normal text-left">
+                <StatusBadge
+                    tone={stateTones[row.original.state]}
+                    className="max-sm:h-auto max-sm:text-left max-sm:whitespace-normal max-sm:wrap-normal"
+                >
                     {t.states[row.original.state]}
                 </StatusBadge>
             ),
@@ -177,13 +180,9 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                       id: 'settled-at',
                       header: t.settledAt,
                       enableSorting: false,
-                      meta: { phone: 'under' },
+                      meta: { oneLine: true, phone: 'under' },
                       cell: ({ row }) =>
-                          row.original.settled ? (
-                              <span className="whitespace-nowrap">{format.moment(row.original.settled.at)}</span>
-                          ) : (
-                              ''
-                          ),
+                          row.original.settled ? <span>{format.moment(row.original.settled.at)}</span> : '',
                   },
               ];
     const columns: DataTableColumn<FailureSummary>[] = [
@@ -192,7 +191,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.failure,
             enableSorting: false,
             cell: ({ row }) => (
-                <div className="flex flex-col sm:min-w-56 gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
+                <div className="flex flex-col sm:min-w-56 gap-0.5">
                     <AppLink
                         href={`/failures/${row.original.id}`}
                         className="font-medium underline-offset-4 hover:underline"

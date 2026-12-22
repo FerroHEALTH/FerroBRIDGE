@@ -153,7 +153,7 @@ export function DryRunTables({ dryRun }: Readonly<{ dryRun: DryRun }>) {
                                     {Object.entries(row.cells).map(([column, cell]) => (
                                         <TableRow key={column}>
                                             <TableCell className="font-mono text-xs">{column}</TableCell>
-                                            <TableCell className="[overflow-wrap:anywhere]">
+                                            <TableCell>
                                                 {cell.kind === 'value' ? (
                                                     cell.value
                                                 ) : (

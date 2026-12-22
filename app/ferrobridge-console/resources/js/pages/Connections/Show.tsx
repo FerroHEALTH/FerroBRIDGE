@@ -134,7 +134,6 @@ export default function ConnectionsShow({
                                 {calls.map((call) => (
                                     <TableRow key={call.operation}>
                                         <TableCell
-                                            className="max-sm:whitespace-normal"
                                             under={[
                                                 { label: t.p95, value: t.latency(format.number(call.p95_ms)) },
                                                 { label: t.refused, value: format.number(call.refused) },
@@ -143,13 +142,13 @@ export default function ConnectionsShow({
                                         >
                                             <span className="font-mono [overflow-wrap:anywhere]">{call.operation}</span>
                                         </TableCell>
-                                        <TableCell className="text-right tabular-nums">
+                                        <TableCell oneLine className="text-right tabular-nums">
                                             {format.number(call.calls)}
                                         </TableCell>
-                                        <TableCell phone="under" className="text-right tabular-nums">
+                                        <TableCell oneLine phone="under" className="text-right tabular-nums">
                                             {t.latency(format.number(call.p95_ms))}
                                         </TableCell>
-                                        <TableCell phone="under" className="text-right tabular-nums">
+                                        <TableCell oneLine phone="under" className="text-right tabular-nums">
                                             {format.number(call.refused)}
                                         </TableCell>
                                         <TableCell phone="under">{lanes(call.lanes)}</TableCell>

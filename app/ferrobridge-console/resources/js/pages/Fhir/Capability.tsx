@@ -72,7 +72,6 @@ export default function FhirCapability({
                                     return (
                                         <TableRow key={resource.type}>
                                             <TableCell
-                                                className="max-sm:whitespace-normal"
                                                 under={[
                                                     { label: t.interactions, value: interactions },
                                                     { label: t.searchParameters, value: search },
@@ -82,18 +81,14 @@ export default function FhirCapability({
                                             >
                                                 <span className="font-medium">{resource.type}</span>
                                             </TableCell>
-                                            <TableCell phone="under" className="whitespace-normal">
-                                                {interactions}
-                                            </TableCell>
-                                            <TableCell phone="under" className="font-mono whitespace-normal">
+                                            <TableCell phone="under">{interactions}</TableCell>
+                                            <TableCell phone="under" className="font-mono">
                                                 {search}
                                             </TableCell>
-                                            <TableCell phone="under" className="text-right tabular-nums">
+                                            <TableCell oneLine phone="under" className="text-right tabular-nums">
                                                 {profiles}
                                             </TableCell>
-                                            <TableCell phone="under" className="whitespace-normal">
-                                                {mappedBy}
-                                            </TableCell>
+                                            <TableCell phone="under">{mappedBy}</TableCell>
                                         </TableRow>
                                     );
                                 })}

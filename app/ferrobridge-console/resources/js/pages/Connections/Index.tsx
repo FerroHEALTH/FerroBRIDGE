@@ -88,7 +88,6 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                     return (
                                         <TableRow key={row.id}>
                                             <TableCell
-                                                className="max-sm:whitespace-normal"
                                                 under={[
                                                     { label: t.direction, value: t.directions[row.direction] },
                                                     { label: t.usedBy, value: lanes },
@@ -107,10 +106,10 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                             </TableCell>
                                             <TableCell phone="under">{t.directions[row.direction]}</TableCell>
                                             <TableCell phone="under">{lanes}</TableCell>
-                                            <TableCell phone="under" className="tabular-nums">
+                                            <TableCell oneLine phone="under" className="tabular-nums">
                                                 {today}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 {row.checked ? (
                                                     <StatusBadge tone={checkTones[row.checked.state]}>
                                                         {t.states[row.checked.state]}
@@ -119,10 +118,10 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                                     <StatusBadge tone="neutral">{t.states.unchecked}</StatusBadge>
                                                 )}
                                             </TableCell>
-                                            <TableCell phone="under" className="tabular-nums">
+                                            <TableCell oneLine phone="under" className="tabular-nums">
                                                 {checked}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 <AppLink href={href} className="flex">
                                                     <span className="sr-only">{t.open(name)}</span>
                                                     <ChevronRightIcon aria-hidden="true" className="size-4" />

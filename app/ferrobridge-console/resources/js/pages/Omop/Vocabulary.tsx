@@ -93,7 +93,7 @@ export default function OmopVocabulary({
                                             <TableRow key={loaded.id}>
                                                 <TableCell className="font-medium">{loaded.id}</TableCell>
                                                 <TableCell>{loaded.version ?? t.noVersion}</TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell oneLine className="text-right tabular-nums">
                                                     {format.number(loaded.concepts)}
                                                 </TableCell>
                                             </TableRow>

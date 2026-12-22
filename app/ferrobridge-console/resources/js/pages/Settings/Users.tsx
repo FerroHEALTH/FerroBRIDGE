@@ -46,7 +46,6 @@ export default function SettingsUsers({ operators }: Readonly<{ operators: Opera
                                 {operators.map((operator) => (
                                     <TableRow key={operator.subject}>
                                         <TableCell
-                                            className="max-sm:whitespace-normal"
                                             under={[
                                                 {
                                                     label: t.lastSignIn,
@@ -65,7 +64,7 @@ export default function SettingsUsers({ operators }: Readonly<{ operators: Opera
                                                 ) : null}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="whitespace-normal">
+                                        <TableCell>
                                             <div className="flex flex-wrap gap-1">
                                                 {operator.roles.length === 0 ? (
                                                     <span className="text-muted-foreground">{t.noGroup}</span>
@@ -78,7 +77,7 @@ export default function SettingsUsers({ operators }: Readonly<{ operators: Opera
                                                 )}
                                             </div>
                                         </TableCell>
-                                        <TableCell phone="under" className="whitespace-nowrap">
+                                        <TableCell oneLine phone="under">
                                             {format.moment(operator.last_sign_in)}
                                         </TableCell>
                                     </TableRow>

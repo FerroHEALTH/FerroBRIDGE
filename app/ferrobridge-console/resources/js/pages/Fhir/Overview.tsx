@@ -128,7 +128,6 @@ export default function FhirOverview({
                                             return (
                                                 <TableRow key={resource.type}>
                                                     <TableCell
-                                                        className="max-sm:whitespace-normal"
                                                         under={[
                                                             { label: t.interactions, value: interactions },
                                                             { label: t.search, value: search },
@@ -138,16 +137,22 @@ export default function FhirOverview({
                                                     >
                                                         <span className="font-medium">{resource.type}</span>
                                                     </TableCell>
-                                                    <TableCell phone="under" className="whitespace-normal">
-                                                        {interactions}
-                                                    </TableCell>
-                                                    <TableCell phone="under" className="text-right tabular-nums">
+                                                    <TableCell phone="under">{interactions}</TableCell>
+                                                    <TableCell
+                                                        oneLine
+                                                        phone="under"
+                                                        className="text-right tabular-nums"
+                                                    >
                                                         {search}
                                                     </TableCell>
                                                     <TableCell phone="under" className="font-mono">
                                                         {operations}
                                                     </TableCell>
-                                                    <TableCell phone="under" className="text-right tabular-nums">
+                                                    <TableCell
+                                                        oneLine
+                                                        phone="under"
+                                                        className="text-right tabular-nums"
+                                                    >
                                                         {mappings}
                                                     </TableCell>
                                                 </TableRow>
