@@ -43,7 +43,8 @@ the committed guards, so both are live code from day one and both need a gate.
 | `forwarders` | `scripts/checks/forwarders.sh --self-test`, then the guard: `tools/forwarders` lists the functions whose whole body forwards to one other call, held to `scripts/checks/forwarders.count`; a rise fails and names each new forwarder with its target, a fall passes with a note (#1414) |
 | `changelog-guard` | `scripts/checks/changelog-guard.sh --self-test`, then the guard on a pull request: a change to `app/`, `crates/`, `docker/`, `compose.yaml` or the root Cargo manifests adds a fragment under `changelog.d/` unless it carries `no-changelog`, and no change writes under `[Unreleased]` |
 | `exec-bits` | `scripts/checks/exec-bits.sh --self-test`, then the guard: every script under `scripts/` that a workflow, a composite action or a book command block runs directly, with no `bash` in front, is mode `100755` in the index (`git ls-files -s`) (#1833) |
-| `tracker-helpers` | the `--self-test` of `scripts/gh/fields.sh`, `labels.sh` and `migrate-fields.sh`, each driven against a stub `gh` on `PATH`, and of `scripts/deploy-probe.sh` against a stub `curl` |
+| `tracker-helpers` | the `--self-test` of `scripts/gh/fields.sh`, `labels.sh` and `migrate-fields.sh` and of `scripts/checks/queue-entries-green.sh`, each driven against a stub `gh` on `PATH`, and of `scripts/deploy-probe.sh` against a stub `curl` |
+| `queue-entries-green` | in a merge group only, `scripts/checks/queue-entries-green.sh` with the job token at `contents: read` and `checks: read`: every pull request of the group (the one its head ref names and each whose squash commit lies between the base and the group head) has a passed `conclusion` on its exact head commit (#2918) |
 
 `hadolint` runs against the two tracked recipes, `docker/Dockerfile` (#22)
 and `docker/console/Dockerfile` (#603), whose digest-pinned `FROM` lines the
@@ -744,6 +745,14 @@ the merge group and runs on the pull request and on every push to `main`.
 on the light set and the pull request on the full one under the same name.
 Queues of about ten entries ran into the 60-minute check timeout when every
 group repeated the full suite.
+
+The merge group leans on each pull request's own run for the rest, and a
+pull request can enter the queue before that run has ended
+(FerroHEALTH/FerroEHR#7938). The `queue-entries-green` job, which runs in
+the merge group only and feeds `conclusion`, holds every entry of the group
+to a `conclusion` that passed on its own head commit, so nothing merges
+without its full pull-request run green (#2918). It waits up to 30 minutes
+for a run still going and fails on a run that failed or never started.
 
 The pull-request trigger lists `opened`, `synchronize` and `reopened` only, so
 a commit gets one run. An `edited`, `labeled` or `unlabeled` event would start a

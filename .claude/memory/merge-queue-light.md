@@ -28,3 +28,8 @@ or a browser runs on the pull request and on main and is skipped in
 merge_group at job level. A cheap guard that reads the merged tree (the
 ratchets, the changelog and crate-version guards) runs in merge_group too.
 Never change a threshold or a corpus to save time.
+
+The light queue is safe because the `queue-entries-green` job (#2918) runs
+in every merge group and fails unless each pull request of the group has a
+passed `conclusion` on its own head commit, so an entry that went into the
+queue before its pull-request run ended cannot merge on the light set alone.
