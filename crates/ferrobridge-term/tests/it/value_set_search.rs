@@ -92,16 +92,16 @@ async fn a_search_sends_what_it_sets_and_answers_the_matches()
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path(route(version)))
-            .and(query_param("title", "Alpha & more"))
+            .and(query_param("title", r"Alpha\, more"))
             .and(query_param("url", ALPHA))
             .and(query_param("_count", "20"))
             .and(query_param("_elements", ELEMENTS))
-            .respond_with(value_sets(&[(ALPHA, "Alpha & more")], Some(1), None))
+            .respond_with(value_sets(&[(ALPHA, "Alpha, more")], Some(1), None))
             .expect(1)
             .mount(&server)
             .await;
         let search = ValueSetSearch::default()
-            .with_title("Alpha & more")
+            .with_title("Alpha, more")
             .with_url(ALPHA)
             .with_count(20);
         let page = client(&server, version)?.value_sets(&search).await?;
@@ -114,7 +114,7 @@ async fn a_search_sends_what_it_sets_and_answers_the_matches()
         assert_eq!(Some(ALPHA), found.url.as_deref());
         assert_eq!(Some("1.0.0"), found.version.as_deref());
         assert_eq!(Some("Synthetic0"), found.name.as_deref());
-        assert_eq!(Some("Alpha & more"), found.title.as_deref());
+        assert_eq!(Some("Alpha, more"), found.title.as_deref());
         assert_eq!("active", found.status);
     }
     Ok(())

@@ -32,7 +32,7 @@ impl Client {
     pub async fn code_system_count(&self, system: &str) -> Result<u32, Error> {
         let mut url = self.url("CodeSystem")?;
         url.query_pairs_mut()
-            .append_pair("url", system)
+            .append_pair("url", &escaped(system))
             .append_pair("_summary", "count");
         let answer = self
             .execute(Call {
@@ -64,7 +64,7 @@ impl Client {
         let mut url = self.url("NamingSystem")?;
         url.query_pairs_mut()
             .append_pair("kind", "identifier")
-            .append_pair("value", value);
+            .append_pair("value", &escaped(value));
         let answer = self
             .execute(Call {
                 operation: crate::NAMING_SYSTEM_SEARCH,
@@ -94,10 +94,10 @@ impl Client {
         {
             let mut query = url.query_pairs_mut();
             if let Some(title) = &search.title {
-                query.append_pair("title", title);
+                query.append_pair("title", &escaped(title));
             }
             if let Some(canonical) = &search.url {
-                query.append_pair("url", canonical);
+                query.append_pair("url", &escaped(canonical));
             }
             if let Some(count) = search.count {
                 query.append_pair("_count", &count.to_string());
@@ -141,6 +141,20 @@ impl Client {
     }
 }
 
+/// Returns `value` as one search parameter value: `\`, `,`, `$` and `|`
+/// separate the parts of a value, so each is escaped with a `\`
+/// (<https://hl7.org/fhir/R4/search.html#escaping>).
+fn escaped(value: &str) -> String {
+    let mut written = String::with_capacity(value.len());
+    for character in value.chars() {
+        if matches!(character, '\\' | ',' | '$' | '|') {
+            written.push('\\');
+        }
+        written.push(character);
+    }
+    written
+}
+
 /// Returns whether `url` is `base` or lies below it: the same scheme, host
 /// and port, no user of its own, and a path that opens with the base's
 /// segments.
@@ -159,7 +173,7 @@ fn is_below(base: &Url, url: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_below;
+    use super::{escaped, is_below};
 
     fn below(base: &str, url: &str) -> bool {
         is_below(
@@ -191,5 +205,11 @@ mod tests {
         ] {
             assert!(!below("http://tx.invalid/r4", url), "{url}");
         }
+    }
+
+    #[test]
+    fn a_search_value_escapes_the_separators() {
+        assert_eq!("Alpha & more", escaped("Alpha & more"));
+        assert_eq!(r"a\,b\|c\$d\\e", escaped(r"a,b|c$d\e"));
     }
 }
