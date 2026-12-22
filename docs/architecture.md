@@ -2220,15 +2220,22 @@ The shape:
   as section 5.3 refuses an ambiguous match. The table
   and the deferred answer are our own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
-  "would be a map from FHIR ID to an external key". The bridge assigns each
-  row's key and resolves its `person_id` and `visit_occurrence_id` through
-  the bridge schema's natural-key table, keyed by the resource's `type/id`
-  and by the `Patient` and `Encounter` its references name, so every
-  resource of one patient lands on one person and a visit's rows join it. A
-  re-run of the same input is idempotent, and a new `meta.versionId` of a
-  resource replaces its rows. The writer assigns each table's own id, and a
-  `provider_id` names the `PROVIDER` keyed by the performer the map writes.
-  Our own design.
+  "would be a map from FHIR ID to an external key". The bridge keys each row
+  by the resource's `type/id`, the map and the row's place in the map's
+  target, in the bridge schema's natural-key table. A `person_id` names the
+  `PERSON` row `PersonMapV4` writes for the `Patient` the resource's subject
+  names, and a `visit_occurrence_id` the `VISIT_OCCURRENCE` row
+  `EncounterVisitV4` writes for the `Encounter` it names, each by that row's
+  natural key, as section 5.4 resolves a foreign key to a mapped row. A run
+  commits the `Patient` resources first and the `Encounter` resources next,
+  and a resource whose person or visit no commit wrote is refused with the
+  writer's typed error, so every resource of one patient lands on one person
+  and a visit's rows join it. A re-run of the same input is idempotent, and
+  a new `meta.versionId` of a resource replaces its rows. The writer assigns
+  each table's own id. The guide maps a performer into `provider_id` and
+  ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
+  writer makes the `PROVIDER` row from the performer's id, with only
+  `provider_id` and `provider_source_value` set. Our own design.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,

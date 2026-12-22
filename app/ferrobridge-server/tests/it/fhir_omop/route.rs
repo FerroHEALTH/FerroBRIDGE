@@ -5,7 +5,8 @@
 //! §5.6): the maps its type runs through, each `translate` answered from the
 //! testkit's synthetic OHDSI vocabulary, into the rows the CDM writer
 //! commits. The snapshot is each case's expected rows, every column with its
-//! value, its concept id or the row it names, and no case is refused.
+//! value, its concept id or the row it names, or the reason a case with no
+//! required date is refused.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -22,6 +23,13 @@ use omop_cdm::vocabulary::{Resolution, ResolveError, SourceKey};
 
 use super::read_cases;
 use crate::structuremap::omop_guide::patched;
+
+/// The cases whose resource carries no date a CDM-required column needs, which
+/// section 5.1 refuses and never fills in; the snapshot holds each reason.
+const REFUSED: [&str; 2] = [
+    "ImmunizationMapV4/occurrence-string.json",
+    "PersonMapV4/no-birth-date.json",
+];
 
 /// The standard concepts of the testkit's synthetic vocabulary, by their
 /// vocabulary and code.
@@ -196,6 +204,10 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
         }
     }
     insta::assert_snapshot!(outcomes);
-    assert!(refused.is_empty(), "refused cases: {refused:?}");
+    assert_eq!(
+        REFUSED.to_vec(),
+        refused,
+        "only the cases with no required date are refused"
+    );
     Ok(())
 }
