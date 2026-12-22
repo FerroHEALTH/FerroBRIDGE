@@ -2236,9 +2236,25 @@ The shape:
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
-  dates an OMOCL row. Codes that name more than one standard concept refuse the
-  resource, as section 5.3 refuses an ambiguous match. The table and the
-  deferred answer are our own design.
+  dates an OMOCL row. A map asks
+  once for each coding of an element, so the route resolves the codes of all
+  questions that write one column together: the one Standard concept they name
+  is written whatever their order, concept 0 when they name none, and codes
+  that name several refuse the resource, as section 5.3 refuses an ambiguous
+  match. The table and the deferred answer are our own design.
+- **Source codes.** Beside each concept the route writes the code it came from
+  into the column the CDM names after it (`condition_source_value` beside
+  `condition_concept_id`, §f2o-033), and the concept the vocabulary holds for
+  that code itself into the `_source_concept_id` column, where the table has
+  one (§f2o-031). It is the code that names the concept, or the first code when
+  none does. `value_source_value` keeps to the result: a row that holds a
+  number takes no code of its interpretation there.
+- **One value per column.** A map may read a repeating element item by item
+  into a column that holds one value. The patches of the guide state which
+  value is meant, and a resource whose map still writes two different values
+  into one column is refused and reported, so the order of the input never
+  decides a row. A laboratory result names its provider when it has exactly one
+  `Practitioner` among its performers. Our own design.
 - **Value sets.** The gender, the encounter class, the admit source, the
   discharge disposition, the immunization route and origin, the allergy
   category and the clinical status are codes of FHIR and HL7 code systems

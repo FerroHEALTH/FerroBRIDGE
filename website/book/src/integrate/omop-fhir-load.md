@@ -55,6 +55,11 @@ for the value sets; it needs no `[cdr]`.
   on the row's record date. A code of a system the bridge does not know
   (SNOMED CT, LOINC, RxNorm, CVX and UCUM so far), or of no system, writes
   concept 0. The guide's own ConceptMaps are examples and are never read.
+- **Several codings.** All codings of an element count, whatever their order:
+  a condition coded in SNOMED CT and in your own system gets the SNOMED CT
+  concept. Codings that name two different Standard concepts refuse the
+  resource. The source value holds the code the concept came from, and your own
+  code when no coding has a concept.
 - **Value sets.** The terminology server translates the gender, the encounter
   class, the admit source, the discharge disposition, the immunization route
   and origin, the allergy category and the clinical status, through the value

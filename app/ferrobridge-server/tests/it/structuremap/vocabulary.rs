@@ -107,7 +107,7 @@ fn each_translate_asks_the_keys_of_its_code_and_is_answered_after_the_run()
          };\n\
          src.concept as cc -> tgt.second = translate(cc, 'urn:map:b', 'code');")?;
     assert_eq!(
-        vec![vec![key("c-1")?], vec![key("c-2")?]],
+        vec![vec![Some(key("c-1")?)], vec![None, Some(key("c-2")?)]],
         output
             .questions
             .iter()
@@ -126,7 +126,10 @@ fn each_translate_asks_the_keys_of_its_code_and_is_answered_after_the_run()
         json!({"first": null, "second": null}),
         serde_json::to_value(&output.target)?
     );
-    output.answer(&[ConceptId::new(11), ConceptId::NO_MATCHING_CONCEPT])?;
+    output.answer(&[
+        ConceptId::new(11).into(),
+        ConceptId::NO_MATCHING_CONCEPT.into(),
+    ])?;
     assert_eq!(0, output.questions.len());
     assert_eq!(
         json!({"first": 11, "second": 0}),
@@ -141,7 +144,8 @@ fn a_code_with_no_system_asks_with_no_key() -> Result<(), Box<dyn Error>> {
     let [question] = output.questions.as_slice() else {
         return Err("one question".into());
     };
-    assert_eq!(question.keys(), &[]);
+    assert_eq!(question.keys(), &[None]);
+    assert_eq!(1, question.codes().len(), "the code itself is kept");
     Ok(())
 }
 
@@ -153,7 +157,7 @@ fn answers_that_do_not_match_the_questions_are_refused() -> Result<(), Box<dyn E
             asked: 1,
             answered: 2
         }),
-        output.answer(&[ConceptId::new(1), ConceptId::new(2)])
+        output.answer(&[ConceptId::new(1).into(), ConceptId::new(2).into()])
     );
     Ok(())
 }
@@ -174,4 +178,17 @@ fn an_output_other_than_the_code_and_a_translate_into_no_element_are_refused() {
         }),
         run("src.coding as c -> translate(c, 'urn:map:a', 'code') as t;")
     );
+}
+
+#[test]
+fn a_second_different_value_in_one_element_is_recorded() -> Result<(), Box<dyn Error>> {
+    let twice = run("src.coding as c -> tgt.text = 'a'; src.coding as c -> tgt.text = 'b';")?;
+    assert_eq!(
+        vec!["text"],
+        twice.overwritten.iter().collect::<Vec<_>>(),
+        "the last value alone is in the target"
+    );
+    let same = run("src.coding as c -> tgt.text = 'a'; src.coding as c -> tgt.text = 'a';")?;
+    assert!(same.overwritten.is_empty(), "{:?}", same.overwritten);
+    Ok(())
 }

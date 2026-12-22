@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 
-use ferrobridge_server::structuremap::engine::vocabulary::Systems;
+use ferrobridge_server::structuremap::engine::vocabulary::{Answered, Systems};
 use ferrobridge_server::structuremap::engine::{Engine, MapError, Output};
 use ferrobridge_server::structuremap::model::Known;
 use ferrobridge_server::structuremap::parse::parse;
@@ -86,15 +86,17 @@ fn vocabulary() -> Result<BTreeMap<SourceKey, ConceptId>, Box<dyn Error>> {
 /// key it knows, concept 0 when it knows none.
 fn answered(mut output: Output) -> Result<Output, Box<dyn Error>> {
     let vocabulary = vocabulary()?;
-    let answers: Vec<ConceptId> = output
+    let answers: Vec<Answered> = output
         .questions
         .iter()
         .map(|question| {
             question
                 .keys()
                 .iter()
+                .flatten()
                 .find_map(|key| vocabulary.get(key).copied())
                 .unwrap_or(ConceptId::NO_MATCHING_CONCEPT)
+                .into()
         })
         .collect();
     output.answer(&answers)?;
@@ -175,7 +177,7 @@ fn condition_map_asks_the_vocabulary_for_the_snomed_code() -> Result<(), Box<dyn
     assert_eq!(
         written,
         json!({"condition_occurrence_id": 2001, "person_id": "p1", "visit_occurrence_id": "e1",
-               "condition_concept_id": 9_000_001, "condition_source_value": "Hypertensive disorder",
+               "condition_concept_id": 9_000_001,
                "condition_start_datetime": "2020-05-01T10:00:00Z", "condition_start_date": "2020-05-01",
                "condition_status_concept_id": 0, "condition_status_source_value": "active",
                "condition_type_concept_id": 32817})

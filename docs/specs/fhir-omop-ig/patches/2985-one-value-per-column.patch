@@ -1,0 +1,30 @@
+Issue: #2985
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+Four maps write a single column from each item of a repeating element. The
+patch reads every coding of a vaccine, writes the provider when the
+observation names one Practitioner, tests the blood pressure codes over all
+codings of a vital sign, and takes the display of an allergy's first coding.
+
+--- a/AllergyV4.fml
++++ b/AllergyV4.fml
+@@ -41 +41,3 @@
+-                    sc.display as display -> tgt.value_as_string = cast(display, "string");
++            };
++            s.coding first as sc -> tgt then {
++                sc.display as display -> tgt.value_as_string = cast(display, "string");
+--- a/ImmunizationMapV4.fml
++++ b/ImmunizationMapV4.fml
+@@ -30 +30 @@
+-            s.coding first as sc -> tgt then {
++            s.coding as sc -> tgt then {
+--- a/MeasurementV4.fml
++++ b/MeasurementV4.fml
+@@ -40 +40 @@
+-            src.performer as performer -> tgt then {
++            src.performer as performer where (performer.reference.startsWith('Practitioner/') and %src.performer.reference.where($this.startsWith('Practitioner/')).count() = 1) -> tgt then {
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -11 +11 @@
+-    src where (src.category.coding.code contains 'vital-signs') then {    
++    src where (src.category.coding.code contains 'vital-signs' and src.code.coding.code.intersect('85354-9' | '8480-6' | '8462-4' | '8478-0').empty()) then {    
