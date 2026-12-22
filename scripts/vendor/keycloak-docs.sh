@@ -58,8 +58,7 @@ corpus_take_raw "$repo" "$commit" "$tmp/tree" "${paths[@]}"
 grep -q 'Apache License' "$tmp/tree/LICENSE.txt" || die "LICENSE.txt is not the Apache License"
 grep -q 'Version 2.0, January 2004' "$tmp/tree/LICENSE.txt" || die "LICENSE.txt is not version 2.0"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 cp -R "$tmp/tree/." "$dest/"
 
 rows=""

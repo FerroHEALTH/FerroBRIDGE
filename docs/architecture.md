@@ -2219,6 +2219,9 @@ The shape:
   `upstream-report` issue. The guide publishes no example instances, which
   is one of them, so the conformance cases run each map over synthetic
   resources valid against its IPA profile and assert the rows.
+  A defect the strict parser cannot read past, the maps' double-quoted
+  `description` values among them, is corrected by a patch of section 10,
+  and the bridge reads the maps from the patched copy.
 
 ### 5.7 Pseudonymisation
 
@@ -3417,6 +3420,22 @@ and Definition, each checked `STABLE` by the corpus test); the seven HL7
 packages the FHIR generator reads; and, when a context
 targeting it is authored, the HL7 Europe and MII profile packages of section
 4.8, each pinned by version in `docs/VERSIONS.md`.
+
+**Corrected by a patch, never by an edit.** A vendored text keeps its
+upstream bytes. Where it is wrong in a way the bridge has to read past, the
+correction is a zero-context patch,
+`docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the
+`upstream-report` issue that records the defect and carrying an `Issue:`
+line and an `Attribution:` line in its header.
+`scripts/vendor/apply-patches.sh` copies the corpus without its
+`PROVENANCE.md` and `patches/` into the ignored `target/specs-patched/`, or
+a directory its caller names, and applies the patches in issue order. A
+patch that is already present, no longer applies or would apply only at an
+offset stops the run with "drop or rebase this patch", so an upstream fix or
+a moved pin is noticed. A re-vendor keeps `patches/`, and the tree digest
+and file count leave it out. `scripts/checks/spec-patches.sh` holds every
+patch to its name, its issue and its zero-context hunks in CI. No
+specification governs this: our own design, the mechanism FerroTASK runs.
 
 ## 11. Verification
 

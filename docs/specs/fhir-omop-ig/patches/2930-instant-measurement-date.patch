@@ -1,0 +1,17 @@
+Issue: #2930
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The rule for an instant effective time writes its date as a bare FHIRPath
+expression, which no FHIR R5 ruleTarget admits; the patch names its element,
+tgt.measurement_date, as the rule for a dateTime does.
+
+--- a/MeasurementV4.fml
++++ b/MeasurementV4.fml
+@@ -33 +33 @@
+-            src.effective : instant as einst -> tgt.measurement_datetime = cast(einst, "dateTime"), (einst.toString().substring(0,10));
++            src.effective : instant as einst -> tgt.measurement_datetime = cast(einst, "dateTime"), tgt.measurement_date = (einst.toString().substring(0,10));
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -19 +19 @@
+-                            src.effective : instant as einst -> tgt.measurement_datetime = cast(einst, "dateTime"), (einst.toString().substring(0,10));
++                            src.effective : instant as einst -> tgt.measurement_datetime = cast(einst, "dateTime"), tgt.measurement_date = (einst.toString().substring(0,10));

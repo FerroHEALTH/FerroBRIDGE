@@ -169,8 +169,8 @@ pinned_corpus() {
   done <<< "$pins"
   [ "$bad" -eq 0 ] || die "$dir: an upstream hash moved; the tree is unchanged"
 
-  rm -rf "$dest" "$cache"
-  mkdir -p "$dest"
+  corpus_clear "$dest"
+  rm -rf "$cache"
   while IFS=$'\t' read -r mode file version url sha licence note; do
     case "$mode" in
       commit) cp "$tmp/$file" "$dest/$file" ;;
