@@ -379,16 +379,9 @@ impl Client {
         version: Option<&str>,
         language: &str,
     ) -> Result<LookupOutcome, Error> {
-        self.send_lookup(Request::Lookup {
-            system: system.to_owned(),
-            code: code.to_owned(),
-            version: version.map(str::to_owned),
-            date: None,
-            display_language: Some(language.to_owned()),
-            properties: Vec::new(),
-        })
-        .await
-        .map(|fresh| fresh.value)
+        self.send_lookup(wanting(system, code, version, Some(language), &[]))
+            .await
+            .map(|fresh| fresh.value)
     }
 
     /// Resolves `code` in `system` with the `properties` the caller wants
@@ -410,16 +403,9 @@ impl Client {
         version: Option<&str>,
         properties: &[&str],
     ) -> Result<LookupOutcome, Error> {
-        self.send_lookup(Request::Lookup {
-            system: system.to_owned(),
-            code: code.to_owned(),
-            version: version.map(str::to_owned),
-            date: None,
-            display_language: None,
-            properties: properties.iter().copied().map(str::to_owned).collect(),
-        })
-        .await
-        .map(|fresh| fresh.value)
+        self.send_lookup(wanting(system, code, version, None, properties))
+            .await
+            .map(|fresh| fresh.value)
     }
 
     /// Returns the outcome of the `$lookup` `request`, with its freshness.
@@ -910,6 +896,25 @@ impl Client {
             url: answer.url.clone(),
             upstream: Box::new(self.upstream(answer)),
         }
+    }
+}
+
+/// Returns the `CodeSystem/$lookup` of `code` in `system` that names what its
+/// answer holds: the display language and the properties the caller wants.
+fn wanting(
+    system: &str,
+    code: &str,
+    version: Option<&str>,
+    language: Option<&str>,
+    properties: &[&str],
+) -> Request {
+    Request::Lookup {
+        system: system.to_owned(),
+        code: code.to_owned(),
+        version: version.map(str::to_owned),
+        date: None,
+        display_language: language.map(str::to_owned),
+        properties: properties.iter().copied().map(str::to_owned).collect(),
     }
 }
 
