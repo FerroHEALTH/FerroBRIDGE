@@ -121,7 +121,7 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                             <TableCell oneLine phone="under" className="tabular-nums">
                                                 {checked}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 <AppLink href={href} className="flex">
                                                     <span className="sr-only">{t.open(name)}</span>
                                                     <ChevronRightIcon aria-hidden="true" className="size-4" />

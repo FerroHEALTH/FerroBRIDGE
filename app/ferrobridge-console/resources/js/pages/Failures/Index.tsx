@@ -151,7 +151,10 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.state,
             enableSorting: false,
             cell: ({ row }) => (
-                <StatusBadge tone={stateTones[row.original.state]} className="h-auto whitespace-normal text-left">
+                <StatusBadge
+                    tone={stateTones[row.original.state]}
+                    className="max-sm:h-auto max-sm:text-left max-sm:whitespace-normal max-sm:wrap-normal"
+                >
                     {t.states[row.original.state]}
                 </StatusBadge>
             ),

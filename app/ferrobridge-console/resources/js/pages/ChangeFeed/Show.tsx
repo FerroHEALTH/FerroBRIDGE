@@ -200,7 +200,7 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                                 <TableCell oneLine className="hidden md:table-cell">
                                                     {format.moment(each.at)}
                                                 </TableCell>
-                                                <TableCell className="text-right">
+                                                <TableCell oneLine className="text-right">
                                                     <Replay consumer={consumer} parked={each} />
                                                 </TableCell>
                                             </TableRow>
