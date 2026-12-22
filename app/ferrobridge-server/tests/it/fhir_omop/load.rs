@@ -3,7 +3,8 @@
 
 //! `etl fhir` into a CDM v5.4 PostgreSQL through the guide's maps
 //! (`docs/architecture.md` §5.6), behind the `FERROBRIDGE_E2E` gate: the rows
-//! name each other, a second run changes nothing, and a resource whose newer
+//! name each other, a blood pressure writes its panel and both components, a
+//! second run changes nothing, and a resource whose newer
 //! version the guide's status rules exclude loses its rows.
 
 #![expect(
@@ -59,11 +60,33 @@ fn condition(version: &str, verification: &str) -> Value {
     })
 }
 
-/// The Condition after its Encounter and Patient, the reverse of the order
-/// the rows need.
+/// A synthetic blood pressure of 128 over 84.
+fn blood_pressure() -> Value {
+    let component = |code: &str, value: i32| {
+        json!({"code": {"coding": [{"system": "http://loinc.org", "code": code}]},
+               "valueQuantity": {"value": value, "unit": "mmHg",
+                                 "system": "http://unitsofmeasure.org", "code": "mm[Hg]"}})
+    };
+    json!({
+        "resourceType": "Observation",
+        "id": "bp-1",
+        "status": "final",
+        "category": [{"coding": [
+            {"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+             "code": "vital-signs"}]}],
+        "code": {"coding": [{"system": "http://loinc.org", "code": "85354-9"}]},
+        "subject": {"reference": "Patient/p-1"},
+        "effectiveDateTime": "2026-10-01T09:05:00Z",
+        "component": [component("8480-6", 128), component("8462-4", 84)]
+    })
+}
+
+/// The Condition and the blood pressure before the Encounter and the Patient,
+/// the reverse of the order the rows need.
 fn resources(condition: Value) -> Vec<Value> {
     vec![
         condition,
+        blood_pressure(),
         json!({"resourceType": "Encounter", "id": "e-1", "status": "finished",
                "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
                "subject": {"reference": "Patient/p-1"},
@@ -76,6 +99,31 @@ fn resources(condition: Value) -> Vec<Value> {
 /// Counts the rows `query` selects.
 async fn count(pool: &CdmPool, query: &'static str) -> Result<i64, Box<dyn Error>> {
     Ok(sqlx::query_scalar(query).fetch_one(pool.pool()).await?)
+}
+
+/// Asserts the blood pressure is three `MEASUREMENT` rows of the one person:
+/// the panel with no value, the systolic and the diastolic.
+async fn assert_blood_pressure(pool: &CdmPool) -> Result<(), Box<dyn Error>> {
+    let rows: Vec<(String, Option<i32>)> = sqlx::query_as(
+        "SELECT c.concept_code::text, m.value_as_number::int
+         FROM measurement m
+         JOIN person p ON p.person_id = m.person_id
+         JOIN concept c ON c.concept_id = m.measurement_concept_id
+         ORDER BY c.concept_code",
+    )
+    .fetch_all(pool.pool())
+    .await?;
+    assert_eq!(
+        vec![
+            (String::from("8462-4"), Some(84)),
+            (String::from("8480-6"), Some(128)),
+            (String::from("85354-9"), None),
+        ],
+        rows,
+        "one row each for the diastolic, the systolic and the panel"
+    );
+    assert_eq!(3, count(pool, "SELECT count(*) FROM measurement").await?);
+    Ok(())
 }
 
 /// Returns what `report` counted for its resources.
@@ -129,7 +177,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
         .await?;
         let resources = counted(&report)?;
         assert_eq!(
-            (3, 3, 0, 0),
+            (4, 4, 0, 0),
             (
                 resources.read,
                 resources.written,
@@ -155,6 +203,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
             1,
             count(&pool, "SELECT count(*) FROM visit_occurrence").await?
         );
+        assert_blood_pressure(&pool).await?;
     }
 
     let refuted = run(
@@ -168,7 +217,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
     .await?;
     let resources = counted(&refuted)?;
     assert_eq!(
-        (3, 2, 1),
+        (4, 3, 1),
         (resources.read, resources.written, resources.retracted),
         "{refuted}"
     );
@@ -186,6 +235,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
         "the refuted condition's row is gone"
     );
     assert_eq!(1, count(&pool, "SELECT count(*) FROM person").await?);
+    assert_blood_pressure(&pool).await?;
     pool.pool().close().await;
     Ok(())
 }
