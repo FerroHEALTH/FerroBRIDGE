@@ -730,6 +730,8 @@ impl Resolver<'_, '_> {
                 }
             }
             Reference::Provider(source) => {
+                // NOTE: no specification governs this: our own design; a PROVIDER no mapping writes
+                // is made by the writer from its source, with only its id and source value set.
                 shared::provider_id(
                     self.transaction,
                     self.cdm,

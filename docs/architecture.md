@@ -2109,8 +2109,14 @@ v5.4, <https://ohdsi.github.io/CommonDataModel/cdm54.html#condition_occurrence>)
 carries that natural key, and the writer resolves it from the graph or an
 earlier commit, or refuses the commit with a typed error naming the table and
 the key. One rule serves every foreign key to a table with an integer key, so
-no table is a special case. The visit retirement above weighs only derived
-visits, so a mapped visit stays until its own source is removed. No
+no table is a special case. A `PROVIDER` that no mapping writes is the
+writer's own: a `Reference::Provider` names it by its source, and the writer
+makes its row the first time it sees that source, with only `provider_id`
+and `provider_source_value` set, so a mapping that names a performer and
+writes no provider (the FHIR to OMOP guide ships no `Practitioner` map)
+loses nothing and invents no attribute. The visit retirement above weighs
+only derived visits, so a mapped visit stays until its own source is
+removed. No
 specification governs this: our own design.
 
 ### 5.5 The PERSON row
