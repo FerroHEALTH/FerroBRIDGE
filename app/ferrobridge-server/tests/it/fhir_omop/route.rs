@@ -16,6 +16,7 @@ use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::priority::Hierarchy;
 use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
 use ferrobridge_server::etl::fhir_omop::{keys, rows};
+use jiff::tz::TimeZone;
 use omocl::engine::concept::{ConceptSource, LookupError, Operator};
 use omocl::model::ast::ConceptId;
 use omop_cdm::generated::concept::Concept;
@@ -240,6 +241,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     let guide = Guide::load(&patched(scratch.path())?)?;
     let vocabulary = Fixture::load()?;
     let values = Package::load()?;
+    let zone = TimeZone::get("Europe/Amsterdam")?;
     let mut outcomes = String::new();
     let mut refused = Vec::new();
     for ((group, file), case) in read_cases()? {
@@ -278,15 +280,22 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                 }
             }
             let source = keys::source_of(&resource, kind)?;
-            let graph =
-                match rows::graph(&guide, (&vocabulary, &values), &resource, kind, &source).await {
-                    Ok(mapped) => mapped.graph,
-                    Err(reason) => {
-                        writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
-                        refused.push(format!("{group}/{file}"));
-                        continue;
-                    }
-                };
+            let graph = match rows::graph(
+                &guide,
+                (&vocabulary, &values),
+                (&resource, kind),
+                &source,
+                &zone,
+            )
+            .await
+            {
+                Ok(mapped) => mapped.graph,
+                Err(reason) => {
+                    writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
+                    refused.push(format!("{group}/{file}"));
+                    continue;
+                }
+            };
             if graph.rows().is_empty() {
                 writeln!(outcomes, "{group}/{file}: no row")?;
             }
@@ -346,9 +355,9 @@ async fn a_map_that_writes_two_values_into_one_column_is_refused() -> Result<(),
     let refused = rows::graph(
         &guide,
         (&Fixture::load()?, &Package::load()?),
-        case,
-        "Observation",
+        (case, "Observation"),
         &source,
+        &TimeZone::UTC,
     )
     .await
     .err()

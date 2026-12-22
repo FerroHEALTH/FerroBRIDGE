@@ -289,6 +289,17 @@ pub enum Error {
         /// The value it holds.
         value: String,
     },
+    /// The time zone is none the machine's IANA database holds.
+    #[error("{key} is `{value}`, which names no IANA time zone such as Europe/Amsterdam or UTC")]
+    TimeZone {
+        /// The key that holds it.
+        key: String,
+        /// The value it holds.
+        value: String,
+        /// Why it is refused.
+        #[source]
+        source: Box<jiff::Error>,
+    },
     /// The pseudonymisation section is refused.
     #[error("{key}: the pseudonymisation is refused")]
     Pseudonymisation {

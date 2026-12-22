@@ -50,6 +50,21 @@ The job reads the maps and the guide's logical models from the directory
 `[etl]` and `[cdm]` for the database and the vocabulary, and `[terminology]`
 for the value sets; it needs no `[cdr]`.
 
+Set the time zone first, since the job refuses to start without it:
+
+```toml
+[etl]
+time_zone = "Europe/Amsterdam"
+```
+
+A CDM `datetime` carries no zone, so one database holds one. Every time in your
+data is converted to it, and the date beside it is the day in that zone: a visit
+that starts at `2026-04-01T22:30:00Z` starts on 2 April at 00:30 in Amsterdam. A
+date with no time stays as it is. The zone is recorded with the first load, and a
+later load in another zone is refused. A local zone repeats one hour each autumn,
+when summer time ends, so two events an hour apart can carry the same time.
+Choose `UTC` when that order matters more to you than the local day.
+
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
   on the row's record date. A code of a system the bridge does not know
@@ -125,7 +140,8 @@ for the value sets; it needs no `[cdr]`.
 ## What this route does not do yet
 
 Check these limits against your own data before you use the load for real
-work. Each one leaves data out and says so in the run report:
+work. Unless it says otherwise, each one leaves data out and says so in the run
+report:
 
 - **Another table.** A resource whose concept belongs to another CDM table than
   the one its map writes is refused and not moved. The count under "does not
@@ -136,5 +152,9 @@ work. Each one leaves data out and says so in the run report:
   Z map to such concepts, and the run report counts them by this reason.
 - **No end date.** An encounter in progress and a medication statement with no
   end are refused, since the CDM requires an end date.
+- **Two routes in one database.** `ferrobridge etl run`, the load from an
+  openEHR CDR, does not follow `time_zone`: it writes each time as its
+  composition states it. This one is not in the run report. Do not fill one
+  database from both routes.
 - **Uncertain diagnoses.** A provisional, differential or refuted condition is
   excluded, since the guide publishes no map for it.

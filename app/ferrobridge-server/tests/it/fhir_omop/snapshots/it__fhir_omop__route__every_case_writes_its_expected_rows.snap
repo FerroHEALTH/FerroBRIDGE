@@ -120,7 +120,7 @@ BloodPressureVitalSignsMapV4/panel.json: BloodPressureVitalSignsMapV4 measuremen
 BloodPressureVitalSignsMapV4/systolic-only-instant.json: BloodPressureVitalSignsMapV4 measurement
     measurement_concept_id = 7006
     measurement_date = 2022-10-11
-    measurement_datetime = 2022-10-11T07:03:00.000
+    measurement_datetime = 2022-10-11T09:03:00
     measurement_source_concept_id = 7006
     measurement_source_value = "85354-9"
     measurement_type_concept_id = 32817
@@ -128,7 +128,7 @@ BloodPressureVitalSignsMapV4/systolic-only-instant.json: BloodPressureVitalSigns
 BloodPressureVitalSignsMapV4/systolic-only-instant.json: BloodPressureVitalSignsMapV4 measurement
     measurement_concept_id = 7004
     measurement_date = 2022-10-11
-    measurement_datetime = 2022-10-11T07:03:00.000
+    measurement_datetime = 2022-10-11T09:03:00
     measurement_source_concept_id = 7004
     measurement_source_value = "8480-6"
     measurement_type_concept_id = 32817
@@ -366,7 +366,7 @@ MeasurementMapV4/laboratory-quantity.json: MeasurementMapV4 measurement
 MeasurementMapV4/laboratory-string-instant.json: MeasurementMapV4 measurement
     measurement_concept_id = 7002
     measurement_date = 2022-10-11
-    measurement_datetime = 2022-10-11T07:12:00.000
+    measurement_datetime = 2022-10-11T09:12:00
     measurement_source_concept_id = 7002
     measurement_source_value = "5767-9"
     measurement_type_concept_id = 32817
@@ -471,7 +471,7 @@ ObservationMapV4/social-history-codeable.json: ObservationMapV4 observation
 ObservationMapV4/survey-string-instant.json: ObservationMapV4 observation
     observation_concept_id = 7010
     observation_date = 2022-10-11
-    observation_datetime = 2022-10-11T07:05:00.000
+    observation_datetime = 2022-10-11T09:05:00
     observation_source_concept_id = 7010
     observation_source_value = "11341-5"
     observation_type_concept_id = 32817

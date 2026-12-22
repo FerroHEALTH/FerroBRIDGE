@@ -2284,6 +2284,17 @@ The shape:
   into one column is refused and reported, so the order of the input never
   decides a row. A laboratory result names its provider when it has exactly one
   `Practitioner` among its performers. Our own design.
+- **One time zone.** A CDM `datetime` carries no zone, so the route writes every
+  date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
+  name with no default: `etl fhir` refuses to start without it. A FHIR time
+  states its offset, so it names an instant, and the day and the clock of both
+  columns are read from that instant in the zone. The maps cut the day out of
+  the text instead, which differs when a source writes another offset. A date
+  alone stays the date it names, and `verbatim_end_date` keeps the day the
+  source wrote. The `resource_origin` table records the zone with each
+  resource's rows, and a run in another zone is refused before a row is
+  written. A zone with summer time repeats one hour each autumn; UTC does not.
+  Our own design.
 - **Value sets.** The gender, the encounter class, the admit source, the
   discharge disposition, the immunization route and origin, the allergy
   category and the clinical status are codes of FHIR and HL7 code systems

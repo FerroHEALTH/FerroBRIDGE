@@ -19,6 +19,7 @@ fn observation(version: &str) -> ResourceOrigin {
         resource_type: String::from("Observation"),
         id: String::from("lab-1"),
         version: Some(version.to_owned()),
+        time_zone: String::from("Europe/Amsterdam"),
     }
 }
 
@@ -109,6 +110,45 @@ async fn a_composition_from_a_cdr_has_no_resource_and_a_removal_forgets_one()
             .writer
             .rows_of_resource("Observation", "lab-1")
             .await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_bridge_schema_with_no_zone_column_says_it_has_to_be_made_again()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = database(PersonPolicy::CreateOnFirstSight).await?;
+    assert_eq!(Vec::<String>::new(), database.writer.time_zones().await?);
+    database
+        .writer
+        .commit(
+            &laboratory(1, 1)?,
+            &RunId::new("run-1")?,
+            Some(&observation("1")),
+        )
+        .await?;
+    assert_eq!(
+        vec!["Europe/Amsterdam"],
+        database.writer.time_zones().await?
+    );
+    super::reader(&database.postgres)
+        .await?
+        .batch_execute("ALTER TABLE ferrobridge.resource_origin DROP COLUMN time_zone")
+        .await?;
+    let refused = database
+        .writer
+        .time_zones()
+        .await
+        .err()
+        .ok_or("the schema is refused")?;
+    assert!(
+        refused
+            .to_string()
+            .contains("make the CDM and its bridge schema again"),
+        "{refused}"
     );
     Ok(())
 }
