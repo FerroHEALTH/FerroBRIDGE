@@ -2212,7 +2212,13 @@ The shape:
   which imports the R5 maps and routes no `Immunization` or
   `MedicationStatement` entry; that defect is an `upstream-report` issue. The
   engine's target instance is a row of the logical model, and the CDM
-  writer of section 5.1 writes it, one resource per transaction. A facade
+  writer of section 5.1 writes it, one resource per transaction. The bridge
+  reads the maps and the logical models from the patched copy of the guide
+  that `[mappings] fhir_omop` names, which
+  `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes. An
+  `Observation` runs through `MeasurementV4`, `SimpleVitalSignsMapV4`,
+  `BloodPressureVitalSignsMapV4` and `ObservationV4`, and the conditions of
+  each map pick the observations it writes. A facade
   route is not part of this decision: a client posting to the facade
   already reaches a CDR.
 - **Concepts.** A `*_concept_id` is the OHDSI vocabulary's answer for the
@@ -2228,21 +2234,60 @@ The shape:
   RxNorm, CVX and UCUM. A code of no system, or of a system the table does
   not name, has no key and writes concept 0. The run records each
   `translate` as a question and leaves its column empty; the route resolves
-  the keys on the row's record date and writes the concept ids. The table
-  and the deferred answer are our own design.
+  the keys on the row's record date and writes the concept ids. The record
+  date is the row's first `date` or `datetime` column, as section 5.2
+  dates an OMOCL row. Codes that name more than one standard concept refuse the
+  resource, as section 5.3 refuses an ambiguous match. The table and the
+  deferred answer are our own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
-  "would be a map from FHIR ID to an external key". The bridge assigns each
-  row's key and resolves its `person_id` and `visit_occurrence_id` through
-  the bridge schema's natural-key table, keyed by the resource's `type/id`
-  and by the `Patient` and `Encounter` its references name, so every
-  resource of one patient lands on one person and a visit's rows join it. A
-  re-run of the same input is idempotent, and a new `meta.versionId` of a
-  resource replaces its rows. Our own design.
+  "would be a map from FHIR ID to an external key". The bridge keys each row
+  by the resource's `type/id`, the map and the row's place in the map's
+  target, in the bridge schema's natural-key table. A `person_id` names the
+  `PERSON` row `PersonMapV4` writes for the `Patient` the resource's subject
+  names, and a `visit_occurrence_id` the `VISIT_OCCURRENCE` row
+  `EncounterVisitV4` writes for the `Encounter` it names, each by that row's
+  natural key, as section 5.4 resolves a foreign key to a mapped row. A run
+  commits the `Patient` resources first and the `Encounter` resources next,
+  and a resource whose person or visit no commit wrote is refused with the
+  writer's typed error, so every resource of one patient lands on one person
+  and a visit's rows join it. A re-run of the same input is idempotent, and
+  a new `meta.versionId` of a resource replaces its rows. The writer assigns
+  each table's own id. The guide maps a performer into `provider_id` and
+  ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
+  writer makes the `PROVIDER` row from the performer's id, with only
+  `provider_id` and `provider_source_value` set. Our own design.
+- **Realized events only.** The guide's maps read no status, and the guide
+  requires the transformation to do so before a row is written (§f2o-060 to
+  §f2o-063, "Status and Intent Elements in FHIR Resources"). The bridge
+  screens each resource first, on fixed rules that are no setting
+  (§f2o-061):
+
+  | Resource | Reaches its maps when |
+  |---|---|
+  | `Procedure`, `Immunization` | `status` is `completed` |
+  | `MedicationStatement` | `status` is `active` or `completed` |
+  | `Observation` | `status` is `final`, `amended` or `corrected`, with no `dataAbsentReason` |
+  | `Encounter` | `status` is `finished`, `in-progress`, `arrived` or `triaged` |
+  | `Condition` | `verificationStatus` is `confirmed` or absent |
+  | `AllergyIntolerance` | `verificationStatus` is `confirmed`, `unconfirmed` or absent |
+
+  Every other resource is excluded and counted by its type and the reason
+  (§f2o-062). The guide asks for a qualified `OBSERVATION` row for a
+  provisional, differential or refuted condition and publishes no map that
+  writes one, so the bridge excludes it. A resource with `implicitRules`, or
+  with a `modifierExtension` at its root or on a backbone element a map
+  reads, is refused, since the bridge knows none and each may negate what
+  the row would say. The guide excludes only the element an unknown backbone
+  modifier sits on; a row without it would be incomplete, so the bridge
+  refuses the resource, and a modifier on an element no map reads changes
+  nothing. An earlier version's rows go when the version read
+  writes none.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
-  `MedicationAdministration` among them) is reported in the run report with
-  its type and id, never dropped silently. A resource a map refuses, or whose
-  rows the writer refuses, is reported with the reason. Our own design.
+  `MedicationAdministration` among them), or for which no map writes a row,
+  is counted by its type in the run report, never dropped silently. A
+  resource a map refuses, or whose rows the writer refuses, is reported with
+  the reason. Our own design.
 - **Where the guide is wrong or silent.** Each place has an
   `upstream-report` issue. The guide publishes no example instances, which
   is one of them, so the conformance cases run each map over synthetic

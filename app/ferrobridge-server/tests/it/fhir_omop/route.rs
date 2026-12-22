@@ -1,0 +1,233 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Every conformance case through the route's guide (`docs/architecture.md`
+//! §5.6): the maps its type runs through, each `translate` answered from the
+//! testkit's synthetic OHDSI vocabulary, into the rows the CDM writer
+//! commits. The snapshot is each case's expected rows, every column with its
+//! value, its concept id or the row it names, or the reason a case with no
+//! required date is refused.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::Write as _;
+
+use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
+use ferrobridge_server::etl::fhir_omop::{keys, rows};
+use omocl::engine::concept::{ConceptSource, LookupError, Operator};
+use omocl::model::ast::ConceptId;
+use omop_cdm::generated::concept::Concept;
+use omop_cdm::graph::row::{Cell, Reference, Value};
+use omop_cdm::value::{CdmDate, Varchar};
+use omop_cdm::vocabulary::{Resolution, ResolveError, SourceKey};
+
+use super::read_cases;
+use crate::structuremap::omop_guide::patched;
+
+/// The cases the route refuses, since the resource lacks what a CDM-required
+/// column needs and section 5.1 fills nothing in; the snapshot holds each
+/// reason. The ground of each, from the CDM v5.4 field definitions:
+///
+/// - `drug_exposure_start_date` is required, and a free-text occurrence is no
+///   date.
+/// - `drug_exposure_end_date` is required, and the THEMIS convention names no
+///   end for a statement with neither supply nor quantity (#2971).
+/// - `visit_end_date` is required, and an open visit's end is the date of the
+///   extract, which the route does not derive (#2966).
+/// - `year_of_birth` is required, and a person without one is to be dropped.
+const REFUSED: [&str; 4] = [
+    "EncounterVisitMapV4/open-period.json",
+    "ImmunizationMapV4/occurrence-string.json",
+    "MedicationMapV4/reference-datetime.json",
+    "PersonMapV4/no-birth-date.json",
+];
+
+/// The standard concepts of the testkit's synthetic vocabulary, by their
+/// vocabulary and code.
+struct Fixture(BTreeMap<(String, String), Concept>);
+
+impl Fixture {
+    /// Reads the valid standard concepts of `CONCEPT.csv`.
+    fn load() -> Result<Self, Box<dyn Error>> {
+        let path = ferrobridge_testkit::vocabulary::directory().join("CONCEPT.csv");
+        let text = std::fs::read_to_string(path)?;
+        let date = |text: &str| -> Result<CdmDate, Box<dyn Error>> {
+            let (year, rest) = text.split_at(4);
+            let (month, day) = rest.split_at(2);
+            Ok(CdmDate::new(format!("{year}-{month}-{day}"))?)
+        };
+        let mut concepts = BTreeMap::new();
+        for line in text.lines().skip(1) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [
+                id,
+                name,
+                domain,
+                vocabulary,
+                class,
+                standard,
+                code,
+                start,
+                end,
+                invalid,
+            ] = fields[..]
+            else {
+                return Err(format!("CONCEPT.csv holds a row of {} fields", fields.len()).into());
+            };
+            if standard != "S" || !invalid.is_empty() {
+                continue;
+            }
+            let concept = Concept {
+                concept_id: id.parse()?,
+                concept_name: Varchar::new(name)?,
+                domain_id: Varchar::new(domain)?,
+                vocabulary_id: Varchar::new(vocabulary)?,
+                concept_class_id: Varchar::new(class)?,
+                standard_concept: Some(Varchar::new(standard)?),
+                concept_code: Varchar::new(code)?,
+                valid_start_date: date(start)?,
+                valid_end_date: date(end)?,
+                invalid_reason: None,
+            };
+            concepts.insert((vocabulary.to_owned(), code.to_owned()), concept);
+        }
+        Ok(Self(concepts))
+    }
+}
+
+impl ConceptSource for Fixture {
+    fn resolve(
+        &self,
+        key: &SourceKey,
+        _date: &CdmDate,
+    ) -> impl Future<Output = Result<Resolution, ResolveError>> + Send {
+        let found = self.0.get(&(
+            key.vocabulary().as_str().to_owned(),
+            key.code().as_str().to_owned(),
+        ));
+        std::future::ready(Ok(match found {
+            Some(concept) => Resolution::Standard {
+                concept: concept.clone(),
+            },
+            None => Resolution::Unmapped {
+                key: key.clone(),
+                source: None,
+            },
+        }))
+    }
+
+    fn operator(
+        &self,
+        _operator: Operator,
+        _date: &CdmDate,
+    ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send {
+        std::future::ready(Ok(None))
+    }
+
+    fn domain_concept(
+        &self,
+        _domain: &str,
+    ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send {
+        std::future::ready(Ok(None))
+    }
+}
+
+/// Renders `cell` as the snapshot shows it.
+fn rendered(cell: &Cell) -> String {
+    match cell {
+        Cell::Value(Value::Integer(value)) => value.to_string(),
+        Cell::Value(Value::Float(value)) => value.to_string(),
+        Cell::Value(Value::Text(value)) => format!("{value:?}"),
+        Cell::Value(Value::Date(value)) => value.as_str().to_owned(),
+        Cell::Value(Value::Datetime(value)) => value.as_str().to_owned(),
+        Cell::Reference(Reference::Row(key)) => {
+            format!("row {} {}", key.archetype_root_path(), key.discriminator())
+        }
+        Cell::Reference(Reference::Provider(source)) => format!("provider {}", source.as_str()),
+        Cell::Reference(other) => format!("{other:?}"),
+    }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cases are FHIR JSON read at the test seam"
+)]
+#[tokio::test]
+async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let vocabulary = Fixture::load()?;
+    let mut outcomes = String::new();
+    let mut refused = Vec::new();
+    for ((group, file), case) in read_cases()? {
+        let bundle = case.get("resourceType").and_then(serde_json::Value::as_str) == Some("Bundle");
+        let entries: Vec<serde_json::Value> =
+            match case.get("entry").and_then(serde_json::Value::as_array) {
+                Some(entries) if bundle => entries
+                    .iter()
+                    .filter_map(|entry| entry.get("resource").cloned())
+                    .collect(),
+                _ => vec![case],
+            };
+        for resource in entries {
+            let kind = resource
+                .get("resourceType")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if guide.routes(kind).is_empty() {
+                assert!(
+                    group == "unmapped" || group == "RecordSetMapV4",
+                    "{group}/{file} reaches no map"
+                );
+                writeln!(outcomes, "{group}/{file}: no map reads a {kind}")?;
+                continue;
+            }
+            match screen(&resource, kind) {
+                Verdict::Admitted => {}
+                Verdict::Excluded(reason) => {
+                    writeln!(outcomes, "{group}/{file}: excluded: {reason}")?;
+                    continue;
+                }
+                Verdict::Refused(reason) => return Err(format!("{group}/{file}: {reason}").into()),
+            }
+            let source = keys::source_of(&resource, kind)?;
+            let graph = match rows::graph(&guide, &vocabulary, &resource, kind, &source).await {
+                Ok(graph) => graph,
+                Err(reason) => {
+                    writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
+                    refused.push(format!("{group}/{file}"));
+                    continue;
+                }
+            };
+            if graph.rows().is_empty() {
+                writeln!(outcomes, "{group}/{file}: no row")?;
+            }
+            for row in graph.rows() {
+                assert!(
+                    group == "unmapped"
+                        || group == "RecordSetMapV4"
+                        || row.mapping().as_str() == group,
+                    "{group}/{file} is written by {}",
+                    row.mapping()
+                );
+                writeln!(
+                    outcomes,
+                    "{group}/{file}: {} {}",
+                    row.mapping(),
+                    row.table().name
+                )?;
+                for (column, cell) in row.cells() {
+                    writeln!(outcomes, "    {column} = {}", rendered(cell))?;
+                }
+            }
+        }
+    }
+    insta::assert_snapshot!(outcomes);
+    assert_eq!(
+        REFUSED.to_vec(),
+        refused,
+        "only the cases with no required date are refused"
+    );
+    Ok(())
+}

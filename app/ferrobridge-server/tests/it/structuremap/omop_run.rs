@@ -146,11 +146,12 @@ fn person_map_writes_a_person_with_the_gender_left_to_the_vocabulary() -> Result
                "gender": "female", "birthDate": "1970-03-14"}),
         "Person",
     )?;
+    // NOTE: FerroBRIDGE #2950; the patched rule writes the parts of the birth date as integers.
     assert_eq!(
         written,
         json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "female",
-               "birth_datetime": "1970-03-14", "year_of_birth": "1970",
-               "month_of_birth": "03", "day_of_birth": "14",
+               "birth_datetime": "1970-03-14", "year_of_birth": 1970,
+               "month_of_birth": 3, "day_of_birth": 14,
                "race_concept_id": 0, "ethnicity_concept_id": 0})
     );
     Ok(())
