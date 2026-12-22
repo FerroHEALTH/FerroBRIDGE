@@ -1,0 +1,14 @@
+Issue: #2940
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The rule writing MedicationStatement.reasonCode, the reason a medicine was
+taken, into DRUG_EXPOSURE.stop_reason, the reason it was stopped, is removed.
+
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -44,5 +43,0 @@
+-        src.reasonCode as s -> tgt then {
+-          s.coding as sc -> tgt then {
+-            sc.code as a -> tgt.stop_reason = a;
+-            };
+-        };
