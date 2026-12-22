@@ -77,9 +77,12 @@ pub fn source(ehr: &HierObjectId, reference: &str, version: Option<u32>) -> Resu
     Ok(Source::new(ehr.clone(), version_uid))
 }
 
-/// Returns the key of the row a map named `mapping` wrote as its `entry`th
-/// row, at `occurrence` in its target, for the resource `root` (`type/id`)
-/// that `source` names.
+/// Returns the key of a row the map named `mapping` wrote for the resource
+/// `root` (`type/id`) that `source` names.
+///
+/// `place` is the row's occurrence in the map's target, its index among the
+/// map's rows and its branch, the index of its concept among those one code
+/// names.
 ///
 /// # Errors
 ///
@@ -88,16 +91,17 @@ pub fn source(ehr: &HierObjectId, reference: &str, version: Option<u32>) -> Resu
 pub fn row(
     source: &Source,
     root: &str,
-    occurrence: &str,
+    (occurrence, entry, branch): (&str, usize, usize),
     mapping: &MappingName,
-    entry: usize,
 ) -> Result<RecordKey, String> {
-    let entry = u16::try_from(entry).map_err(|_many| format!("{root} writes too many rows"))?;
+    let counted =
+        |index: usize| u16::try_from(index).map_err(|_many| format!("{root} writes too many rows"));
+    let (entry, branch) = (counted(entry)?, counted(branch)?);
     Ok(RecordKey::new(
         source,
         ArchetypeRootPath::new(root).map_err(|error| error.to_string())?,
         OccurrencePath::new(occurrence).map_err(|error| error.to_string())?,
-        Discriminator::new(mapping.clone(), entry, 0),
+        Discriminator::new(mapping.clone(), entry, branch),
     ))
 }
 
@@ -121,7 +125,7 @@ pub fn referenced(
     }
     let root = format!("{kind}/{id}");
     let mapping = MappingName::new(mapping).map_err(|error| error.to_string())?;
-    row(&source(ehr, &root, None)?, &root, "/", &mapping, 0)
+    row(&source(ehr, &root, None)?, &root, ("/", 0, 0), &mapping)
 }
 
 #[cfg(test)]

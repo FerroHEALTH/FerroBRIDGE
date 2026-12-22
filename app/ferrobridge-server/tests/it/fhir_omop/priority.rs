@@ -5,6 +5,7 @@
 //! (<https://hl7.org/fhir/uv/omop/2.0.0/en/codemappings.html>, §f2o-034 to
 //! §f2o-036), on concept ids invented for these cases.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 
 use ferrobridge_server::etl::fhir_omop::priority::{Candidate, Choice, Hierarchy, choose};
@@ -33,10 +34,14 @@ impl Hierarchy for OneBranch {
 fn coding(vocabulary: &str, concept: i32) -> Candidate {
     Candidate {
         vocabulary: vocabulary.to_owned(),
-        concept,
+        concepts: BTreeSet::from([concept]),
         selected: false,
-        several: false,
     }
+}
+
+/// The choice of `concepts`.
+fn named(concepts: &[i32]) -> Choice {
+    Choice::Concepts(concepts.iter().copied().collect())
 }
 
 /// Asserts `candidates` name `expected` for `column` in either order.
@@ -66,7 +71,7 @@ async fn the_first_vocabulary_of_the_column_decides() -> Result<(), Box<dyn Erro
         assert_choice(
             column,
             vec![coding(first, CHILD), coding(second, OTHER)],
-            Some(Choice::Concept(CHILD)),
+            Some(named(&[CHILD])),
         )
         .await?;
     }
@@ -79,13 +84,13 @@ async fn a_classification_counts_only_when_no_other_vocabulary_answers()
     assert_choice(
         "drug_concept_id",
         vec![coding("HCPCS", OTHER), coding("ATC", CHILD)],
-        Some(Choice::Concept(CHILD)),
+        Some(named(&[CHILD])),
     )
     .await?;
     assert_choice(
         "condition_concept_id",
         vec![coding("ICD10", OTHER)],
-        Some(Choice::Concept(OTHER)),
+        Some(named(&[OTHER])),
     )
     .await
 }
@@ -95,7 +100,7 @@ async fn the_more_specific_code_of_one_system_wins() -> Result<(), Box<dyn Error
     assert_choice(
         "condition_concept_id",
         vec![coding("SNOMED", PARENT), coding("SNOMED", CHILD)],
-        Some(Choice::Concept(CHILD)),
+        Some(named(&[CHILD])),
     )
     .await
 }
@@ -119,13 +124,13 @@ async fn a_selected_coding_breaks_a_tie_and_never_the_order() -> Result<(), Box<
     assert_choice(
         "condition_concept_id",
         vec![coding("SNOMED", CHILD), selected("SNOMED", OTHER)],
-        Some(Choice::Concept(OTHER)),
+        Some(named(&[OTHER])),
     )
     .await?;
     assert_choice(
         "condition_concept_id",
         vec![coding("SNOMED", CHILD), selected("ICD10", OTHER)],
-        Some(Choice::Concept(CHILD)),
+        Some(named(&[CHILD])),
     )
     .await?;
     assert_choice(
@@ -149,22 +154,43 @@ async fn codings_that_still_differ_are_ambiguous_and_none_name_nothing()
 }
 
 #[tokio::test]
-async fn one_code_with_several_concepts_is_told_apart_unless_a_better_one_answers()
--> Result<(), Box<dyn Error>> {
-    let several = |concept| Candidate {
-        several: true,
-        ..coding("ICD10CM", concept)
+async fn one_code_keeps_all_its_concepts_unless_a_better_one_answers() -> Result<(), Box<dyn Error>>
+{
+    let several = Candidate {
+        concepts: BTreeSet::from([CHILD, OTHER]),
+        ..coding("ICD10CM", CHILD)
     };
     assert_choice(
         "condition_concept_id",
-        vec![several(CHILD), several(OTHER)],
-        Some(Choice::Several),
+        vec![several.clone()],
+        Some(named(&[CHILD, OTHER])),
     )
     .await?;
     assert_choice(
         "condition_concept_id",
-        vec![several(CHILD), several(OTHER), coding("SNOMED", PARENT)],
-        Some(Choice::Concept(PARENT)),
+        vec![several.clone(), coding("SNOMED", PARENT)],
+        Some(named(&[PARENT])),
+    )
+    .await?;
+    assert_choice(
+        "condition_concept_id",
+        vec![several, coding("ICD10CM", PARENT)],
+        Some(named(&[CHILD, OTHER])),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_code_with_several_concepts_contradicts_one_it_does_not_cover()
+-> Result<(), Box<dyn Error>> {
+    let several = Candidate {
+        concepts: BTreeSet::from([PARENT, CHILD]),
+        ..coding("ICD10CM", CHILD)
+    };
+    assert_choice(
+        "condition_concept_id",
+        vec![several, coding("ICD10CM", OTHER)],
+        Some(Choice::Ambiguous),
     )
     .await
 }

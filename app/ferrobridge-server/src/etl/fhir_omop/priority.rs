@@ -9,7 +9,7 @@
 //! system, then the coding a user selected. Codings that still name different
 //! Standard concepts are ambiguous (`docs/architecture.md` §5.3).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use omop_cdm::vocabulary::LookupError;
 
@@ -19,26 +19,22 @@ const LAST: [&str; 7] = [
     "ICD10", "ICD10CM", "ICD10PCS", "ICD9CM", "ICD9Proc", "CPT4", "HCPCS",
 ];
 
-/// The Standard concept one coding names.
+/// One coding that names a Standard concept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     /// The OHDSI `vocabulary_id` of the coding's system.
     pub vocabulary: String,
-    /// The Standard concept.
-    pub concept: i32,
+    /// The Standard concepts its code names, several when each is right.
+    pub concepts: BTreeSet<i32>,
     /// Whether a user chose the coding (FHIR R4 `Coding.userSelected`).
     pub selected: bool,
-    /// Whether the code of the coding names further Standard concepts.
-    pub several: bool,
 }
 
 /// What the candidates of one column name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
-    /// One Standard concept.
-    Concept(i32),
-    /// One code that names several Standard concepts, each of them right.
-    Several,
+    /// The Standard concepts of one code.
+    Concepts(BTreeSet<i32>),
     /// Codings that contradict each other.
     Ambiguous,
 }
@@ -93,59 +89,64 @@ pub async fn choose<H: Hierarchy>(
         .iter()
         .filter(|candidate| rank(column, &candidate.vocabulary) == best)
         .collect();
-    if first.iter().any(|candidate| candidate.several) {
-        return Ok(Some(Choice::Several));
-    }
-    let mut systems: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
+    let mut named: BTreeSet<&BTreeSet<i32>> = BTreeSet::new();
     for candidate in &first {
-        systems
-            .entry(&candidate.vocabulary)
-            .or_default()
-            .insert(candidate.concept);
-    }
-    let mut named = BTreeSet::new();
-    for concepts in systems.values() {
-        named.extend(most_specific(hierarchy, concepts).await?);
-    }
-    if let Some(only) = single(&named) {
-        return Ok(Some(Choice::Concept(only)));
-    }
-    let selected: BTreeSet<i32> = first
-        .iter()
-        .filter(|candidate| candidate.selected && named.contains(&candidate.concept))
-        .map(|candidate| candidate.concept)
-        .collect();
-    Ok(Some(
-        single(&selected).map_or(Choice::Ambiguous, Choice::Concept),
-    ))
-}
-
-/// Returns the concepts of `concepts` that are no ancestor of another one.
-async fn most_specific<H: Hierarchy>(
-    hierarchy: &H,
-    concepts: &BTreeSet<i32>,
-) -> Result<BTreeSet<i32>, LookupError> {
-    let mut kept = BTreeSet::new();
-    for concept in concepts {
-        let mut parent = false;
-        for other in concepts {
-            if other != concept && hierarchy.descends(*other, *concept).await? {
-                parent = true;
+        let mut general = false;
+        for other in &first {
+            if other.vocabulary == candidate.vocabulary
+                && refines(hierarchy, &other.concepts, &candidate.concepts).await?
+            {
+                general = true;
                 break;
             }
         }
-        if !parent {
-            kept.insert(*concept);
+        if !general {
+            named.insert(&candidate.concepts);
         }
     }
-    Ok(kept)
+    if let Some(only) = single(&named) {
+        return Ok(Some(Choice::Concepts(only.clone())));
+    }
+    let selected: BTreeSet<&BTreeSet<i32>> = first
+        .iter()
+        .filter(|candidate| candidate.selected && named.contains(&candidate.concepts))
+        .map(|candidate| &candidate.concepts)
+        .collect();
+    Ok(Some(single(&selected).map_or(Choice::Ambiguous, |only| {
+        Choice::Concepts(only.clone())
+    })))
 }
 
-/// Returns the one concept of `concepts`, `None` for none or several.
-fn single(concepts: &BTreeSet<i32>) -> Option<i32> {
-    let mut concepts = concepts.iter();
-    match (concepts.next(), concepts.next()) {
-        (Some(only), None) => Some(*only),
+/// Returns whether `specific` says all `general` says and more: each concept
+/// of `general` is one of `specific` or lies above one, and the two differ.
+async fn refines<H: Hierarchy>(
+    hierarchy: &H,
+    specific: &BTreeSet<i32>,
+    general: &BTreeSet<i32>,
+) -> Result<bool, LookupError> {
+    if specific == general {
+        return Ok(false);
+    }
+    for concept in general {
+        let mut covered = specific.contains(concept);
+        for other in specific {
+            if covered {
+                break;
+            }
+            covered = hierarchy.descends(*other, *concept).await?;
+        }
+        if !covered {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Returns the one item of `items`, `None` for none or several.
+fn single<'a, T>(items: &BTreeSet<&'a T>) -> Option<&'a T> {
+    let mut items = items.iter();
+    match (items.next(), items.next()) {
+        (Some(only), None) => Some(only),
         _ => None,
     }
 }

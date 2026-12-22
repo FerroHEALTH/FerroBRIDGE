@@ -147,6 +147,29 @@ impl Question {
         self.place == other.place
     }
 
+    /// Returns the place of the row the answer is written in: `/` for the
+    /// target itself, and `/member[index]` for an item of its member.
+    #[must_use]
+    pub fn occurrence(&self) -> String {
+        let row = self
+            .place
+            .steps
+            .split_last()
+            .map_or(&[][..], |(_element, row)| row);
+        let mut occurrence = String::from("/");
+        for step in row {
+            match step {
+                Step::Member(name) => occurrence.push_str(name),
+                Step::Index(index) => {
+                    occurrence.push('[');
+                    occurrence.push_str(&index.to_string());
+                    occurrence.push(']');
+                }
+            }
+        }
+        occurrence
+    }
+
     /// Returns the element the answer is written to, and the element of the
     /// target that holds its row, `None` when the target is the row.
     #[must_use]

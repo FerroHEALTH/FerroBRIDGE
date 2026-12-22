@@ -20,23 +20,22 @@
     reason = "a map's rows are read as the JSON the engine writes"
 )]
 
-use fhir_types::codec;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
 use omop_cdm::graph::key::{MappingName, ProviderSource, RecordKey, Source};
 use omop_cdm::graph::row::{Reference, Row, Value as Cell, cdm_table};
 use omop_cdm::meta::{ColumnMeta, TableMeta};
 use omop_cdm::value::{CdmDate, CdmDatetime};
-use omop_cdm::vocabulary::{ConceptId, ResolveError};
 use serde_json::{Map, Value};
 
+use super::answers::answer;
 use super::guide::{Guide, Route};
 use super::keys;
-use super::priority::{self, Candidate, Choice, Hierarchy};
+use super::priority::Hierarchy;
 use super::tally::Untranslated;
-use super::values::{Answer, ValueError, ValueMap, ValueSource};
+use super::values::{ValueError, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
-use crate::structuremap::engine::vocabulary::{Answered, Question};
+use crate::structuremap::engine::vocabulary::Question;
 
 /// The guide's map that writes a `Patient`'s person, whose row a `person_id`
 /// names.
@@ -82,11 +81,23 @@ pub enum Stop {
         table: &'static str,
     },
     /// The resource is refused, since one of its codes names several Standard
-    /// concepts, each a row of its own; the run counts it by this reason.
+    /// concepts for a column that is not the event of its row.
     #[error("one code names several Standard concepts for {column}")]
     Several {
         /// The concept column.
         column: String,
+    },
+    /// The resource is refused, since one of its codes names several Standard
+    /// concepts and not all of them belong in the table its map writes.
+    #[error(
+        "one code names several Standard concepts, and one of the domain {domain} does not \
+         belong in {table}"
+    )]
+    Elsewhere {
+        /// The `domain_id` of the concept that belongs elsewhere.
+        domain: String,
+        /// The table the map writes.
+        table: &'static str,
     },
     /// A value could not be translated, so the run stops.
     #[error("a value of the resource could not be translated")]
@@ -117,7 +128,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     kind: &str,
     source: &Source,
 ) -> Result<Mapped, Stop> {
-    let instance = codec::Value::from_serde_json(resource.clone());
+    let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
         .get("id")
         .and_then(Value::as_str)
@@ -153,6 +164,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
             )));
         }
         unread.extend(unread_systems(&output));
+        let mut further = Vec::new();
         if !output.questions.is_empty() {
             let date = written.iter().find_map(record_date).ok_or_else(|| {
                 format!(
@@ -160,15 +172,36 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     route.name
                 )
             })?;
-            untranslated.extend(answer((concepts, values), &mut output, &date, route).await?);
+            let left = answer((concepts, values), &mut output, &date, route).await?;
+            untranslated.extend(left.untranslated);
+            further = left.further;
         }
         let target = serde_json::to_value(&output.target)
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
         let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
         for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
-            let key = keys::row(source, &root, &row.occurrence, &mapping, entry)?;
-            let row = build(&row, key, source, route)?;
-            graph.push_row(row).map_err(|error| error.to_string())?;
+            let mut columns = vec![row.columns.clone()];
+            for more in further
+                .iter()
+                .filter(|more| more.occurrence == row.occurrence)
+            {
+                for concept in &more.concepts {
+                    let mut copy = row.columns.clone();
+                    copy.insert(more.column.clone(), Value::from(*concept));
+                    columns.push(copy);
+                }
+            }
+            for (branch, columns) in columns.iter().enumerate() {
+                let place = (row.occurrence.as_str(), entry, branch);
+                let key = keys::row(source, &root, place, &mapping)?;
+                let row = Written {
+                    table: row.table,
+                    occurrence: row.occurrence.clone(),
+                    columns,
+                };
+                let row = build(&row, key, source, route)?;
+                graph.push_row(row).map_err(|error| error.to_string())?;
+            }
         }
     }
     Ok(Mapped {
@@ -242,313 +275,6 @@ fn record_date(row: &Written<'_>) -> Option<CdmDate> {
             let text = row.columns.get(column.name)?.as_str()?;
             CdmDate::new(text.get(..10)?).ok()
         })
-}
-
-/// One code a `translate` read, and what answered it.
-struct Coded {
-    code: String,
-    /// The Standard concepts the code names, each with its domain where the
-    /// vocabulary answered it.
-    standard: Vec<(i32, Option<String>)>,
-    /// The concept the vocabulary holds for the code itself.
-    source: Option<i32>,
-    /// The vocabulary the code was looked up in, or the value map's name.
-    vocabulary: String,
-    /// Whether a user chose the coding.
-    selected: bool,
-}
-
-/// Answers every `translate` of `output` on `date`, from `values` when the
-/// map it names is a value map and from `concepts` otherwise. Returns the
-/// codes of the value sets that wrote concept 0.
-///
-/// A map asks once for each coding of a concept, so the questions that write
-/// one column are answered together: the Standard concept their codes name,
-/// concept 0 when they name none (section 5.3).
-///
-/// # Errors
-///
-/// Returns why when a code cannot be looked up, or when the codes of a column
-/// name more than one Standard concept, which section 5.3 refuses as
-/// ambiguous.
-async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
-    (concepts, values): (&C, &V),
-    output: &mut Output,
-    date: &CdmDate,
-    route: &Route,
-) -> Result<Vec<Untranslated>, Stop> {
-    let mut untranslated = Vec::new();
-    let questions = output.questions.clone();
-    let mut answers: Vec<Option<Answered>> = vec![None; questions.len()];
-    for (index, question) in questions.iter().enumerate() {
-        if answers.get(index).is_some_and(Option::is_some) {
-            continue;
-        }
-        let mut codes = Vec::new();
-        let mut unanswered = Vec::new();
-        for asked in questions.iter().filter(|other| other.writes_with(question)) {
-            match ValueMap::of(asked.map()) {
-                Some(map) => {
-                    translate(values, map, asked, date, (&mut codes, &mut unanswered)).await?;
-                }
-                None => resolve(concepts, asked, date, &mut codes)
-                    .await
-                    .map_err(|error| format!("{}: {error}", route.name))?,
-            }
-        }
-        let element = question.element().map_or("", |(_row, element)| element);
-        let chosen = priority::choose(concepts, element, &candidates(&codes))
-            .await
-            .map_err(|error| format!("{}: {error}", route.name))?;
-        let concept = match chosen {
-            None => {
-                untranslated.append(&mut unanswered);
-                ConceptId::NO_MATCHING_CONCEPT
-            }
-            Some(Choice::Concept(id)) => ConceptId::new(id),
-            Some(Choice::Several) => {
-                return Err(Stop::Several {
-                    column: element.to_owned(),
-                });
-            }
-            Some(Choice::Ambiguous) => {
-                return Err(Stop::Resource(format!(
-                    "the codes {} reads for one column name more than one Standard concept",
-                    route.name
-                )));
-            }
-        };
-        in_its_table(question, concept, &codes, route)?;
-        let beside = source_columns(output, question, concept, &codes, route);
-        let answered = Answered { concept, beside };
-        for (other, slot) in questions.iter().zip(&mut answers) {
-            if other.writes_with(question) {
-                *slot = Some(answered.clone());
-            }
-        }
-    }
-    let answers: Vec<Answered> = answers.into_iter().flatten().collect();
-    output
-        .answer(&answers)
-        .map_err(|error| Stop::Resource(format!("{}: {error}", route.name)))?;
-    Ok(untranslated)
-}
-
-/// Returns the Standard concepts `codes` name, for [`priority::choose`].
-fn candidates(codes: &[Coded]) -> Vec<Candidate> {
-    codes
-        .iter()
-        .flat_map(|coded| {
-            coded.standard.iter().map(|(concept, _domain)| Candidate {
-                vocabulary: coded.vocabulary.clone(),
-                concept: *concept,
-                selected: coded.selected,
-                several: coded.standard.len() > 1,
-            })
-        })
-        .collect()
-}
-
-/// The domains whose concepts MUST go to a table of their own, with the column
-/// of its event (OMOP CDM v5.4 Field Level CSV, `observation_concept_id`).
-const DOMAIN_COLUMNS: [(&str, &str); 5] = [
-    ("Condition", "condition_concept_id"),
-    ("Drug", "drug_concept_id"),
-    ("Procedure", "procedure_concept_id"),
-    ("Measurement", "measurement_concept_id"),
-    ("Device", "device_concept_id"),
-];
-
-/// Refuses `concept` when it is the concept of the row's event and its domain
-/// belongs to another table, which the domain decides (§f2o-037).
-///
-/// The column of a listed domain takes that domain alone, and
-/// `observation_concept_id` takes every domain that is not listed.
-///
-/// # Errors
-///
-/// Returns [`Stop::Domain`] naming the domain and the table.
-fn in_its_table(
-    question: &Question,
-    concept: ConceptId,
-    codes: &[Coded],
-    route: &Route,
-) -> Result<(), Stop> {
-    let Some((row, element)) = question.element() else {
-        return Ok(());
-    };
-    let Some(table) = route
-        .table
-        .as_deref()
-        .or(row)
-        .and_then(|name| cdm_table(name).ok())
-    else {
-        return Ok(());
-    };
-    let Some(domain) = codes
-        .iter()
-        .flat_map(|coded| &coded.standard)
-        .find(|(id, _)| *id == concept.get())
-        .and_then(|(_, domain)| domain.as_deref())
-    else {
-        return Ok(());
-    };
-    let own = DOMAIN_COLUMNS.iter().find(|(_, column)| *column == element);
-    let belongs = match own {
-        Some((name, _)) => *name == domain,
-        None if element == "observation_concept_id" => {
-            DOMAIN_COLUMNS.iter().all(|(name, _)| *name != domain)
-        }
-        None => true,
-    };
-    if belongs {
-        return Ok(());
-    }
-    Err(Stop::Domain {
-        domain: domain.to_owned(),
-        table: table.name,
-    })
-}
-
-/// Adds the codes of `question` with what `values` answers through `map`, and
-/// the ones no concept answers.
-async fn translate<V: ValueSource>(
-    values: &V,
-    map: &'static ValueMap,
-    question: &Question,
-    date: &CdmDate,
-    (codes, unanswered): (&mut Vec<Coded>, &mut Vec<Untranslated>),
-) -> Result<(), Stop> {
-    for asked in question.codes().iter().filter(|asked| {
-        asked
-            .system
-            .as_deref()
-            .is_none_or(|uri| uri == map.system())
-    }) {
-        let code = &asked.code;
-        let answer = values.concept(map, code, date).await.map_err(Stop::Value)?;
-        let mut standard = Vec::new();
-        if let Answer::Concept(concept) = answer {
-            standard.push((concept.get(), None));
-        } else {
-            unanswered.push(Untranslated {
-                map,
-                code: code.clone(),
-                not_standard: answer == Answer::NotStandard,
-            });
-        }
-        codes.push(Coded {
-            code: code.clone(),
-            standard,
-            source: None,
-            vocabulary: map.name().to_owned(),
-            selected: asked.selected,
-        });
-    }
-    Ok(())
-}
-
-/// Adds the codes of `question` with what the vocabulary answers for each.
-async fn resolve<C: ConceptSource>(
-    concepts: &C,
-    question: &Question,
-    date: &CdmDate,
-    codes: &mut Vec<Coded>,
-) -> Result<(), ResolveError> {
-    for asked in question.codes() {
-        let mut resolution = None;
-        let mut vocabulary = String::new();
-        // NOTE: ICD-9-CM is one FHIR system and two OHDSI vocabularies; the first that holds the
-        // code answers it.
-        for key in asked.keys.iter().flatten() {
-            let found = concepts.resolve(key, date).await?;
-            if found.source_concept().is_some() {
-                key.vocabulary().as_str().clone_into(&mut vocabulary);
-                resolution = Some(found);
-                break;
-            }
-        }
-        codes.push(Coded {
-            code: asked.code.clone(),
-            standard: resolution.as_ref().map_or_default(|found| {
-                found
-                    .standard_concepts()
-                    .iter()
-                    .map(|concept| {
-                        (
-                            concept.concept_id,
-                            Some(concept.domain_id.as_str().to_owned()),
-                        )
-                    })
-                    .collect()
-            }),
-            source: resolution
-                .as_ref()
-                .and_then(|found| Some(found.source_concept()?.concept_id)),
-            vocabulary,
-            selected: asked.selected,
-        });
-    }
-    Ok(())
-}
-
-/// Returns the source columns of the row beside the concept `question`
-/// writes: the code verbatim (§f2o-033) and the source concept (§f2o-031), of
-/// the code that names `concept`, or of the first code when none does.
-///
-/// The CDM names them after the concept's column, and a column its table lacks
-/// is left out. A source value the map wrote from another element stays.
-fn source_columns(
-    output: &mut Output,
-    question: &Question,
-    concept: ConceptId,
-    codes: &[Coded],
-    route: &Route,
-) -> Vec<(String, codec::Value)> {
-    let Some((row, element)) = question.element() else {
-        return Vec::new();
-    };
-    let table = route
-        .table
-        .as_deref()
-        .or(row)
-        .and_then(|name| cdm_table(name).ok());
-    let (Some(table), Some(name)) = (table, element.strip_suffix("_concept_id")) else {
-        return Vec::new();
-    };
-    let Some(naming) = codes
-        .iter()
-        .find(|coded| coded.standard.iter().any(|(id, _)| *id == concept.get()))
-        .or_else(|| codes.first())
-    else {
-        return Vec::new();
-    };
-    // NOTE: OMOP CDM v5.4 Field Level CSV; `value_source_value` is the verbatim result, so a row
-    // that holds a number keeps it free of the code of its interpretation.
-    let (name, number) = match name {
-        "value_as" => (
-            "value",
-            output.beside(question, "value_as_number").is_some(),
-        ),
-        other => (other, false),
-    };
-    let mut beside = Vec::new();
-    let value = format!("{name}_source_value");
-    let written = output
-        .beside(question, &value)
-        .and_then(codec::Value::as_str);
-    let free = written.is_none_or(|text| codes.iter().any(|coded| coded.code == text));
-    if table.column(&value).is_some() && free && !number {
-        beside.push((value, codec::Value::String(naming.code.clone())));
-    }
-    let source = format!("{name}_source_concept_id");
-    // NOTE: OMOP CDM conventions, "Mapping"; "If the source code is not found in a vocabulary, the
-    // SOURCE_CONCEPT_ID field is set to 0".
-    if table.column(&source).is_some() {
-        let id = naming.source.unwrap_or_default();
-        beside.push((source, codec::Value::Number(codec::Number::from(id))));
-    }
-    beside
 }
 
 /// Returns the row of `written`, keyed by `key`.

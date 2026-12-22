@@ -39,14 +39,14 @@ use crate::structuremap::omop_guide::patched;
 /// - `year_of_birth` is required, and a person without one is to be dropped.
 /// - Codings that name two different Standard concepts are ambiguous, which
 ///   section 5.3 refuses.
-/// - One code may name several Standard concepts, each a row of its own by the
-///   CDM conventions, which the route does not write (#2986).
+/// - One code may name several Standard concepts. When one of them belongs in
+///   another table, no part of them is written (#2963).
 /// - The domain of a concept decides its table (§f2o-037), and the route moves
 ///   no row to another table (#2963).
 /// - `isSubpotent` and `Patient.link` `replaced-by` are R4 modifiers that change
 ///   what the row would say (#2973).
 const REFUSED: [&str; 10] = [
-    "ConditionMapV4/one-code-two-concepts.json",
+    "ConditionMapV4/one-code-two-domains.json",
     "ConditionMapV4/two-standard-codes.json",
     "EncounterVisitMapV4/open-period.json",
     "ImmunizationMapV4/occurrence-string.json",

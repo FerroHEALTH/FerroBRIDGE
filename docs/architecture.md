@@ -2266,8 +2266,11 @@ The shape:
 - **One code, several concepts.** One code may map to several Standard
   concepts, each of them right, and the CDM conventions have each write its own
   record ("multiple CONDITION_OCCURRENCE records will be generated for the one
-  source value record"). The guide leaves the case to the vocabulary. The route
-  refuses such a resource and counts it by this reason.
+  source value record"). The guide leaves the case to the vocabulary, so the
+  route follows the CDM: the event of the row gets one row for each concept,
+  equal in every other column, and the rows' keys tell them apart by a branch.
+  When one of the concepts belongs in another table, the resource is refused
+  whole and counted by that reason, so no part of it is written alone.
 - **Source codes.** Beside each concept the route writes the code it came from
   into the column the CDM names after it (`condition_source_value` beside
   `condition_concept_id`, §f2o-033), and the concept the vocabulary holds for

@@ -65,7 +65,7 @@ default end date, for example).
 | `FB-STANDARD` `STD-TYPE-RECORD`, `STD-TYPE-PERIOD` | the record and observation period type concepts the round trip configures |
 | `FB-GENDER` `SYN-GENDER-F` | a standard `Gender` concept, the administrative gender of the synthetic KDS person, reached through a configured vocabulary alias |
 | `LOINC`, `SNOMED`, `RxNorm`, `CVX`, `UCUM`, concepts 7001 to 7306 | one standard concept per code the FHIR to OMOP conformance cases carry, in the domain of the table the code lands in, so each `translate` of the guide's maps resolves |
-| `ICD10`, `ICD10CM`, `ICD9Proc`, concepts 7112 to 7115 | the non-standard codes the FHIR to OMOP conformance cases carry beside or instead of a SNOMED CT code: `I15.9` maps to the broader `SYN-BROAD-1`, the ancestor of `38341003`, and `SYN-TWO-1` maps to two standard concepts |
+| `ICD10`, `ICD10CM`, `ICD9Proc`, concepts 7112 to 7116 | the non-standard codes the FHIR to OMOP conformance cases carry beside or instead of a SNOMED CT code: `I15.9` maps to the broader `SYN-BROAD-1`, the ancestor of `38341003`, `SYN-TWO-1` maps to two standard conditions, and `SYN-TWO-2` to a condition and a procedure |
 | `FB-STANDARD` `STD-TYPE-EHR`, `STD-TYPE-ADMIN` | the type concepts 32817 and 32818 the guide's maps write, under their CDM ids so a row carrying them passes the Dashboard's `isForeignKey` check |
 | `VOCABULARY` `None` | the release row whose `vocabulary_version` the loader reports, as a vocabulary build writes it |
 | `None` `NO-MATCH` | concept `0`, which every concept column the CDM tells an ETL to write `0` into references (`race_concept_id`: "If a clear race or ethnic background cannot be established, use Concept_Id 0"), so a row carrying it passes the Dashboard's `isForeignKey` check |

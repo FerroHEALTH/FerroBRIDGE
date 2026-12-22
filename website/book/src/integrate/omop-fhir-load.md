@@ -130,8 +130,10 @@ work. Each one leaves data out and says so in the run report:
 - **Another table.** A resource whose concept belongs to another CDM table than
   the one its map writes is refused and not moved. The count under "does not
   belong in" shows how many of your resources wait for this.
-- **One code, several concepts.** A code that maps to several Standard concepts
-  is refused, where the CDM wants a record for each.
+- **One code, several tables.** A code that maps to several Standard concepts
+  writes a row for each, as the CDM asks. When one of them belongs in another
+  table, the whole resource is refused. Many ICD-10 codes of the chapters R and
+  Z map to such concepts, and the run report counts them by this reason.
 - **No end date.** An encounter in progress and a medication statement with no
   end are refused, since the CDM requires an end date.
 - **Uncertain diagnoses.** A provisional, differential or refuted condition is

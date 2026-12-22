@@ -22,6 +22,7 @@
     reason = "the resources are read as the JSON the input holds"
 )]
 
+mod answers;
 pub mod guide;
 pub mod input;
 pub mod keys;
@@ -199,7 +200,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         let mapped = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
             Ok(mapped) => mapped,
             Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
-            Err(stop @ (Stop::Domain { .. } | Stop::Several { .. })) => {
+            Err(stop @ (Stop::Domain { .. } | Stop::Several { .. } | Stop::Elsewhere { .. })) => {
                 let reason = stop.to_string();
                 refused(&mut report, &mut counts, Some(&source), &reason);
                 count(&mut counts.refused_by_rule, kind, &reason);
