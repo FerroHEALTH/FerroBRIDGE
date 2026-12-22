@@ -1,0 +1,12 @@
+Issue: #2939
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The input clause of ObservationV4 applies contains to a right operand of
+seven items, for which FHIRPath N1 section 6.4.3 defines no result; the
+patch tests the category codes with intersect(...).exists().
+
+--- a/ObservationV4.fml
++++ b/ObservationV4.fml
+@@ -12 +12 @@
+-    src where (src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure') then {
++    src where (src.category.coding.code.intersect('social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure').exists()) then {
