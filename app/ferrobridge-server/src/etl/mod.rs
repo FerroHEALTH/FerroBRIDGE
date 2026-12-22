@@ -171,6 +171,9 @@ pub enum RunError {
     /// `[etl] aql` names no composition query, which `etl run` reads by.
     #[error("`etl run` needs [etl] aql, the composition query")]
     NoQuery,
+    /// The terminology server did not answer a value a FHIR resource states.
+    #[error("a value of the FHIR input could not be translated")]
+    Value(#[source] Box<fhir_omop::values::ValueError>),
     /// The CDM database refused the visits, a derivation, or a read, or its
     /// connection closed.
     #[error("the CDM database stopped the run")]

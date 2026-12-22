@@ -2236,9 +2236,47 @@ The shape:
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
-  dates an OMOCL row. Codes that name more than one standard concept refuse the
-  resource, as section 5.3 refuses an ambiguous match. The table and the
-  deferred answer are our own design.
+  dates an OMOCL row. A map asks
+  once for each coding of an element, so the route resolves the codes of all
+  questions that write one column together: the one Standard concept they name
+  is written whatever their order, concept 0 when they name none, and codes
+  that name several refuse the resource, as section 5.3 refuses an ambiguous
+  match. The table and the deferred answer are our own design.
+- **Source codes.** Beside each concept the route writes the code it came from
+  into the column the CDM names after it (`condition_source_value` beside
+  `condition_concept_id`, §f2o-033), and the concept the vocabulary holds for
+  that code itself into the `_source_concept_id` column, where the table has
+  one (§f2o-031). It is the code that names the concept, or the first code when
+  none does. `value_source_value` keeps to the result: a row that holds a
+  number takes no code of its interpretation there.
+- **One value per column.** A map may read a repeating element item by item
+  into a column that holds one value. The patches of the guide state which
+  value is meant, and a resource whose map still writes two different values
+  into one column is refused and reported, so the order of the input never
+  decides a row. A laboratory result names its provider when it has exactly one
+  `Practitioner` among its performers. Our own design.
+- **Value sets.** The gender, the encounter class, the admit source, the
+  discharge disposition, the immunization route and origin, the allergy
+  category and the clinical status are codes of FHIR and HL7 code systems
+  the OHDSI vocabulary does not hold. The guide asks for
+  `ConceptMap/$translate` over a crosswalk in the transformation
+  (§f2o-038), so the `[terminology]` server translates them, through the FHIR
+  package `terminology/omop-values/`. Its rows are the ones the guide's example
+  maps mark `equivalent`; a code the guide maps to a wider or narrower
+  concept, or to one it names as not Standard, writes concept 0 and keeps its
+  source value where a map writes one. Neither the guide nor its reference
+  tooling names the vocabulary release of the concept ids, so the route writes
+  a translated concept only when the loaded vocabulary holds it as Standard on
+  the record date (§f2o-031). `etl fhir` needs a `[terminology]` server and has
+  it answer a code of each map before the database is reached. A server that
+  does not answer stops the run with a typed error, and never becomes concept
+  0. The run report counts each code of a value set that wrote concept 0, by
+  value set and code, apart for a code with no equivalent and for a concept
+  the vocabulary does not hold as Standard (§f2o-063); a code is named only
+  when it is on the fixed list of its value set or the server finds it in its
+  code system (`CodeSystem/$lookup`), and every other text is counted as "not a
+  known code" and never shown. The package, the check and the count are our
+  own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
   by the resource's `type/id`, the map and the row's place in the map's

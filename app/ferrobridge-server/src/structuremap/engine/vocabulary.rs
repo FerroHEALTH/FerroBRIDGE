@@ -66,22 +66,80 @@ impl Systems {
 #[derive(Clone, PartialEq)]
 pub struct Question {
     place: Place,
-    keys: Vec<SourceKey>,
+    keys: Vec<Option<SourceKey>>,
+    codes: Vec<(Option<String>, String)>,
     map: String,
 }
 
 impl Question {
-    /// Returns the keys of the codes the source carried, in its order; none
-    /// for a code of no known system.
+    /// Returns the key of each code the source carried, in the order of
+    /// [`Question::codes`]; `None` for a code of no known system.
     #[must_use]
-    pub fn keys(&self) -> &[SourceKey] {
+    pub fn keys(&self) -> &[Option<SourceKey>] {
         &self.keys
+    }
+
+    /// Returns the codes the source carried, in its order, each with its
+    /// system when it states one.
+    #[must_use]
+    pub fn codes(&self) -> &[(Option<String>, String)] {
+        &self.codes
     }
 
     /// Returns the concept map URL the map named.
     #[must_use]
     pub fn map(&self) -> &str {
         &self.map
+    }
+}
+
+impl From<ConceptId> for Answered {
+    fn from(concept: ConceptId) -> Self {
+        Self {
+            concept,
+            beside: Vec::new(),
+        }
+    }
+}
+
+impl Question {
+    /// Returns whether this question and `other` write one element, as the
+    /// questions a map asks for each coding of a concept do.
+    #[must_use]
+    pub fn writes_with(&self, other: &Self) -> bool {
+        self.place == other.place
+    }
+
+    /// Returns the element the answer is written to, and the element of the
+    /// target that holds its row, `None` when the target is the row.
+    #[must_use]
+    pub fn element(&self) -> Option<(Option<&str>, &str)> {
+        let mut members = self.place.steps.iter().filter_map(|step| match step {
+            Step::Member(name) => Some(name.as_str()),
+            Step::Index(_) => None,
+        });
+        let element = members.next_back()?;
+        Some((members.next(), element))
+    }
+}
+
+/// The answer to one question: the concept, and what is written beside it.
+#[derive(Clone, PartialEq)]
+pub struct Answered {
+    /// The concept id.
+    pub concept: ConceptId,
+    /// The elements set beside the one the question left null, by name.
+    pub beside: Vec<(String, Value)>,
+}
+
+impl fmt::Debug for Answered {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.beside.iter().map(|(name, _)| name.as_str()).collect();
+        formatter
+            .debug_struct("Answered")
+            .field("concept", &self.concept)
+            .field("beside", &names)
+            .finish()
     }
 }
 
@@ -96,26 +154,50 @@ impl fmt::Debug for Question {
 }
 
 impl Output {
-    /// Writes `answers`, one concept id per question in order, into the
-    /// places the questions left null.
+    /// Returns the value of the element `name` beside the one `question`
+    /// writes, `None` when the map wrote none.
+    pub fn beside(&mut self, question: &Question, name: &str) -> Option<&Value> {
+        match self.row(&question.place)? {
+            Value::Object(row) => row.get(name),
+            _ => None,
+        }
+    }
+
+    /// Writes `answers`, one per question in order, into the places the
+    /// questions left null and beside them.
     ///
     /// # Errors
     /// Returns [`MapError::Answers`] when the count differs from the
     /// questions', and [`MapError::NotTarget`] when a place is gone.
-    pub fn answer(&mut self, answers: &[ConceptId]) -> Result<(), MapError> {
+    pub fn answer(&mut self, answers: &[Answered]) -> Result<(), MapError> {
         if answers.len() != self.questions.len() {
             return Err(MapError::Answers {
                 asked: self.questions.len(),
                 answered: answers.len(),
             });
         }
-        for (question, concept) in std::mem::take(&mut self.questions).iter().zip(answers) {
+        for (question, answer) in std::mem::take(&mut self.questions).iter().zip(answers) {
             let slot = self
                 .slot(&question.place)
                 .ok_or_else(|| MapError::NotTarget(question.map.clone()))?;
-            *slot = Value::Number(Number::from(concept.get()));
+            *slot = Value::Number(Number::from(answer.concept.get()));
+            if let Some(Value::Object(row)) = self.row(&question.place) {
+                for (name, value) in &answer.beside {
+                    row.insert(name.clone(), value.clone());
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Returns the object that holds the element at `place`.
+    fn row(&mut self, place: &Place) -> Option<&mut Value> {
+        let (_element, steps) = place.steps.split_last()?;
+        self.slot(&Place {
+            root: place.root,
+            steps: steps.to_vec(),
+            type_name: None,
+        })
     }
 
     /// Returns the value at `place`.
@@ -159,29 +241,34 @@ impl Run<'_> {
                 "asks the OHDSI vocabulary for a concept id, which only the output code names",
             ));
         }
-        let keys = codes(&transform::coded(self, source, scope))
-            .into_iter()
-            .filter_map(|(system, code)| systems.key(&system, &code))
+        let codes = codes(&transform::coded(self, source, scope));
+        let keys = codes
+            .iter()
+            .map(|(system, code)| systems.key(system.as_deref()?, code))
             .collect();
         let written = self.write(place, element, Value::Null, many, element_type)?;
         self.questions.push(Question {
             place: written.clone(),
             keys,
+            codes,
             map,
         });
         Ok(Some(Bound::Target(written)))
     }
 }
 
-/// Returns the `(system, code)` pairs of a coded `source`, in order: a
-/// `Coding`, each coding of a `CodeableConcept`, or a `code` that carries
-/// its system. A code of no system names none.
-fn codes(source: &Value) -> Vec<(String, String)> {
+/// Returns the codes of a coded `source`, in order, each with its system when
+/// it states one: a `Coding`, each coding of a `CodeableConcept`, or a bare
+/// `code`.
+fn codes(source: &Value) -> Vec<(Option<String>, String)> {
     let pair = |coding: &Value| {
-        let system = coding.get("system").and_then(Value::as_str)?;
+        let system = coding.get("system").and_then(Value::as_str);
         let code = coding.get("code").and_then(Value::as_str)?;
-        Some((system.to_owned(), code.to_owned()))
+        Some((system.map(str::to_owned), code.to_owned()))
     };
+    if let Value::String(code) = source {
+        return vec![(None, code.clone())];
+    }
     match source.get("coding") {
         Some(Value::Array(codings)) => codings.iter().filter_map(pair).collect(),
         _ => pair(source).into_iter().collect(),

@@ -1,0 +1,70 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "encounter-class",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/encounter-class",
+  "version": "0.1.0",
+  "name": "EncounterClassToOmop",
+  "title": "Encounter.class to the OMOP visit concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/EncounterClass of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "IMP",
+          "target": [
+            {
+              "code": "9201",
+              "display": "Inpatient Visit",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "AMB",
+          "target": [
+            {
+              "code": "9202",
+              "display": "Outpatient Visit",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "EMER",
+          "target": [
+            {
+              "code": "9203",
+              "display": "Emergency Room Visit",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "VR",
+          "target": [
+            {
+              "code": "722455",
+              "display": "Telehealth",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "HH",
+          "target": [
+            {
+              "code": "581476",
+              "display": "Home Visit",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

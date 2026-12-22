@@ -1,0 +1,30 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "immunization-origin",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/immunization-origin",
+  "version": "0.1.0",
+  "name": "ImmunizationSourceToOmop",
+  "title": "Immunization.reportOrigin to the OMOP type concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/ImmunizationSource of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://terminology.hl7.org/CodeSystem/immunization-origin",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "recall",
+          "target": [
+            {
+              "code": "32865",
+              "display": "Patient self-report",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

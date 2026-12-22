@@ -1,0 +1,40 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "intolerance-category",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/intolerance-category",
+  "version": "0.1.0",
+  "name": "IntoleranceTypeToOmop",
+  "title": "AllergyIntolerance.category of an intolerance to the OMOP observation concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/IntoleranceType of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://hl7.org/fhir/allergy-intolerance-category",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "food",
+          "target": [
+            {
+              "code": "4340252",
+              "display": "Intolerance to food",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "medication",
+          "target": [
+            {
+              "code": "4240582",
+              "display": "Intolerance to drug",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

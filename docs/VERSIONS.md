@@ -226,7 +226,8 @@ named in `FERROTERM__TERMINOLOGY__CODE_SYSTEMS`, and serves each FHIR release
 under its own path prefix (`/r4`, `/r4b`). For the HL7 v2 face it reads HL7
 Terminology, the v2-to-FHIR guide and FerroBRIDGE's value package
 `terminology/hl7v2-values/`, packed by `scripts/terminology/pack-values.sh hl7v2-values` and
-unpacked, the same way (`containers::v2_terminology`).
+unpacked, the same way (`containers::terminology_with_values`), and for the
+FHIR to OMOP route `terminology/omop-values/`.
 
 ## FHIR packages (the `fhir-types` generator input)
 

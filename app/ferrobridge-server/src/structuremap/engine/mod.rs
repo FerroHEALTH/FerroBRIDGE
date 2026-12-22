@@ -18,7 +18,7 @@ pub mod translate;
 mod types;
 pub mod vocabulary;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ferrobridge_fhirpath::eval::limits::Limits;
@@ -228,6 +228,9 @@ pub struct Output {
     /// The concepts a `translate` asked the OHDSI vocabulary for, in the
     /// order the run asked them, each place holding null until answered.
     pub questions: Vec<vocabulary::Question>,
+    /// The single-valued elements a rule wrote a second, different value into,
+    /// so the target holds the last of them.
+    pub overwritten: BTreeSet<String>,
 }
 
 /// What answers a `translate`.
@@ -352,6 +355,7 @@ impl Engine {
             target: self.instance(&target_type),
             produced: Vec::new(),
             questions: Vec::new(),
+            overwritten: BTreeSet::new(),
         };
         let mut arguments = Vec::new();
         let mut given = sources.iter();
@@ -384,6 +388,7 @@ impl Engine {
             target: run.target,
             produced: run.produced,
             questions: run.questions,
+            overwritten: run.overwritten,
         })
     }
 
@@ -430,6 +435,7 @@ struct Run<'e> {
     target: Value,
     produced: Vec<Value>,
     questions: Vec<vocabulary::Question>,
+    overwritten: BTreeSet<String>,
 }
 
 /// One selected source occurrence: the variable it binds and its value.
@@ -673,7 +679,10 @@ impl Run<'_> {
             items.push(value);
             steps.push(Step::Index(items.len() - 1));
         } else {
-            object.insert(element.to_owned(), value);
+            let earlier = object.insert(element.to_owned(), value.clone());
+            if earlier.is_some_and(|earlier| earlier != value) {
+                self.overwritten.insert(element.to_owned());
+            }
         }
         Ok(Place {
             root: place.root,

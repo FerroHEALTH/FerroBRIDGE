@@ -5,27 +5,35 @@
 //! (`docs/architecture.md` §5.6), behind the `FERROBRIDGE_E2E` gate: the rows
 //! name each other, a blood pressure writes its panel and both components, a
 //! second run changes nothing, and a resource whose newer
-//! version the guide's status rules exclude loses its rows.
+//! version the guide's status rules exclude loses its rows. A load the
+//! terminology server stops halfway ends, run again, in the rows of one clean
+//! load.
 
 #![expect(
     clippy::disallowed_types,
     reason = "the resources are FHIR JSON written for the case"
 )]
 
+use std::collections::BTreeMap;
 use std::error::Error;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ferrobridge_server::config::{DeletionPolicy, EtlSettings};
+use ferrobridge_server::etl::RunError;
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::values::{Answer, ValueError, ValueMap, ValueSource};
 use ferrobridge_server::etl::fhir_omop::{Resources, run};
 use ferrobridge_server::etl::mapper::CdmVocabulary;
 use ferrobridge_testkit::containers;
 use omop_cdm::database::{self, CdmPool};
 use omop_cdm::ddl::SchemaName;
+use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::ConceptResolver;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
 use serde_json::{Value, json};
 
+use super::values::Package;
 use crate::structuremap::omop_guide::patched;
 
 /// The settings of the run.
@@ -49,6 +57,9 @@ fn condition(version: &str, verification: &str) -> Value {
         "resourceType": "Condition",
         "id": "c-1",
         "meta": {"versionId": version},
+        "clinicalStatus": {"coding": [
+            {"system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+             "code": "active"}]},
         "verificationStatus": {"coding": [
             {"system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
              "code": verification}]},
@@ -94,6 +105,108 @@ fn resources(condition: Value) -> Vec<Value> {
         json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
                "birthDate": "1970-03-14"}),
     ]
+}
+
+/// A CDM with the synthetic vocabulary loaded, and its writer.
+struct Cdm {
+    /// Held for the case; dropping it stops the container.
+    postgres: containers::Postgres,
+    pool: CdmPool,
+    writer: CdmWriter,
+}
+
+/// Builds the CDM and the bridge schema on a PostgreSQL of its own.
+async fn cdm() -> Result<Cdm, Box<dyn Error>> {
+    let postgres = containers::postgres().await?;
+    let pool = CdmPool::connect(
+        sqlx::postgres::PgPoolOptions::new().max_connections(2),
+        postgres.url().parse()?,
+        SchemaName::new("cdm")?,
+    )
+    .await?;
+    database::init(&pool).await?;
+    let download = omop_cdm::athena::Export::read(&ferrobridge_testkit::vocabulary::directory())?;
+    omop_cdm::athena::load(&pool, &download).await?;
+    let mut writer = CdmWriter::connect(
+        postgres.url(),
+        SchemaName::new("cdm")?,
+        SchemaName::new("ferrobridge")?,
+        PersonPolicy::CreateOnFirstSight,
+    )
+    .await?;
+    writer.init().await?;
+    Ok(Cdm {
+        postgres,
+        pool,
+        writer,
+    })
+}
+
+/// The package behind a server that stops answering after some codes.
+struct Halting {
+    package: Package,
+    answers: AtomicUsize,
+}
+
+impl ValueSource for Halting {
+    async fn concept(
+        &self,
+        map: &'static ValueMap,
+        code: &str,
+        date: &CdmDate,
+    ) -> Result<Answer, ValueError> {
+        let left = self
+            .answers
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            });
+        if left.is_err() {
+            return Err(ValueError::NotLoaded { url: map.url() });
+        }
+        self.package.concept(map, code, date).await
+    }
+
+    async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
+        self.package.is_code(map, text).await
+    }
+}
+
+/// A synthetic food allergy, whose category the value maps translate.
+fn allergy() -> Value {
+    json!({
+        "resourceType": "AllergyIntolerance",
+        "id": "a-1",
+        "type": "allergy",
+        "category": ["food"],
+        "code": {"coding": [{"system": "http://snomed.info/sct", "code": "762952008",
+                             "display": "Peanut"}]},
+        "patient": {"reference": "Patient/p-1"},
+        "encounter": {"reference": "Encounter/e-1"},
+        "recordedDate": "2026-10-01T09:10:00Z"
+    })
+}
+
+/// Every row of the tables a load writes, each with its table, in order.
+async fn rows(pool: &CdmPool) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut all = Vec::new();
+    for table in [
+        "person",
+        "visit_occurrence",
+        "condition_occurrence",
+        "observation",
+        "measurement",
+        "observation_period",
+        "ferrobridge.record",
+    ] {
+        let mut lines: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT to_jsonb(line)::text FROM {table} AS line"
+        )))
+        .fetch_all(pool.pool())
+        .await?;
+        lines.sort();
+        all.extend(lines.into_iter().map(|line| format!("{table} {line}")));
+    }
+    Ok(all)
 }
 
 /// Counts the rows `query` selects.
@@ -146,34 +259,22 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    let postgres = containers::postgres().await?;
-    let pool = CdmPool::connect(
-        sqlx::postgres::PgPoolOptions::new().max_connections(2),
-        postgres.url().parse()?,
-        SchemaName::new("cdm")?,
-    )
-    .await?;
-    database::init(&pool).await?;
-    let download = omop_cdm::athena::Export::read(&ferrobridge_testkit::vocabulary::directory())?;
-    omop_cdm::athena::load(&pool, &download).await?;
-    let mut writer = CdmWriter::connect(
-        postgres.url(),
-        SchemaName::new("cdm")?,
-        SchemaName::new("ferrobridge")?,
-        PersonPolicy::CreateOnFirstSight,
-    )
-    .await?;
-    writer.init().await?;
+    let Cdm {
+        postgres: _postgres,
+        pool,
+        mut writer,
+    } = cdm().await?;
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(pool.clone()));
     let settings = settings()?;
+    let values = Package::load()?;
 
     for run_id in ["run-1", "run-2"] {
         let report = run(
             &resources(condition("1", "confirmed")),
             &guide,
-            &concepts,
+            (&concepts, &values),
             &settings,
             &mut writer,
             &RunId::new(run_id)?,
@@ -213,7 +314,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
     let refuted = run(
         &resources(condition("2", "refuted")),
         &guide,
-        &concepts,
+        (&concepts, &values),
         &settings,
         &mut writer,
         &RunId::new("run-3")?,
@@ -242,4 +343,113 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
     assert_blood_pressure(&pool).await?;
     pool.pool().close().await;
     Ok(())
+}
+
+#[tokio::test]
+async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut input = resources(condition("1", "confirmed"));
+    input.insert(1, allergy());
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let settings = settings()?;
+    let package = Package::load()?;
+
+    let mut clean = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(clean.pool.clone()));
+    let report = run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        &settings,
+        &mut clean.writer,
+        &RunId::new("clean")?,
+    )
+    .await?;
+    let untranslated = BTreeMap::from([(
+        String::from("condition-status"),
+        BTreeMap::from([(String::from("active"), 1)]),
+    )]);
+    assert_eq!(untranslated, counted(&report)?.no_equivalent, "{report}");
+    let expected = rows(&clean.pool).await?;
+    for table in ["person", "visit_occurrence", "observation"] {
+        assert_eq!(
+            1,
+            expected
+                .iter()
+                .filter(|row| row.starts_with(&format!("{table} ")))
+                .count(),
+            "{table}: {expected:#?}"
+        );
+    }
+
+    let mut halted = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(halted.pool.clone()));
+    // The gender, the encounter class and the clinical status are answered, and the
+    // allergy's category is not.
+    let halting = Halting {
+        package: Package::load()?,
+        answers: AtomicUsize::new(3),
+    };
+    let stopped = run(
+        &input,
+        &guide,
+        (&concepts, &halting),
+        &settings,
+        &mut halted.writer,
+        &RunId::new("halted")?,
+    )
+    .await
+    .err()
+    .ok_or("the server stops the load")?;
+    assert!(matches!(stopped, RunError::Value(_)), "{stopped:?}");
+    let written: Vec<i64> = vec![
+        count(&halted.pool, "SELECT count(*) FROM visit_occurrence").await?,
+        count(&halted.pool, "SELECT count(*) FROM observation").await?,
+        count(&halted.pool, "SELECT count(*) FROM measurement").await?,
+    ];
+    assert_eq!(
+        vec![1, 0, 0],
+        written,
+        "the load stops at the allergy, before the blood pressure"
+    );
+
+    let again = run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        &settings,
+        &mut halted.writer,
+        &RunId::new("again")?,
+    )
+    .await?;
+    assert_eq!(5, counted(&again)?.written, "{again}");
+    assert_eq!(expected, rows(&halted.pool).await?);
+    clean.pool.pool().close().await;
+    halted.pool.pool().close().await;
+    Ok(())
+}
+
+#[test]
+fn the_report_names_each_code_written_as_concept_0_by_its_value_set() {
+    let codes = |set: &str, code: &str, count| {
+        BTreeMap::from([(set.to_owned(), BTreeMap::from([(code.to_owned(), count)]))])
+    };
+    let resources = Resources {
+        read: 7,
+        written: 7,
+        no_equivalent: codes("patient-gender", "other", 3),
+        not_standard: codes("encounter-class", "VR", 2),
+        ..Resources::default()
+    };
+    assert_eq!(
+        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted\n\
+         written as concept 0, patient-gender, no equivalent concept: other (3)\n\
+         written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
+         as Standard: VR (2)",
+        resources.to_string()
+    );
 }

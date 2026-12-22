@@ -23,11 +23,11 @@ use omop_cdm::value::{CdmDate, Varchar};
 use omop_cdm::vocabulary::{Resolution, ResolveError, SourceKey};
 
 use super::read_cases;
+use super::values::Package;
 use crate::structuremap::omop_guide::patched;
 
-/// The cases the route refuses, since the resource lacks what a CDM-required
-/// column needs and section 5.1 fills nothing in; the snapshot holds each
-/// reason. The ground of each, from the CDM v5.4 field definitions:
+/// The cases the route refuses; the snapshot holds each reason. The ground of
+/// each, from the CDM v5.4 field definitions and sections 5.1 and 5.3:
 ///
 /// - `drug_exposure_start_date` is required, and a free-text occurrence is no
 ///   date.
@@ -36,7 +36,10 @@ use crate::structuremap::omop_guide::patched;
 /// - `visit_end_date` is required, and an open visit's end is the date of the
 ///   extract, which the route does not derive (#2966).
 /// - `year_of_birth` is required, and a person without one is to be dropped.
-const REFUSED: [&str; 4] = [
+/// - Codings that name two different Standard concepts are ambiguous, which
+///   section 5.3 refuses.
+const REFUSED: [&str; 5] = [
+    "ConditionMapV4/two-standard-codes.json",
     "EncounterVisitMapV4/open-period.json",
     "ImmunizationMapV4/occurrence-string.json",
     "MedicationMapV4/reference-datetime.json",
@@ -158,6 +161,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
     let vocabulary = Fixture::load()?;
+    let values = Package::load()?;
     let mut outcomes = String::new();
     let mut refused = Vec::new();
     for ((group, file), case) in read_cases()? {
@@ -192,14 +196,15 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                 Verdict::Refused(reason) => return Err(format!("{group}/{file}: {reason}").into()),
             }
             let source = keys::source_of(&resource, kind)?;
-            let graph = match rows::graph(&guide, &vocabulary, &resource, kind, &source).await {
-                Ok(graph) => graph,
-                Err(reason) => {
-                    writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
-                    refused.push(format!("{group}/{file}"));
-                    continue;
-                }
-            };
+            let graph =
+                match rows::graph(&guide, (&vocabulary, &values), &resource, kind, &source).await {
+                    Ok(mapped) => mapped.graph,
+                    Err(reason) => {
+                        writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
+                        refused.push(format!("{group}/{file}"));
+                        continue;
+                    }
+                };
             if graph.rows().is_empty() {
                 writeln!(outcomes, "{group}/{file}: no row")?;
             }
@@ -227,7 +232,48 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         REFUSED.to_vec(),
         refused,
-        "only the cases with no required date are refused"
+        "only the cases with a ground are refused"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_map_that_writes_two_values_into_one_column_is_refused() -> Result<(), Box<dyn Error>> {
+    let scratch = tempfile::tempdir()?;
+    let directory = patched(scratch.path())?;
+    // The guide's own performer rule, which writes the provider of each performer.
+    let path = directory.join("MeasurementV4.fml");
+    let map = std::fs::read_to_string(&path)?;
+    let (before, rest) = map
+        .split_once("src.performer as performer where")
+        .ok_or("the patched performer rule")?;
+    let (_condition, after) = rest.split_once("-> tgt").ok_or("the rule's target")?;
+    std::fs::write(
+        &path,
+        format!("{before}src.performer as performer -> tgt{after}"),
+    )?;
+    let guide = Guide::load(&directory)?;
+    let cases = read_cases()?;
+    let case = cases
+        .get(&(
+            String::from("MeasurementMapV4"),
+            String::from("two-practitioners.json"),
+        ))
+        .ok_or("the case of two practitioners")?;
+    let source = keys::source_of(case, "Observation")?;
+    let refused = rows::graph(
+        &guide,
+        (&Fixture::load()?, &Package::load()?),
+        case,
+        "Observation",
+        &source,
+    )
+    .await
+    .err()
+    .ok_or("the resource is refused")?;
+    assert_eq!(
+        "MeasurementMapV4 writes two different values into provider_id",
+        refused.to_string()
     );
     Ok(())
 }
