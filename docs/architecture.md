@@ -2320,6 +2320,21 @@ The shape:
   refuses the resource, and a modifier on an element no map reads changes
   nothing. An earlier version's rows go when the version read
   writes none.
+- **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
+  since its row would count a dose that does not protect as a full one, and so
+  is a `Patient` with a `link` of type `replaced-by`, a record that "must no
+  longer be used" (FHIR R4 link-type), which would become a second person. The
+  other link types leave the record in use. A resource of a refused patient is
+  refused too, since its person is not written.
+- **The domain decides the table.** A condition, drug, procedure,
+  measurement or device concept belongs in its own table, and `OBSERVATION`
+  takes the concepts of every other domain (§f2o-037, and the CDM's own rule
+  for `observation_concept_id`). A map picks the table by the FHIR resource,
+  so a resource whose concept belongs to another table is refused, never
+  written to the wrong one. The check reads the domain the vocabulary gives a
+  looked-up concept; a concept of a value map has the table the guide's map
+  gives it. The run report counts these refusals by resource type and reason.
+  Refusing is our own design until the row moves to its table.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,

@@ -71,6 +71,15 @@ pub enum Stop {
     /// goes on.
     #[error("{0}")]
     Resource(String),
+    /// The resource is refused, since its concept belongs to another table
+    /// than the one its map writes; the run counts it by this reason.
+    #[error("a concept of the domain {domain} does not belong in {table}")]
+    Domain {
+        /// The concept's `domain_id`.
+        domain: String,
+        /// The table the map writes.
+        table: &'static str,
+    },
     /// A value could not be translated, so the run stops.
     #[error("a value of the resource could not be translated")]
     Value(#[source] ValueError),
@@ -214,8 +223,9 @@ fn record_date(row: &Written<'_>) -> Option<CdmDate> {
 /// One code a `translate` read, and what answered it.
 struct Coded {
     code: String,
-    /// The Standard concepts the code names.
-    standard: Vec<i32>,
+    /// The Standard concepts the code names, each with its domain where the
+    /// vocabulary answered it.
+    standard: Vec<(i32, Option<String>)>,
     /// The concept the vocabulary holds for the code itself.
     source: Option<i32>,
 }
@@ -261,7 +271,7 @@ async fn answer<C: ConceptSource, V: ValueSource>(
         let standard: BTreeSet<i32> = codes
             .iter()
             .flat_map(|coded| &coded.standard)
-            .copied()
+            .map(|(id, _domain)| *id)
             .collect();
         let mut ids = standard.into_iter();
         let concept = match (ids.next(), ids.next()) {
@@ -277,6 +287,7 @@ async fn answer<C: ConceptSource, V: ValueSource>(
                 )));
             }
         };
+        in_its_table(question, concept, &codes, route)?;
         let beside = source_columns(output, question, concept, &codes, route);
         let answered = Answered { concept, beside };
         for (other, slot) in questions.iter().zip(&mut answers) {
@@ -290,6 +301,67 @@ async fn answer<C: ConceptSource, V: ValueSource>(
         .answer(&answers)
         .map_err(|error| Stop::Resource(format!("{}: {error}", route.name)))?;
     Ok(untranslated)
+}
+
+/// The domains whose concepts MUST go to a table of their own, with the column
+/// of its event (OMOP CDM v5.4 Field Level CSV, `observation_concept_id`).
+const DOMAIN_COLUMNS: [(&str, &str); 5] = [
+    ("Condition", "condition_concept_id"),
+    ("Drug", "drug_concept_id"),
+    ("Procedure", "procedure_concept_id"),
+    ("Measurement", "measurement_concept_id"),
+    ("Device", "device_concept_id"),
+];
+
+/// Refuses `concept` when it is the concept of the row's event and its domain
+/// belongs to another table, which the domain decides (§f2o-037).
+///
+/// The column of a listed domain takes that domain alone, and
+/// `observation_concept_id` takes every domain that is not listed.
+///
+/// # Errors
+///
+/// Returns [`Stop::Domain`] naming the domain and the table.
+fn in_its_table(
+    question: &Question,
+    concept: ConceptId,
+    codes: &[Coded],
+    route: &Route,
+) -> Result<(), Stop> {
+    let Some((row, element)) = question.element() else {
+        return Ok(());
+    };
+    let Some(table) = route
+        .table
+        .as_deref()
+        .or(row)
+        .and_then(|name| cdm_table(name).ok())
+    else {
+        return Ok(());
+    };
+    let Some(domain) = codes
+        .iter()
+        .flat_map(|coded| &coded.standard)
+        .find(|(id, _)| *id == concept.get())
+        .and_then(|(_, domain)| domain.as_deref())
+    else {
+        return Ok(());
+    };
+    let own = DOMAIN_COLUMNS.iter().find(|(_, column)| *column == element);
+    let belongs = match own {
+        Some((name, _)) => *name == domain,
+        None if element == "observation_concept_id" => {
+            DOMAIN_COLUMNS.iter().all(|(name, _)| *name != domain)
+        }
+        None => true,
+    };
+    if belongs {
+        return Ok(());
+    }
+    Err(Stop::Domain {
+        domain: domain.to_owned(),
+        table: table.name,
+    })
 }
 
 /// Adds the codes of `question` with what `values` answers through `map`, and
@@ -309,7 +381,7 @@ async fn translate<V: ValueSource>(
         let answer = values.concept(map, code, date).await.map_err(Stop::Value)?;
         let mut standard = Vec::new();
         if let Answer::Concept(concept) = answer {
-            standard.push(concept.get());
+            standard.push((concept.get(), None));
         } else {
             unanswered.push(Untranslated {
                 map,
@@ -344,7 +416,12 @@ async fn resolve<C: ConceptSource>(
                 found
                     .standard_concepts()
                     .iter()
-                    .map(|concept| concept.concept_id)
+                    .map(|concept| {
+                        (
+                            concept.concept_id,
+                            Some(concept.domain_id.as_str().to_owned()),
+                        )
+                    })
                     .collect()
             }),
             source: resolution
@@ -381,7 +458,7 @@ fn source_columns(
     };
     let Some(naming) = codes
         .iter()
-        .find(|coded| coded.standard.contains(&concept.get()))
+        .find(|coded| coded.standard.iter().any(|(id, _)| *id == concept.get()))
         .or_else(|| codes.first())
     else {
         return Vec::new();

@@ -258,6 +258,7 @@ ImmunizationMapV4/reported.json: ImmunizationMapV4 drug_exposure
     drug_source_value = "208"
     drug_type_concept_id = 0
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ImmunizationMapV4/subpotent.json: refused: the vaccine dose is marked as subpotent
 MeasurementMapV4/laboratory-codeable-period.json: MeasurementMapV4 measurement
     measurement_concept_id = 7003
     measurement_date = 2022-10-11
@@ -375,6 +376,7 @@ ObservationMapV4/exam-quantity-period.json: ObservationMapV4 observation
     unit_concept_id = 7306
     unit_source_value = "cm"
     value_as_number = 56.5
+ObservationMapV4/measurement-concept.json: refused: a concept of the domain Measurement does not belong in observation
 ObservationMapV4/no-effective.json: no row
 ObservationMapV4/social-history-codeable.json: ObservationMapV4 observation
     observation_concept_id = 7009
@@ -421,6 +423,16 @@ PersonMapV4/no-gender.json: PersonMapV4 person
     month_of_birth = 6
     race_concept_id = 0
     year_of_birth = 2002
+PersonMapV4/replaced-by.json: refused: another patient record replaces this one
+PersonMapV4/see-also.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+ProcedureMapV4/measurement-concept.json: refused: a concept of the domain Measurement does not belong in procedure_occurrence
 ProcedureMapV4/not-performed.json: excluded: not-done
 ProcedureMapV4/performed-datetime.json: ProcedureMapV4 procedure_occurrence
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0

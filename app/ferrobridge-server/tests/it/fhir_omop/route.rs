@@ -38,12 +38,20 @@ use crate::structuremap::omop_guide::patched;
 /// - `year_of_birth` is required, and a person without one is to be dropped.
 /// - Codings that name two different Standard concepts are ambiguous, which
 ///   section 5.3 refuses.
-const REFUSED: [&str; 5] = [
+/// - The domain of a concept decides its table (§f2o-037), and the route moves
+///   no row to another table (#2963).
+/// - `isSubpotent` and `Patient.link` `replaced-by` are R4 modifiers that change
+///   what the row would say (#2973).
+const REFUSED: [&str; 9] = [
     "ConditionMapV4/two-standard-codes.json",
     "EncounterVisitMapV4/open-period.json",
     "ImmunizationMapV4/occurrence-string.json",
+    "ImmunizationMapV4/subpotent.json",
     "MedicationMapV4/reference-datetime.json",
+    "ObservationMapV4/measurement-concept.json",
     "PersonMapV4/no-birth-date.json",
+    "PersonMapV4/replaced-by.json",
+    "ProcedureMapV4/measurement-concept.json",
 ];
 
 /// The standard concepts of the testkit's synthetic vocabulary, by their
@@ -193,7 +201,11 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                     writeln!(outcomes, "{group}/{file}: excluded: {reason}")?;
                     continue;
                 }
-                Verdict::Refused(reason) => return Err(format!("{group}/{file}: {reason}").into()),
+                Verdict::Refused(reason) => {
+                    writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
+                    refused.push(format!("{group}/{file}"));
+                    continue;
+                }
             }
             let source = keys::source_of(&resource, kind)?;
             let graph =

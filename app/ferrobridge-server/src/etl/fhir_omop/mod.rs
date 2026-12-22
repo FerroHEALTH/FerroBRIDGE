@@ -69,6 +69,9 @@ pub struct Resources {
     /// The resources an earlier run committed whose version read now writes no
     /// row, so none of their rows stays.
     pub retracted: u64,
+    /// The resources refused by a rule of the route, counted by type and
+    /// reason; each is also one of `refused` and listed in the run's refusals.
+    pub refused_by_rule: BTreeMap<String, BTreeMap<String, u64>>,
     /// The codes that wrote concept 0 because the terminology server's map
     /// holds no equivalent concept, counted by value set and code (§f2o-063).
     pub no_equivalent: Counts,
@@ -92,6 +95,11 @@ impl std::fmt::Display for Resources {
         for (kind, reasons) in &self.excluded {
             for (reason, count) in reasons {
                 write!(f, "; {count} {kind} excluded: {reason}")?;
+            }
+        }
+        for (kind, reasons) in &self.refused_by_rule {
+            for (reason, count) in reasons {
+                write!(f, "; {count} {kind} refused: {reason}")?;
             }
         }
         for (sets, why) in [
@@ -157,13 +165,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         }
         let verdict = screen::screen(resource, kind);
         if let Verdict::Excluded(reason) = verdict {
-            let count = counts
-                .excluded
-                .entry(kind.to_owned())
-                .or_default()
-                .entry(reason.to_owned())
-                .or_default();
-            *count = count.saturating_add(1);
+            count(&mut counts.excluded, kind, reason);
         }
         let source = match keys::source_of(resource, kind) {
             Ok(source) => source,
@@ -176,6 +178,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         let origin = origin_of(resource, kind);
         if let Verdict::Refused(reason) = verdict {
             refused(&mut report, &mut counts, Some(&source), reason);
+            count(&mut counts.refused_by_rule, kind, reason);
         }
         if verdict != Verdict::Admitted {
             retract(writer, &source, run_id, &origin, &mut counts).await?;
@@ -184,6 +187,12 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         let mapped = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
             Ok(mapped) => mapped,
             Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
+            Err(stop @ Stop::Domain { .. }) => {
+                let reason = stop.to_string();
+                refused(&mut report, &mut counts, Some(&source), &reason);
+                count(&mut counts.refused_by_rule, kind, &reason);
+                continue;
+            }
             Err(Stop::Resource(reason)) => {
                 refused(&mut report, &mut counts, Some(&source), &reason);
                 continue;
@@ -259,6 +268,16 @@ async fn retract(
         .map_err(RunError::Database)?;
     counts.retracted = counts.retracted.saturating_add(1);
     Ok(())
+}
+
+/// Counts one resource of type `kind` under `reason`.
+fn count(by: &mut BTreeMap<String, BTreeMap<String, u64>>, kind: &str, reason: &str) {
+    let count = by
+        .entry(kind.to_owned())
+        .or_default()
+        .entry(reason.to_owned())
+        .or_default();
+    *count = count.saturating_add(1);
 }
 
 /// Counts the resource `source` names as refused for `reason`.

@@ -434,7 +434,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
 }
 
 #[test]
-fn the_report_names_each_code_written_as_concept_0_by_its_value_set() {
+fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
     let codes = |set: &str, code: &str, count| {
         BTreeMap::from([(set.to_owned(), BTreeMap::from([(code.to_owned(), count)]))])
     };
@@ -443,10 +443,11 @@ fn the_report_names_each_code_written_as_concept_0_by_its_value_set() {
         written: 7,
         no_equivalent: codes("patient-gender", "other", 3),
         not_standard: codes("encounter-class", "VR", 2),
+        refused_by_rule: codes("Immunization", "the vaccine dose is marked as subpotent", 4),
         ..Resources::default()
     };
     assert_eq!(
-        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted\n\
+        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",

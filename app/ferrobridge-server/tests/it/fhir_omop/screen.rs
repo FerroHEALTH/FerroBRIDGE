@@ -249,3 +249,34 @@ fn a_resource_under_implicit_rules_is_refused() {
         Verdict::Refused(_)
     ));
 }
+
+#[test]
+fn a_subpotent_vaccine_dose_is_refused_and_a_potent_one_is_not() {
+    let mut dose = with_status("Immunization", "completed");
+    dose["isSubpotent"] = json!(true);
+    assert_eq!(
+        Verdict::Refused("the vaccine dose is marked as subpotent"),
+        screen(&dose, "Immunization")
+    );
+    dose["isSubpotent"] = json!(false);
+    assert_eq!(Verdict::Admitted, screen(&dose, "Immunization"));
+}
+
+#[test]
+fn only_a_patient_record_that_is_replaced_is_refused() {
+    let linked = |kind: &str| {
+        json!({"resourceType": "Patient", "id": "p-1", "link": [
+            {"other": {"reference": "Patient/p-2"}, "type": kind}]})
+    };
+    assert_eq!(
+        Verdict::Refused("another patient record replaces this one"),
+        screen(&linked("replaced-by"), "Patient")
+    );
+    for kind in ["replaces", "refer", "seealso"] {
+        assert_eq!(
+            Verdict::Admitted,
+            screen(&linked(kind), "Patient"),
+            "{kind}"
+        );
+    }
+}
