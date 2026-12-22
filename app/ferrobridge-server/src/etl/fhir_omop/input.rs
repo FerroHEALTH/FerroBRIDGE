@@ -64,6 +64,7 @@ pub fn read(path: &Path) -> Result<Vec<Value>, InputError> {
         source,
     })?;
     let resources: Vec<Value> = match serde_json::from_str::<Value>(&text) {
+        // NOTE: FHIR R4 Bundle.entry.resource is 0..1; an entry without one holds nothing to load.
         Ok(document) if resource_type(&document) == Some("Bundle") => document
             .get("entry")
             .and_then(Value::as_array)

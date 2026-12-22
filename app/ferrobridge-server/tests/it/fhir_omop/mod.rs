@@ -23,6 +23,7 @@ use ferrobridge_validator::set::PackageSet;
 use ferrobridge_validator::validate::Validator;
 use fhir_types::codec::Value;
 
+mod input;
 mod load;
 mod route;
 mod screen;
