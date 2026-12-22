@@ -1,0 +1,59 @@
+Issue: #2936
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The maps write a code, a unit text, a value code or a reference straight
+into a *_concept_id column; the patch writes each through translate, so the
+OHDSI vocabulary answers it as it answers the guide's other translates. A
+unit is read from Quantity.code, which carries its system, never from
+Quantity.unit. The guide publishes no ConceptMap for these codes, so the
+map named is the OHDSI vocabulary's own address.
+
+--- a/BloodPressureVitalSignsMapV4.fml
++++ b/BloodPressureVitalSignsMapV4.fml
+@@ -60 +60 @@
+-        s.unit as b -> tgt.unit_concept_id = cast(b, "code");
++        s.code as b -> tgt.unit_concept_id = translate(b, 'https://athena.ohdsi.org/', 'code');
+@@ -74 +74 @@
+-        s.unit as b -> tgt.unit_concept_id = cast(b, "code"), tgt.unit_source_value = cast(b, "string");
++        s.code as b -> tgt.unit_concept_id = translate(b, 'https://athena.ohdsi.org/', 'code'), tgt.unit_source_value = cast(b, "string");
+--- a/MeasurementV4.fml
++++ b/MeasurementV4.fml
+@@ -21 +21 @@
+-                    sc.code as a -> tgt.measurement_concept_id = cast(a, "code");
++                    sc.code as a -> tgt.measurement_concept_id = translate(a, 'https://athena.ohdsi.org/', 'code');
+@@ -46 +46 @@
+-                s.unit as b -> tgt.unit_concept_id = cast(b, "code");
++                s.code as b -> tgt.unit_concept_id = translate(b, 'https://athena.ohdsi.org/', 'code');
+@@ -50 +50 @@
+-                    sc.code as a -> tgt.value_as_concept_id = cast(a, "code");
++                    sc.code as a -> tgt.value_as_concept_id = translate(a, 'https://athena.ohdsi.org/', 'code');
+--- a/ObservationV4.fml
++++ b/ObservationV4.fml
+@@ -22 +22 @@
+-                    sc.code as a -> tgt.observation_concept_id = cast(a, "code");
++                    sc.code as a -> tgt.observation_concept_id = translate(a, 'https://athena.ohdsi.org/', 'code');
+@@ -44 +44 @@
+-                s.unit as b -> tgt.unit_concept_id = cast(b, "string");
++                s.code as b -> tgt.unit_concept_id = translate(b, 'https://athena.ohdsi.org/', 'code');
+@@ -48 +48 @@
+-                    sc.code as a -> tgt.value_as_concept_id = cast(a, "string");
++                    sc.code as a -> tgt.value_as_concept_id = translate(a, 'https://athena.ohdsi.org/', 'code');
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -26 +26 @@
+-                                s.unit as b -> tgt.unit_concept_id = cast(b, "string");
++                                s.code as b -> tgt.unit_concept_id = translate(b, 'https://athena.ohdsi.org/', 'code');
+@@ -30 +30 @@
+-                                    sc.code as code -> tgt.value_as_concept_id = cast(code, "string");
++                                    sc.code as code -> tgt.value_as_concept_id = translate(code, 'https://athena.ohdsi.org/', 'code');
+@@ -34 +34 @@
+-                            src.interpretation as c -> tgt.value_as_concept_id = cast(c, "string");
++                            src.interpretation as c -> tgt.value_as_concept_id = translate(c, 'https://athena.ohdsi.org/', 'code');
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -24 +24 @@
+-                sc.code as a -> tgt.drug_concept_id = a;
++                sc.code as a -> tgt.drug_concept_id = translate(a, 'https://athena.ohdsi.org/', 'code');
+@@ -28 +28 @@
+-            s.reference as sr -> tgt.drug_concept_id = sr;
++            s.reference as sr -> tgt.drug_concept_id = translate(sr, 'https://athena.ohdsi.org/', 'code');
