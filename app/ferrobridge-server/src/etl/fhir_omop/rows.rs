@@ -267,7 +267,9 @@ fn build(
             },
         };
     }
-    builder.build().map_err(refused)
+    builder
+        .build()
+        .map_err(|error| format!("{}: {error}", route.name))
 }
 
 /// Returns the text `value` holds for `column`.

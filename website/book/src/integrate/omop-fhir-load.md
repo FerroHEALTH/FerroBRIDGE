@@ -47,6 +47,17 @@ The job reads the maps and the guide's logical models from the directory
   `Patient` resources first and the `Encounter` resources next; a resource
   whose patient or encounter is not in the load is refused. A performer gets
   a `PROVIDER` row of its own, holding only its id.
+- **Only what happened.** The status of a resource decides whether it reaches
+  a map, as the guide's "Status and Intent Elements in FHIR Resources" lists
+  them: a completed `Procedure` or `Immunization`, an active or completed
+  `MedicationStatement`, a final, amended or corrected `Observation` whose
+  value is not absent, an `Encounter` that has begun, a confirmed `Condition`
+  and an `AllergyIntolerance` that is neither refuted nor entered in error.
+  A `Condition` or `AllergyIntolerance` with no `verificationStatus` is
+  loaded. The rules are fixed. Every other resource is counted under
+  `excluded` by type and reason, and when an earlier version of it was
+  loaded, its rows are removed. A resource with a `modifierExtension` or
+  `implicitRules` the bridge does not know is refused.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or

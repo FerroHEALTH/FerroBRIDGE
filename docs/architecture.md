@@ -2236,6 +2236,32 @@ The shape:
   ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
   writer makes the `PROVIDER` row from the performer's id, with only
   `provider_id` and `provider_source_value` set. Our own design.
+- **Realized events only.** The guide's maps read no status, and the guide
+  requires the transformation to do so before a row is written (§f2o-060 to
+  §f2o-063, "Status and Intent Elements in FHIR Resources"). The bridge
+  screens each resource first, on fixed rules that are no setting
+  (§f2o-061):
+
+  | Resource | Reaches its maps when |
+  |---|---|
+  | `Procedure`, `Immunization` | `status` is `completed` |
+  | `MedicationStatement` | `status` is `active` or `completed` |
+  | `Observation` | `status` is `final`, `amended` or `corrected`, with no `dataAbsentReason` |
+  | `Encounter` | `status` is `finished`, `in-progress`, `arrived` or `triaged` |
+  | `Condition` | `verificationStatus` is `confirmed` or absent |
+  | `AllergyIntolerance` | `verificationStatus` is `confirmed`, `unconfirmed` or absent |
+
+  Every other resource is excluded and counted by its type and the reason
+  (§f2o-062). The guide asks for a qualified `OBSERVATION` row for a
+  provisional, differential or refuted condition and publishes no map that
+  writes one, so the bridge excludes it. A resource with `implicitRules`, or
+  with a `modifierExtension` at its root or on a backbone element a map
+  reads, is refused, since the bridge knows none and each may negate what
+  the row would say. The guide excludes only the element an unknown backbone
+  modifier sits on; a row without it would be incomplete, so the bridge
+  refuses the resource, and a modifier on an element no map reads changes
+  nothing. An earlier version's rows go when the version read
+  writes none.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,
