@@ -2201,7 +2201,15 @@ The shape:
   marks `experimental` and describes as "an example mapping", each covering
   1 to 12 codes, so a map that translates through one is a defect in the
   guide for this route. The bridge answers each such `translate` from the
-  vocabulary, and records the defect in an `upstream-report` issue.
+  vocabulary, and records the defect in an `upstream-report` issue. The
+  maps pass a bare `code`; the engine takes its system from the `Coding` or
+  `Quantity` it was read from (R4 datatypes) and reads the system URI as an
+  OHDSI `vocabulary_id` through a table that starts with SNOMED CT, LOINC,
+  RxNorm, CVX and UCUM. A code of no system, or of a system the table does
+  not name, has no key and writes concept 0. The run records each
+  `translate` as a question and leaves its column empty; the route resolves
+  the keys on the row's record date and writes the concept ids. The table
+  and the deferred answer are our own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge assigns each
   row's key and resolves its `person_id` and `visit_occurrence_id` through

@@ -32,6 +32,9 @@ pub enum ExpressionError {
     /// The result holds an item no JSON value carries.
     #[error("the FHIRPath expression `{0}` answered an item no element holds")]
     Result(String),
+    /// A condition answered more than one item.
+    #[error("the condition `{0}` answered more than one item")]
+    NotSingleton(String),
     /// The evaluation passed one of the bounds of `[fhirpath]`.
     #[error("the FHIRPath expression `{expression}` passed its bound of {bound} {limit}")]
     Limit {
@@ -91,23 +94,40 @@ fn bind(text: &str, variables: &[&str]) -> String {
     out
 }
 
+/// A variable an expression reads: its name, its value and, for a value of a
+/// FHIR R4 type, that type.
+pub type Variable<'a> = (&'a str, &'a Value, Option<&'a str>);
+
+/// Returns whether `type_name` is a FHIR R4 resource, datatype or primitive.
+#[must_use]
+pub fn is_r4_type(type_name: &str) -> bool {
+    let schemas = &fhir_types::r4::schema::SCHEMAS;
+    schemas.type_of(type_name).is_some() || schemas.primitive_base_of(type_name).is_some()
+}
+
 /// Evaluates `text` on `focus` with `variables` bound by name, within
 /// `limits`, and returns its result as JSON values.
+///
+/// A value of a FHIR R4 type is read with its R4 definition, so a choice
+/// element is named by its stem (FHIR R4 §2.9.1.1); any other value is an
+/// untyped node.
 ///
 /// # Errors
 /// Returns [`ExpressionError`] when the expression does not parse, fails,
 /// or answers an item no JSON value carries.
 pub fn evaluate(
     text: &str,
-    focus: Option<&Value>,
-    variables: &[(&str, &Value)],
+    focus: Option<(&Value, Option<&str>)>,
+    variables: &[Variable<'_>],
     limits: Limits,
 ) -> Result<Vec<Value>, ExpressionError> {
-    let names: Vec<&str> = variables.iter().map(|(name, _)| *name).collect();
+    let names: Vec<&str> = variables.iter().map(|(name, _, _)| *name).collect();
     let expression = Expression::parse(&bind(text, &names))
         .map_err(|_parse| ExpressionError::Parse(text.to_owned()))?;
     let member =
         Expression::parse("v").map_err(|_parse| ExpressionError::Parse(text.to_owned()))?;
+    let this =
+        Expression::parse("$this").map_err(|_parse| ExpressionError::Parse(text.to_owned()))?;
     let wrap = |value: &Value| {
         let mut object = Object::new();
         object.insert(String::from("v"), value.clone());
@@ -115,16 +135,23 @@ pub fn evaluate(
     };
     let holders: Vec<(&str, Value)> = variables
         .iter()
-        .map(|(name, value)| (*name, wrap(value)))
+        .map(|(name, value, _)| (*name, wrap(value)))
         .collect();
-    let focus_holder = focus.map(wrap);
+    let focus_holder = focus.map(|(value, _)| wrap(value));
     let mut environment = Environment::new(&R4).with_limits(limits);
-    for (name, holder) in &holders {
-        environment = environment.with_variable(*name, items(&member, holder, text)?);
+    for ((name, holder), (_, value, typed)) in holders.iter().zip(variables) {
+        let collection = match typed {
+            Some(type_name) => typed_items(&this, value, type_name, text)?,
+            None => items(&member, holder, text)?,
+        };
+        environment = environment.with_variable(*name, collection);
     }
-    let context = match &focus_holder {
-        Some(holder) => Focus::items(items(&member, holder, text)?, None),
-        None => Focus::none(),
+    let context = match (focus, &focus_holder) {
+        (Some((value, Some(type_name))), _) => {
+            Focus::items(typed_items(&this, value, type_name, text)?, None)
+        }
+        (_, Some(holder)) => Focus::items(items(&member, holder, text)?, None),
+        (_, None) => Focus::none(),
     };
     let result = expression
         .evaluate(&environment, context)
@@ -153,6 +180,23 @@ fn items<'a>(
         .map_err(|_failed| ExpressionError::Evaluate(text.to_owned()))
 }
 
+/// Returns `value` as one item of the FHIR R4 type `type_name`: a resource
+/// as itself (its `resourceType` names it), any other value as an element.
+fn typed_items<'a>(
+    this: &Expression,
+    value: &'a Value,
+    type_name: &str,
+    text: &str,
+) -> Result<Collection<'a>, ExpressionError> {
+    let focus = if value.get("resourceType").is_some() {
+        Focus::resource(value)
+    } else {
+        Focus::element(value, type_name, value)
+    };
+    this.evaluate(&Environment::new(&R4), focus)
+        .map_err(|_failed| ExpressionError::Evaluate(text.to_owned()))
+}
+
 /// Returns `item` as a JSON value.
 fn to_value(item: &Item<'_>) -> Option<Value> {
     Some(match item {
@@ -168,11 +212,22 @@ fn to_value(item: &Item<'_>) -> Option<Value> {
     })
 }
 
-/// Returns whether `values` is the single `true` a condition needs
-/// (FHIRPath N1 §5.1.1, singleton evaluation of a boolean).
-#[must_use]
-pub fn holds(values: &[Value]) -> bool {
-    matches!(values, [Value::Bool(true)])
+/// Returns whether `values`, the result of the condition `text`, holds.
+///
+/// An empty result does not, a single boolean is itself, and a single item
+/// of any other type is true (FHIRPath N1 §4.5, singleton evaluation of
+/// collections).
+///
+/// # Errors
+/// Returns [`ExpressionError::NotSingleton`] for more than one item, which
+/// N1 §4.5 makes an error.
+pub fn holds(text: &str, values: &[Value]) -> Result<bool, ExpressionError> {
+    match values {
+        [] => Ok(false),
+        [Value::Bool(flag)] => Ok(*flag),
+        [_] => Ok(true),
+        _ => Err(ExpressionError::NotSingleton(text.to_owned())),
+    }
 }
 
 #[cfg(test)]

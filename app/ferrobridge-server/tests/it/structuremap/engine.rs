@@ -9,6 +9,7 @@
 use std::error::Error;
 
 use ferrobridge_server::structuremap::engine::{Engine, MapError};
+use ferrobridge_server::structuremap::expression::ExpressionError;
 use ferrobridge_server::structuremap::model::Known;
 use ferrobridge_server::structuremap::parse::parse;
 use fhir_types::codec::Value;
@@ -330,5 +331,85 @@ fn an_unknown_element_a_missing_group_and_translate_are_refused() -> Result<(), 
         )?,
         MapError::Transform { .. }
     ));
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn cast_reads_a_date_a_date_time_a_code_and_an_integer() -> Result<(), Box<dyn Error>> {
+    let (target, _) = run(
+        "group tutorial(source src : TLeft, target tgt : TRight) {\n\
+           src.a as a -> tgt.a = cast(a, 'date');\n\
+           src.a2 as a -> tgt.a2 = cast(a, 'dateTime');\n\
+           src.a21 as a -> tgt.a21 = cast(a, 'integer');\n\
+           src.i as i -> tgt.j = cast(i, 'code');\n\
+         }",
+        json!({"a": "2020-05-01T10:00:00Z", "a2": "2020-05", "a21": "-7", "i": "v"}),
+    )?;
+    assert_eq!(
+        json!({"a": "2020-05-01", "a2": "2020-05", "a21": -7, "j": "v"}),
+        target
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn cast_refuses_a_text_that_holds_no_value_of_its_type() -> Result<(), Box<dyn Error>> {
+    for (to, text, reason) in [
+        ("date", "yesterday", "reads no date"),
+        ("dateTime", "2020-05-01 10:00", "reads no date-time"),
+        ("integer", "1.5", "reads no integer"),
+        ("decimal", "one", "reads no number"),
+        ("Quantity", "1", "names a type it cannot cast to"),
+    ] {
+        assert_eq!(
+            MapError::Transform {
+                name: String::from("cast"),
+                reason,
+            },
+            refused(
+                &format!(
+                    "group tutorial(source src : TLeft, target tgt : TRight) {{\n\
+                       src.a as a -> tgt.a = cast(a, '{to}');\n\
+                     }}"
+                ),
+                json!({"a": text}),
+            )?,
+            "cast to {to}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_condition_of_one_item_holds_and_one_of_two_items_is_refused() -> Result<(), Box<dyn Error>> {
+    let (target, _) = run(
+        "group tutorial(source src : TLeft, target tgt : TRight) {\n\
+           src.a as a where ('any text') -> tgt.a = a;\n\
+           src.a2 as a where (src.f1) -> tgt.a2 = a;\n\
+         }",
+        json!({"a": "kept", "a2": "dropped"}),
+    )?;
+    assert_eq!(json!({"a": "kept"}), target);
+    assert_eq!(
+        MapError::Expression(ExpressionError::NotSingleton(String::from("src.a23"))),
+        refused(
+            "group tutorial(source src : TLeft, target tgt : TRight) {\n\
+               src.a as a where (src.a23) -> tgt.a = a;\n\
+             }",
+            json!({"a": "x", "a23": ["p", "q"]}),
+        )?
+    );
     Ok(())
 }

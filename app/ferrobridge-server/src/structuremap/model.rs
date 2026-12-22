@@ -9,7 +9,7 @@
 //! (FHIR R4 structuredefinition.html); its elements are read from the
 //! snapshot, or the differential when it has none, and an element that
 //! defines children (a `BackboneElement`, an `Element` or no type) is a type
-//! of its own named by its element path.
+//! of its own named by its element path below the model's type.
 
 use std::collections::BTreeMap;
 
@@ -38,6 +38,12 @@ pub trait Structures: std::fmt::Debug + Send + Sync {
 
     /// Returns whether `type_name` is a primitive type.
     fn is_primitive(&self, type_name: &str) -> bool;
+
+    /// Returns each typed form of the choice element `element` of
+    /// `type_name`, none when it is no choice element.
+    fn choices(&self, _type_name: &str, _element: &str) -> Vec<ElementDef> {
+        Vec::new()
+    }
 }
 
 /// The FHIR R4 element table.
@@ -47,7 +53,7 @@ pub struct R4;
 impl Structures for R4 {
     fn element(&self, type_name: &str, element: &str) -> Option<ElementDef> {
         let schemas: &Schemas = &fhir_types::r4::schema::SCHEMAS;
-        let schema = schemas.type_named(type_name)?;
+        let schema = schemas.type_of(type_name)?;
         if let Some(field) = schema.fields.iter().find(|field| field.name == element) {
             let type_name = match field.types {
                 [single] => Some(child_type(single, field.path)),
@@ -79,6 +85,25 @@ impl Structures for R4 {
         fhir_types::r4::schema::SCHEMAS
             .primitive_base_of(type_name)
             .is_some()
+    }
+
+    fn choices(&self, type_name: &str, element: &str) -> Vec<ElementDef> {
+        // NOTE: R4 json.html §2.6.2.1; a choice element is written as its stem and its type's name.
+        let schemas: &Schemas = &fhir_types::r4::schema::SCHEMAS;
+        let Some(field) = schemas
+            .type_of(type_name)
+            .and_then(|schema| schema.fields.iter().find(|field| field.name == element))
+        else {
+            return Vec::new();
+        };
+        field
+            .choices()
+            .map(|form| ElementDef {
+                member: format!("{element}{}", form.suffix),
+                many: field.many,
+                type_name: Some(form.code.to_owned()),
+            })
+            .collect()
     }
 }
 
@@ -132,10 +157,17 @@ struct LogicalElement {
 }
 
 /// Logical models, by the type name each defines.
+///
+/// A model with a canonical URL defines the type named by that URL, so a
+/// model whose root path is also the name of a FHIR type (the HL7 FHIR to
+/// OMOP guide's `Observation` table) stays apart from it; a model with no
+/// URL defines the type named by its root path.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Logical {
-    /// The elements by their path.
+    /// The elements by their type and path below it.
     elements: BTreeMap<String, LogicalElement>,
+    /// The type each model defines, by the model's canonical URL.
+    types: BTreeMap<String, String>,
 }
 
 /// Why a `StructureDefinition` is no logical model the engine reads.
@@ -168,11 +200,25 @@ impl Logical {
             .and_then(|view| view.get("element"))
             .and_then(Value::as_array)
             .ok_or(LogicalError::NotLogical)?;
+        // NOTE: R4 elementdefinition.html; the first element's path is the root, which names the type.
+        let Some(first) = elements.first() else {
+            return Ok(());
+        };
+        let root = first
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or(LogicalError::NoPath)?;
+        let url = definition.get("url").and_then(Value::as_str);
+        let key = url.unwrap_or(root);
         for element in elements {
             let path = element
                 .get("path")
                 .and_then(Value::as_str)
                 .ok_or(LogicalError::NoPath)?;
+            let path = match path.strip_prefix(root) {
+                Some(rest) if rest.is_empty() || rest.starts_with('.') => format!("{key}{rest}"),
+                _ => path.to_owned(),
+            };
             let many = element
                 .get("max")
                 .and_then(Value::as_str)
@@ -183,27 +229,54 @@ impl Logical {
                 .unwrap_or(&[])
                 .iter()
                 .filter_map(|ty| ty.get("code").and_then(Value::as_str))
-                .map(|code| code.rsplit('/').next().unwrap_or(code))
                 .collect();
             let type_name = match codes.as_slice() {
-                [] | ["BackboneElement" | "Element"] => Some(path.to_owned()),
+                [] | ["BackboneElement" | "Element"] => Some(path.clone()),
                 [single] => Some((*single).to_owned()),
                 _ => None,
             };
             self.elements
-                .insert(path.to_owned(), LogicalElement { many, type_name });
+                .insert(path, LogicalElement { many, type_name });
+        }
+        if let Some(url) = url {
+            self.types.insert(url.to_owned(), url.to_owned());
         }
         Ok(())
+    }
+
+    /// Returns the type the model with the canonical URL `url` defines.
+    #[must_use]
+    pub fn type_of(&self, url: &str) -> Option<&str> {
+        self.types.get(url).map(String::as_str)
+    }
+
+    /// Returns whether `type_name` is a type a model with a canonical URL
+    /// defines, its own or one of its elements'.
+    #[must_use]
+    pub fn defines(&self, type_name: &str) -> bool {
+        self.types.values().any(|defined| {
+            type_name
+                .strip_prefix(defined.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
     }
 }
 
 impl Structures for Logical {
     fn element(&self, type_name: &str, element: &str) -> Option<ElementDef> {
         let found = self.elements.get(&format!("{type_name}.{element}"))?;
+        // NOTE: R4 elementdefinition.html; a type code is a URL relative to the FHIR base, or an absolute one.
+        let type_name = found.type_name.as_deref().map(|code| {
+            if self.defines(code) {
+                code.to_owned()
+            } else {
+                code.rsplit('/').next().unwrap_or(code).to_owned()
+            }
+        });
         Some(ElementDef {
             member: element.to_owned(),
             many: found.many,
-            type_name: found.type_name.clone(),
+            type_name,
         })
     }
 
@@ -236,5 +309,9 @@ impl Structures for Known {
 
     fn is_primitive(&self, type_name: &str) -> bool {
         R4.is_primitive(type_name) || PRIMITIVES.contains(&type_name)
+    }
+
+    fn choices(&self, type_name: &str, element: &str) -> Vec<ElementDef> {
+        R4.choices(type_name, element)
     }
 }

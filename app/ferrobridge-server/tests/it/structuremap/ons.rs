@@ -19,6 +19,9 @@ const FIXTURES: &str = concat!(
     "/tests/it/structuremap/fixtures"
 );
 
+/// The canonical URL of the Client model, which names its type.
+const CLIENT: &str = "http://ferrobridge.example/StructureDefinition/Client";
+
 /// Reads the fixture `name`.
 fn fixture(name: &str) -> Result<String, Box<dyn Error>> {
     Ok(std::fs::read_to_string(format!("{FIXTURES}/{name}"))?)
@@ -49,29 +52,27 @@ fn the_schemas_become_logical_models_with_their_inherited_and_nested_elements()
 -> Result<(), Box<dyn Error>> {
     let known = structures()?;
     let first = known
-        .element("Client", "firstName")
+        .element(CLIENT, "firstName")
         .ok_or("firstName from Person")?;
     assert_eq!(Some("string"), first.type_name.as_deref());
-    let born = known
-        .element("Client", "dateOfBirth")
-        .ok_or("dateOfBirth")?;
+    let born = known.element(CLIENT, "dateOfBirth").ok_or("dateOfBirth")?;
     assert_eq!(Some("date"), born.type_name.as_deref());
-    let died = known.element("Client", "deathDate").ok_or("deathDate")?;
+    let died = known.element(CLIENT, "deathDate").ok_or("deathDate")?;
     assert_eq!(Some("dateTime"), died.type_name.as_deref());
     let allocations = known
-        .element("Client", "careAllocations")
+        .element(CLIENT, "careAllocations")
         .ok_or("careAllocations")?;
     assert!(allocations.many);
     assert_eq!(
-        Some("Client.careAllocations"),
+        Some(format!("{CLIENT}.careAllocations").as_str()),
         allocations.type_name.as_deref()
     );
     assert!(
         known
-            .element("Client.careAllocations", "beginDate")
+            .element(&format!("{CLIENT}.careAllocations"), "beginDate")
             .is_some()
     );
-    assert_eq!(None, known.element("Client", "number"));
+    assert_eq!(None, known.element(CLIENT, "number"));
     let document: Value = serde_json::from_str(&fixture("ons-openapi.json")?)?;
     assert_eq!(
         Err(OpenApiError::NoSchema(String::from("Employee"))),

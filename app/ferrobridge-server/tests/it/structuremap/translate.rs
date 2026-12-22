@@ -329,3 +329,30 @@ async fn a_bare_code_and_an_unknown_output_are_refused_unsent() -> Result<(), Bo
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_code_read_from_a_coding_is_sent_with_the_coding_system() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/r4/ConceptMap/$translate"))
+        .and(matchers::body_string_contains("http://example.org/gender"))
+        .respond_with(terminology::translate(
+            "equivalent",
+            "http://hl7.org/fhir/administrative-gender",
+            "male",
+            "Male",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let engine = engine(
+        "src.coding as c then { c.code as code -> tgt.code = translate(code, 'http://example.org/ConceptMap/gender', 'code'); };",
+        &server,
+    )?;
+    assert_eq!(json!({"code": "male"}), run(engine, source()).await?);
+    Ok(())
+}

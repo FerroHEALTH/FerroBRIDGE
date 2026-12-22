@@ -1,0 +1,17 @@
+Issue: #2946
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+Two maps join the conditions of their first rule with the FHIRPath union
+operator, which yields two items when exactly one condition holds; the patch
+joins them with or, as both maps mean.
+
+--- a/AllergyV4.fml
++++ b/AllergyV4.fml
+@@ -12 +12 @@
+-    src where (src.recordedDate.empty().not() | src.onset.empty().not()) then {
++    src where (src.recordedDate.empty().not() or src.onset.empty().not()) then {
+--- a/ConditionMapV4.fml
++++ b/ConditionMapV4.fml
+@@ -11 +11 @@
+-    src where (src.onset.empty().not() | src.recordedDate.empty().not()) then {
++    src where (src.onset.empty().not() or src.recordedDate.empty().not()) then {

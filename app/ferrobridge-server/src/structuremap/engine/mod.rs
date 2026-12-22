@@ -12,8 +12,11 @@
 //! type pair for a complex value (§7.8.0.9, §7.8.0.10).
 
 mod rule;
+mod source;
 mod transform;
 pub mod translate;
+mod types;
+pub mod vocabulary;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,11 +25,9 @@ use ferrobridge_fhirpath::eval::limits::Limits;
 use fhir_types::codec::{Object, Value};
 
 use self::translate::{Translate, Upstream};
-use super::expression::{ExpressionError, evaluate, holds};
+use super::expression::{ExpressionError, Variable, evaluate};
 use super::model::{Known, Structures};
-use super::syntax::{
-    Group, InputMode, Rule, Source, SourceListMode, StructureMap, Target, Transform, TypeMode,
-};
+use super::syntax::{Group, InputMode, StructureMap, Target, Transform, TypeMode};
 
 /// How deep groups and dependent rules may nest before a map is refused as
 /// recursive. No specification bounds it: our own design.
@@ -111,6 +112,23 @@ pub enum MapError {
     /// The accepted matches of a `translate` name more than one concept.
     #[error("the translate through {0} found more than one translation")]
     AmbiguousTranslation(String),
+    /// A source instance is a resource of another type than the group
+    /// declares.
+    #[error("the source is a {found} where the map reads a {declared}")]
+    SourceType {
+        /// The type the map declares.
+        declared: String,
+        /// The `resourceType` the instance carries.
+        found: String,
+    },
+    /// The OHDSI vocabulary's answers do not match the run's questions.
+    #[error("the run asked {asked} concepts and {answered} answers came")]
+    Answers {
+        /// How many questions the run asked.
+        asked: usize,
+        /// How many answers came.
+        answered: usize,
+    },
     /// The runtime shut down before a blocking run finished.
     #[error("the runtime shut down before the map finished")]
     Interrupted,
@@ -145,10 +163,37 @@ struct Place {
 /// What a variable holds.
 #[derive(Debug, Clone, PartialEq)]
 enum Bound {
-    /// A source value, with its type when known.
-    Source(Value, Option<String>),
+    /// A source value.
+    Source(Held),
     /// A place in a target tree.
     Target(Place),
+}
+
+/// A source value, with its type when known and the code system of the
+/// `Coding` or `Quantity` a `code` was read from.
+#[derive(Debug, Clone, PartialEq)]
+struct Held {
+    value: Value,
+    type_name: Option<String>,
+    system: Option<System>,
+}
+
+impl Held {
+    /// Returns `value` of `type_name`, read from no coded value.
+    const fn of(value: Value, type_name: Option<String>) -> Self {
+        Self {
+            value,
+            type_name,
+            system: None,
+        }
+    }
+}
+
+/// The code system a `code` belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct System {
+    uri: String,
+    version: Option<String>,
 }
 
 /// The variables in force, innermost last.
@@ -180,6 +225,18 @@ pub struct Output {
     pub target: Value,
     /// The instances `create` made outside the target.
     pub produced: Vec<Value>,
+    /// The concepts a `translate` asked the OHDSI vocabulary for, in the
+    /// order the run asked them, each place holding null until answered.
+    pub questions: Vec<vocabulary::Question>,
+}
+
+/// What answers a `translate`.
+#[derive(Debug, Clone)]
+enum Concepts {
+    /// `ConceptMap/$translate` on a terminology server.
+    Terminology(Arc<dyn Translate>),
+    /// The OHDSI vocabulary, asked after the run.
+    Vocabulary(vocabulary::Systems),
 }
 
 /// The maps an engine runs and the structures they read and write.
@@ -187,7 +244,8 @@ pub struct Output {
 pub struct Engine {
     maps: Vec<StructureMap>,
     structures: Known,
-    translator: Option<Arc<dyn Translate>>,
+    /// What answers `translate`, when anything does.
+    concepts: Option<Concepts>,
     /// The bounds every embedded FHIRPath evaluation runs within.
     limits: Limits,
 }
@@ -199,7 +257,7 @@ impl Engine {
         Self {
             maps,
             structures,
-            translator: None,
+            concepts: None,
             limits: Limits::default(),
         }
     }
@@ -216,7 +274,16 @@ impl Engine {
     /// one, `translate` is refused.
     #[must_use]
     pub fn with_translator(mut self, translator: Arc<dyn Translate>) -> Self {
-        self.translator = Some(translator);
+        self.concepts = Some(Concepts::Terminology(translator));
+        self
+    }
+
+    /// Returns the engine asking the OHDSI vocabulary for each `translate`
+    /// into a concept id, a code system read as the vocabulary `systems`
+    /// names; each question is answered after the run ([`Output::answer`]).
+    #[must_use]
+    pub fn with_vocabulary(mut self, systems: vocabulary::Systems) -> Self {
+        self.concepts = Some(Concepts::Vocabulary(systems));
         self
     }
 
@@ -279,10 +346,12 @@ impl Engine {
             .groups
             .first()
             .ok_or_else(|| MapError::NoGroup(map.name.clone()))?;
+        let target_type = types::declared(map, &self.structures.logical, target_type);
         let mut run = Run {
             engine: self,
-            target: self.instance(target_type),
+            target: self.instance(&target_type),
             produced: Vec::new(),
+            questions: Vec::new(),
         };
         let mut arguments = Vec::new();
         let mut given = sources.iter();
@@ -292,12 +361,18 @@ impl Engine {
                     let source = given
                         .next()
                         .ok_or_else(|| MapError::Arity(group.name.clone()))?;
-                    Bound::Source(source.clone(), parameter.type_name.clone())
+                    let type_name = types::source(
+                        map,
+                        &self.structures.logical,
+                        parameter.type_name.as_deref(),
+                        source,
+                    )?;
+                    Bound::Source(Held::of(source.clone(), type_name))
                 }
                 InputMode::Target => Bound::Target(Place {
                     root: Root::Target,
                     steps: Vec::new(),
-                    type_name: Some(target_type.to_owned()),
+                    type_name: Some(target_type.clone()),
                 }),
             });
         }
@@ -308,6 +383,7 @@ impl Engine {
         Ok(Output {
             target: run.target,
             produced: run.produced,
+            questions: run.questions,
         })
     }
 
@@ -353,10 +429,11 @@ struct Run<'e> {
     engine: &'e Engine,
     target: Value,
     produced: Vec<Value>,
+    questions: Vec<vocabulary::Question>,
 }
 
 /// One selected source occurrence: the variable it binds and its value.
-type Selected = (Option<String>, Value, Option<String>);
+type Selected = (Option<String>, Held);
 
 impl Run<'_> {
     /// Runs `group` with `arguments` bound to its parameters in order.
@@ -399,7 +476,7 @@ impl Run<'_> {
     /// Returns the current value of what `bound` holds and its type.
     fn value_of(&self, bound: &Bound) -> (Value, Option<String>) {
         match bound {
-            Bound::Source(value, type_name) => (value.clone(), type_name.clone()),
+            Bound::Source(held) => (held.value.clone(), held.type_name.clone()),
             Bound::Target(place) => (
                 self.read(place).cloned().unwrap_or(Value::Null),
                 place.type_name.clone(),
@@ -422,117 +499,50 @@ impl Run<'_> {
         Some(node)
     }
 
-    /// Returns the variables of `scope` as name and current value.
-    fn variables(&self, scope: &Scope) -> Vec<(String, Value)> {
+    /// Returns the variables of `scope` as name, current value and FHIR
+    /// type.
+    fn variables(&self, scope: &Scope) -> Vec<(String, Value, Option<String>)> {
         let mut seen = BTreeMap::new();
         for (name, bound) in scope.0.iter().rev() {
             if !seen.contains_key(name) {
-                seen.insert(name.clone(), self.value_of(bound).0);
+                let (value, type_name) = self.value_of(bound);
+                let typed = match bound {
+                    Bound::Source(_) => self.fhir_type(type_name),
+                    Bound::Target(_) => None,
+                };
+                seen.insert(name.clone(), (value, typed));
             }
         }
-        seen.into_iter().collect()
+        seen.into_iter()
+            .map(|(name, (value, typed))| (name, value, typed))
+            .collect()
     }
 
-    /// Evaluates `text` on `focus` in `scope`.
+    /// Returns `type_name` when it is a FHIR R4 type no logical model
+    /// redefines, which FHIRPath reads with its R4 definition.
+    fn fhir_type(&self, type_name: Option<String>) -> Option<String> {
+        type_name.filter(|name| {
+            !self.engine.structures.logical.defines(name) && super::expression::is_r4_type(name)
+        })
+    }
+
+    /// Evaluates `text` on `focus`, a value and its type, in `scope`.
     fn evaluate(
         &self,
         text: &str,
-        focus: Option<&Value>,
+        focus: Option<(&Value, Option<String>)>,
         scope: &Scope,
     ) -> Result<Vec<Value>, MapError> {
         let variables = self.variables(scope);
-        let borrowed: Vec<(&str, &Value)> = variables
+        let borrowed: Vec<Variable<'_>> = variables
             .iter()
-            .map(|(name, value)| (name.as_str(), value))
+            .map(|(name, value, typed)| (name.as_str(), value, typed.as_deref()))
             .collect();
+        let focus = focus.map(|(value, type_name)| (value, self.fhir_type(type_name)));
+        let focus = focus
+            .as_ref()
+            .map(|(value, typed)| (*value, typed.as_deref()));
         Ok(evaluate(text, focus, &borrowed, self.engine.limits)?)
-    }
-
-    /// Selects the occurrences `source` reads in `scope`.
-    fn select(
-        &self,
-        source: &Source,
-        scope: &Scope,
-        rule: &str,
-    ) -> Result<Vec<Selected>, MapError> {
-        let bound = scope
-            .get(&source.context)
-            .ok_or_else(|| MapError::UnknownVariable(source.context.clone()))?;
-        let (value, type_name) = self.value_of(bound);
-        // NOTE: R5 §7.8.0.8.1; `where` and `check` are evaluated on the context, the variable read.
-        let context = value.clone();
-        let mut items: Vec<(Value, Option<String>)> = match &source.element {
-            None => vec![(value, type_name)],
-            Some(element) => {
-                let child = type_name
-                    .as_deref()
-                    .and_then(|ty| self.engine.structures.element(ty, element))
-                    .and_then(|definition| definition.type_name);
-                match value.get(element) {
-                    None | Some(Value::Null) => Vec::new(),
-                    Some(Value::Array(values)) => values
-                        .iter()
-                        .map(|value| (value.clone(), child.clone()))
-                        .collect(),
-                    Some(value) => vec![(value.clone(), child)],
-                }
-            }
-        };
-        if let Some(wanted) = &source.type_name {
-            items.retain(|(value, type_name)| of_type(value, type_name.as_deref(), wanted));
-        }
-        if let Some((min, max)) = source.cardinality {
-            let count = u32::try_from(items.len()).unwrap_or(u32::MAX);
-            if count < min || max.is_some_and(|max| count > max) {
-                return Err(MapError::Cardinality(rule.to_owned()));
-            }
-        }
-        if items.is_empty()
-            && let Some(default) = &source.default
-        {
-            items = self
-                .evaluate(&default.0, None, scope)?
-                .into_iter()
-                .take(1)
-                .map(|value| (value, source.type_name.clone()))
-                .collect();
-        }
-        let length = items.len();
-        items = match source.list_mode {
-            Some(SourceListMode::First) => items.into_iter().take(1).collect(),
-            Some(SourceListMode::NotFirst) => items.into_iter().skip(1).collect(),
-            Some(SourceListMode::Last) => {
-                items.into_iter().skip(length.saturating_sub(1)).collect()
-            }
-            Some(SourceListMode::NotLast) => {
-                items.into_iter().take(length.saturating_sub(1)).collect()
-            }
-            Some(SourceListMode::OnlyOne) if length > 1 => {
-                return Err(MapError::OnlyOne(rule.to_owned()));
-            }
-            Some(SourceListMode::OnlyOne) | None => items,
-        };
-        let mut selected = Vec::new();
-        for (value, type_name) in items {
-            let scoped = match &source.variable {
-                Some(variable) => {
-                    scope.with(variable, Bound::Source(value.clone(), type_name.clone()))
-                }
-                None => scope.clone(),
-            };
-            if let Some(condition) = &source.condition
-                && !holds(&self.evaluate(&condition.0, Some(&context), &scoped)?)
-            {
-                continue;
-            }
-            if let Some(check) = &source.check
-                && !holds(&self.evaluate(&check.0, Some(&context), &scoped)?)
-            {
-                return Err(MapError::Check(rule.to_owned()));
-            }
-            selected.push((source.variable.clone(), value, type_name));
-        }
-        Ok(selected)
     }
 
     /// Applies one target statement in `scope`; returns what its variable
@@ -552,7 +562,7 @@ impl Run<'_> {
                 })));
             }
             let value = transform::invoke(self, invocation, scope)?;
-            return Ok(value.map(|value| Bound::Source(value, None)));
+            return Ok(value.map(|value| Bound::Source(Held::of(value, None))));
         };
         let Some(Bound::Target(place)) = scope.get(context).cloned() else {
             return Err(MapError::NotTarget(context.clone()));
@@ -583,6 +593,19 @@ impl Run<'_> {
                 self.engine
                     .instance(&transform::type_parameter(invocation)?),
             ),
+            Some(Transform::Invocation(invocation)) if invocation.name == "translate" => {
+                let engine: &Engine = self.engine;
+                if let Some(Concepts::Vocabulary(systems)) = &engine.concepts {
+                    return self.ask(
+                        systems,
+                        (&place, element),
+                        (many, element_type),
+                        invocation,
+                        scope,
+                    );
+                }
+                transform::invoke(self, invocation, scope)?
+            }
             Some(transform) => transform::apply(self, transform, scope)?,
         };
         let Some(value) = value else {
@@ -658,74 +681,6 @@ impl Run<'_> {
             type_name,
         })
     }
-
-    /// Applies the simple form `src.a -> tgt.a` to one occurrence.
-    fn simple(
-        &mut self,
-        rule: &Rule,
-        scope: &Scope,
-        value: &Value,
-        source_type: Option<&str>,
-        depth: usize,
-    ) -> Result<(), MapError> {
-        let (Some(target), Some(_)) = (rule.targets.first(), rule.sources.first()) else {
-            return Ok(());
-        };
-        let (Some(context), Some(element)) = (&target.context, &target.element) else {
-            return Ok(());
-        };
-        let Some(Bound::Target(place)) = scope.get(context).cloned() else {
-            return Err(MapError::NotTarget(context.clone()));
-        };
-        let definition = place
-            .type_name
-            .as_deref()
-            .and_then(|type_name| self.engine.structures.element(type_name, element));
-        let many = definition
-            .as_ref()
-            .is_some_and(|definition| definition.many);
-        let target_type = definition.and_then(|definition| definition.type_name);
-        if !matches!(value, Value::Object(_)) {
-            self.write(&place, element, value.clone(), many, target_type)?;
-            return Ok(());
-        }
-        let (Some(source_type), Some(target_type)) = (source_type, target_type) else {
-            return Err(MapError::NoDefaultGroup {
-                source_type: source_type.unwrap_or("(untyped)").to_owned(),
-                target_type: String::from("(untyped)"),
-            });
-        };
-        let group = self
-            .engine
-            .default_group(source_type, &target_type)
-            .ok_or_else(|| MapError::NoDefaultGroup {
-                source_type: source_type.to_owned(),
-                target_type: target_type.clone(),
-            })?;
-        let created = self.engine.instance(&target_type);
-        let written = self.write(&place, element, created, many, Some(target_type))?;
-        self.group(
-            group,
-            vec![
-                Bound::Source(value.clone(), Some(source_type.to_owned())),
-                Bound::Target(written),
-            ],
-            depth + 1,
-        )
-    }
-}
-
-/// Returns whether `rule` is the simple form: one source element with no
-/// variable, one target element with no transform or variable, and no
-/// dependent rules (§7.8.0.9).
-fn simple_form(rule: &Rule) -> bool {
-    matches!((rule.sources.as_slice(), rule.targets.as_slice()), ([source], [target])
-        if source.element.is_some()
-            && source.variable.is_none()
-            && target.element.is_some()
-            && target.transform.is_none()
-            && target.variable.is_none())
-        && rule.dependent.is_none()
 }
 
 /// Returns whether `value` of the known `type_name` is of the type `wanted`.
