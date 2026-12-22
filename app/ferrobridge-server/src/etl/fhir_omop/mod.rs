@@ -5,6 +5,8 @@
 //! HL7 FHIR to OMOP guide 2.0.0 on the FHIR Mapping Language engine, with no
 //! CDR (`docs/architecture.md` §5.6).
 //!
+//! Patients commit first and Encounters next, so the rows of the other
+//! resources find the PERSON and the visit they name ([`rows`]).
 //! Each resource runs through the maps of its type ([`guide`]), each
 //! `translate` is answered from the OHDSI vocabulary, and the rows it writes
 //! are committed through the CDM writer, one resource per transaction
@@ -86,7 +88,15 @@ pub async fn run<C: ConceptSource>(
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
     let mut counts = Resources::default();
-    for resource in resources {
+    // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
+    // another resource's map writes, so Patients commit first, then Encounters.
+    let mut ordered: Vec<&Value> = resources.iter().collect();
+    ordered.sort_by_key(|resource| match input::resource_type(resource) {
+        Some("Patient") => 0,
+        Some("Encounter") => 1,
+        _ => 2,
+    });
+    for resource in ordered {
         counts.read = counts.read.saturating_add(1);
         let kind = input::resource_type(resource).unwrap_or_default();
         let unmapped = |counts: &mut Resources| {

@@ -8,10 +8,12 @@
 //! The guide leaves the keys open, so the bridge assigns them (section 5.6,
 //! our own design). A row is keyed by the resource's `type/id`, its place in
 //! the map's target and the map that wrote it, so a re-run writes the same
-//! keys. The writer assigns each table's own id, the `PERSON` of the
-//! resource's subject answers `person_id`, the row of the `Encounter` a
-//! resource names answers `visit_occurrence_id`, and a performer answers
-//! `provider_id` by its id.
+//! keys. The writer assigns each table's own id. A `person_id` names the
+//! `PERSON` row `PersonMapV4` writes for the `Patient`, a
+//! `visit_occurrence_id` the row `EncounterVisitMapV4` writes for the
+//! `Encounter`, each by that row's natural key, and the writer refuses a
+//! resource whose row is not yet written. A performer answers `provider_id`
+//! through the `PROVIDER` row the writer makes from its id.
 
 #![expect(
     clippy::disallowed_types,
@@ -22,10 +24,7 @@ use std::collections::BTreeSet;
 
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
-use omop_cdm::graph::key::{
-    ArchetypeRootPath, Discriminator, MappingName, OccurrencePath, ProviderSource, RecordKey,
-    Source,
-};
+use omop_cdm::graph::key::{MappingName, ProviderSource, RecordKey, Source};
 use omop_cdm::graph::row::{Reference, Row, Value as Cell, cdm_table};
 use omop_cdm::meta::{ColumnMeta, TableMeta};
 use omop_cdm::value::{CdmDate, CdmDatetime};
@@ -35,6 +34,10 @@ use serde_json::{Map, Value};
 use super::guide::{Guide, Route};
 use super::keys;
 use crate::structuremap::engine::Output;
+
+/// The guide's map that writes a `Patient`'s person, whose row a `person_id`
+/// names.
+const PERSON_MAP: &str = "PersonMapV4";
 
 /// The guide's map that writes an `Encounter`'s visit, whose row a
 /// `visit_occurrence_id` names.
@@ -94,7 +97,7 @@ pub async fn graph<C: ConceptSource>(
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
         let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
         for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
-            let key = key(source, &root, &row.occurrence, &mapping, entry)?;
+            let key = keys::row(source, &root, &row.occurrence, &mapping, entry)?;
             let row = build(&row, key, source, route)?;
             graph.push_row(row).map_err(|error| error.to_string())?;
         }
@@ -206,24 +209,6 @@ async fn answer<C: ConceptSource>(
         .map_err(|error| format!("{}: {error}", route.name))
 }
 
-/// Returns the key of the row a map named `mapping` wrote as its `entry`th
-/// row, at `occurrence` in its target, for the resource `root`.
-fn key(
-    source: &Source,
-    root: &str,
-    occurrence: &str,
-    mapping: &MappingName,
-    entry: usize,
-) -> Result<RecordKey, String> {
-    let entry = u16::try_from(entry).map_err(|_many| format!("{root} writes too many rows"))?;
-    Ok(RecordKey::new(
-        source,
-        ArchetypeRootPath::new(root).map_err(|error| error.to_string())?,
-        OccurrencePath::new(occurrence).map_err(|error| error.to_string())?,
-        Discriminator::new(mapping.clone(), entry, 0),
-    ))
-}
-
 /// Returns the row of `written`, keyed by `key`.
 fn build(
     written: &Written<'_>,
@@ -245,18 +230,36 @@ fn build(
             continue;
         }
         builder = match column.foreign_key {
-            Some(("person", _)) => builder
-                .reference(name, Reference::Person(source.ehr_id().clone()))
-                .map_err(refused)?,
-            Some(("visit_occurrence", _)) => builder
-                .reference(name, Reference::Row(visit(source, value, route)?))
-                .map_err(refused)?,
+            // NOTE: OMOP CDM v5.4 Field Level CSV, `person_id` and `visit_occurrence_id` are
+            // foreign keys to PERSON and VISIT_OCCURRENCE, rows the guide's own maps write.
+            Some((target @ ("person" | "visit_occurrence"), _)) => {
+                let (kind, mapping) = match target {
+                    "person" => ("Patient", PERSON_MAP),
+                    _ => ("Encounter", VISIT_MAP),
+                };
+                let id = text_of(value, column, route)?;
+                let row = keys::referenced(source.ehr_id(), kind, id, mapping)?;
+                builder
+                    .reference(name, Reference::Row(row))
+                    .map_err(refused)?
+            }
+            // NOTE: no specification governs this: our own design; the guide ships no map that
+            // writes PROVIDER, so the writer makes the row from the performer's id (#2955).
             Some(("provider", _)) => {
                 let text = text_of(value, column, route)?;
                 let provider = ProviderSource::new(text).map_err(|error| error.to_string())?;
                 builder
                     .reference(name, Reference::Provider(provider))
                     .map_err(refused)?
+            }
+            Some((target, _))
+                if omop_cdm::meta::table(target)
+                    .is_some_and(|table| table.cdm_schema == omop_cdm::meta::CdmSchema::Cdm) =>
+            {
+                return Err(format!(
+                    "{} writes {}.{name}, which names a {target} row no map of the guide writes",
+                    route.name, table.name
+                ));
             }
             _ => match cell(value, column, route)? {
                 Some(cell) => builder.value(name, cell).map_err(refused)?,
@@ -265,19 +268,6 @@ fn build(
         };
     }
     builder.build().map_err(refused)
-}
-
-/// Returns the key of the visit row of the `Encounter` whose id `value`
-/// holds, in the EHR of `source`.
-fn visit(source: &Source, value: &Value, route: &Route) -> Result<RecordKey, String> {
-    let id = value
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| format!("{} writes a visit that names no Encounter", route.name))?;
-    let root = format!("Encounter/{id}");
-    let encounter = keys::source(source.ehr_id(), &root, None)?;
-    let mapping = MappingName::new(VISIT_MAP).map_err(|error| error.to_string())?;
-    key(&encounter, &root, "/", &mapping, 0)
 }
 
 /// Returns the text `value` holds for `column`.

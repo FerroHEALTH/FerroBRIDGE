@@ -16,7 +16,9 @@
     reason = "the resources are read as the JSON the input holds"
 )]
 
-use omop_cdm::graph::key::Source;
+use omop_cdm::graph::key::{
+    ArchetypeRootPath, Discriminator, MappingName, OccurrencePath, RecordKey, Source,
+};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use serde_json::Value;
@@ -73,6 +75,53 @@ pub fn source(ehr: &HierObjectId, reference: &str, version: Option<u32>) -> Resu
     let version_uid = ObjectVersionId::new(format!("{object}::{SYSTEM_ID}::{version}"))
         .map_err(|error| error.to_string())?;
     Ok(Source::new(ehr.clone(), version_uid))
+}
+
+/// Returns the key of the row a map named `mapping` wrote as its `entry`th
+/// row, at `occurrence` in its target, for the resource `root` (`type/id`)
+/// that `source` names.
+///
+/// # Errors
+///
+/// Returns why when the resource writes more rows than a key counts or a
+/// part of the key does not form.
+pub fn row(
+    source: &Source,
+    root: &str,
+    occurrence: &str,
+    mapping: &MappingName,
+    entry: usize,
+) -> Result<RecordKey, String> {
+    let entry = u16::try_from(entry).map_err(|_many| format!("{root} writes too many rows"))?;
+    Ok(RecordKey::new(
+        source,
+        ArchetypeRootPath::new(root).map_err(|error| error.to_string())?,
+        OccurrencePath::new(occurrence).map_err(|error| error.to_string())?,
+        Discriminator::new(mapping.clone(), entry, 0),
+    ))
+}
+
+/// Returns the key of the row the map `mapping` writes for `kind`/`id`.
+///
+/// A foreign key names that row when a map writes the resource's id into
+/// it, in the EHR `ehr`. Each such map writes one row per
+/// resource, so the key holds at every version of the resource.
+///
+/// # Errors
+///
+/// Returns why when the id is empty or a part of the key does not form.
+pub fn referenced(
+    ehr: &HierObjectId,
+    kind: &str,
+    id: &str,
+    mapping: &str,
+) -> Result<RecordKey, String> {
+    if id.is_empty() {
+        return Err(format!("{mapping} names a {kind} with no id"));
+    }
+    let root = format!("{kind}/{id}");
+    let mapping = MappingName::new(mapping).map_err(|error| error.to_string())?;
+    row(&source(ehr, &root, None)?, &root, "/", &mapping, 0)
 }
 
 #[cfg(test)]
