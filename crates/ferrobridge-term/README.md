@@ -19,10 +19,10 @@ uses it:
 
 ```toml
 [dependencies]
-ferrobridge-term = "0.38"
+ferrobridge-term = "0.39"
 ```
 
-Name a patch (`"0.38.N"`) when you need the first release that carries what
+Name a patch (`"0.39.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## What it does
@@ -30,7 +30,8 @@ you use; the range is the same caret range.
 Five operations on one configured server:
 
 - `CodeSystem/$lookup` resolves a code's display; `lookup_at` asks for it as
-  the code system stood on a `date`.
+  the code system stood on a `date`, and `lookup_properties` names the
+  properties it wants, such as `parent` and `child`.
 - `ConceptMap/$translate` maps a code into another code system.
 - `ValueSet/$validate-code` tests membership of a value set, at an optional
   `date`.
@@ -44,6 +45,12 @@ Five operations on one configured server:
 
 `code_system_count` asks `GET [base]/CodeSystem?url=<system>&_summary=count`,
 so a caller can tell an unserved code system from an unknown code.
+
+`value_sets` searches `GET [base]/ValueSet` by `title` and `url`, a page of at
+most `count` matches at a time, and answers each match's `url`, `version`,
+`name`, `title` and `status`, the server's total when it states one, and the
+`next` link. `value_sets_at` follows that link, and refuses one that is not
+below the configured base URL, since the request carries the credentials.
 
 `validate` takes the input forms `$validate-code` declares: a code with its
 system, `systemVersion` and `display`, a code with the `context` that implies
@@ -120,7 +127,7 @@ call in it does not compile. The default is `stu3`, `r4` and `r4b`; a
 consumer that speaks R5 or R6 turns `r5` or `r6` on:
 
 ```toml
-ferrobridge-term = { version = "0.38", features = ["r5", "r6"] }
+ferrobridge-term = { version = "0.39", features = ["r5", "r6"] }
 ```
 
 The HTTP client is the default `client` feature: `reqwest`, the retry
@@ -130,7 +137,7 @@ request, concept and outcome types and the transport-free writers and readers
 speaks with no HTTP stack:
 
 ```toml
-ferrobridge-term = { version = "0.38", default-features = false, features = ["r4"] }
+ferrobridge-term = { version = "0.39", default-features = false, features = ["r4"] }
 ```
 
 R5 and R6 are off by default because a binary that also enables the

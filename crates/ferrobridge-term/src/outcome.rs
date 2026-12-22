@@ -312,6 +312,42 @@ impl SubsumesOutcome {
     }
 }
 
+/// One value set a search found, by the elements that name it
+/// (<https://hl7.org/fhir/R4/valueset.html>).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ValueSetSummary {
+    /// `ValueSet.url`, the canonical URL, which FHIR leaves optional.
+    pub url: Option<String>,
+    /// `ValueSet.version`.
+    pub version: Option<String>,
+    /// `ValueSet.name`, the computer-friendly name.
+    pub name: Option<String>,
+    /// `ValueSet.title`, the human-friendly name.
+    pub title: Option<String>,
+    /// `ValueSet.status`, a `PublicationStatus` code as the server sent it.
+    pub status: String,
+}
+
+/// One page of a value set search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ValueSetPage {
+    /// The matches of this page, in the server's order.
+    pub value_sets: Vec<ValueSetSummary>,
+    /// `Bundle.total`, how many value sets match over every page, when the
+    /// server states it (<https://hl7.org/fhir/R4/bundle.html#searchset>).
+    pub total: Option<u32>,
+    /// The `next` link, the server's own address of the page after this one,
+    /// or `None` on the last page
+    /// (<https://hl7.org/fhir/R4/http.html#paging>).
+    pub next: Option<url::Url>,
+    /// What the server said about the search itself: each `OperationOutcome`
+    /// it put beside the matches, such as a value set it left out
+    /// (<https://hl7.org/fhir/R4/http.html#search>).
+    pub notices: Vec<Outcome>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{SubsumesOutcome, TranslateOutcome, ValidateOutcome, ValidationDetails};

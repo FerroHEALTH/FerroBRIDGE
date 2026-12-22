@@ -180,6 +180,20 @@ pub(crate) fn identifier_systems(
     Err(refusal(crate::NAMING_SYSTEM_SEARCH, answer, upstream))
 }
 
+/// Returns the page of value sets the `ValueSet` search `answer` carries.
+#[cfg(feature = "client")]
+pub(crate) fn value_set_page(
+    version: WireVersion,
+    answer: &Answer,
+) -> Result<crate::outcome::ValueSetPage, Error> {
+    if answer.status == StatusCode::OK {
+        return crate::wire::value_set_page(version, &answer.body, &answer.url)
+            .map_err(|source| body(crate::VALUE_SET_SEARCH, answer, source));
+    }
+    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
+    Err(refusal(crate::VALUE_SET_SEARCH, answer, upstream))
+}
+
 /// Returns the outcome one batch entry carries, in the shape of its request.
 pub(crate) fn batch_entry(
     version: WireVersion,
