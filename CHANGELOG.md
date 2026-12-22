@@ -52,6 +52,7 @@ What v0.0.40 held, published: v0.0.40 was tagged and never published, since MyHe
   offers, and the client tests assert that order. `docs/post-quantum.md`
   states both.
 - FHIR Mapping Language maps are read by the FHIR R5 mapping language (section 7.8). A map opens with its metadata header, `/// url = '...'` and `/// name = '...'`, in place of `map "url" = name`, and every embedded FHIRPath expression after `where`, `check`, `default` and `log` is written in parentheses. A group may hold no rule. The Nedap Ons template map is updated; a map saved in the older form is refused at save and at load until it is rewritten (#2926).
+- The operator console is built on `@ferrohealth/ui` 0.33.0. The mapping flow opens with nothing picked, so the whole flow is in view. A picked node opens its details as a dialog over the graph, and Close, Escape or the pane gives the whole flow back (#2944).
 
 ### Fixed
 
