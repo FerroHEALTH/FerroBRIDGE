@@ -1,0 +1,360 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! One resource's rows: the guide's maps run over it, each `translate`
+//! answered from the OHDSI vocabulary, and each row the maps write made a
+//! row of the record graph the CDM writer commits.
+//!
+//! The guide leaves the keys open, so the bridge assigns them (section 5.6,
+//! our own design). A row is keyed by the resource's `type/id`, its place in
+//! the map's target and the map that wrote it, so a re-run writes the same
+//! keys. The writer assigns each table's own id, the `PERSON` of the
+//! resource's subject answers `person_id`, the row of the `Encounter` a
+//! resource names answers `visit_occurrence_id`, and a performer answers
+//! `provider_id` by its id.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a map's rows are read as the JSON the engine writes"
+)]
+
+use std::collections::BTreeSet;
+
+use omocl::engine::concept::ConceptSource;
+use omop_cdm::graph::RecordGraph;
+use omop_cdm::graph::key::{
+    ArchetypeRootPath, Discriminator, MappingName, OccurrencePath, ProviderSource, RecordKey,
+    Source,
+};
+use omop_cdm::graph::row::{Reference, Row, Value as Cell, cdm_table};
+use omop_cdm::meta::{ColumnMeta, TableMeta};
+use omop_cdm::value::{CdmDate, CdmDatetime};
+use omop_cdm::vocabulary::{ConceptId, Resolution};
+use serde_json::{Map, Value};
+
+use super::guide::{Guide, Route};
+use super::keys;
+use crate::structuremap::engine::Output;
+
+/// The guide's map that writes an `Encounter`'s visit, whose row a
+/// `visit_occurrence_id` names.
+const VISIT_MAP: &str = "EncounterVisitMapV4";
+
+/// One row a map wrote: its table, its place in the map's target and its
+/// columns.
+struct Written<'a> {
+    table: &'static TableMeta,
+    occurrence: String,
+    columns: &'a Map<String, Value>,
+}
+
+/// Returns the record graph of `resource`, of type `kind`, which `source`
+/// names: every row the guide's maps write for it, with its concepts
+/// resolved through `concepts`.
+///
+/// # Errors
+///
+/// Returns why the resource is refused: a map refuses it, a concept is
+/// ambiguous or cannot be looked up, or a row does not fit its table.
+pub async fn graph<C: ConceptSource>(
+    guide: &Guide,
+    concepts: &C,
+    resource: &Value,
+    kind: &str,
+    source: &Source,
+) -> Result<RecordGraph, String> {
+    let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
+    let id = resource
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let root = format!("{kind}/{id}");
+    let mut graph = RecordGraph::new(source.clone());
+    for route in guide.routes(kind) {
+        let mut output = guide
+            .engine()
+            .transform(&route.url, std::slice::from_ref(&instance), &route.target)
+            .map_err(|error| format!("{} refuses {root}: {error}", route.name))?;
+        let target = serde_json::to_value(&output.target)
+            .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
+        let written = rows_of(route, &target)?;
+        if written.is_empty() {
+            continue;
+        }
+        if !output.questions.is_empty() {
+            let date = written.iter().find_map(record_date).ok_or_else(|| {
+                format!(
+                    "{} writes {root} with no date to resolve its codes on",
+                    route.name
+                )
+            })?;
+            answer(concepts, &mut output, &date, route).await?;
+        }
+        let target = serde_json::to_value(&output.target)
+            .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
+        let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
+        for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
+            let key = key(source, &root, &row.occurrence, &mapping, entry)?;
+            let row = build(&row, key, source, route)?;
+            graph.push_row(row).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(graph)
+}
+
+/// Returns the rows `route` wrote into `target`: the target itself for a
+/// table, each member array's objects for a `RecordSet`.
+fn rows_of<'a>(route: &Route, target: &'a Value) -> Result<Vec<Written<'a>>, String> {
+    let object = target
+        .as_object()
+        .ok_or_else(|| format!("{} wrote no object", route.name))?;
+    let table = |name: &str| {
+        cdm_table(name).map_err(|_unknown| format!("{} writes {name}, no CDM table", route.name))
+    };
+    if let Some(ref name) = route.table {
+        if object.is_empty() {
+            return Ok(Vec::new());
+        }
+        return Ok(vec![Written {
+            table: table(name)?,
+            occurrence: String::from("/"),
+            columns: object,
+        }]);
+    }
+    let mut rows = Vec::new();
+    for (member, value) in object {
+        let items = value
+            .as_array()
+            .ok_or_else(|| format!("{} writes {member}, which holds no rows", route.name))?;
+        let meta = table(member)?;
+        for (index, item) in items.iter().enumerate() {
+            let columns = item
+                .as_object()
+                .ok_or_else(|| format!("{} writes a {member} that is no row", route.name))?;
+            rows.push(Written {
+                table: meta,
+                occurrence: format!("/{member}[{index}]"),
+                columns,
+            });
+        }
+    }
+    Ok(rows)
+}
+
+/// Returns the date a row is recorded on: its first `date` or `datetime`
+/// column, in the table's column order, that holds one. Section 5.2 dates an
+/// OMOCL row the same way.
+fn record_date(row: &Written<'_>) -> Option<CdmDate> {
+    row.table
+        .columns
+        .iter()
+        .filter(|column| matches!(column.cdm_datatype, "date" | "datetime"))
+        .find_map(|column| {
+            let text = row.columns.get(column.name)?.as_str()?;
+            CdmDate::new(text.get(..10)?).ok()
+        })
+}
+
+/// Answers every `translate` of `output` from `concepts` on `date`: the
+/// standard concept the codes of the question name, concept 0 when they name
+/// none (section 5.3).
+///
+/// # Errors
+///
+/// Returns why when a code cannot be looked up, or when the codes name more
+/// than one standard concept, which section 5.3 refuses as ambiguous.
+async fn answer<C: ConceptSource>(
+    concepts: &C,
+    output: &mut Output,
+    date: &CdmDate,
+    route: &Route,
+) -> Result<(), String> {
+    let mut answers = Vec::with_capacity(output.questions.len());
+    for question in &output.questions {
+        let mut standard = BTreeSet::new();
+        for key in question.keys() {
+            match concepts
+                .resolve(key, date)
+                .await
+                .map_err(|error| format!("{}: {error}", route.name))?
+            {
+                Resolution::Standard { concept } => {
+                    standard.insert(concept.concept_id);
+                }
+                Resolution::Mapped {
+                    standard: mapped, ..
+                } => {
+                    standard.extend(mapped.iter().map(|concept| concept.concept_id));
+                }
+                Resolution::Unmapped { .. } => {}
+            }
+        }
+        let mut ids = standard.into_iter();
+        answers.push(match (ids.next(), ids.next()) {
+            (None, _) => ConceptId::NO_MATCHING_CONCEPT,
+            (Some(id), None) => ConceptId::new(id),
+            (Some(_), Some(_)) => {
+                return Err(format!(
+                    "the codes a translate of {} reads name more than one standard concept",
+                    route.name
+                ));
+            }
+        });
+    }
+    output
+        .answer(&answers)
+        .map_err(|error| format!("{}: {error}", route.name))
+}
+
+/// Returns the key of the row a map named `mapping` wrote as its `entry`th
+/// row, at `occurrence` in its target, for the resource `root`.
+fn key(
+    source: &Source,
+    root: &str,
+    occurrence: &str,
+    mapping: &MappingName,
+    entry: usize,
+) -> Result<RecordKey, String> {
+    let entry = u16::try_from(entry).map_err(|_many| format!("{root} writes too many rows"))?;
+    Ok(RecordKey::new(
+        source,
+        ArchetypeRootPath::new(root).map_err(|error| error.to_string())?,
+        OccurrencePath::new(occurrence).map_err(|error| error.to_string())?,
+        Discriminator::new(mapping.clone(), entry, 0),
+    ))
+}
+
+/// Returns the row of `written`, keyed by `key`.
+fn build(
+    written: &Written<'_>,
+    key: RecordKey,
+    source: &Source,
+    route: &Route,
+) -> Result<Row, String> {
+    let table = written.table;
+    let refused = |error: omop_cdm::graph::row::GraphError| error.to_string();
+    let mut builder = Row::builder(table.name, key).map_err(refused)?;
+    for (name, value) in written.columns {
+        let column = table.column(name).ok_or_else(|| {
+            format!(
+                "{} writes {}.{name}, a column the CDM lacks",
+                route.name, table.name
+            )
+        })?;
+        if column.primary_key || value.is_null() {
+            continue;
+        }
+        builder = match column.foreign_key {
+            Some(("person", _)) => builder
+                .reference(name, Reference::Person(source.ehr_id().clone()))
+                .map_err(refused)?,
+            Some(("visit_occurrence", _)) => builder
+                .reference(name, Reference::Row(visit(source, value, route)?))
+                .map_err(refused)?,
+            Some(("provider", _)) => {
+                let text = text_of(value, column, route)?;
+                let provider = ProviderSource::new(text).map_err(|error| error.to_string())?;
+                builder
+                    .reference(name, Reference::Provider(provider))
+                    .map_err(refused)?
+            }
+            _ => match cell(value, column, route)? {
+                Some(cell) => builder.value(name, cell).map_err(refused)?,
+                None => builder,
+            },
+        };
+    }
+    builder.build().map_err(refused)
+}
+
+/// Returns the key of the visit row of the `Encounter` whose id `value`
+/// holds, in the EHR of `source`.
+fn visit(source: &Source, value: &Value, route: &Route) -> Result<RecordKey, String> {
+    let id = value
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| format!("{} writes a visit that names no Encounter", route.name))?;
+    let root = format!("Encounter/{id}");
+    let encounter = keys::source(source.ehr_id(), &root, None)?;
+    let mapping = MappingName::new(VISIT_MAP).map_err(|error| error.to_string())?;
+    key(&encounter, &root, "/", &mapping, 0)
+}
+
+/// Returns the text `value` holds for `column`.
+fn text_of<'a>(value: &'a Value, column: &ColumnMeta, route: &Route) -> Result<&'a str, String> {
+    value
+        .as_str()
+        .ok_or_else(|| format!("{} writes {} with no text", route.name, column.name))
+}
+
+/// Returns the CDM value `value` takes in `column`, `None` for a date and
+/// time that states no time, which a `datetime` column does not hold.
+fn cell(value: &Value, column: &ColumnMeta, route: &Route) -> Result<Option<Cell>, String> {
+    let wrong = || {
+        format!(
+            "{} writes {} as no {}",
+            route.name, column.name, column.cdm_datatype
+        )
+    };
+    Ok(Some(match column.cdm_datatype {
+        "integer" => Cell::Integer(
+            value
+                .as_i64()
+                .and_then(|number| i32::try_from(number).ok())
+                .ok_or_else(wrong)?,
+        ),
+        "float" => Cell::Float(
+            value
+                .as_f64()
+                .filter(|number| number.is_finite())
+                .ok_or_else(wrong)?,
+        ),
+        "date" => Cell::Date(
+            text_of(value, column, route)?
+                .get(..10)
+                .and_then(|date| CdmDate::new(date).ok())
+                .ok_or_else(wrong)?,
+        ),
+        "datetime" => {
+            let text = text_of(value, column, route)?;
+            if !text.contains('T') {
+                return Ok(None);
+            }
+            Cell::Datetime(wall_clock(text).ok_or_else(wrong)?)
+        }
+        _ => Cell::Text(text_of(value, column, route)?.to_owned()),
+    }))
+}
+
+/// Returns the CDM `datetime` of an R4 `dateTime` with a time: the
+/// wall-clock time as written, its offset dropped, as section 5.2 reads an
+/// openEHR date and time (the CDM `datetime` carries no zone).
+fn wall_clock(text: &str) -> Option<CdmDatetime> {
+    let (date, time) = text.split_once('T')?;
+    let clock = time
+        .find(['Z', '+', '-'])
+        .map_or(time, |zone| time.get(..zone).unwrap_or(time));
+    CdmDatetime::new(format!("{date}T{clock}")).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CdmDatetime, wall_clock};
+
+    #[test]
+    fn a_date_time_keeps_its_wall_clock_and_drops_its_offset() {
+        assert_eq!(
+            Some("2020-05-01T10:00:00"),
+            wall_clock("2020-05-01T10:00:00+02:00")
+                .as_ref()
+                .map(CdmDatetime::as_str)
+        );
+        assert_eq!(
+            Some("2020-05-01T10:00:00.5"),
+            wall_clock("2020-05-01T10:00:00.5Z")
+                .as_ref()
+                .map(CdmDatetime::as_str)
+        );
+        assert_eq!(None, wall_clock("2020-05-01"));
+    }
+}

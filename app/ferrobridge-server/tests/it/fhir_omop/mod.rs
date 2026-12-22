@@ -23,7 +23,7 @@ use ferrobridge_validator::set::PackageSet;
 use ferrobridge_validator::validate::Validator;
 use fhir_types::codec::Value;
 
-// TODO(#2920): run each case through `etl fhir` and assert the CDM rows it writes.
+mod route;
 
 /// The IPA package and its declared dependencies, by directory under
 /// `docs/specs/fhir-packages/` (`hl7.fhir.uv.ipa` 1.1.0 `package.json`).

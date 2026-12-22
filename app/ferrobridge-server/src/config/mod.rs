@@ -412,6 +412,7 @@ impl Config {
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
             omocl_directory: self.mappings.omocl.clone(),
+            fhir_omop_directory: self.mappings.fhir_omop.clone(),
             mappings: resolve::mappings::resolve(self)?,
             facade: resolve::facade::resolve(self, identity_source)?,
             auth: if serves && self.guards_a_surface() {
@@ -547,6 +548,9 @@ pub struct Settings {
     /// The directory the OMOCL mapping files are read from, when one is
     /// configured.
     pub omocl_directory: Option<PathBuf>,
+    /// The directory of the HL7 FHIR to OMOP guide `etl fhir` maps with, when
+    /// one is configured.
+    pub fhir_omop_directory: Option<PathBuf>,
     /// The mapping set the operations compile from disk, when both
     /// directories are set.
     ///

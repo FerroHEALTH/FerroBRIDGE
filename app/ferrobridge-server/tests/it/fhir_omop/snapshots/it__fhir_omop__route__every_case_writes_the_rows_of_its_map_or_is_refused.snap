@@ -1,0 +1,49 @@
+---
+source: app/ferrobridge-server/tests/it/fhir_omop/route.rs
+expression: outcomes
+---
+AllergyMapV4/allergy-food.json: refused: `observation.visit_occurrence_id` cannot carry a row reference
+AllergyMapV4/intolerance-medication-onset.json: refused: `observation.observation_type_concept_id` is required and is not set
+AllergyMapV4/no-date.json: no row
+AllergyMapV4/no-type-other-system.json: refused: `observation.observation_concept_id` is required and is not set
+BloodPressureVitalSignsMapV4/panel.json: refused: BloodPressureVitalSignsMapV4 writes measurement_concept_id as no integer
+BloodPressureVitalSignsMapV4/systolic-only-instant.json: refused: BloodPressureVitalSignsMapV4 writes measurement_concept_id as no integer
+ConditionMapV4/no-category.json: refused: `condition_occurrence.condition_type_concept_id` is required and is not set
+ConditionMapV4/no-date.json: no row
+ConditionMapV4/onset-abatement.json: refused: `condition_occurrence.visit_occurrence_id` cannot carry a row reference
+ConditionMapV4/onset-and-recorded.json: ConditionMapV4 condition_occurrence [condition_concept_id, condition_source_value, condition_start_date, condition_status_concept_id, condition_status_source_value, condition_type_concept_id, person_id]
+ConditionMapV4/recorded-only.json: ConditionMapV4 condition_occurrence [condition_concept_id, condition_source_value, condition_start_date, condition_status_concept_id, condition_status_source_value, condition_type_concept_id, person_id]
+EncounterVisitMapV4/ambulatory.json: refused: `visit_occurrence.visit_type_concept_id` is required and is not set
+EncounterVisitMapV4/inpatient.json: refused: `visit_occurrence.visit_type_concept_id` is required and is not set
+EncounterVisitMapV4/no-period.json: no row
+EncounterVisitMapV4/open-period.json: refused: `visit_occurrence.visit_end_date` is required and is not set
+ImmunizationMapV4/administered.json: refused: ImmunizationMapV4 refuses Immunization/fo-immunization-1: the transform lot_number auto-creates a primitive or an element of no single type
+ImmunizationMapV4/occurrence-string.json: refused: ImmunizationMapV4 writes Immunization/fo-immunization-3 with no date to resolve its codes on
+ImmunizationMapV4/reported.json: ImmunizationMapV4 drug_exposure [drug_concept_id, drug_exposure_end_date, drug_exposure_start_date, drug_source_value, drug_type_concept_id, person_id]
+MeasurementMapV4/laboratory-codeable-period.json: refused: MeasurementMapV4 writes measurement_concept_id as no integer
+MeasurementMapV4/laboratory-no-effective.json: refused: ObservationMapV4 refuses Observation/fo-lab-4: the FHIRPath expression `src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure'` failed
+MeasurementMapV4/laboratory-quantity.json: refused: MeasurementMapV4 writes measurement_concept_id as no integer
+MeasurementMapV4/laboratory-string-instant.json: refused: MeasurementMapV4 writes measurement_concept_id as no integer
+MedicationMapV4/codeable-period.json: refused: MedicationMapV4 writes drug_concept_id as no integer
+MedicationMapV4/no-effective.json: no row
+MedicationMapV4/no-identifier.json: no row
+MedicationMapV4/reference-datetime.json: refused: MedicationMapV4 writes drug_concept_id as no integer
+ObservationMapV4/exam-quantity-period.json: refused: ObservationMapV4 refuses Observation/fo-observation-2: the FHIRPath expression `src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure'` failed
+ObservationMapV4/no-effective.json: refused: ObservationMapV4 refuses Observation/fo-observation-4: the FHIRPath expression `src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure'` failed
+ObservationMapV4/social-history-codeable.json: refused: ObservationMapV4 refuses Observation/fo-observation-1: the FHIRPath expression `src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure'` failed
+ObservationMapV4/survey-string-instant.json: refused: ObservationMapV4 refuses Observation/fo-observation-3: the FHIRPath expression `src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure'` failed
+PersonMapV4/female-born.json: refused: `person.race_concept_id` is required and is not set
+PersonMapV4/male-born.json: refused: `person.race_concept_id` is required and is not set
+PersonMapV4/no-birth-date.json: refused: PersonMapV4 writes Patient/fo-patient-4 with no date to resolve its codes on
+PersonMapV4/no-gender.json: refused: `person.race_concept_id` is required and is not set
+ProcedureMapV4/not-performed.json: no row
+ProcedureMapV4/performed-datetime.json: refused: `procedure_occurrence.visit_occurrence_id` cannot carry a row reference
+ProcedureMapV4/performed-period.json: refused: ProcedureMapV4 refuses Procedure/fo-procedure-2: the transform procedure_end_datetime auto-creates a primitive or an element of no single type
+RecordSetMapV4/collection.json: refused: `person.race_concept_id` is required and is not set
+RecordSetMapV4/collection.json: ConditionMapV4 condition_occurrence [condition_concept_id, condition_source_value, condition_start_date, condition_status_concept_id, condition_status_source_value, condition_type_concept_id, person_id]
+RecordSetMapV4/collection.json: ImmunizationMapV4 drug_exposure [drug_concept_id, drug_exposure_end_date, drug_exposure_start_date, drug_source_value, drug_type_concept_id, person_id]
+SimpleVitalSignsMapV4/body-weight-period.json: refused: SimpleVitalSignsMapV4 writes measurement_concept_id as no integer
+SimpleVitalSignsMapV4/heart-rate.json: refused: SimpleVitalSignsMapV4 refuses Observation/fo-vital-1: the transform cast takes a primitive
+SimpleVitalSignsMapV4/not-loinc.json: refused: SimpleVitalSignsMapV4 writes measurement_concept_id as no integer
+unmapped/medication-request.json: no map reads a MedicationRequest
+unmapped/observation-no-category.json: refused: ObservationMapV4 refuses Observation/fo-observation-5: the FHIRPath expression `src.category.coding.code contains 'social-history' | 'imaging' | 'survey' | 'exam' | 'therapy' | 'activity' | 'procedure'` failed

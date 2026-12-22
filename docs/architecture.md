@@ -2192,7 +2192,13 @@ The shape:
   which imports the R5 maps and routes no `Immunization` or
   `MedicationStatement` entry; that defect is an `upstream-report` issue. The
   engine's target instance is a row of the logical model, and the CDM
-  writer of section 5.1 writes it, one resource per transaction. A facade
+  writer of section 5.1 writes it, one resource per transaction. The bridge
+  reads the maps and the logical models from the patched copy of the guide
+  that `[mappings] fhir_omop` names, which
+  `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes. An
+  `Observation` runs through `MeasurementV4`, `SimpleVitalSignsMapV4`,
+  `BloodPressureVitalSignsMapV4` and `ObservationV4`, and the conditions of
+  each map pick the observations it writes. A facade
   route is not part of this decision: a client posting to the facade
   already reaches a CDR.
 - **Concepts.** A `*_concept_id` is the OHDSI vocabulary's answer for the
@@ -2208,7 +2214,10 @@ The shape:
   RxNorm, CVX and UCUM. A code of no system, or of a system the table does
   not name, has no key and writes concept 0. The run records each
   `translate` as a question and leaves its column empty; the route resolves
-  the keys on the row's record date and writes the concept ids. The table
+  the keys on the row's record date and writes the concept ids. The record
+  date is the row's first `date` or `datetime` column, as section 5.2
+  dates an OMOCL row. Codes that name more than one standard concept refuse the resource,
+  as section 5.3 refuses an ambiguous match. The table
   and the deferred answer are our own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge assigns each
@@ -2217,12 +2226,15 @@ The shape:
   and by the `Patient` and `Encounter` its references name, so every
   resource of one patient lands on one person and a visit's rows join it. A
   re-run of the same input is idempotent, and a new `meta.versionId` of a
-  resource replaces its rows. Our own design.
+  resource replaces its rows. The writer assigns each table's own id, and a
+  `provider_id` names the `PROVIDER` keyed by the performer the map writes.
+  Our own design.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
-  `MedicationAdministration` among them) is reported in the run report with
-  its type and id, never dropped silently. A resource a map refuses, or whose
-  rows the writer refuses, is reported with the reason. Our own design.
+  `MedicationAdministration` among them), or for which no map writes a row,
+  is counted by its type in the run report, never dropped silently. A
+  resource a map refuses, or whose rows the writer refuses, is reported with
+  the reason. Our own design.
 - **Where the guide is wrong or silent.** Each place has an
   `upstream-report` issue. The guide publishes no example instances, which
   is one of them, so the conformance cases run each map over synthetic

@@ -11,8 +11,6 @@
 mod cdr_aql;
 mod deletions;
 mod engine;
-mod fhir;
-mod laboratory;
 mod person;
 mod run;
 mod sources;
