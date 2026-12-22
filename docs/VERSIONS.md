@@ -494,7 +494,7 @@ holds the current version, which each release moves.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Product version | 0.0.40 | root `Cargo.toml` `[workspace.package]` `version` (#20), `CITATION.cff` `version` (#18), the `ghcr.io/ferrohealth/ferrobridge` image tag default in `compose.yaml` (#22) |
+| Product version | 0.0.41 | root `Cargo.toml` `[workspace.package]` `version` (#20), `CITATION.cff` `version` (#18), the `ghcr.io/ferrohealth/ferrobridge` image tag default in `compose.yaml` (#22) |
 
 `CITATION.cff` tracks this row exactly, and the guard compares the two whenever
 `CITATION.cff` exists. Once the root `Cargo.toml` lands, the guard also compares
@@ -639,7 +639,7 @@ browser is the Chromium build its locked release names, installed in the
 | Item | Pin | Repeated in |
 |---|---|---|
 | Laravel for Rust (`laravel-rust`) | `=0.4.0` | the root `Cargo.toml` `[workspace.dependencies]` |
-| FerroUI (`@ferrohealth/ui`) | `0.29.0` | `app/ferrobridge-console/package.json` |
+| FerroUI (`@ferrohealth/ui`) | `0.33.0` | `app/ferrobridge-console/package.json` |
 | Node.js | `26.15.0` | `app/ferrobridge-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrobridge-console/package.json` |
 

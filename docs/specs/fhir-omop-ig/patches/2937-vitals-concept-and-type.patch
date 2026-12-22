@@ -1,0 +1,30 @@
+Issue: #2937
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The vital signs maps write the translated LOINC code into
+measurement_type_concept_id and its display into measurement_concept_id;
+the patch moves the translate to measurement_concept_id and writes the
+guide's EHR type concept 32817 into measurement_type_concept_id, as
+MeasurementV4 does. The blood pressure components get the same two columns
+from their own code, on the blank line before each component's value.
+
+--- a/BloodPressureVitalSignsMapV4.fml
++++ b/BloodPressureVitalSignsMapV4.fml
+@@ -39,2 +39,2 @@
+-            sc.code as a -> tgt.measurement_type_concept_id = translate(a, 'http://hl7.org/fhir/uv/omop/ConceptMap/BloodPressureCodes', 'code');
+-            sc.display as display -> tgt.measurement_concept_id = cast(display, "code");
++            sc.code as a -> tgt.measurement_concept_id = translate(a, 'http://hl7.org/fhir/uv/omop/ConceptMap/BloodPressureCodes', 'code');
++            sc -> tgt.measurement_type_concept_id = 32817;
+@@ -57 +57 @@
+-
++    comp.code as cc -> tgt.measurement_concept_id = translate(cc, 'http://hl7.org/fhir/uv/omop/ConceptMap/BloodPressureCodes', 'code'), tgt.measurement_type_concept_id = 32817;
+@@ -71 +71 @@
+-
++    comp.code as cc -> tgt.measurement_concept_id = translate(cc, 'http://hl7.org/fhir/uv/omop/ConceptMap/BloodPressureCodes', 'code'), tgt.measurement_type_concept_id = 32817;
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -16,2 +16,2 @@
+-                        sc.code as a where ((a in ('85354-9' | '8480-6' | '8462-4' | '8478-0')).not()) -> tgt.measurement_type_concept_id = translate(a, 'http://hl7.org/fhir/uv/omop/ConceptMap/VitalSignsCodes', 'code') then {                        
+-                            sc.display as display -> tgt.measurement_concept_id = cast(display, "string");
++                        sc.code as a where ((a in ('85354-9' | '8480-6' | '8462-4' | '8478-0')).not()) -> tgt.measurement_concept_id = translate(a, 'http://hl7.org/fhir/uv/omop/ConceptMap/VitalSignsCodes', 'code') then {                        
++                            src -> tgt.measurement_type_concept_id = 32817;
