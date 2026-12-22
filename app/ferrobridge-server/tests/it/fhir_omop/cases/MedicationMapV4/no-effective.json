@@ -1,0 +1,9 @@
+{
+  "resourceType": "MedicationStatement",
+  "id": "fo-medication-4",
+  "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"]},
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/medication", "value": "6004"}],
+  "status": "unknown",
+  "medicationCodeableConcept": {"coding": [{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "197361", "display": "amlodipine 5 MG Oral Tablet"}]},
+  "subject": {"reference": "Patient/fo-patient-3"}
+}

@@ -1,0 +1,10 @@
+{
+  "resourceType": "MedicationStatement",
+  "id": "fo-medication-2",
+  "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"]},
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/medication", "value": "6002"}],
+  "status": "active",
+  "medicationReference": {"reference": "Medication/fo-medicine-1"},
+  "subject": {"reference": "Patient/fo-patient-2"},
+  "effectiveDateTime": "2022-10-11T10:00:00+02:00"
+}
