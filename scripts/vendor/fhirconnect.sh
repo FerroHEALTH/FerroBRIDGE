@@ -59,8 +59,7 @@ say "specification source $spec_repo at $spec_commit"
 mkdir -p "$tmp/spec"
 spec_root="$(corpus_fetch "$spec_repo" "$spec_commit" "$tmp/spec")"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 corpus_take "$spec_root" "$dest" \
   "$published/model-mapping.schema.json" \
   "$published/contextual-mapping.schema.json" \

@@ -1,0 +1,67 @@
+Issue: #2927
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+Each R4 map writes its description metadata in double quotes, which FHIR R5
+section 7.8.0.3 does not admit; the patch makes each value a single-quoted
+FHIRPath string.
+
+--- a/AllergyV4.fml
++++ b/AllergyV4.fml
+@@ -6 +6 @@
+-/// description = "This mapping maps FHIR AllergyIntolerance instances to OMOP Observation Table objects."
++/// description = 'This mapping maps FHIR AllergyIntolerance instances to OMOP Observation Table objects.'
+--- a/BloodPressureVitalSignsMapV4.fml
++++ b/BloodPressureVitalSignsMapV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps blood pressure FHIR Vital Signs instances that are considered measurements to OMOP Measurement Table objects."
++/// description = 'This mapping maps blood pressure FHIR Vital Signs instances that are considered measurements to OMOP Measurement Table objects.'
+--- a/ConditionMapV4.fml
++++ b/ConditionMapV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Condition instances to OMOP Condition Occurence Table objects."
++/// description = 'This mapping maps FHIR Condition instances to OMOP Condition Occurence Table objects.'
+--- a/EncounterVisitV4.fml
++++ b/EncounterVisitV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Encounter instances to OMOP Visit Occurence Table objects."
++/// description = 'This mapping maps FHIR Encounter instances to OMOP Visit Occurence Table objects.'
+--- a/ImmunizationMapV4.fml
++++ b/ImmunizationMapV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Immunization instances to OMOP Drug Exposure Table objects."
++/// description = 'This mapping maps FHIR Immunization instances to OMOP Drug Exposure Table objects.'
+--- a/MeasurementV4.fml
++++ b/MeasurementV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Observation instances that are considered measurements to OMOP Measurement Table objects.  Currently, this is done by considering the category code and mapping 'vital-signs' and 'laboratory' Observations."
++/// description = 'This mapping maps FHIR Observation instances that are considered measurements to OMOP Measurement Table objects.  Currently, this is done by considering the category code and mapping \'vital-signs\' and \'laboratory\' Observations.'
+--- a/ObservationV4.fml
++++ b/ObservationV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Observation instances that are NOT considered measurements to OMOP Observation Table objects.  Currently, this is done by considering the category code and mapping 'social-history', 'imaging', 'survey', 'exam', 'therapy', 'activity', and 'procedure' Observations."
++/// description = 'This mapping maps FHIR Observation instances that are NOT considered measurements to OMOP Observation Table objects.  Currently, this is done by considering the category code and mapping \'social-history\', \'imaging\', \'survey\', \'exam\', \'therapy\', \'activity\', and \'procedure\' Observations.'
+--- a/PersonMapV4.fml
++++ b/PersonMapV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Patient instances to OMOP Person Table objects."
++/// description = 'This mapping maps FHIR Patient instances to OMOP Person Table objects.'
+--- a/ProcedureV4.fml
++++ b/ProcedureV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR Procedure instances to OMOP Procedure Occurrence Table objects."
++/// description = 'This mapping maps FHIR Procedure instances to OMOP Procedure Occurrence Table objects.'
+--- a/RecordSetMapV4.fml
++++ b/RecordSetMapV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps a FHIR International Patient Summary Bundle to a set of OMOP Patient records collected in a RecordSet resource."
++/// description = 'This mapping maps a FHIR International Patient Summary Bundle to a set of OMOP Patient records collected in a RecordSet resource.'
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps simple FHIR Vital Signs instances that are considered measurements to OMOP Measurement Table objects."
++/// description = 'This mapping maps simple FHIR Vital Signs instances that are considered measurements to OMOP Measurement Table objects.'
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -5 +5 @@
+-/// description = "This mapping maps FHIR MedicationStatement instances to OMOP Drug Exposure Table objects.  NOTE: It does not map FHIR MedicationRequest instances although there is a discussion of those instances in the notes."
++/// description = 'This mapping maps FHIR MedicationStatement instances to OMOP Drug Exposure Table objects.  NOTE: It does not map FHIR MedicationRequest instances although there is a discussion of those instances in the notes.'

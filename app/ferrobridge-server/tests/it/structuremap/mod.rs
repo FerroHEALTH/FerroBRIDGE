@@ -8,6 +8,7 @@
 
 mod engine;
 mod limits;
+mod omop_guide;
 mod ons;
 mod parse;
 mod translate;

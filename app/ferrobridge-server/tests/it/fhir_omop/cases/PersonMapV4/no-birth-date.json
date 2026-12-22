@@ -1,0 +1,8 @@
+{
+  "resourceType": "Patient",
+  "id": "fo-patient-4",
+  "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-patient"]},
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/patient", "value": "1004"}],
+  "name": [{"text": "Dina Synthetic", "family": "Synthetic", "given": ["Dina"]}],
+  "gender": "female"
+}

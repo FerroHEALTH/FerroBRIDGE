@@ -78,3 +78,16 @@ tree. Test fixtures are synthetic content invented for the test
 input, never a committed artifact, and `.gitignore` refuses its shapes so a
 copy dropped into a working tree cannot be committed by accident. Widen
 `.gitignore` in the same change when a genuinely new shape appears.
+
+## A correction is a patch
+
+A vendored file is never edited, even to fix a defect the bridge has to read
+past. The correction is a zero-context patch
+`docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the
+`upstream-report` issue that records the defect, with `Issue: #<issue>` and
+an `Attribution:` line in its header. `scripts/vendor/apply-patches.sh`
+applies the patches to a copy under the ignored `target/specs-patched/`, a
+test reads that copy, and a re-vendor keeps `patches/`
+(`docs/architecture.md` section 10). `scripts/checks/spec-patches.sh` holds
+each patch to its issue and to the pinned text. A spec mistake is patched,
+never mapped: no alias, no reader that accepts both forms.

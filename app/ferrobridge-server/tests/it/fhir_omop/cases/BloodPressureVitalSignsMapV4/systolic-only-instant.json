@@ -1,0 +1,15 @@
+{
+  "resourceType": "Observation",
+  "id": "fo-bp-2",
+  "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-observation"]},
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/observation", "value": "8302"}],
+  "status": "final",
+  "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs"}]}],
+  "code": {"coding": [{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel with all children optional"}]},
+  "subject": {"reference": "Patient/fo-patient-2"},
+  "effectiveInstant": "2022-10-11T07:03:00.000Z",
+  "component": [
+    {"code": {"coding": [{"system": "http://loinc.org", "code": "8480-6", "display": "Systolic blood pressure"}]},
+     "valueQuantity": {"value": 141, "unit": "mmHg", "system": "http://unitsofmeasure.org", "code": "mm[Hg]"}}
+  ]
+}

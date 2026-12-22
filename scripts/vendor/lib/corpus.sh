@@ -28,6 +28,15 @@ die() {
 
 say() { printf '%s: %s\n' "$corpus_script" "$*"; }
 
+# Empties the corpus directory $1 for a fresh fetch, creating it if absent, and
+# keeps its patches/: the corrections FerroBRIDGE applies to a copy of the
+# pinned text are its own files, never part of the upstream tree
+# (scripts/vendor/apply-patches.sh).
+corpus_clear() {
+  mkdir -p "$1"
+  find "$1" -mindepth 1 -maxdepth 1 ! -name patches -exec rm -rf {} +
+}
+
 # The attempts one registry fetch gets, the first pause between two of them
 # in seconds, doubled after every failure, and the longest wait a 429 or 503
 # `Retry-After` may ask for. A failure that outlasts the last attempt fails.
@@ -254,13 +263,13 @@ corpus_blob_id() {
 corpus_tree_digest() {
   (
     cd "$1" || exit 1
-    find . -type f ! -name PROVENANCE.md -print0 | LC_ALL=C sort -z |
+    find . -path ./patches -prune -o -type f ! -name PROVENANCE.md -print0 | LC_ALL=C sort -z |
       xargs -0 -r shasum -a 256 |
       shasum -a 256 | cut -d' ' -f1
   )
 }
 
-corpus_file_count() { find "$1" -type f ! -name PROVENANCE.md | wc -l | tr -d '[:space:]'; }
+corpus_file_count() { find "$1" -path "$1/patches" -prune -o -type f ! -name PROVENANCE.md -print | wc -l | tr -d '[:space:]'; }
 
 # What corpus_stamped_state found: the count and digest, and whether the
 # stamp answered.
@@ -285,7 +294,7 @@ corpus_tree_fingerprint() {
   fi
   (
     cd "$1" || exit 1
-    find . -type f ! -name PROVENANCE.md -print0 | LC_ALL=C sort -z |
+    find . -path ./patches -prune -o -type f ! -name PROVENANCE.md -print0 | LC_ALL=C sort -z |
       xargs -0 -r stat "${format[@]}" | shasum -a 256 | cut -d' ' -f1
   )
 }

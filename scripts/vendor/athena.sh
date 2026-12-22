@@ -80,8 +80,7 @@ separator="$(sed -nE 's/^csv\.separator=(.*)$/\1/p' "$properties")"
   die "properties/prod/application.properties sets csv.separator to '$separator', not a tab"
 separator_line="$(grep -n '^csv\.separator=' "$properties" | cut -d: -f1)"
 
-rm -rf "$dest"
-mkdir -p "$dest"
+corpus_clear "$dest"
 corpus_take "$tree_root" "$dest" "${paths[@]}"
 
 rows=""
