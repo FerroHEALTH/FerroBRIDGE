@@ -2099,6 +2099,26 @@ the ids of that no side-table entry owns are counted by `cdm init` and every
 run and reported as a warning (#240, #1223). No specification governs either:
 our own design.
 
+A mapping may also write `VISIT_OCCURRENCE`, `VISIT_DETAIL`, `PROVIDER` or
+`PERSON` rows itself, as the FHIR to OMOP route does for an `Encounter`
+(section 5.6). Such a row is keyed by its natural key in the side table like
+every other mapped row, takes its id from the table's sequence, keeps it
+across versions and goes when its source is removed. A foreign key that names
+it, such as the `visit_occurrence_id` of a `CONDITION_OCCURRENCE` row (CDM
+v5.4, <https://ohdsi.github.io/CommonDataModel/cdm54.html#condition_occurrence>),
+carries that natural key, and the writer resolves it from the graph or an
+earlier commit, or refuses the commit with a typed error naming the table and
+the key. One rule serves every foreign key to a table with an integer key, so
+no table is a special case. A `PROVIDER` that no mapping writes is the
+writer's own: a `Reference::Provider` names it by its source, and the writer
+makes its row the first time it sees that source, with only `provider_id`
+and `provider_source_value` set, so a mapping that names a performer and
+writes no provider (the FHIR to OMOP guide ships no `Practitioner` map)
+loses nothing and invents no attribute. The visit retirement above weighs
+only derived visits, so a mapped visit stays until its own source is
+removed. No
+specification governs this: our own design.
+
 ### 5.5 The PERSON row
 
 OMOP CDM v5.4 makes `person_id` a required foreign key to `PERSON` in every
