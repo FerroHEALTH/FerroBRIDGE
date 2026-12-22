@@ -3,6 +3,8 @@
 
 //! The console app: its configuration, middleware, routes and services.
 
+use axum::middleware::from_fn;
+use ferrohealth_server::console_page;
 use ferrohealth_session::clock::Clock;
 use ferrohealth_session::routes::{SessionLayer, SignIn};
 use laravel::Application;
@@ -96,7 +98,10 @@ pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, bridge: Bridge) -> A
                 // check, the save and the digest the bridge keeps all read as written.
                 middleware.replace(TrimStrings::except(["draft"]));
                 middleware.web(move |web| {
-                    web.append(layer(SessionLayer::new(sign_in)))
+                    // A refused form goes back to its own page: `no-referrer` leaves the browser without a
+                    // `Referer`, and the last page the session saw can be a page of another tab.
+                    web.append(layer(from_fn(console_page::referer)))
+                        .append(layer(SessionLayer::new(sign_in)))
                         .append(inertia::middleware(shared));
                 });
             }
