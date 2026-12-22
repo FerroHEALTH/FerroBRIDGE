@@ -6,7 +6,7 @@ String; the patch converts each to the integer its column holds.
 
 --- a/PersonMapV4.fml
 +++ b/PersonMapV4.fml
-@@ -24,3 +24,3 @@
+@@ -25,3 +25,3 @@
 -		tgt.year_of_birth = (src.birthDate.toString().substring(0,4)), 
 -		tgt.month_of_birth = (src.birthDate.toString().substring(5,2)), 
 -		tgt.day_of_birth = (src.birthDate.toString().substring(8,2));
