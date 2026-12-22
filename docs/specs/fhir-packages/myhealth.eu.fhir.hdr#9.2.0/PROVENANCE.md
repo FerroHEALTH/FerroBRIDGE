@@ -24,7 +24,7 @@ script with `--stamp`, and record the count and digest it prints.
 - Built: 20261217153757 (the `date` field of `package/package.json`), a CI build
 - Declared dependencies (`package/package.json`): `hl7.fhir.r4.core` 4.0.1, `hl7.terminology.r4` 7.5.0, `hl7.fhir.uv.extensions.r4` 5.4.1, `hl7.fhir.uv.ips` 2.0.1, `hl7.fhir.uv.xver-r5.r4` 0.1.0, `hl7.fhir.eu.laboratory` 2.1.0, `myhealth.eu.fhir.laboratory` 9.2.0, `hl7.fhir.eu.hdr` 1.0.0, `hl7.fhir.eu.base` 2.0.1, `hl7.fhir.eu.extensions.r4` 1.3.1, `ihe.pharm.mpd.r4` 1.0.0-comment-2, `myhealth.eu.fhir.mvc-package` 9.1.0, `myhealth.eu.fhir.core` 1.0.1, `xtehr.eu.ehds.models` 1.0.0
 - FHIR versions (`fhirVersions` of `package/package.json`): 4.0.1
-- Stamped: 2026-12-20
+- Stamped: 2026-12-21
 
 Each declared dependency is fetched beside this tree at the version named,
 except `hl7.fhir.r4.core` 4.0.1, which is read from the committed
@@ -47,9 +47,11 @@ download.
 
 The FHIR package registry lists no 9.2.0 of myhealth.eu.fhir.hdr: the version is a
 continuous-integration build of the guide, served at an unversioned URL its
-publisher overwrites with every build. The pin is the sha256 in
-docs/VERSIONS.md, so a moved build is refused here and reported by
-`scripts/checks/pin-freshness.sh`, and a re-pin records the new build.
+publisher overwrites with every build, after which the old bytes are gone.
+The tarball is therefore read from the copy `scripts/vendor/ehdsi-ci-builds.sh`
+committed under `docs/specs/ehdsi-ci-builds/`, never from that URL. The pin
+is the sha256 in docs/VERSIONS.md; `scripts/checks/pin-freshness.sh` reports
+a newer build, and a re-pin commits it and records it here.
 
 ## The rebuild of 2026-12-03
 

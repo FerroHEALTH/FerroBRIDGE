@@ -12,7 +12,10 @@
 # registry, verifies the tarball against the registry's recorded shasum,
 # or, for a row that names a `tarball` URL and its `sha256`, downloads that
 # URL on the guide's canonical site and verifies the pinned sha256 (a version
-# its publisher released there and no registry lists), and
+# its publisher released there and no registry lists), or, for such a row whose
+# URL names no version (a CI build its publisher overwrites in place), reads
+# the copy scripts/vendor/ehdsi-ci-builds.sh committed under
+# docs/specs/ehdsi-ci-builds/ and verifies the same sha256, and
 # extracts it verbatim into the ignored
 # docs/specs/fhir-packages/<package>#<version>/package/, and checks the count
 # and digest against the pin. At about 970 MB unpacked the trees are fetched at
@@ -66,6 +69,9 @@ cd "$root"
 
 registry="https://packages.fhir.org"
 vendor_dir="docs/specs/fhir-packages"
+# The committed copies of the CI builds, `<package>-<version>.tgz`, which a
+# row whose tarball URL names no version is read from (#2931).
+ci_dir="docs/specs/ehdsi-ci-builds"
 pins="docs/VERSIONS.md"
 ua="ferrobridge-vendor (scripts/vendor/profile-packages.sh)"
 stamp_dir="${PROFILE_PACKAGES_STAMPS:-$vendor_dir/.verified}"
@@ -156,6 +162,13 @@ pinned_source() {
       exit
     }
   ' "$1"
+}
+
+# The committed copy of the package $2 at version $3 when the tarball URL $1
+# is a CI build, one that names no version, or nothing for a released tarball.
+ci_copy_of() {
+  [[ "$1" != *"/$3/"* ]] || return 0
+  printf '%s/%s-%s.tgz\n' "$ci_dir" "$2" "$3"
 }
 
 # Prints why the PROVENANCE.md $1 does not record the canonical-site tarball
@@ -262,7 +275,7 @@ provenance_gap() {
 fetch_one() {
   local ref="$1" stamp="$2" want_files="$3" want_digest="$4"
   local pkg="${ref%%#*}" ver="${ref#*#}" dest="$vendor_dir/$1"
-  local origin meta shasum tarball_url pinned_sha256 tmp got sha256 license files digest gap
+  local origin meta shasum tarball_url pinned_sha256 tmp got sha256 license files digest gap ci_copy
   echo "== $pkg $ver"
   read -r tarball_url pinned_sha256 <<< "$(pinned_source "$pins" "$ref")"
   if [[ -n "$tarball_url" ]]; then
@@ -278,7 +291,14 @@ fetch_one() {
   fi
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"; trap - RETURN' RETURN
-  if [[ -n "$pinned_sha256" ]]; then
+  ci_copy=""
+  [[ -z "$pinned_sha256" ]] || ci_copy="$(ci_copy_of "$tarball_url" "$pkg" "$ver")"
+  if [[ -n "$ci_copy" ]]; then
+    [[ -f "$ci_copy" ]] || die "$ci_copy is missing: the CI build $pkg $ver is read from its committed copy (run scripts/vendor/ehdsi-ci-builds.sh)"
+    [[ "$(shasum -a 256 "$ci_copy" | cut -d' ' -f1)" = "$pinned_sha256" ]] \
+      || die "$ci_copy does not hold the pinned sha256 $pinned_sha256 of $pkg $ver"
+    cp "$ci_copy" "$tmp/pkg.tgz"
+  elif [[ -n "$pinned_sha256" ]]; then
     pinned_fetch "$tmp/pkg.tgz" "$tarball_url" "$pinned_sha256" \
       || die "checksum mismatch for $pkg $ver: $tarball_url does not serve the pinned sha256 $pinned_sha256; re-pin it"
   else
@@ -459,9 +479,11 @@ PROV
 
 The FHIR package registry lists no $ver of $pkg: the version is a
 continuous-integration build of the guide, served at an unversioned URL its
-publisher overwrites with every build. The pin is the sha256 in
-docs/VERSIONS.md, so a moved build is refused here and reported by
-\`scripts/checks/pin-freshness.sh\`, and a re-pin records the new build.
+publisher overwrites with every build, after which the old bytes are gone.
+The tarball is therefore read from the copy \`scripts/vendor/ehdsi-ci-builds.sh\`
+committed under \`docs/specs/ehdsi-ci-builds/\`, never from that URL. The pin
+is the sha256 in docs/VERSIONS.md; \`scripts/checks/pin-freshness.sh\` reports
+a newer build, and a re-pin commits it and records it here.
 PROV
   elif [[ "$ver" == *-preview* ]]; then
     cat << PROV
@@ -893,6 +915,11 @@ PINS
   [[ "$corpus_from_stamp" -eq 1 ]] || die "self-test: a mode change alone hashes the tree again"
   mkdir -p "$work/listed/.verified" "$work/listed/a.pkg#1.0.0"
   [[ "$(vendored_refs "$work/listed")" = "a.pkg#1.0.0" ]] || die "self-test: the stamp directory is listed as a tree"
+  # A CI build is read from its committed copy, a released tarball from its URL.
+  [[ "$(ci_copy_of https://example.invalid/ig/package.tgz a.pkg 1.0.0)" = "$ci_dir/a.pkg-1.0.0.tgz" ]] \
+    || die "self-test: a CI build is not read from its committed copy"
+  [[ -z "$(ci_copy_of https://example.invalid/ig/1.0.0/package.tgz a.pkg 1.0.0)" ]] \
+    || die "self-test: a released tarball is read from a committed copy"
 
   # A 429 waits what its Retry-After names, capped, and an absent or
   # HTTP-date Retry-After waits the doubling pause; one that never answers
