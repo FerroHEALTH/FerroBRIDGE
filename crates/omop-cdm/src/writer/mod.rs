@@ -750,6 +750,9 @@ impl Resolver<'_, '_> {
                 .await
             }
             Reference::Row(key) => {
+                // NOTE: OMOP CDM v5.4, <https://ohdsi.github.io/CommonDataModel/cdm54.html#visit_occurrence>:
+                // `visit_occurrence_id`, like `person_id`, `visit_detail_id` and `provider_id`, names
+                // the row's id, so a mapped row resolves by its natural key or the commit is refused.
                 let table = graph::row::cdm_table(target)?;
                 if let Some(id) = self.ids.get(&(table.name, key)) {
                     return Ok(*id);
