@@ -13,6 +13,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
 use ferrobridge_server::etl::fhir_omop::{keys, rows};
 use omocl::engine::concept::{ConceptSource, LookupError, Operator};
 use omocl::model::ast::ConceptId;
@@ -24,10 +25,21 @@ use omop_cdm::vocabulary::{Resolution, ResolveError, SourceKey};
 use super::read_cases;
 use crate::structuremap::omop_guide::patched;
 
-/// The cases whose resource carries no date a CDM-required column needs, which
-/// section 5.1 refuses and never fills in; the snapshot holds each reason.
-const REFUSED: [&str; 2] = [
+/// The cases the route refuses, since the resource lacks what a CDM-required
+/// column needs and section 5.1 fills nothing in; the snapshot holds each
+/// reason. The ground of each, from the CDM v5.4 field definitions:
+///
+/// - `drug_exposure_start_date` is required, and a free-text occurrence is no
+///   date.
+/// - `drug_exposure_end_date` is required, and the THEMIS convention names no
+///   end for a statement with neither supply nor quantity (#2971).
+/// - `visit_end_date` is required, and an open visit's end is the date of the
+///   extract, which the route does not derive (#2966).
+/// - `year_of_birth` is required, and a person without one is to be dropped.
+const REFUSED: [&str; 4] = [
+    "EncounterVisitMapV4/open-period.json",
     "ImmunizationMapV4/occurrence-string.json",
+    "MedicationMapV4/reference-datetime.json",
     "PersonMapV4/no-birth-date.json",
 ];
 
@@ -170,6 +182,14 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                 );
                 writeln!(outcomes, "{group}/{file}: no map reads a {kind}")?;
                 continue;
+            }
+            match screen(&resource, kind) {
+                Verdict::Admitted => {}
+                Verdict::Excluded(reason) => {
+                    writeln!(outcomes, "{group}/{file}: excluded: {reason}")?;
+                    continue;
+                }
+                Verdict::Refused(reason) => return Err(format!("{group}/{file}: {reason}").into()),
             }
             let source = keys::source_of(&resource, kind)?;
             let graph = match rows::graph(&guide, &vocabulary, &resource, kind, &source).await {
