@@ -1,0 +1,1 @@
+- The operator console is built on `@ferrohealth/ui` 0.33.0. The mapping flow opens with nothing picked, so the whole flow is in view. A picked node opens its details as a dialog over the graph, and Close, Escape or the pane gives the whole flow back (#2944).
