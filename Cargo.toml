@@ -180,7 +180,7 @@ ferrohealth-health = { version = "=0.1.1", default-features = false }
 # the RFC 9457 problem details of every non-FHIR error body; 0.16.5 installs
 # its TLS provider as the rustls process default in `run::Run`; 0.17.0 adds
 # `[server] compression_level`, 3 by default.
-ferrohealth-server = { version = "=0.17.0", default-features = false }
+ferrohealth-server = { version = "=0.17.1", default-features = false }
 # The family's telemetry (FerroSYS): the `[telemetry]` section, the console,
 # the request log and the panic line; 0.5 installs its own bridge from the
 # `log` crate beside the subscriber.
