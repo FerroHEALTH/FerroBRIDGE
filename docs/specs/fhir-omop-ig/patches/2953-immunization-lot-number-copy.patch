@@ -1,0 +1,12 @@
+Issue: #2953
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The lot number rule has no transform, so it auto-creates lot_number, a
+primitive, which FHIR R5 Mapping Language section 7.8.0.8.2 makes an error;
+the patch copies the source variable into the column.
+
+--- a/ImmunizationMapV4.fml
++++ b/ImmunizationMapV4.fml
+@@ -55 +55 @@
+-        src.lotNumber as s -> tgt.lot_number;
++        src.lotNumber as s -> tgt.lot_number = s;
