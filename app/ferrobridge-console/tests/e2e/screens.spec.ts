@@ -222,8 +222,22 @@ test('a mapping flow', async ({ page }, info) => {
     } else {
         await expect(page.locator('.react-flow__node')).toHaveCount(4);
     }
-    await expect(page.getByRole('complementary', { name: 'body_temperature' })).toContainText('2 open issues');
+    // Nothing is picked at first, so the whole flow is in view with no details over it.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await capture(page, 'mapping-flow');
+    await page
+        .locator('.react-flow__node')
+        .filter({ hasText: 'body_temperature' })
+        .or(page.getByRole('treeitem', { name: /body_temperature/ }))
+        .filter({ visible: true })
+        .first()
+        .click();
+    const details = page.getByRole('dialog', { name: 'body_temperature' });
+    await expect(details).toBeFocused();
+    await expect(details).toContainText('2 open issues');
+    await capture(page, 'mapping-flow-node');
+    await details.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a mapping program', async ({ page }) => {
