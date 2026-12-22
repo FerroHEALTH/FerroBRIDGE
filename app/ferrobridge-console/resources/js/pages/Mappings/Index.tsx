@@ -197,7 +197,6 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                                         key={`${diagnostic.file}-${diagnostic.line ?? 'none'}-${diagnostic.code}-${index}`}
                                     >
                                         <TableCell
-                                            className="max-sm:whitespace-normal"
                                             under={[
                                                 { label: t.fileAndLine, value: link },
                                                 { label: t.code, value: <code>{diagnostic.code}</code> },
@@ -211,9 +210,7 @@ function DiagnosticsTab({ mappings }: Readonly<{ mappings: MappingsPage }>) {
                                         <TableCell phone="under" className="font-mono text-xs">
                                             {diagnostic.code}
                                         </TableCell>
-                                        <TableCell className="whitespace-normal [overflow-wrap:anywhere] sm:min-w-64">
-                                            {diagnostic.message}
-                                        </TableCell>
+                                        <TableCell className="sm:min-w-64">{diagnostic.message}</TableCell>
                                         <TableCell>
                                             {writable.has(diagnostic.file) ? (
                                                 <AppLink
@@ -383,7 +380,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                             id: 'rows',
                             header: () => <span className="block text-right">{t.rowsLastRun}</span>,
                             enableSorting: false,
-                            meta: { phone: 'hide' },
+                            meta: { oneLine: true, phone: 'hide' },
                             cell: ({ row }) => (
                                 <span className="block text-right tabular-nums">
                                     {row.original.rows_last_run === undefined
@@ -442,6 +439,7 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
                                 id: 'check',
                                 header: t.check,
                                 enableSorting: false,
+                                meta: { oneLine: true },
                                 cell: ({ row }) => {
                                     const [state, label] = checkOf(row.original, t);
                                     return <StatusBadge tone={stateTones[state]}>{label}</StatusBadge>;

@@ -187,6 +187,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
             id: 'state',
             header: t.state,
             enableSorting: false,
+            meta: { oneLine: true },
             cell: ({ row }) => (
                 <StatusBadge tone={stateTones[row.original.state]}>{t.states[row.original.state]}</StatusBadge>
             ),

@@ -59,7 +59,8 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             id: 'when',
             header: t.when,
             enableSorting: false,
-            cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{format.moment(row.original.at)}</span>,
+            meta: { oneLine: true },
+            cell: ({ row }) => <span className="tabular-nums">{format.moment(row.original.at)}</span>,
         },
         {
             id: 'actor',
@@ -80,11 +81,7 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             header: t.object,
             enableSorting: false,
             meta: { phone: 'under' },
-            cell: ({ row }) => (
-                <code className="text-xs sm:block sm:min-w-48 whitespace-normal [overflow-wrap:anywhere]">
-                    {row.original.object}
-                </code>
-            ),
+            cell: ({ row }) => <code className="text-xs sm:block sm:min-w-48">{row.original.object}</code>,
         },
         {
             id: 'reason',
@@ -92,9 +89,7 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             enableSorting: false,
             meta: { phone: 'under' },
             cell: ({ row }) => (
-                <span className="whitespace-normal text-muted-foreground sm:block sm:min-w-40">
-                    {row.original.reason ?? t.noReason}
-                </span>
+                <span className="text-muted-foreground sm:block sm:min-w-40">{row.original.reason ?? t.noReason}</span>
             ),
         },
     ];

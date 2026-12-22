@@ -190,11 +190,14 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                                     </span>
                                                 </TableCell>
                                                 <TableCell className="hidden sm:table-cell">{consumer}</TableCell>
-                                                <TableCell className="whitespace-normal">{each.cause}</TableCell>
-                                                <TableCell className="hidden text-right tabular-nums md:table-cell">
+                                                <TableCell>{each.cause}</TableCell>
+                                                <TableCell
+                                                    oneLine
+                                                    className="hidden text-right tabular-nums md:table-cell"
+                                                >
                                                     {format.number(each.attempts)}
                                                 </TableCell>
-                                                <TableCell className="hidden whitespace-nowrap md:table-cell">
+                                                <TableCell oneLine className="hidden md:table-cell">
                                                     {format.moment(each.at)}
                                                 </TableCell>
                                                 <TableCell className="text-right">
@@ -233,18 +236,18 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                                     </span>
                                                 </span>
                                             </TableCell>
-                                            <TableCell className="hidden font-mono text-xs whitespace-normal md:table-cell">
+                                            <TableCell className="hidden font-mono text-xs md:table-cell">
                                                 {consumer.positions.map((position) => place(position, t)).join(', ')}
                                             </TableCell>
-                                            <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                                            <TableCell oneLine className="hidden text-right tabular-nums sm:table-cell">
                                                 {format.number(consumer.published)}
                                             </TableCell>
-                                            <TableCell className="hidden whitespace-nowrap md:table-cell">
+                                            <TableCell oneLine className="hidden md:table-cell">
                                                 {consumer.last_published
                                                     ? format.moment(consumer.last_published)
                                                     : t.never}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 <StatusBadge tone={stateTones[consumer.state]}>
                                                     {t.states[consumer.state]}
                                                 </StatusBadge>
@@ -275,7 +278,7 @@ export default function ChangeFeedShow({ events }: Readonly<{ events: Events }>)
                                             {events.topology.queues.map((queue) => (
                                                 <TableRow key={queue.name}>
                                                     <TableCell className="font-mono">{queue.name}</TableCell>
-                                                    <TableCell className="font-mono break-all whitespace-normal">
+                                                    <TableCell className="font-mono break-all">
                                                         {queue.binding}
                                                     </TableCell>
                                                 </TableRow>

@@ -95,6 +95,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'run',
             header: r.run,
             enableSorting: false,
+            meta: { oneLine: true },
             cell: ({ row }) => (
                 <AppLink href={`/runs/${row.original.id}`} className="font-mono underline">
                     {shortId(row.original.id)}
@@ -112,8 +113,8 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'started',
             header: r.started,
             enableSorting: false,
-            meta: { phone: 'under' },
-            cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.started)}</span>,
+            meta: { oneLine: true, phone: 'under' },
+            cell: ({ row }) => format.moment(row.original.started),
         },
         {
             id: 'took',
@@ -126,7 +127,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'read',
             header: () => <span className="block text-right">{r.read}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.compositions.read)}</span>
             ),
@@ -135,7 +136,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'rows',
             header: () => <span className="block text-right">{r.rows}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.rows)}</span>
             ),
@@ -144,7 +145,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'refused',
             header: () => <span className="block text-right">{r.refused}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
                 <span className="block text-right tabular-nums">{format.number(row.original.refusals)}</span>
             ),
@@ -153,6 +154,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             id: 'state',
             header: r.state,
             enableSorting: false,
+            meta: { oneLine: true },
             cell: ({ row }) => {
                 const state = runState(row.original);
                 return <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{r.states[state]}</StatusBadge>;

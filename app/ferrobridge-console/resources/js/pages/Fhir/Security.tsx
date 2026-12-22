@@ -84,20 +84,19 @@ export default function FhirSecurity({ security, facts }: Readonly<{ security: S
                                         {security.scopes.map((scope) => (
                                             <TableRow key={scope.scope}>
                                                 <TableCell
-                                                    className="max-sm:whitespace-normal"
                                                     under={[{ label: t.clients, value: format.number(scope.clients) }]}
                                                 >
                                                     <span className="font-mono [overflow-wrap:anywhere]">
                                                         {scope.scope}
                                                     </span>
                                                 </TableCell>
-                                                <TableCell phone="under" className="text-right tabular-nums">
+                                                <TableCell oneLine phone="under" className="text-right tabular-nums">
                                                     {format.number(scope.clients)}
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell oneLine className="text-right tabular-nums">
                                                     {format.number(scope.requests)}
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell oneLine className="text-right tabular-nums">
                                                     {format.number(scope.refused)}
                                                 </TableCell>
                                             </TableRow>

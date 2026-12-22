@@ -106,10 +106,10 @@ export default function Hl7v2Show({
                                             {today.types.map((each) => (
                                                 <TableRow key={each.type ?? ''}>
                                                     <TableCell className="font-mono">{each.type ?? t.noType}</TableCell>
-                                                    <TableCell className="text-right tabular-nums">
+                                                    <TableCell oneLine className="text-right tabular-nums">
                                                         {format.number(each.accepted)}
                                                     </TableCell>
-                                                    <TableCell className="text-right tabular-nums">
+                                                    <TableCell oneLine className="text-right tabular-nums">
                                                         {each.refused > 0 ? (
                                                             <AppLink
                                                                 href="/failures?lane=hl7v2"
@@ -121,7 +121,7 @@ export default function Hl7v2Show({
                                                             format.number(0)
                                                         )}
                                                     </TableCell>
-                                                    <TableCell className="hidden whitespace-nowrap sm:table-cell">
+                                                    <TableCell oneLine className="hidden sm:table-cell">
                                                         {each.last ? format.moment(each.last) : t.notSeen}
                                                     </TableCell>
                                                 </TableRow>
@@ -172,7 +172,6 @@ export default function Hl7v2Show({
                                             return (
                                                 <TableRow key={map.id}>
                                                     <TableCell
-                                                        className="max-sm:whitespace-normal"
                                                         under={[
                                                             { label: t.kind, value: t.kinds[map.kind] },
                                                             { label: t.ends, value: ends },
@@ -195,14 +194,16 @@ export default function Hl7v2Show({
                                                         </span>
                                                     </TableCell>
                                                     <TableCell phone="under">{t.kinds[map.kind]}</TableCell>
-                                                    <TableCell phone="under" className="whitespace-normal">
-                                                        {ends}
-                                                    </TableCell>
+                                                    <TableCell phone="under">{ends}</TableCell>
                                                     <TableCell phone="under">{t.origins[map.origin]}</TableCell>
-                                                    <TableCell className="text-right tabular-nums">
+                                                    <TableCell oneLine className="text-right tabular-nums">
                                                         {format.number(map.rows)}
                                                     </TableCell>
-                                                    <TableCell phone="under" className="text-right tabular-nums">
+                                                    <TableCell
+                                                        oneLine
+                                                        phone="under"
+                                                        className="text-right tabular-nums"
+                                                    >
                                                         {format.number(map.messages)}
                                                     </TableCell>
                                                 </TableRow>

@@ -76,11 +76,11 @@ function Answered({ ran }: Readonly<{ ran: Hl7v2Ran }>) {
                     <TableBody>
                         {refused.errors.map((error, index) => (
                             <TableRow key={`${error.location ?? ''}|${error.code}|${index}`}>
-                                <TableCell className="font-mono text-xs whitespace-nowrap">
+                                <TableCell oneLine className="font-mono text-xs">
                                     {error.location ?? ''}
                                 </TableCell>
                                 <TableCell className="font-mono text-xs">{error.code}</TableCell>
-                                <TableCell className="[overflow-wrap:anywhere]">{error.text}</TableCell>
+                                <TableCell>{error.text}</TableCell>
                             </TableRow>
                         ))}
                     </TableBody>
