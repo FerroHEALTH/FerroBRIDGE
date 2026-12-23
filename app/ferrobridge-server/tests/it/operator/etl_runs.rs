@@ -181,6 +181,8 @@ async fn a_recorded_run_is_listed_and_read_back_whole() -> Result<(), Box<dyn Er
         "newest first"
     );
 
+    assert_eq!(2, runs.total);
+
     let response = case
         .get(&format!("/operator/etl/runs/{}", older.id), Some(OPERATOR))
         .await?;
@@ -195,5 +197,78 @@ async fn a_recorded_run_is_listed_and_read_back_whole() -> Result<(), Box<dyn Er
         )
         .await?;
     assert_eq!(StatusCode::NOT_FOUND, response.status());
+    Ok(())
+}
+
+/// Reads the page of runs at `uri`.
+async fn page(case: &Case, uri: &str) -> Result<Runs, Box<dyn Error>> {
+    let response = case.get(uri, Some(OPERATOR)).await?;
+    assert_eq!(StatusCode::OK, response.status(), "{uri}");
+    Ok(serde_json::from_slice(&bytes(response).await?)?)
+}
+
+#[tokio::test]
+async fn a_run_past_the_first_page_is_reached_and_filtered_with_the_true_total()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let mut writer = CdmWriter::connect(
+        postgres.url(),
+        SchemaName::new("cdm")?,
+        SchemaName::new("ferrobridge")?,
+        PersonPolicy::CreateOnFirstSight,
+    )
+    .await?;
+    writer.init().await?;
+    let first: jiff::Timestamp = "2026-11-03T09:00:00Z".parse()?;
+    let run = |index: u16| format!("0b6c5a3e-1d3f-4c7e-9a43-{index:012}");
+    // The oldest run is the only one of FHIR resources and the only one that refused a record.
+    history::record(
+        &writer,
+        &history::document(&report(&run(0)), RunKind::Fhir, first, first),
+    )
+    .await?;
+    for index in 1..=history::LISTED {
+        let at = first + jiff::SignedDuration::from_mins(i64::from(index));
+        let empty = RunReport::new(run(index));
+        history::record(
+            &writer,
+            &history::document(&empty, RunKind::Compositions, at, at),
+        )
+        .await?;
+    }
+    let every = u64::from(history::LISTED) + 1;
+    let case = Case::keeping(Arc::new(Store::new(&cdm(postgres.url())?)?)).await?;
+
+    let newest = page(&case, "/operator/etl/runs").await?;
+    assert_eq!(
+        (usize::from(history::LISTED), every),
+        (newest.runs.len(), newest.total)
+    );
+    for uri in [
+        format!("/operator/etl/runs?offset={}", history::LISTED),
+        String::from("/operator/etl/runs?kind=fhir"),
+        String::from("/operator/etl/runs?state=refusals&limit=1"),
+    ] {
+        let oldest = page(&case, &uri).await?;
+        let ids: Vec<&str> = oldest.runs.iter().map(|run| run.id.as_str()).collect();
+        assert_eq!(vec![run(0).as_str()], ids, "{uri}");
+    }
+    assert_eq!(1, page(&case, "/operator/etl/runs?kind=fhir").await?.total);
+    let finished = page(&case, "/operator/etl/runs?state=finished&offset=49").await?;
+    assert_eq!(
+        (1, u64::from(history::LISTED)),
+        (finished.runs.len(), finished.total)
+    );
+    let none = page(&case, "/operator/etl/runs?kind=fhir&state=finished").await?;
+    assert_eq!((0, 0), (none.runs.len(), none.total));
+    let past = page(&case, "/operator/etl/runs?offset=99").await?;
+    assert_eq!((0, every), (past.runs.len(), past.total), "past the end");
+    let unknown = case
+        .get("/operator/etl/runs?state=lost", Some(OPERATOR))
+        .await?;
+    assert_eq!(StatusCode::BAD_REQUEST, unknown.status());
     Ok(())
 }

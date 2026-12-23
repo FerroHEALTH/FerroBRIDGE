@@ -14,6 +14,7 @@ use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::mappings::{mount, problem};
+use crate::preferences::PREFERENCES_COOKIE;
 use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 fn page() -> Page {
@@ -134,6 +135,88 @@ async fn a_page_reads_its_days_actor_action_and_offset_and_names_the_actors() {
         .equals("trail.actors.1.subject", "operator-9")
         .equals("trail.actors.1.name", serde_json::Value::Null)
         .equals("trail.actions.1", "sign-in");
+}
+
+/// The cookie the operator's choices are kept in, here a time zone.
+const AMSTERDAM: &str = r#"{"timeZone":"Europe/Amsterdam"}"#;
+
+#[tokio::test]
+async fn a_day_is_a_day_in_the_time_zone_the_times_are_shown_in() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    // 00:30 on 18 December in Amsterdam is 23:30 on the 17th in UTC: only these bounds hold it.
+    for (at, answer) in [
+        (
+            "/operator/audit",
+            ResponseTemplate::new(200).set_body_json(page()),
+        ),
+        (
+            "/operator/audit.csv",
+            ResponseTemplate::new(200).set_body_string("\"2026-12-17T23:30:00Z\"\r\n"),
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(at))
+            .and(query_param("from", "2026-12-17T23:00:00Z"))
+            .and(query_param("to", "2026-12-18T23:00:00Z"))
+            .respond_with(answer)
+            .expect(2)
+            .mount(&console.bridge)
+            .await;
+    }
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/operators",
+        ResponseTemplate::new(200).set_body_json(operators()),
+    )
+    .await;
+    for at in ["/audit", "/audit/export"] {
+        console
+            .app
+            .get(format!(
+                "{at}?from=2026-12-18&to=2026-12-18&zone=Europe/Amsterdam"
+            ))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_ok();
+        // The operator's own choice is the zone the page shows, whatever an old address names.
+        console
+            .app
+            .get(format!(
+                "{at}?from=2026-12-18&to=2026-12-18&zone=Asia/Tokyo"
+            ))
+            .cookie(SESSION_COOKIE, &session)
+            .cookie(PREFERENCES_COOKIE, AMSTERDAM)
+            .await
+            .assert_ok();
+        console
+            .app
+            .get(format!("{at}?zone=Europe/Atlantis"))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(422);
+    }
+}
+
+#[tokio::test]
+async fn a_day_the_clock_changes_on_is_as_long_as_it_was() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/audit.csv"))
+        .and(query_param("from", "2026-10-24T22:00:00Z"))
+        .and(query_param("to", "2026-10-25T23:00:00Z"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("at\r\n"))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
+    console
+        .app
+        .get("/audit/export?from=2026-10-25&to=2026-10-25&zone=Europe/Amsterdam")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_ok();
 }
 
 #[tokio::test]

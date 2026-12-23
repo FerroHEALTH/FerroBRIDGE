@@ -123,6 +123,45 @@ impl History {
             .map_err(|source| self.refused(source))
     }
 
+    /// Returns the reports of the runs `condition` selects, newest first,
+    /// `limit` of them after the first `offset`, with how many it selects in
+    /// all. The condition is an SQL/JSON path the caller writes over its own
+    /// report document, and a run is selected when the path yields an item;
+    /// every run is selected without one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HistoryError`] when PostgreSQL refuses a read, as it does
+    /// for a condition that is no SQL/JSON path.
+    pub async fn selected(
+        &self,
+        condition: Option<&str>,
+        offset: u32,
+        limit: u16,
+    ) -> Result<(Vec<String>, u64), HistoryError> {
+        let selected = format!(
+            "FROM {}.run WHERE $1::text IS NULL OR jsonb_path_exists(report, $1::text::jsonpath)",
+            self.bridge
+        );
+        let rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+            "SELECT report::text {selected} ORDER BY started_at DESC, run_id LIMIT $2 OFFSET $3"
+        )))
+        .bind(condition)
+        .bind(i64::from(limit))
+        .bind(i64::from(offset))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|source| self.refused(source))?;
+        let total = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) {selected}"
+        )))
+        .bind(condition)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|source| self.refused(source))?;
+        Ok((rows, total.cast_unsigned()))
+    }
+
     /// Returns the report of the run `run_id`, `None` when no run of that id
     /// is recorded.
     ///

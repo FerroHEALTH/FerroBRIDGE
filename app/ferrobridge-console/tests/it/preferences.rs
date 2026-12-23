@@ -15,7 +15,7 @@ use crate::mappings::{mount, problem};
 use crate::support::{Console, SESSION_COOKIE};
 
 /// The cookie the console keeps the operator's choices in.
-const PREFERENCES_COOKIE: &str = "ferrobridge_console_preferences";
+pub(crate) const PREFERENCES_COOKIE: &str = "ferrobridge_console_preferences";
 
 #[tokio::test]
 async fn the_preferences_page_is_behind_the_sign_in() {

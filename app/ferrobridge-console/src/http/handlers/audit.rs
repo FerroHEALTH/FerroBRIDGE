@@ -6,13 +6,14 @@
 //!
 //! `GET /audit` pages the record by a range of days, an actor and an
 //! action, and `GET /audit/export` answers the same selection as the CSV
-//! the bridge writes. A day is a UTC day, as the bridge records each
-//! action's time. No specification governs these pages: our own design.
+//! the bridge writes. A day is a day in the time zone the page shows times
+//! in. No specification governs these pages: our own design.
 
 use ferrobridge_operator_api::audit::Page;
 use ferrobridge_operator_api::operators::Operators;
 use jiff::ToSpan as _;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
@@ -21,6 +22,7 @@ use crate::http::handlers::refused;
 use crate::views::audit::{AuditPage, Days, Filters, SIZES, actors};
 use crate::views::failures::assignees;
 use crate::views::operator::OperatorToken;
+use crate::views::preferences::{Preferences, TimeZoneName};
 
 /// The filters of the trail, from the address.
 #[laravel::query]
@@ -30,6 +32,9 @@ pub struct AuditQuery {
     pub from: Option<String>,
     /// The last day, an ISO day, included.
     pub to: Option<String>,
+    /// The browser's time zone, which the page shows times in while the
+    /// operator chose none.
+    pub zone: Option<String>,
     /// The actor, by the subject of their token.
     pub actor: Option<String>,
     /// The action.
@@ -43,6 +48,23 @@ pub struct AuditQuery {
 }
 
 impl AuditQuery {
+    /// The time zone the days are read in: the operator's own choice, else the
+    /// browser's as the page names it, else UTC.
+    ///
+    /// # Errors
+    /// Fails with `422` for a zone the IANA database does not hold.
+    fn zone(&self, chosen: Preferences) -> laravel::Result<TimeZone> {
+        let named = self.zone.clone().filter(|zone| !zone.is_empty());
+        let name = match (chosen.time_zone, named) {
+            (Some(chosen), _) => chosen,
+            (None, Some(named)) => {
+                TimeZoneName::try_from(named).map_err(|_unknown| laravel::abort(422))?
+            }
+            (None, None) => return Ok(TimeZone::UTC),
+        };
+        TimeZone::get(&String::from(name)).map_err(|_unknown| laravel::abort(422))
+    }
+
     /// The filters of the query.
     ///
     /// # Errors
@@ -87,20 +109,34 @@ fn day(text: &str) -> laravel::Result<Date> {
         .map_err(|_unreadable| laravel::abort(422))
 }
 
-/// The bridge's query for `filters`: the days as the UTC instants that
-/// bound them, the last one exclusive, and the page as an offset when
-/// `paged`.
+/// The instant `day` starts at in `zone`, RFC 3339.
 ///
 /// # Errors
-/// Fails with `422` for a last day with no day after it.
-fn asked(filters: &Filters, paged: bool) -> laravel::Result<Vec<(&'static str, String)>> {
+/// Fails with `422` for a day `zone` cannot place.
+fn start(day: Date, zone: &TimeZone) -> laravel::Result<String> {
+    day.to_zoned_datetime(zone.clone())
+        .map(|start| start.timestamp().to_string())
+        .map_err(|_out_of_range| laravel::abort(422))
+}
+
+/// The bridge's query for `filters`: the days as the instants that bound them
+/// in `zone`, the last one exclusive, and the page as an offset when `paged`.
+///
+/// # Errors
+/// Fails with `422` for a last day with no day after it, or a day `zone`
+/// cannot place.
+fn asked(
+    filters: &Filters,
+    zone: &TimeZone,
+    paged: bool,
+) -> laravel::Result<Vec<(&'static str, String)>> {
     let mut query = Vec::new();
     if let Some(days) = &filters.days {
         let after = day(&days.to)?
             .checked_add(1.day())
             .map_err(|_overflow| laravel::abort(422))?;
-        query.push(("from", format!("{}T00:00:00Z", days.from)));
-        query.push(("to", format!("{after}T00:00:00Z")));
+        query.push(("from", start(day(&days.from)?, zone)?));
+        query.push(("to", start(after, zone)?));
     }
     if let Some(actor) = &filters.actor {
         query.push(("actor", actor.clone()));
@@ -134,8 +170,9 @@ pub async fn index(
     request: Request,
 ) -> laravel::Result<Response> {
     let query: AuditQuery = request.query().await?;
+    let zone = query.zone(Preferences::of(&request))?;
     let filters = query.filters()?;
-    let asked = asked(&filters, true)?;
+    let asked = asked(&filters, &zone, true)?;
     let (page, operators) = tokio::try_join!(
         bridge.read_kept::<Page>(&token, &["operator", "audit"], &asked),
         bridge.read_kept::<Operators>(&token, &["operator", "operators"], &[]),
@@ -152,8 +189,8 @@ pub async fn index(
     Ok(inertia::render("Audit/Index", props! { trail => trail }).into_response())
 }
 
-/// `GET /audit/export`: the selection as the bridge's CSV, at most 10000
-/// actions, as a download.
+/// `GET /audit/export`: the whole selection as the bridge's CSV, as a
+/// download.
 ///
 /// # Errors
 /// Fails with `422` for filters the trail does not read, and with the
@@ -164,7 +201,8 @@ pub async fn export(
     request: Request,
 ) -> laravel::Result<Response> {
     let query: AuditQuery = request.query().await?;
-    let asked = asked(&query.filters()?, false)?;
+    let zone = query.zone(Preferences::of(&request))?;
+    let asked = asked(&query.filters()?, &zone, false)?;
     let csv = bridge
         .read_bytes(&token, &["operator", "audit.csv"], &asked)
         .await

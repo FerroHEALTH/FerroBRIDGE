@@ -76,7 +76,7 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
     }
     if let Some(history) = &sources.etl_history {
         let runs = history
-            .runs()
+            .runs(crate::etl::history::Selection::default())
             .await
             .map_err(|error| super::etl::history_unavailable(&error).into_response())?;
         attention.extend(refusing_runs(&runs));

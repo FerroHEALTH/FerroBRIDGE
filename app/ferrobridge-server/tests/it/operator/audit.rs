@@ -15,6 +15,7 @@ use axum::Router;
 use axum::body::Body;
 use ferrobridge_server::check::Report;
 use ferrobridge_server::operator::Operator;
+use ferrobridge_server::operator::journal::MOST;
 use ferrobridge_server::operator::snapshot::Snapshot;
 use ferrobridge_server::settings::Register;
 use ferrobridge_server::state::AppState;
@@ -278,5 +279,31 @@ async fn a_sign_in_keeps_the_operator_with_the_roles_of_the_token() -> Result<()
     assert_eq!("synthetic-client-sub", operators[0]["subject"]);
     assert!(operators[0]["roles"].is_array(), "{listed}");
     assert!(operators[0]["last_sign_in"].is_string(), "{listed}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_csv_holds_every_action_past_one_read() -> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = crate::store::store().await? else {
+        return Ok(());
+    };
+    let surface = Surface::new(Some(&store)).await?;
+    sqlx::query(
+        "INSERT INTO operator_action (actor, action, object, status) \
+         SELECT 'synthetic-client-sub', 'reload', 'number=' || number, 200 \
+         FROM generate_series(1, $1) AS number",
+    )
+    .bind(i64::from(MOST) + 1)
+    .execute(store.pool())
+    .await?;
+    let csv = surface.read("/operator/audit.csv").await?;
+    let objects: std::collections::BTreeSet<&str> = csv
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split(',').nth(3))
+        .collect();
+    let every = usize::try_from(MOST)? + 1;
+    assert_eq!(every + 1, csv.lines().count(), "a header and every action");
+    assert_eq!(every, objects.len(), "each action once");
     Ok(())
 }

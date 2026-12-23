@@ -7,9 +7,7 @@ import { useState } from 'react';
 
 import { languages, useConsoleMessages } from '@/lang';
 import { everyShortcut } from '@/lib/shortcuts';
-
-/** The browser's own time zone, which dates follow while the operator chose none. */
-const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+import { browserZone } from '@/lib/zone';
 
 /** The operator's choices, kept in this browser; the theme stays with the browser's own storage. */
 export default function Preferences() {
