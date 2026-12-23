@@ -434,7 +434,6 @@ fn app(facade: &Arc<Facade>) -> Router {
         Arc::new(state),
         &ferrohealth_server::section::ServerSection {
             body_limit: ferrohealth_config::units::ByteSize::from_bytes(1024 * 1024),
-            request_timeout: ferrohealth_config::units::Duration::from_millis(30_000),
             ..crate::support::settings()
         },
     )

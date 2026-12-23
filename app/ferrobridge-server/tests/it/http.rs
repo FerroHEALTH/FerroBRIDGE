@@ -16,7 +16,6 @@ use ferrohealth_server::request_id;
 use ferrohealth_telemetry::section::Rendering;
 use http::{Request, Response, StatusCode, header};
 use std::sync::Arc;
-use std::time::Duration;
 use tower::ServiceExt as _;
 
 /// Sends `request` through `app` and reads the whole answer.
@@ -330,7 +329,7 @@ async fn a_handler_past_the_timeout_yields_five_hundred_and_three()
         Router::new().route(
             "/slow",
             get(|| async {
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                std::future::pending::<()>().await;
                 StatusCode::OK
             }),
         ),
@@ -382,13 +381,13 @@ async fn edge_outcome(
     Ok((media, document["issue"][0].clone()))
 }
 
-/// Returns a stack whose `/fhir/slow` and `/slow` routes outlast a 20 ms
-/// timeout and whose `/fhir/echo` route reads its body.
+/// Returns a stack whose `/fhir/slow` and `/slow` routes never answer under a
+/// 20 ms timeout and whose `/fhir/echo` route reads its body.
 fn edge_app() -> Router {
     let mut settings = support::settings();
     settings.request_timeout = ferrohealth_config::units::Duration::from_millis(20);
     let slow = || async {
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        std::future::pending::<()>().await;
         StatusCode::OK
     };
     with_middleware(
@@ -661,7 +660,7 @@ fn a_timeout_leaves_its_request_line() {
         Router::new().route(
             "/slow",
             get(|| async {
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                std::future::pending::<()>().await;
                 StatusCode::OK
             }),
         ),
