@@ -1439,6 +1439,9 @@ jobs:
       - name: Type check
         if: ${{ !cancelled() }}
         run: npm run types:check
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: npm test
       - name: Build the bundle
         if: ${{ !cancelled() }}
         run: npm run build
