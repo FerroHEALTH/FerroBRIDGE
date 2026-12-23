@@ -2,7 +2,7 @@
   "resourceType": "Immunization",
   "id": "fo-immunization-3",
   "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-immunization"]},
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/immunization", "value": "5003"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/immunization", "value": "NL-5003-A"}],
   "status": "completed",
   "vaccineCode": {"coding": [{"system": "http://hl7.org/fhir/sid/cvx", "code": "140", "display": "Influenza, seasonal, injectable, preservative free"}]},
   "patient": {"reference": "Patient/fo-patient-3"},

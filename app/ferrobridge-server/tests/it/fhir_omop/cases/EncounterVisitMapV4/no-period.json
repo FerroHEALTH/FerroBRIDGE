@@ -1,7 +1,7 @@
 {
   "resourceType": "Encounter",
   "id": "fo-encounter-4",
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/encounter", "value": "3004"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/encounter", "value": "3004.2024/07"}],
   "status": "planned",
   "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB", "display": "ambulatory"},
   "subject": {"reference": "Patient/fo-patient-3"}

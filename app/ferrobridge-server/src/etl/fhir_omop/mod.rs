@@ -23,6 +23,7 @@
 )]
 
 mod answers;
+mod ends;
 pub mod guide;
 pub mod input;
 pub mod keys;
@@ -34,6 +35,7 @@ pub mod values;
 
 use std::collections::BTreeMap;
 
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
@@ -46,7 +48,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use self::priority::Hierarchy;
-use self::rows::Stop;
+use self::rows::{Clock, Stop};
 use self::screen::Verdict;
 use self::tally::{Counts, Tally};
 use self::values::ValueSource;
@@ -88,6 +90,8 @@ pub struct Resources {
     /// The codes that wrote concept 0 because the loaded vocabulary holds
     /// their concept as no Standard one, counted by value set and code.
     pub not_standard: Counts,
+    /// The ends the resources do not state, counted by the rule that gave each.
+    pub derived_ends: BTreeMap<String, u64>,
 }
 
 impl std::fmt::Display for Resources {
@@ -119,6 +123,12 @@ impl std::fmt::Display for Resources {
                 write!(f, " {system} ({count})")?;
             }
         }
+        if !self.derived_ends.is_empty() {
+            write!(f, "\nend dates the input does not state:")?;
+            for (rule, count) in &self.derived_ends {
+                write!(f, " {rule} ({count})")?;
+            }
+        }
         for (sets, why) in [
             (&self.no_equivalent, "no equivalent concept"),
             (
@@ -140,6 +150,7 @@ impl std::fmt::Display for Resources {
 /// Runs `resources` through `guide` into the CDM through `writer`, answering
 /// each `translate` from `concepts`, or from `values` when the map it names
 /// is a value map, and returns the run's report.
+/// `extracted` is the day the input left its source.
 ///
 /// A resource the guide maps no row for and one a map or the writer refuses
 /// are each counted in the report and the run goes on; the visit derivation
@@ -154,12 +165,13 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     resources: &[Value],
     guide: &guide::Guide,
     (concepts, values): (&C, &V),
-    settings: &EtlSettings,
+    (settings, extracted): (&EtlSettings, Date),
     writer: &mut CdmWriter,
     run_id: &RunId,
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
     let zone = zone_of(settings, writer).await?;
+    let clock = Clock { zone, extracted };
     let name = zone.iana_name().unwrap_or_default();
     let mut counts = Resources {
         time_zone: name.to_owned(),
@@ -206,7 +218,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let mapped = match rows::graph(guide, (concepts, values), (resource, kind), &source, zone)
+        let mapped = match rows::graph(guide, (concepts, values), (resource, kind), &source, clock)
             .await
         {
             Ok(mapped) => mapped,
@@ -236,6 +248,10 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                 for system in mapped.unread {
                     let name = tally::system_name(&system);
                     let count = counts.unread_systems.entry(name.to_owned()).or_default();
+                    *count = count.saturating_add(1);
+                }
+                for rule in mapped.derived_ends {
+                    let count = counts.derived_ends.entry(rule.to_owned()).or_default();
                     *count = count.saturating_add(1);
                 }
                 report.committed(&source, &written);

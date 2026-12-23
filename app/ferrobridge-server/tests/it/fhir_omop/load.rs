@@ -36,6 +36,9 @@ use serde_json::{Value, json};
 use super::values::Package;
 use crate::structuremap::omop_guide::patched;
 
+/// The day the input of a run left its source.
+const EXTRACTED: jiff::civil::Date = jiff::civil::date(2026, 10, 3);
+
 /// The settings of the run.
 fn settings() -> Result<EtlSettings, Box<dyn Error>> {
     Ok(EtlSettings {
@@ -103,7 +106,10 @@ fn resources(condition: Value) -> Vec<Value> {
                "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
                "subject": {"reference": "Patient/p-1"},
                "period": {"start": "2026-10-01T08:30:00Z", "end": "2026-10-01T09:30:00Z"}}),
-        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+        json!({"resourceType": "Patient", "id": "p-1", "identifier": [
+                   {"system": "https://example.org/a", "value": "MRN-00001"},
+                   {"system": "https://example.org/b", "value": "MRN-00001"}],
+               "gender": "female",
                "birthDate": "1970-03-14"}),
     ]
 }
@@ -285,7 +291,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
             &resources(condition("1", "confirmed")),
             &guide,
             (&concepts, &values),
-            &settings,
+            (&settings, EXTRACTED),
             &mut writer,
             &RunId::new(run_id)?,
         )
@@ -325,7 +331,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
         &resources(condition("2", "refuted")),
         &guide,
         (&concepts, &values),
-        &settings,
+        (&settings, EXTRACTED),
         &mut writer,
         &RunId::new("run-3")?,
     )
@@ -375,7 +381,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &input,
         &guide,
         (&concepts, &package),
-        &settings,
+        (&settings, EXTRACTED),
         &mut clean.writer,
         &RunId::new("clean")?,
     )
@@ -414,7 +420,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &input,
         &guide,
         (&concepts, &halting),
-        &settings,
+        (&settings, EXTRACTED),
         &mut halted.writer,
         &RunId::new("halted")?,
     )
@@ -437,7 +443,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &input,
         &guide,
         (&concepts, &package),
-        &settings,
+        (&settings, EXTRACTED),
         &mut halted.writer,
         &RunId::new("again")?,
     )
@@ -465,11 +471,16 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
             (String::from("http://hl7.org/fhir/sid/icd-10-nl"), 5),
             (String::from("other code system"), 2),
         ]),
+        derived_ends: BTreeMap::from([(
+            String::from("a visit that is no admission ends when it starts"),
+            6,
+        )]),
         ..Resources::default()
     };
     assert_eq!(
         "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; datetimes in Europe/Amsterdam; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
          codes not looked up, by code system: http://hl7.org/fhir/sid/icd-10-nl (5) other code system (2)\n\
+         end dates the input does not state: a visit that is no admission ends when it starts (6)\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",
@@ -509,7 +520,7 @@ async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
         &input,
         &guide,
         (&concepts, &package),
-        &amsterdam,
+        (&amsterdam, EXTRACTED),
         &mut database.writer,
         &RunId::new("amsterdam")?,
     )
@@ -535,7 +546,7 @@ async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
         &input,
         &guide,
         (&concepts, &package),
-        &utc,
+        (&utc, EXTRACTED),
         &mut database.writer,
         &RunId::new("utc")?,
     )
@@ -556,12 +567,106 @@ async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
         &input,
         &guide,
         (&concepts, &package),
-        &amsterdam,
+        (&amsterdam, EXTRACTED),
         &mut database.writer,
         &RunId::new("again")?,
     )
     .await?;
     assert_eq!(before, rows(&database.pool).await?);
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_open_admission_and_medication_move_their_end_until_the_source_states_one()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    // Both end on the day of the extract while `end` is none.
+    let input = |version: &str, end: Option<&str>| {
+        let mut period = json!({"start": "2026-10-01T08:30:00Z"});
+        if let Some(end) = end {
+            period["end"] = json!(end);
+        }
+        let state = |open: &'static str, closed: &'static str| end.map_or(open, |_end| closed);
+        vec![
+            json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+                   "identifier": [{"system": "https://example.org/a", "value": "00123"}],
+                   "birthDate": "1970-03-14"}),
+            json!({"resourceType": "Encounter", "id": "e-1", "meta": {"versionId": version},
+                   "status": state("in-progress", "finished"),
+                   "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+                             "code": "IMP"},
+                   "subject": {"reference": "Patient/p-1"}, "period": period}),
+            json!({"resourceType": "MedicationStatement", "id": "m-1",
+                   "meta": {"versionId": version}, "status": state("active", "completed"),
+                   "medicationCodeableConcept": {"coding": [
+                       {"system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                        "code": "197361"}]},
+                   "subject": {"reference": "Patient/p-1"},
+                   "context": {"reference": "Encounter/e-1"}, "effectivePeriod": period}),
+        ]
+    };
+    let mut keys = Vec::new();
+    for (version, extracted, end, still) in [
+        ("1", jiff::civil::date(2026, 10, 3), None, 32220),
+        ("1", jiff::civil::date(2026, 10, 4), None, 32220),
+        (
+            "2",
+            jiff::civil::date(2026, 10, 9),
+            Some("2026-10-07T10:00:00Z"),
+            32817,
+        ),
+    ] {
+        let report = run(
+            &input(version, end),
+            &guide,
+            (&concepts, &package),
+            (&settings, extracted),
+            &mut database.writer,
+            &RunId::new(format!("run-{extracted}"))?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!((3, 0), (resources.written, resources.refused), "{report}");
+        let derived: u64 = resources.derived_ends.values().sum();
+        assert_eq!(end.map_or(2, |_end| 0), derived, "{report}");
+        let day = end.map_or_else(|| extracted.to_string(), |_end| String::from("2026-10-07"));
+        let visits: Vec<(i32, String, i32)> = sqlx::query_as(
+            "SELECT visit_occurrence_id, visit_end_date::text, visit_type_concept_id
+             FROM visit_occurrence",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        let drugs: Vec<(i32, String, Option<String>)> = sqlx::query_as(
+            "SELECT person_id, drug_exposure_end_date::text, verbatim_end_date::text
+             FROM drug_exposure WHERE visit_occurrence_id =
+                   (SELECT visit_occurrence_id FROM visit_occurrence)",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        let ([visit], [drug]) = (visits.as_slice(), drugs.as_slice()) else {
+            return Err(format!("one visit and one exposure: {visits:?} {drugs:?}").into());
+        };
+        assert_eq!((day.as_str(), still), (visit.1.as_str(), visit.2));
+        assert_eq!(
+            (day.as_str(), end.map(|_end| "2026-10-07")),
+            (drug.1.as_str(), drug.2.as_deref()),
+            "the verbatim end is the one the source states"
+        );
+        keys.push((visit.0, drug.0));
+    }
+    assert!(
+        keys.windows(2).all(|pair| pair.first() == pair.last()),
+        "the visit and the person keep their ids: {keys:?}"
+    );
     database.pool.pool().close().await;
     Ok(())
 }

@@ -99,6 +99,23 @@ Choose `UTC` when that order matters more to you than the local day.
   `Patient` resources first and the `Encounter` resources next; a resource
   whose patient or encounter is not in the load is refused. A performer gets
   a `PROVIDER` row of its own, holding only its id.
+- **Record numbers stay out.** The business identifiers of a resource, a medical
+  record number for one, name no key and stand in no column, as the guide
+  requires.
+- **Ends your data leaves out.** The CDM requires an end date for a visit and for a
+  medication. A patient still admitted and a medication still taken are written
+  up to the day of the extract, and the visit gets the type concept 32220
+  ("Still patient"). Any other visit with no end ends when it starts. A
+  medication statement ends after the duration its dosage states, or on its
+  one day. The run report counts these ends by rule, and `verbatim_end_date`
+  holds only an end your data states. Load a newer export and the same row gets
+  its new end. When you load an older export, name its day, since the job takes
+  today otherwise:
+
+  ```sh
+  ferrobridge etl fhir --extracted 2026-11-30 export.ndjson
+  ```
+
 - **Only what happened.** The status of a resource decides whether it reaches
   a map, as the guide's "Status and Intent Elements in FHIR Resources" lists
   them: a completed `Procedure` or `Immunization`, an active or completed
@@ -119,7 +136,7 @@ Choose `UTC` when that order matters more to you than the local day.
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or
   no subject are each counted and listed in the run report's `resources`
-  line. A row without a date the CDM requires is refused, never filled in.
+  line. A row without a start date the CDM requires is refused, never filled in.
 - **Every row names its resource.** The bridge schema's `resource_origin`
   table ties each resource to its type, id and `meta.versionId`, and through
   the natural-key side table each CDM row to that resource. To find where a
@@ -150,8 +167,8 @@ report:
   writes a row for each, as the CDM asks. When one of them belongs in another
   table, the whole resource is refused. Many ICD-10 codes of the chapters R and
   Z map to such concepts, and the run report counts them by this reason.
-- **No end date.** An encounter in progress and a medication statement with no
-  end are refused, since the CDM requires an end date.
+- **An end that is over but not stated.** A finished admission and a completed
+  medication with no end are refused, since nothing says on which day they ended.
 - **Two routes in one database.** `ferrobridge etl run`, the load from an
   openEHR CDR, does not follow `time_zone`: it writes each time as its
   composition states it. This one is not in the run report. Do not fill one

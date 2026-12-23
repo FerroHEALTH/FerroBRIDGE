@@ -1,0 +1,85 @@
+Issue: #3001
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+Eight maps fill the row key with the integer of a business identifier, whose
+value FHIR R4 makes a string, so a resource with a record number of letters
+is refused; the patch drops the rule, and the bridge assigns each key itself.
+
+--- a/AllergyV4.fml
++++ b/AllergyV4.fml
+@@ -13,8 +12,0 @@
+-        // OMOP Observation ID would be a map from FHIR ID to an external key
+-        src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.observation_id = cast(id, "integer");
+-            
+-            } "allergyIdFromIdentifier";            
+-        } "allergyId";
+-
+--- a/ConditionMapV4.fml
++++ b/ConditionMapV4.fml
+@@ -12,7 +11,0 @@
+-    // OMOP Condition ID would be a map from FHIR ID to an external key
+-        src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.condition_occurrence_id = cast(id, "integer");            
+-            } "conditionIdFromIdentifier";            
+-        } "conditionId";
+-        
+--- a/EncounterVisitV4.fml
++++ b/EncounterVisitV4.fml
+@@ -12,7 +11,0 @@
+-		// OMOP Visit Occurrence ID would be a map from FHIR ID to an external key
+-		src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.visit_occurrence_id = cast(id, "integer");            
+-            } "encounterIdFromIdentifier";            
+-        } "encounterId";
+-
+--- a/ImmunizationMapV4.fml
++++ b/ImmunizationMapV4.fml
+@@ -12,7 +11,0 @@
+-        // OMOP Drug Exposure ID would be a map from FHIR ID to an external key
+-        src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.drug_exposure_id = cast(id, "integer");            
+-            } "immunizationIdFromIdentifier";            
+-        } "immunizationId";
+-
+--- a/ObservationV4.fml
++++ b/ObservationV4.fml
+@@ -14,6 +13,0 @@
+-            src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.observation_id = cast(id, "integer");            
+-            } "observationIdFromIdentifier";            
+-        } "observationId";
+-
+--- a/PersonMapV4.fml
++++ b/PersonMapV4.fml
+@@ -13,7 +12,0 @@
+-	 // OMOP person ID would be a map from FHIR ID to an external key
+-	src as s -> tgt then {            
+-		s.identifier as i -> tgt then {
+-			i.value as id -> tgt.person_id = cast(id, "integer");            
+-		} "personIdFromIdentifier";            
+-	} "personId";
+-
+--- a/ProcedureV4.fml
++++ b/ProcedureV4.fml
+@@ -12,6 +11,0 @@
+-        src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.procedure_occurrence_id = cast(id, "integer");            
+-            } "procedureIdFromIdentifier";            
+-        } "procedureId";
+-
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -12,6 +11,0 @@
+-        src as s -> tgt then {            
+-            s.identifier as i -> tgt then {
+-                i.value as id -> tgt.drug_exposure_id = cast(id, "integer");            
+-            } "medIdFromIdentifier";            
+-        } "medicationId";
+-

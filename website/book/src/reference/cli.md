@@ -181,6 +181,9 @@ Options:
       --config <PATH>
           The TOML configuration file; unset, the product's `_CONFIG` variable names it
 
+      --extracted <YYYY-MM-DD>
+          The day the resources left their source. A patient still admitted and a medication still taken are written up to it. Today when it is not given
+
       --set <KEY=VALUE>
           One configuration key set over the file and the environment, as `key=value`; repeatable
 

@@ -501,6 +501,8 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
 /// database's vocabulary, or by the `[terminology]` server when it reads one
 /// of the value maps. The server shows it holds each map before the database
 /// is reached.
+/// `extracted` is the day the input left its source, and the day the run
+/// starts when it is `None`.
 ///
 /// # Errors
 ///
@@ -510,10 +512,14 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
 /// when the terminology server does not answer the value maps, the connection
 /// variants when a client cannot connect, and [`JobError::Run`] when the run
 /// stops.
-pub async fn run_fhir(settings: &Settings, input: &std::path::Path) -> Result<RunReport, JobError> {
+pub async fn run_fhir(
+    settings: &Settings,
+    input: &std::path::Path,
+    extracted: Option<jiff::civil::Date>,
+) -> Result<RunReport, JobError> {
     let missing =
         || JobError::MissingFhir(missing_fhir_section(settings).unwrap_or("its configuration"));
-    let (Some(etl), Some(_zone), Some(cdm), Some(directory), Some(terminology)) = (
+    let (Some(etl), Some(zone), Some(cdm), Some(directory), Some(terminology)) = (
         settings.etl.as_ref(),
         settings.etl.as_ref().and_then(|etl| etl.time_zone.as_ref()),
         settings.cdm.as_ref(),
@@ -522,6 +528,7 @@ pub async fn run_fhir(settings: &Settings, input: &std::path::Path) -> Result<Ru
     ) else {
         return Err(missing());
     };
+    let extracted = extracted.unwrap_or_else(|| zone.to_datetime(jiff::Timestamp::now()).date());
     let guide = crate::etl::fhir_omop::guide::Guide::load(directory).map_err(JobError::Guide)?;
     let resources = crate::etl::fhir_omop::input::read(input).map_err(JobError::Input)?;
     let maps = ServerMaps::connect(terminology)
@@ -540,7 +547,7 @@ pub async fn run_fhir(settings: &Settings, input: &std::path::Path) -> Result<Ru
         &resources,
         &guide,
         (&concepts, &values),
-        etl,
+        (etl, extracted),
         &mut writer,
         &run_id,
     )

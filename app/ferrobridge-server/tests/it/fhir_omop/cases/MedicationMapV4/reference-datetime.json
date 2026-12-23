@@ -2,7 +2,7 @@
   "resourceType": "MedicationStatement",
   "id": "fo-medication-2",
   "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"]},
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/medication", "value": "6002"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/medication", "value": "urn:uuid:7f3c0a52-9d1e-4b6a-8c2f-000000006002"}],
   "status": "active",
   "medicationReference": {"reference": "Medication/fo-medicine-1"},
   "subject": {"reference": "Patient/fo-patient-2"},

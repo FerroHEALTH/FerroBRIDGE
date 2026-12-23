@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/patient",
-      "value": "1007"
+      "value": "1007-1007-1007-REGIONAL-EXCHANGE-RECORD-LOCATOR-OF-A-LONG-FORM"
     }
   ],
   "name": [
