@@ -6,7 +6,9 @@
 //! The writer keys every row by an EHR and a versioned object, which a FHIR
 //! resource does not have, so both are name-based UUIDs (RFC 9562 §5.5): the
 //! EHR of the reference the resource names its subject by (a `Patient` names
-//! itself), and the object of the resource's `type/id`. The version is
+//! itself), and the object of the resource's `type/id`. A FHIR id is unique in
+//! one server only, so the namespace of both is a UUID of the source the
+//! resource was read from ([`System`]). The version is
 //! `meta.versionId` when it is a positive integer and `1` otherwise, so a new
 //! version of a resource replaces its rows and a re-run of the same input
 //! writes the same keys. No specification governs the keys: our own design.
@@ -31,13 +33,45 @@ const SYSTEM_ID: &str = "ferrobridge.fhir-omop";
 /// bridge's own, so the keys are stable across runs and installations.
 const NAMESPACE: Uuid = Uuid::from_u128(0x3c8e_51a2_d94b_4f07_a6c1_2e7b_90f4_d385);
 
+/// The system a load reads its resources from, by the name `[etl] source` gives
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct System {
+    name: String,
+    /// The namespace of the UUIDs of its resources.
+    namespace: Uuid,
+}
+
+impl System {
+    /// Names the system `name`.
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        let name = name.into();
+        let namespace = Uuid::new_v5(&NAMESPACE, name.as_bytes());
+        Self { name, namespace }
+    }
+
+    /// Returns the name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the UUID of the resource or the subject `reference` (`type/id`)
+    /// of this system.
+    #[must_use]
+    pub fn uuid(&self, reference: &str) -> Uuid {
+        Uuid::new_v5(&self.namespace, reference.as_bytes())
+    }
+}
+
 /// Returns the source the rows of `resource`, of type `kind`, are keyed by,
 /// or why it cannot be named.
 ///
 /// # Errors
 ///
 /// Returns why when the resource carries no id or names no subject.
-pub fn source_of(resource: &Value, kind: &str) -> Result<Source, String> {
+pub fn source_of(system: &System, resource: &Value, kind: &str) -> Result<Source, String> {
     let id = resource
         .get("id")
         .and_then(Value::as_str)
@@ -54,23 +88,28 @@ pub fn source_of(resource: &Value, kind: &str) -> Result<Source, String> {
             .map(str::to_owned)
             .ok_or_else(|| format!("the {kind} resource {kind}/{id} names no subject"))?
     };
-    let ehr = HierObjectId::new(Uuid::new_v5(&NAMESPACE, subject.as_bytes()).to_string())
-        .map_err(|error| error.to_string())?;
+    let ehr =
+        HierObjectId::new(system.uuid(&subject).to_string()).map_err(|error| error.to_string())?;
     let version = resource
         .pointer("/meta/versionId")
         .and_then(Value::as_str)
         .and_then(|version| version.parse::<u32>().ok());
-    source(&ehr, &format!("{kind}/{id}"), version)
+    source(system, &ehr, &format!("{kind}/{id}"), version)
 }
 
-/// Returns the source of the resource `reference` (`type/id`) in the EHR
-/// `ehr`, at `version`, `1` when it is none or not positive.
+/// Returns the source of the resource `reference` (`type/id`) of `system` in
+/// the EHR `ehr`, at `version`, `1` when it is none or not positive.
 ///
 /// # Errors
 ///
 /// Returns why when the identifiers do not form.
-pub fn source(ehr: &HierObjectId, reference: &str, version: Option<u32>) -> Result<Source, String> {
-    let object = Uuid::new_v5(&NAMESPACE, reference.as_bytes());
+pub fn source(
+    system: &System,
+    ehr: &HierObjectId,
+    reference: &str,
+    version: Option<u32>,
+) -> Result<Source, String> {
+    let object = system.uuid(reference);
     let version = version.filter(|version| *version > 0).unwrap_or(1);
     let version_uid = ObjectVersionId::new(format!("{object}::{SYSTEM_ID}::{version}"))
         .map_err(|error| error.to_string())?;
@@ -105,7 +144,8 @@ pub fn row(
     ))
 }
 
-/// Returns the key of the row the map `mapping` writes for `kind`/`id`.
+/// Returns the key of the row the map `mapping` writes for `kind`/`id` of
+/// `system`.
 ///
 /// A foreign key names that row when a map writes the resource's id into
 /// it, in the EHR `ehr`. Each such map writes one row per
@@ -115,9 +155,8 @@ pub fn row(
 ///
 /// Returns why when the id is empty or a part of the key does not form.
 pub fn referenced(
-    ehr: &HierObjectId,
-    kind: &str,
-    id: &str,
+    (system, ehr): (&System, &HierObjectId),
+    (kind, id): (&str, &str),
     mapping: &str,
 ) -> Result<RecordKey, String> {
     if id.is_empty() {
@@ -125,18 +164,24 @@ pub fn referenced(
     }
     let root = format!("{kind}/{id}");
     let mapping = MappingName::new(mapping).map_err(|error| error.to_string())?;
-    row(&source(ehr, &root, None)?, &root, ("/", 0, 0), &mapping)
+    row(
+        &source(system, ehr, &root, None)?,
+        &root,
+        ("/", 0, 0),
+        &mapping,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::source_of;
+    use super::{System, source_of};
 
     #[test]
     fn the_keys_are_stable_and_one_patient_holds_one_ehr() {
-        let source = |resource, kind| source_of(&resource, kind).expect("a source");
+        let system = System::new("clinic-a");
+        let source = |resource, kind| source_of(&system, &resource, kind).expect("a source");
         let patient = source(json!({"resourceType": "Patient", "id": "p1"}), "Patient");
         let condition = json!({"resourceType": "Condition", "id": "c1",
                                "subject": {"reference": "Patient/p1"}});
@@ -150,10 +195,23 @@ mod tests {
     }
 
     #[test]
+    fn one_id_names_another_resource_and_person_in_another_system() {
+        let patient = json!({"resourceType": "Patient", "id": "1"});
+        let of =
+            |system: &str| source_of(&System::new(system), &patient, "Patient").expect("a source");
+        let (first, second) = (of("clinic-a"), of("clinic-b"));
+        assert_ne!(first.ehr_id(), second.ehr_id());
+        assert_ne!(first.versioned_object_uid(), second.versioned_object_uid());
+        assert_eq!(first.ehr_id(), of("clinic-a").ehr_id());
+    }
+
+    #[test]
     fn a_resource_with_no_id_or_no_subject_is_refused() {
-        assert!(source_of(&json!({"resourceType": "Patient"}), "Patient").is_err());
+        let system = System::new("clinic-a");
+        assert!(source_of(&system, &json!({"resourceType": "Patient"}), "Patient").is_err());
         assert!(
             source_of(
+                &system,
                 &json!({"resourceType": "Condition", "id": "c1"}),
                 "Condition"
             )

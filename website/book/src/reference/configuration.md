@@ -731,7 +731,7 @@ The OMOP ETL job, when one is configured. Optional.
 | `observation_period_type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__OBSERVATION_PERIOD_TYPE_CONCEPT_ID` | The `period_type_concept_id` of every observation period. |
 | `page_size` | integer | `100` | `FERROBRIDGE__ETL__PAGE_SIZE` | How many rows one page of a query asks for. |
 | `quality_checks` | boolean | `false` | `FERROBRIDGE__ETL__QUALITY_CHECKS` | Whether `etl run` runs the ported Data Quality Dashboard checks over the tables it wrote once the load is done. |
-| `source` | string, optional | none | `FERROBRIDGE__ETL__SOURCE` | The name of the system whose FHIR resources `etl fhir` loads, such as `clinic-a`; no default, because one database holds one source and the ids of two may be equal. |
+| `source` | string, optional | none | `FERROBRIDGE__ETL__SOURCE` | The name of the system whose FHIR resources `etl fhir` loads, such as `clinic-a`; no default, because it is part of the key of every row, and the ids of two systems may be equal. |
 | `time_zone` | string, optional | none | `FERROBRIDGE__ETL__TIME_ZONE` | The time zone every date and datetime is written in, an IANA name such as `Europe/Amsterdam` or `UTC`; no default, because one database holds one zone and only the deployment knows it. |
 | `type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__TYPE_CONCEPT_ID` | The `*_type_concept_id` the mappings write; no default, because it records a provenance only the deployment knows. |
 | `vocabulary_aliases` | table of string | `{}` | `FERROBRIDGE__ETL__VOCABULARY_ALIASES` | The OHDSI `vocabulary_id` each terminology id names, a URI or an OID among them, added over the engine's defaults. |

@@ -1,0 +1,27 @@
+{
+  "resourceType": "Patient",
+  "id": "fo-patient-43",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-patient"
+    ]
+  },
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/patient",
+      "value": "MRN-43"
+    }
+  ],
+  "name": [
+    {
+      "text": "Ada Synthetic",
+      "family": "Synthetic",
+      "given": [
+        "Ada"
+      ]
+    }
+  ],
+  "gender": "female",
+  "birthDate": "1984-03-07",
+  "deceasedDateTime": "2023"
+}

@@ -225,6 +225,6 @@ fn every_case_conforms_to_the_profile_it_claims() -> Result<(), Box<dyn Error>> 
             checked += 1;
         }
     }
-    assert_eq!(94, checked, "every case and every entry of a Bundle case");
+    assert_eq!(105, checked, "every case and every entry of a Bundle case");
     Ok(())
 }

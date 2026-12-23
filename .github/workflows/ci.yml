@@ -1061,6 +1061,26 @@ jobs:
           for release in stu3 r4 r4b r5 r6; do
             cargo nextest run -p ferrobridge-term --no-default-features --features "$release" --locked --no-tests=pass
           done
+      # Two reference pages of the book are generated from the server's own
+      # types, and a test refuses a page left behind. After a failure this
+      # writes the pages again and keeps the difference, so `git apply` takes
+      # the generator's output where the server is not built.
+      - name: Write the reference pages again
+        if: failure() && contains(matrix.packages, 'config-reference')
+        run: |
+          set -euo pipefail
+          cargo run -p config-reference --locked
+          cargo nextest run -p ferrobridge-server --test it --run-ignored only --locked \
+            -E 'test(=cli_reference::write_the_cli_reference)'
+          git diff --binary -- website/book/src/reference | tee reference-pages.patch
+      - name: Keep the reference pages' difference
+        if: failure() && contains(matrix.packages, 'config-reference')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference-pages-patch
+          path: reference-pages.patch
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload the emitted exchange-format documents
         if: github.event_name != 'merge_group' && (contains(matrix.packages, 'eehrxf') || contains(matrix.packages, 'ferrobridge-server'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

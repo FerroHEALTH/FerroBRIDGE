@@ -25,6 +25,7 @@ mod commands;
 mod config;
 mod consent;
 mod console;
+mod console_routes;
 mod etl;
 mod events;
 mod facade;

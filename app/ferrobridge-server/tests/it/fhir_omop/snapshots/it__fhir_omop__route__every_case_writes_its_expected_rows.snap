@@ -10,6 +10,8 @@ AllergyMapV4/allergy-food.json: AllergyMapV4 observation
     observation_source_value = "food"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    qualifier_concept_id = 0
+    qualifier_source_value = "active"
     value_as_concept_id = 7108
     value_as_string = "Peanut"
     value_source_value = "762952008"
@@ -21,6 +23,8 @@ AllergyMapV4/intolerance-medication-onset.json: AllergyMapV4 observation
     observation_source_value = "medication"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+    qualifier_concept_id = 0
+    qualifier_source_value = "active"
     value_as_concept_id = 7107
     value_as_string = "Ibuprofen"
     value_source_value = "387207008"
@@ -30,9 +34,25 @@ AllergyMapV4/no-type-other-system.json: AllergyMapV4 observation
     observation_date = 2024-01-03
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-3 PersonMapV4#0.0
+    qualifier_concept_id = 0
+    qualifier_source_value = "active"
     value_as_concept_id = 7202
     value_as_string = "aspirin"
     value_source_value = "1191"
+AllergyMapV4/resolved.json: AllergyMapV4 observation
+    observation_concept_id = 4188027
+    observation_date = 2019-04-02
+    observation_datetime = 2019-04-02T09:00:00
+    observation_source_concept_id = 0
+    observation_source_value = "food"
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    qualifier_concept_id = 0
+    qualifier_source_value = "resolved"
+    value_as_concept_id = 7108
+    value_as_string = "Peanut"
+    value_source_value = "762952008"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 AllergyMapV4/substance-text.json: AllergyMapV4 observation
     observation_concept_id = 4188027
     observation_date = 2019-04-02
@@ -41,6 +61,8 @@ AllergyMapV4/substance-text.json: AllergyMapV4 observation
     observation_source_value = "food"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    qualifier_concept_id = 0
+    qualifier_source_value = "active"
     value_as_concept_id = 0
     value_source_value = "Latex gloves"
     visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
@@ -52,6 +74,8 @@ AllergyMapV4/substance-with-own-code.json: AllergyMapV4 observation
     observation_source_value = "food"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    qualifier_concept_id = 0
+    qualifier_source_value = "active"
     value_as_concept_id = 7108
     value_as_string = "Peanut"
     value_source_value = "762952008"
@@ -293,6 +317,17 @@ ConditionMapV4/recorded-only.json: ConditionMapV4 condition_occurrence
     condition_status_source_value = "active"
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+ConditionMapV4/resolved-no-end.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7102
+    condition_source_concept_id = 7102
+    condition_source_value = "38341003"
+    condition_start_date = 2019-04-02
+    condition_start_datetime = 2019-04-02T08:15:00
+    condition_status_concept_id = 32906
+    condition_status_source_value = "resolved"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 ConditionMapV4/standard-then-own-code.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 7102
     condition_source_concept_id = 7102
@@ -444,7 +479,7 @@ MeasurementMapV4/laboratory-quantity.json: MeasurementMapV4 measurement
     measurement_source_value = "2339-0"
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_concept_id = 7302
     unit_source_value = "mg/dL"
@@ -467,7 +502,7 @@ MeasurementMapV4/observation-concept.json: MeasurementMapV4 observation
     observation_source_value = "72166-2"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_value = "mg/dL"
     value_as_number = 104
@@ -480,7 +515,7 @@ MeasurementMapV4/practitioner-and-organization.json: MeasurementMapV4 measuremen
     measurement_source_value = "2339-0"
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_concept_id = 7302
     unit_source_value = "mg/dL"
@@ -494,7 +529,7 @@ MeasurementMapV4/text-only.json: MeasurementMapV4 measurement
     measurement_source_value = "Local laboratory test"
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_concept_id = 7302
     unit_source_value = "mg/dL"
@@ -672,7 +707,65 @@ ObservationMapV4/survey-string-instant.json: ObservationMapV4 observation
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
     value_as_string = "synthetic occupation"
+PersonMapV4/deceased-in-month.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+PersonMapV4/deceased-in-month.json: PersonMapV4 death
+    death_date = 2024-02-29
+    death_type_concept_id = 32817
+    person_id = row Patient/fo-patient-42 PersonMapV4#0.0
+PersonMapV4/deceased-in-year.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+PersonMapV4/deceased-in-year.json: PersonMapV4 death
+    death_date = 2023-12-31
+    death_type_concept_id = 32817
+    person_id = row Patient/fo-patient-43 PersonMapV4#0.0
+PersonMapV4/deceased-no-date.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+PersonMapV4/deceased-on.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+PersonMapV4/deceased-on.json: PersonMapV4 death
+    death_date = 2024-05-18
+    death_datetime = 2024-05-18T01:40:00
+    death_type_concept_id = 32817
+    person_id = row Patient/fo-patient-41 PersonMapV4#0.0
 PersonMapV4/female-born.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+PersonMapV4/inactive.json: PersonMapV4 person
     day_of_birth = 7
     ethnicity_concept_id = 0
     gender_concept_id = 8532
@@ -699,6 +792,70 @@ PersonMapV4/no-gender.json: PersonMapV4 person
     month_of_birth = 6
     race_concept_id = 0
     year_of_birth = 2002
+PersonMapV4/race-and-ethnicity.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 38003563
+    ethnicity_source_concept_id = 0
+    ethnicity_source_value = "2135-2"
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 8516
+    race_source_concept_id = 0
+    race_source_value = "2054-5"
+    year_of_birth = 1984
+PersonMapV4/race-of-no-concept.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    ethnicity_source_concept_id = 0
+    ethnicity_source_value = "UNK"
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    race_source_concept_id = 0
+    race_source_value = "2131-1"
+    year_of_birth = 1984
+PersonMapV4/race-several.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 38003564
+    ethnicity_source_concept_id = 0
+    ethnicity_source_value = "2186-5"
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 1546847
+    race_source_concept_id = 0
+    race_source_value = "2028-9; 2106-3; ASKU"
+    year_of_birth = 1984
+PersonMapV4/race-several.json: PersonMapV4 observation
+    observation_concept_id = 4013886
+    observation_date = 2024-11-03
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-33 PersonMapV4#0.0
+    value_as_concept_id = 8515
+    value_source_value = "2028-9"
+PersonMapV4/race-several.json: PersonMapV4 observation
+    observation_concept_id = 4013886
+    observation_date = 2024-11-03
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-33 PersonMapV4#0.0
+    value_as_concept_id = 8527
+    value_source_value = "2106-3"
+PersonMapV4/race-text.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    race_source_concept_id = 0
+    race_source_value = "Declined to answer"
+    year_of_birth = 1984
 PersonMapV4/replaced-by.json: refused: another patient record replaces this one
 PersonMapV4/see-also.json: PersonMapV4 person
     day_of_birth = 7

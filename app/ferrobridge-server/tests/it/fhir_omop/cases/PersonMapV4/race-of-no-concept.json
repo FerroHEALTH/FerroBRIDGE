@@ -1,0 +1,62 @@
+{
+  "resourceType": "Patient",
+  "id": "fo-patient-32",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-patient"
+    ]
+  },
+  "extension": [
+    {
+      "url": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race",
+      "extension": [
+        {
+          "url": "ombCategory",
+          "valueCoding": {
+            "system": "urn:oid:2.16.840.1.113883.6.238",
+            "code": "2131-1",
+            "display": "Other Race"
+          }
+        },
+        {
+          "url": "text",
+          "valueString": "Other Race"
+        }
+      ]
+    },
+    {
+      "url": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity",
+      "extension": [
+        {
+          "url": "ombCategory",
+          "valueCoding": {
+            "system": "http://terminology.hl7.org/CodeSystem/v3-NullFlavor",
+            "code": "UNK",
+            "display": "unknown"
+          }
+        },
+        {
+          "url": "text",
+          "valueString": "Unknown"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/patient",
+      "value": "MRN-32/a"
+    }
+  ],
+  "name": [
+    {
+      "text": "Ada Synthetic",
+      "family": "Synthetic",
+      "given": [
+        "Ada"
+      ]
+    }
+  ],
+  "gender": "female",
+  "birthDate": "1984-03-07"
+}

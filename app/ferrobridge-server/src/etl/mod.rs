@@ -49,7 +49,6 @@ use ferrobridge_operator_api::etl::SweepMode;
 use futures_util::StreamExt;
 use omop_cdm::derived;
 use omop_cdm::graph::{RecordGraph, key::Source, key::VisitKey, report::Refusal};
-use omop_cdm::writer::origin::LoadFact;
 use omop_cdm::writer::removal::VisitScope;
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -174,18 +173,13 @@ pub enum RunError {
     /// `[etl] aql` names no composition query, which `etl run` reads by.
     #[error("`etl run` needs [etl] aql, the composition query")]
     NoQuery,
-    /// The FHIR resources of the database were read from another system.
+    /// An earlier release keyed the FHIR rows of the database by their type and id
+    /// alone, so a load would write them again beside the old ones.
     #[error(
-        "this database holds the FHIR resources of the source {held}, and [etl] source is \
-         {configured}: the ids of two sources may be equal and name different people, so load \
-         each source into a database of its own"
+        "an earlier release keyed the FHIR rows of this database without their source: make the \
+         CDM and its bridge schema again, and load the data again"
     )]
-    Source {
-        /// The source of the earlier loads.
-        held: String,
-        /// The configured source.
-        configured: String,
-    },
+    EarlierKeys,
     /// `[etl] source` is not set, which `etl fhir` needs.
     #[error("`etl fhir` needs [etl] source, the name of the system it loads")]
     NoSource,
@@ -838,10 +832,7 @@ pub(crate) async fn one_zone<'a>(
 ) -> Result<&'a jiff::tz::TimeZone, RunError> {
     let configured = settings.time_zone.iana_name().unwrap_or_default();
     // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
-    let held = writer
-        .recorded(LoadFact::TimeZone)
-        .await
-        .map_err(RunError::Database)?;
+    let held = writer.time_zones().await.map_err(RunError::Database)?;
     match held.into_iter().find(|held| held != configured) {
         None => Ok(&settings.time_zone),
         Some(held) => Err(RunError::TimeZone {

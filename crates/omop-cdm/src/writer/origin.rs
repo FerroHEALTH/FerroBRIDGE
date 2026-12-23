@@ -11,6 +11,7 @@
 //! `*_source_value` columns carry source codes and are not the place for an
 //! identifier. No specification governs lineage storage: our own design.
 
+use tokio_postgres::Row;
 use tokio_postgres::Transaction;
 use tokio_postgres::error::SqlState;
 
@@ -31,15 +32,6 @@ pub struct ResourceOrigin {
     pub version: Option<String>,
     /// The name of the system the resource was read from.
     pub source: String,
-}
-
-/// A fact every load of one database shares, which the bridge schema records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoadFact {
-    /// The name of the system the FHIR resources were read from.
-    FhirSource,
-    /// The IANA name of the zone the dates and datetimes are written in.
-    TimeZone,
 }
 
 /// A CDM row, by its table and its surrogate id.
@@ -119,25 +111,67 @@ pub(super) async fn forget(
     Ok(())
 }
 
+/// Returns the origin of a row that reads the type, the id, the version and the
+/// source of a resource first, in that order.
+fn origin_of(row: &Row) -> Result<ResourceOrigin, WriteError> {
+    Ok(ResourceOrigin {
+        resource_type: row.try_get(0).map_err(database(Step::Read))?,
+        id: row.try_get(1).map_err(database(Step::Read))?,
+        version: row.try_get(2).map_err(database(Step::Read))?,
+        source: row.try_get(3).map_err(database(Step::Read))?,
+    })
+}
+
 impl CdmWriter {
-    /// Returns the values of `fact` the loads of this database recorded, one at
-    /// most when they agree, and none before the first.
+    /// Returns the time zones the committed compositions and resources are
+    /// written in, one at most in a database whose loads agree, and none before
+    /// the first.
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::EarlierSchema`] when the bridge schema has no column
-    /// for it, and [`WriteError::Database`] with [`Step::Read`] when PostgreSQL
-    /// refuses the lookup.
-    pub async fn recorded(&self, fact: LoadFact) -> Result<Vec<String>, WriteError> {
-        let (column, table) = match fact {
-            LoadFact::FhirSource => ("source", "resource_origin"),
-            LoadFact::TimeZone => ("time_zone", "watermark"),
-        };
+    /// Returns [`WriteError::EarlierSchema`] when the bridge schema records no
+    /// time zone, and [`WriteError::Database`] with [`Step::Read`] when
+    /// PostgreSQL refuses the lookup.
+    pub async fn time_zones(&self) -> Result<Vec<String>, WriteError> {
         let query = format!(
-            "SELECT DISTINCT {column} FROM {}.{table} ORDER BY {column}",
+            "SELECT DISTINCT time_zone FROM {}.watermark ORDER BY time_zone",
             self.bridge
         );
-        let rows = self.client.query(&query, &[]).await.map_err(|source| {
+        let rows = self.recorded(&query).await?;
+        rows.iter()
+            .map(|row| row.try_get(0).map_err(database(Step::Read)))
+            .collect()
+    }
+
+    /// Returns the origin of one committed FHIR resource with the versioned
+    /// object uid its rows are keyed by, `None` before the first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WriteError::EarlierSchema`] when the bridge schema records no
+    /// source, and [`WriteError::Database`] with [`Step::Read`] when PostgreSQL
+    /// refuses the lookup.
+    pub async fn an_origin(&self) -> Result<Option<(String, ResourceOrigin)>, WriteError> {
+        let query = format!(
+            "SELECT resource_type, resource_id, resource_version, source, versioned_object_uid
+             FROM {}.resource_origin ORDER BY versioned_object_uid LIMIT 1",
+            self.bridge
+        );
+        let rows = self.recorded(&query).await?;
+        rows.first()
+            .map(|row| {
+                Ok((
+                    row.try_get(4).map_err(database(Step::Read))?,
+                    origin_of(row)?,
+                ))
+            })
+            .transpose()
+    }
+
+    /// Returns the rows `query` reads from a bridge table, which an earlier
+    /// release may have made without one of its columns.
+    async fn recorded(&self, query: &str) -> Result<Vec<Row>, WriteError> {
+        self.client.query(query, &[]).await.map_err(|source| {
             if source.code() == Some(&SqlState::UNDEFINED_COLUMN) {
                 WriteError::EarlierSchema {
                     schema: self.bridge.to_string(),
@@ -145,14 +179,11 @@ impl CdmWriter {
             } else {
                 database(Step::Read)(source)
             }
-        })?;
-        rows.iter()
-            .map(|row| row.try_get(0).map_err(database(Step::Read)))
-            .collect()
+        })
     }
 
     /// Returns the FHIR resources the row `id` of `table` was mapped from,
-    /// ordered by type and id; a `PERSON` or `DEATH` row may have several
+    /// ordered by source, type and id; a `PERSON` or `DEATH` row may have several
     /// writers, and a row written from a CDR composition has none.
     ///
     /// # Errors
@@ -174,27 +205,18 @@ impl CdmWriter {
                      JOIN {bridge}.resource_origin AS o
                        ON o.versioned_object_uid = r.versioned_object_uid
                      WHERE r.cdm_table = $1 AND r.surrogate_id = $2
-                     ORDER BY o.resource_type, o.resource_id",
+                     ORDER BY o.source, o.resource_type, o.resource_id",
                     bridge = self.bridge
                 ),
                 &[&table, &id],
             )
             .await
             .map_err(database(Step::Read))?;
-        rows.iter()
-            .map(|row| {
-                Ok(ResourceOrigin {
-                    resource_type: row.try_get(0).map_err(database(Step::Read))?,
-                    id: row.try_get(1).map_err(database(Step::Read))?,
-                    version: row.try_get(2).map_err(database(Step::Read))?,
-                    source: row.try_get(3).map_err(database(Step::Read))?,
-                })
-            })
-            .collect()
+        rows.iter().map(origin_of).collect()
     }
 
-    /// Returns every CDM row the FHIR resource `resource_type`/`id` was
-    /// mapped to, ordered by table and id.
+    /// Returns every CDM row the FHIR resource `resource_type`/`id` of the
+    /// system `source` was mapped to, ordered by table and id.
     ///
     /// # Errors
     ///
@@ -202,8 +224,8 @@ impl CdmWriter {
     /// refuses the lookup.
     pub async fn rows_of_resource(
         &self,
-        resource_type: &str,
-        id: &str,
+        source: &str,
+        (resource_type, id): (&str, &str),
     ) -> Result<Vec<WrittenRow>, WriteError> {
         let rows = self
             .client
@@ -213,11 +235,11 @@ impl CdmWriter {
                      FROM {bridge}.resource_origin AS o
                      JOIN {bridge}.record AS r
                        ON r.versioned_object_uid = o.versioned_object_uid
-                     WHERE o.resource_type = $1 AND o.resource_id = $2
+                     WHERE o.resource_type = $1 AND o.resource_id = $2 AND o.source = $3
                      ORDER BY r.cdm_table, r.surrogate_id",
                     bridge = self.bridge
                 ),
-                &[&resource_type, &id],
+                &[&resource_type, &id, &source],
             )
             .await
             .map_err(database(Step::Read))?;

@@ -15,6 +15,7 @@
 //! no server answers on; [`oidc`] is the test OpenID Provider the operator
 //! console signs in at; [`post_quantum`] holds the peers of the
 //! post-quantum key exchange cases;
+//! [`served`] holds the routes the console may ask the bridge for;
 //! [`stubs`] carries the upstream response shapes for `wiremock`;
 //! [`tls`] generates the throwaway certificates a TLS-only PostgreSQL starts
 //! with; and [`vocabulary`] holds the synthetic OHDSI vocabulary in the shape of
@@ -35,6 +36,7 @@ pub mod net;
 pub mod oidc;
 pub mod post_quantum;
 pub mod problems;
+pub mod served;
 pub mod stubs;
 pub mod tls;
 pub mod vocabulary;

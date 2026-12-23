@@ -54,12 +54,19 @@ type Started = (
     ),
 );
 
+/// A stub bridge that answers only what FerroBRIDGE serves.
+async fn stub() -> MockServer {
+    let bridge = MockServer::start().await;
+    ferrobridge_testkit::served::guard(&bridge).await;
+    bridge
+}
+
 async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
     let provider = Provider::start().await?;
     provider
         .approve(CLIENT_ID, "synthetic-operator-access-token")
         .await;
-    let bridge = MockServer::start().await;
+    let bridge = stub().await;
     refusals::mount(&bridge).await;
     for (at, answer) in [
         (

@@ -19,7 +19,7 @@ use ferrobridge_server::etl::fhir_omop::tally::{
     NOT_A_CODE, OTHER_SYSTEM, Tally, Untranslated, system_name,
 };
 use ferrobridge_server::etl::fhir_omop::values::{
-    Answer, ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
+    Answer, ETHNICITY, RACE, ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
 };
 use ferrobridge_term::client::Client;
 use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
@@ -83,6 +83,13 @@ impl ValueSource for Package {
             })))
     }
 
+    fn is_standard(
+        &self,
+        _concept: ConceptId,
+    ) -> impl Future<Output = Result<bool, ValueError>> + Send {
+        std::future::ready(Ok(true))
+    }
+
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send {
         let known = [("condition-status", "active"), ("patient-gender", "other")];
         std::future::ready(known.contains(&(map.name(), text)))
@@ -112,7 +119,7 @@ async fn answering(answer: ResponseTemplate) -> MockServer {
 #[test]
 fn every_value_map_of_the_route_is_a_map_of_the_package() -> Result<(), Box<dyn Error>> {
     let package = Package::load()?;
-    for map in &VALUE_MAPS {
+    for map in VALUE_MAPS {
         assert!(
             package
                 .0
@@ -132,6 +139,19 @@ fn every_value_map_of_the_route_is_a_map_of_the_package() -> Result<(), Box<dyn 
 #[test]
 fn every_row_of_the_package_is_the_guides() -> Result<(), Box<dyn Error>> {
     let mut guide = BTreeMap::new();
+    // HL7 FHIR to OMOP 2.0.0, "Populating Race and Ethnicity", "OMOP Target Fields and Standard
+    // Concepts": the concepts by name, which US Core's categories carry too.
+    for (map, code, concept) in [
+        (&RACE, "1002-5", 8657),
+        (&RACE, "2028-9", 8515),
+        (&RACE, "2054-5", 8516),
+        (&RACE, "2076-8", 8557),
+        (&RACE, "2106-3", 8527),
+        (&ETHNICITY, "2135-2", 38_003_563),
+        (&ETHNICITY, "2186-5", 38_003_564),
+    ] {
+        guide.insert((map.url(), code.to_owned()), concept.to_string());
+    }
     for entry in std::fs::read_dir(super::workspace().join("docs/specs/fhir-omop-ig"))? {
         let path = entry?.path();
         if !super::file_name(&path)?.starts_with("ConceptMap-") {
@@ -281,6 +301,13 @@ impl ValueSource for Unchecked<'_> {
         _code: &str,
     ) -> impl Future<Output = Result<Answer, ValueError>> + Send {
         std::future::ready(Ok(Answer::NoEquivalent))
+    }
+
+    fn is_standard(
+        &self,
+        _concept: ConceptId,
+    ) -> impl Future<Output = Result<bool, ValueError>> + Send {
+        std::future::ready(Ok(false))
     }
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {

@@ -615,8 +615,8 @@ refuses every job.
 
 `time_zone` is required: the IANA name of the zone both jobs write every date and
 datetime in. `ferrobridge etl fhir` also needs `source`, your name for the system
-it loads, which `etl run` does not read. One database holds one zone and one
-source; [Loading FHIR into the CDM with no CDR](../integrate/omop-fhir-load.md#running-a-load) says how to choose them.
+it loads, which `etl run` does not read. One database holds one zone, and
+as many sources as you load, each with a run of its own; [Loading FHIR into the CDM with no CDR](../integrate/omop-fhir-load.md#running-a-load) says how to choose them.
 
 ### `[etl.visits]`
 
