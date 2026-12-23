@@ -111,3 +111,4 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 9042	FerroBRIDGE synthetic stand-in for ICD10CM	Metadata	FB-META	FB-META		VOC-ICD10CM	19700101	20991231	
 9043	FerroBRIDGE synthetic stand-in for ICD9Proc	Metadata	FB-META	FB-META		VOC-ICD9Proc	19700101	20991231	
 7116	Synthetic FHIR to OMOP ICD-10-CM code of two domains	Condition	ICD10CM	FB-CLASS		SYN-TWO-2	19700101	20991231	
+7117	Synthetic FHIR to OMOP ICD-10-CM code with no mapping	Observation	ICD10CM	FB-CLASS		SYN-NOMAP-1	19700101	20991231	

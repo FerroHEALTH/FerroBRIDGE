@@ -41,23 +41,16 @@ use crate::structuremap::omop_guide::patched;
 /// - `year_of_birth` is required, and a person without one is to be dropped.
 /// - Codings that name two different Standard concepts are ambiguous, which
 ///   section 5.3 refuses.
-/// - One code may name several Standard concepts. When one of them belongs in
-///   another table, no part of them is written (#2963).
-/// - The domain of a concept decides its table (§f2o-037), and the route moves
-///   no row to another table (#2963).
 /// - `isSubpotent` and `Patient.link` `replaced-by` are R4 modifiers that change
 ///   what the row would say (#2973).
-const REFUSED: [&str; 10] = [
-    "ConditionMapV4/one-code-two-domains.json",
+const REFUSED: [&str; 7] = [
     "ConditionMapV4/two-standard-codes.json",
     "EncounterVisitMapV4/discharged-no-end.json",
     "ImmunizationMapV4/occurrence-string.json",
     "ImmunizationMapV4/subpotent.json",
     "MedicationMapV4/completed-no-end.json",
-    "ObservationMapV4/measurement-concept.json",
     "PersonMapV4/no-birth-date.json",
     "PersonMapV4/replaced-by.json",
-    "ProcedureMapV4/measurement-concept.json",
 ];
 
 /// The testkit's synthetic vocabulary: its valid concepts by their vocabulary

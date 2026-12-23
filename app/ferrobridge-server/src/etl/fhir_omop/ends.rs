@@ -79,7 +79,11 @@ fn visit(
     Some("a patient still admitted is written up to the day of the extract")
 }
 
-/// Fills the end of the drug exposure a `MedicationStatement` writes.
+/// Fills the end of the drug exposure a `MedicationStatement` or a `Procedure`
+/// writes.
+///
+/// A drug given in a procedure at one time is an administration, which the THEMIS
+/// convention ends on the day it starts.
 ///
 /// The THEMIS convention starts with the duration
 /// (<https://ohdsi.github.io/Themis/drug_end_date_not_in_data.html>) and has no
@@ -87,25 +91,31 @@ fn visit(
 /// `dateTime` asserts one moment, a `Period` with no end "is ongoing", and an
 /// `active` medication "is still being taken".
 fn drug(
-    statement: &Value,
+    resource: &Value,
     columns: &mut Map<String, Value>,
     clock: Clock<'_>,
 ) -> Option<&'static str> {
-    if columns.contains_key("drug_exposure_end_date")
-        || statement.get("resourceType").and_then(Value::as_str) != Some("MedicationStatement")
-    {
+    if columns.contains_key("drug_exposure_end_date") {
         return None;
     }
     let start = start(columns, "drug_exposure_start", clock)?;
-    let (end, rule) = if let Some(days) = supply(statement) {
+    match resource.get("resourceType").and_then(Value::as_str) {
+        Some("Procedure") if resource.get("performedDateTime").is_some() => {
+            columns.insert(String::from("drug_exposure_end_date"), text(start));
+            return Some("a drug given in a procedure ends on that day");
+        }
+        Some("MedicationStatement") => {}
+        _ => return None,
+    }
+    let (end, rule) = if let Some(days) = supply(resource) {
         let end = start.checked_add(days.checked_sub(1)?.days()).ok()?;
         (
             end,
             "a medication ends after the duration its dosage states",
         )
-    } else if statement.get("effectiveDateTime").is_some() {
+    } else if resource.get("effectiveDateTime").is_some() {
         (start, "a medication stated for one moment ends on that day")
-    } else if statement.get("status").and_then(Value::as_str) == Some("active")
+    } else if resource.get("status").and_then(Value::as_str) == Some("active")
         && start <= clock.extracted
     {
         (
@@ -306,6 +316,28 @@ mod tests {
         assert_eq!(
             (columns.clone(), false),
             derived(&vaccination, "drug_exposure", &columns)
+        );
+    }
+
+    #[test]
+    fn a_drug_given_in_a_procedure_ends_on_that_day() {
+        let columns = json!({"drug_exposure_start_date": "2026-04-01"});
+        let at = json!({"resourceType": "Procedure", "status": "completed",
+                        "performedDateTime": "2026-04-01"});
+        assert_eq!(
+            (
+                json!({"drug_exposure_start_date": "2026-04-01",
+                       "drug_exposure_end_date": "2026-04-01"}),
+                true
+            ),
+            derived(&at, "drug_exposure", &columns)
+        );
+        let open = json!({"resourceType": "Procedure", "status": "completed",
+                          "performedPeriod": {"start": "2026-04-01"}});
+        assert_eq!(
+            (columns.clone(), false),
+            derived(&open, "drug_exposure", &columns),
+            "a period whose end the source leaves out"
         );
     }
 }

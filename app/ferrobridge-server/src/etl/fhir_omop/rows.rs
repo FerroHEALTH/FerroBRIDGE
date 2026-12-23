@@ -30,11 +30,12 @@ use omop_cdm::meta::{ColumnMeta, TableMeta};
 use omop_cdm::value::{CdmDate, CdmDatetime};
 use serde_json::{Map, Value};
 
-use super::answers::answer;
+use super::answers::{Placed, answer};
 use super::ends;
 use super::guide::{Guide, Route};
 use super::keys;
 use super::priority::Hierarchy;
+use super::tables::{self, Moved};
 use super::tally::Untranslated;
 use super::values::{ValueError, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
@@ -76,6 +77,11 @@ pub struct Mapped {
     pub unread: Vec<String>,
     /// The rule of each end the resource does not state.
     pub derived_ends: Vec<&'static str>,
+    /// The table a map wrote and the table its concept's domain decided, for
+    /// each row that moved.
+    pub moves: Vec<(&'static str, &'static str)>,
+    /// The columns of the moved rows their new table has no place for.
+    pub left_out: Vec<String>,
 }
 
 /// Why a resource gets no record graph.
@@ -85,33 +91,12 @@ pub enum Stop {
     /// goes on.
     #[error("{0}")]
     Resource(String),
-    /// The resource is refused, since its concept belongs to another table
-    /// than the one its map writes; the run counts it by this reason.
-    #[error("a concept of the domain {domain} does not belong in {table}")]
-    Domain {
-        /// The concept's `domain_id`.
-        domain: String,
-        /// The table the map writes.
-        table: &'static str,
-    },
     /// The resource is refused, since one of its codes names several Standard
     /// concepts for a column that is not the event of its row.
     #[error("one code names several Standard concepts for {column}")]
     Several {
         /// The concept column.
         column: String,
-    },
-    /// The resource is refused, since one of its codes names several Standard
-    /// concepts and not all of them belong in the table its map writes.
-    #[error(
-        "one code names several Standard concepts, and one of the domain {domain} does not \
-         belong in {table}"
-    )]
-    Elsewhere {
-        /// The `domain_id` of the concept that belongs elsewhere.
-        domain: String,
-        /// The table the map writes.
-        table: &'static str,
     },
     /// A value could not be translated, so the run stops.
     #[error("a value of the resource could not be translated")]
@@ -152,6 +137,8 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     let mut untranslated = Vec::new();
     let mut unread = Vec::new();
     let mut derived_ends = Vec::new();
+    let mut moves = Vec::new();
+    let mut left_out = Vec::new();
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -179,7 +166,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
             )));
         }
         unread.extend(unread_systems(&output));
-        let mut further = Vec::new();
+        let mut placed = Vec::new();
         if !output.questions.is_empty() {
             let date = written
                 .iter()
@@ -192,33 +179,28 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                 })?;
             let left = answer((concepts, values), &mut output, &date, route).await?;
             untranslated.extend(left.untranslated);
-            further = left.further;
+            placed = left.placed;
         }
         let target = serde_json::to_value(&output.target)
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
         let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
         for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
-            let mut first = row.columns.clone();
-            derived_ends.extend(ends::derive(resource, row.table.name, &mut first, clock));
-            let mut columns = vec![first.clone()];
-            for more in further
-                .iter()
-                .filter(|more| more.occurrence == row.occurrence)
-            {
-                for concept in &more.concepts {
-                    let mut copy = first.clone();
-                    copy.insert(more.column.clone(), Value::from(*concept));
-                    columns.push(copy);
-                }
-            }
-            for (branch, columns) in columns.iter().enumerate() {
+            let branches = branches(&row, &placed, &mut moves)?;
+            for (branch, mut moved) in branches.into_iter().enumerate() {
+                derived_ends.extend(ends::derive(
+                    resource,
+                    moved.table.name,
+                    &mut moved.columns,
+                    clock,
+                ));
                 let place = (row.occurrence.as_str(), entry, branch);
                 let key = keys::row(source, &root, place, &mapping)?;
                 let row = Written {
-                    table: row.table,
+                    table: moved.table,
                     occurrence: row.occurrence.clone(),
-                    columns,
+                    columns: &moved.columns,
                 };
+                left_out.extend(moved.left_out);
                 let row = build(&row, key, source, (route, clock.zone))?;
                 graph.push_row(row).map_err(|error| error.to_string())?;
             }
@@ -229,7 +211,47 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         untranslated,
         unread,
         derived_ends,
+        moves,
+        left_out,
     })
+}
+
+/// Returns the rows `row` becomes: one for each concept of its event, in the
+/// table the concept belongs in, and `row` itself when it has no event. Each
+/// move is added to `moves`, by the table the map wrote and the new one.
+///
+/// # Errors
+///
+/// Returns why when the CDM metadata lacks a table.
+fn branches(
+    row: &Written<'_>,
+    placed: &[Placed],
+    moves: &mut Vec<(&'static str, &'static str)>,
+) -> Result<Vec<Moved>, String> {
+    let stays = |columns| Moved {
+        table: row.table,
+        columns,
+        left_out: Vec::new(),
+    };
+    let Some(event) = placed
+        .iter()
+        .find(|event| event.occurrence == row.occurrence)
+    else {
+        return Ok(vec![stays(row.columns.clone())]);
+    };
+    let mut rows = Vec::with_capacity(event.concepts.len());
+    for (concept, home) in &event.concepts {
+        let mut columns = row.columns.clone();
+        columns.insert(event.column.clone(), Value::from(*concept));
+        rows.push(match home {
+            Some(home) if *home != event.from => {
+                moves.push((event.from.table, home.table));
+                tables::moved(&columns, event.from, home)?
+            }
+            _ => stays(columns),
+        });
+    }
+    Ok(rows)
 }
 
 /// Returns the system of each code of `output` that no value map answers and

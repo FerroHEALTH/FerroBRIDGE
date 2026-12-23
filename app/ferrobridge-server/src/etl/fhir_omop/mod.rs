@@ -30,6 +30,7 @@ pub mod keys;
 pub mod priority;
 pub mod rows;
 pub mod screen;
+mod tables;
 pub mod tally;
 pub mod values;
 
@@ -82,6 +83,12 @@ pub struct Resources {
     /// The resources refused by a rule of the route, counted by type and
     /// reason; each is also one of `refused` and listed in the run's refusals.
     pub refused_by_rule: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The rows written to another table than their map's, since the domain of
+    /// their concept decides it, counted by both tables (§f2o-037).
+    pub moved: BTreeMap<String, u64>,
+    /// The columns of the moved rows their new table has no place for, counted
+    /// by the map's table and column.
+    pub left_out: BTreeMap<String, u64>,
     /// The codes of a system the route reads no OHDSI vocabulary for, counted
     /// by the system; one HL7 does not list is counted under
     /// [`tally::OTHER_SYSTEM`].
@@ -119,16 +126,20 @@ impl std::fmt::Display for Resources {
                 write!(f, "; {count} {kind} refused: {reason}")?;
             }
         }
-        if !self.unread_systems.is_empty() {
-            write!(f, "\ncodes not looked up, by code system:")?;
-            for (system, count) in &self.unread_systems {
-                write!(f, " {system} ({count})")?;
-            }
-        }
-        if !self.derived_ends.is_empty() {
-            write!(f, "\nend dates the input does not state:")?;
-            for (rule, count) in &self.derived_ends {
-                write!(f, " {rule} ({count})")?;
+        for (counts, what) in [
+            (&self.moved, "rows moved to the table of their concept"),
+            (&self.left_out, "columns the new table has no place for"),
+            (&self.unread_systems, "codes not looked up, by code system"),
+            (
+                &self.derived_ends,
+                "end dates the input does not state",
+            ),
+        ] {
+            if !counts.is_empty() {
+                write!(f, "\n{what}:")?;
+                for (name, count) in counts {
+                    write!(f, " {name} ({count})")?;
+                }
             }
         }
         for (sets, why) in [
@@ -222,22 +233,21 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let mapped = match rows::graph(guide, (concepts, values), (resource, kind), &source, clock)
-            .await
-        {
-            Ok(mapped) => mapped,
-            Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
-            Err(stop @ (Stop::Domain { .. } | Stop::Several { .. } | Stop::Elsewhere { .. })) => {
-                let reason = stop.to_string();
-                refused(&mut report, &mut counts, Some(&source), &reason);
-                count(&mut counts.refused_by_rule, kind, &reason);
-                continue;
-            }
-            Err(Stop::Resource(reason)) => {
-                refused(&mut report, &mut counts, Some(&source), &reason);
-                continue;
-            }
-        };
+        let mapped =
+            match rows::graph(guide, (concepts, values), (resource, kind), &source, clock).await {
+                Ok(mapped) => mapped,
+                Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
+                Err(stop @ Stop::Several { .. }) => {
+                    let reason = stop.to_string();
+                    refused(&mut report, &mut counts, Some(&source), &reason);
+                    count(&mut counts.refused_by_rule, kind, &reason);
+                    continue;
+                }
+                Err(Stop::Resource(reason)) => {
+                    refused(&mut report, &mut counts, Some(&source), &reason);
+                    continue;
+                }
+            };
         let graph = mapped.graph;
         if graph.rows().is_empty() {
             unmapped(&mut counts);
@@ -249,14 +259,18 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             Ok(written) => {
                 counts.written = counts.written.saturating_add(1);
                 tally.add(mapped.untranslated);
+                for (from, to) in mapped.moves {
+                    add_one(&mut counts.moved, format!("{from} to {to}"));
+                }
+                for column in mapped.left_out {
+                    add_one(&mut counts.left_out, column);
+                }
                 for system in mapped.unread {
-                    let name = tally::system_name(&system);
-                    let count = counts.unread_systems.entry(name.to_owned()).or_default();
-                    *count = count.saturating_add(1);
+                    let name = tally::system_name(&system).to_owned();
+                    add_one(&mut counts.unread_systems, name);
                 }
                 for rule in mapped.derived_ends {
-                    let count = counts.derived_ends.entry(rule.to_owned()).or_default();
-                    *count = count.saturating_add(1);
+                    add_one(&mut counts.derived_ends, rule.to_owned());
                 }
                 report.committed(&source, &written);
             }
@@ -356,6 +370,12 @@ async fn retract(
         .map_err(RunError::Database)?;
     counts.retracted = counts.retracted.saturating_add(1);
     Ok(())
+}
+
+/// Counts one more of `name`.
+fn add_one(counts: &mut BTreeMap<String, u64>, name: String) {
+    let count = counts.entry(name).or_default();
+    *count = count.saturating_add(1);
 }
 
 /// Counts one resource of type `kind` under `reason`.
