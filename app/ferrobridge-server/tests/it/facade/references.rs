@@ -678,23 +678,25 @@ async fn a_remote_body_past_the_limit_refuses_the_request() -> Result<(), Box<dy
 
 #[tokio::test]
 async fn the_references_of_one_level_are_fetched_concurrently() -> Result<(), Box<dyn Error>> {
-    // No specification governs this: our own design; four fetches that each
-    // take the delay finish in about one delay, not four.
-    let delay = Duration::from_millis(600);
-    let sender = MockServer::start().await;
+    // No specification governs this: our own design; the sender answers none of
+    // the four fetches before all have arrived, so fetches one by one never end.
     let ids = ["obs-1", "obs-2", "obs-3", "obs-4"];
-    for id in ids {
-        Mock::given(matchers::method("GET"))
-            .and(matchers::path(format!("/fhir/Observation/{id}")))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(observation(id, "Remote evidence one"))
-                    .set_delay(delay),
-            )
-            .mount(&sender)
-            .await;
-    }
-    let base = format!("{}/fhir", sender.uri());
+    let arrived = Arc::new(tokio::sync::Barrier::new(ids.len()));
+    let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&answered);
+    let sender = axum::Router::new().route(
+        "/fhir/Observation/{id}",
+        axum::routing::get(
+            async move |axum::extract::Path(id): axum::extract::Path<String>| {
+                arrived.wait().await;
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                axum::Json(observation(&id, "Remote evidence one"))
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}/fhir", listener.local_addr()?);
+    let served = tokio::spawn(async move { axum::serve(listener, sender).await });
     let harness = referencing(allowing(&base, 1)).await;
     let literals: Vec<String> = ids
         .iter()
@@ -702,19 +704,21 @@ async fn the_references_of_one_level_are_fetched_concurrently() -> Result<(), Bo
         .collect();
     let cited: Vec<&str> = literals.iter().map(String::as_str).collect();
     let resource = citing(&cited);
-    let started = std::time::Instant::now();
     let resolved = ferrobridge_server::facade::references::resolve(
         &harness.facade,
         harness.facade.client(),
         &serde_json::from_value(resource)?,
     )
     .await;
-    let elapsed = started.elapsed();
-    assert_eq!(4, received(&sender).await, "each reference is fetched");
-    assert!(resolved.failed().is_empty(), "{resolved:?}");
     assert!(
-        elapsed < delay.saturating_mul(3),
-        "four fetches overlap: {elapsed:?}"
+        resolved.failed().is_empty(),
+        "the four fetches overlap: {resolved:?}"
     );
+    assert_eq!(
+        ids.len(),
+        answered.load(std::sync::atomic::Ordering::SeqCst),
+        "each reference is fetched"
+    );
+    served.abort();
     Ok(())
 }
