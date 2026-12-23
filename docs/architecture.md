@@ -2372,6 +2372,19 @@ The shape:
   code system (`CodeSystem/$lookup`), and every other text is counted as "not a
   known code" and never shown. The package, the check and the count are our
   own design.
+- **Race and ethnicity.** No R4 map reads them, and the guide gives the rules on its
+  page "Populating Race and Ethnicity". The route reads the US Core extensions
+  `us-core-race` and `us-core-ethnicity`, and translates their categories through
+  the value maps `person-race` and `person-ethnicity`, whose rows are the concepts
+  that page lists by name; the OHDSI vocabulary does not hold the CDC's codes. One
+  value fills the column of `PERSON`. Several races write concept 1546847 (More
+  than one race), several ethnicities concept 0, and each value an `OBSERVATION` of
+  concept 4013886 (Race). A null flavour names no value. The source value holds
+  every code, null flavours included, or the text when there is no code. The rows
+  take the day of the patient's last visit in the input, the last of the dates the
+  page allows and the only one these extensions leave; without a visit they are left
+  out and counted. That the last visit is read from the input alone is our own
+  design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
   by the source, the resource's `type/id`, the map and the row's place in the map's

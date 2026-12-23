@@ -19,7 +19,7 @@ beside HL7 Terminology (`hl7.terminology`):
 
 ```sh
 scripts/terminology/pack-values.sh omop-values /tmp/omop-values
-# /tmp/omop-values/package/ and /tmp/omop-values/eu.ferrobridge.omop.values-0.1.0.tgz
+# /tmp/omop-values/package/ and /tmp/omop-values/eu.ferrobridge.omop.values-0.2.0.tgz
 ```
 
 For FerroTERM, name the `package/` directory in `terminology.code_systems` of
@@ -118,6 +118,13 @@ Choose `UTC` when that order matters more to you than the local day.
   shown. When the server stops answering
   during a load, the load stops; run it again over the same input to finish
   it, and the rows are those of one load.
+- **Race and ethnicity.** The job reads the US Core extensions for race and
+  ethnicity. One value goes to the person. Several races give the person the
+  concept "More than one race" and an `OBSERVATION` row for each race, dated by the
+  patient's last visit. Load the encounters in the same command as the patients:
+  without a visit these rows are left out, and the run report counts them.
+  "Unknown" and "declined to answer" get concept 0 and keep their source value. The
+  extensions of other countries are not read.
 - **Identity.** Each row is keyed by its resource's type and id, so running
   the job again over the same input writes the same rows under the same ids,
   and a resource whose `meta.versionId` moves replaces its rows. A

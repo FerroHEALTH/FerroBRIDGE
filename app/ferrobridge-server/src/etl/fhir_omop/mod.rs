@@ -30,6 +30,7 @@ pub mod keys;
 pub mod medicine;
 mod note;
 pub mod priority;
+mod race;
 pub mod rows;
 pub mod screen;
 mod tables;
@@ -108,6 +109,9 @@ pub struct Resources {
     pub uncoded: BTreeMap<String, u64>,
     /// The text results too long for their column, each written to a `NOTE`.
     pub notes: u64,
+    /// The values of a person with several races or ethnicities that were left
+    /// out, since the input holds no visit to date them by.
+    pub undated: u64,
     /// The ends the resources do not state, counted by the rule that gave each.
     pub derived_ends: BTreeMap<String, u64>,
 }
@@ -128,6 +132,7 @@ impl Resources {
                 tally::system_name(system).to_owned(),
             );
         }
+        self.undated = self.undated.saturating_add(mapped.undated);
         self.notes = self.notes.saturating_add(mapped.notes);
         for text in &mapped.uncoded {
             add_one(&mut self.uncoded, (*text).to_owned());
@@ -175,6 +180,13 @@ impl std::fmt::Display for Resources {
                 }
             }
         }
+        if self.undated > 0 {
+            write!(
+                f,
+                "\nraces and ethnicities left out, since no visit dates them: {}",
+                self.undated
+            )?;
+        }
         if self.notes > 0 {
             write!(f, "\nlong text results written to NOTE: {}", self.notes)?;
         }
@@ -221,7 +233,11 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
     let (system, zone) = load_of(settings, writer).await?;
-    let clock = Clock { zone, extracted };
+    let clock = Clock {
+        zone,
+        extracted,
+        visited: None,
+    };
     let name = zone.iana_name().unwrap_or_default();
     let mut counts = Resources {
         source: system.name().to_owned(),
@@ -238,6 +254,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         Some("Encounter") => 1,
         _ => 2,
     });
+    let visits = race::last_visits(&ordered, zone);
     for resource in ordered {
         counts.read = counts.read.saturating_add(1);
         let kind = input::resource_type(resource).unwrap_or_default();
@@ -270,6 +287,10 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
+        let clock = Clock {
+            visited: patient(resource, kind).and_then(|patient| visits.get(&patient).copied()),
+            ..clock
+        };
         let mapped = match rows::graph(
             guide,
             (concepts, values),
@@ -280,15 +301,8 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         .await
         {
             Ok(mapped) => mapped,
-            Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
-            Err(stop @ (Stop::Several { .. } | Stop::Medicine)) => {
-                let reason = stop.to_string();
-                refused(&mut report, &mut counts, Some(&source), &reason);
-                count(&mut counts.refused_by_rule, kind, &reason);
-                continue;
-            }
-            Err(Stop::Resource(reason)) => {
-                refused(&mut report, &mut counts, Some(&source), &reason);
+            Err(stop) => {
+                stopped(stop, (&mut report, &mut counts), &source, kind)?;
                 continue;
             }
         };
@@ -344,6 +358,36 @@ async fn load_of<'a>(
         }
     }
     Ok((system, crate::etl::one_zone(settings, writer).await?))
+}
+
+/// Counts the resource `source` names, of type `kind`, as refused by `stop`.
+///
+/// # Errors
+///
+/// Returns [`RunError::Value`] when a value could not be translated, which stops
+/// the run.
+fn stopped(
+    stop: Stop,
+    (report, counts): (&mut RunReport, &mut Resources),
+    source: &Source,
+    kind: &str,
+) -> Result<(), RunError> {
+    let by_rule = matches!(stop, Stop::Several { .. } | Stop::Medicine);
+    let reason = match stop {
+        Stop::Value(error) => return Err(RunError::Value(Box::new(error))),
+        stop => stop.to_string(),
+    };
+    refused(report, counts, Some(source), &reason);
+    if by_rule {
+        count(&mut counts.refused_by_rule, kind, &reason);
+    }
+    Ok(())
+}
+
+/// Returns the reference that names `resource` when it is a `Patient`.
+fn patient(resource: &Value, kind: &str) -> Option<String> {
+    let id = resource.get("id")?.as_str()?;
+    (kind == "Patient").then(|| format!("Patient/{id}"))
 }
 
 /// Returns the origin the writer records for `resource`, of type `kind`,

@@ -242,6 +242,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     let clock = Clock {
         zone: &zone,
         extracted: date(2026, 4, 10),
+        visited: Some(date(2024, 11, 3)),
     };
     let system = System::new("clinic-a");
     let mut outcomes = String::new();
@@ -364,6 +365,7 @@ async fn a_map_that_writes_two_values_into_one_column_is_refused() -> Result<(),
         Clock {
             zone: &TimeZone::UTC,
             extracted: date(2026, 4, 10),
+            visited: None,
         },
     )
     .await
@@ -412,6 +414,7 @@ async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(),
     let clock = Clock {
         zone: &TimeZone::UTC,
         extracted: date(2026, 4, 10),
+        visited: Some(date(2024, 11, 3)),
     };
     let system = System::new("clinic-a");
     let mut maps = BTreeSet::new();

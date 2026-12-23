@@ -27,7 +27,7 @@ use ferrobridge_server::etl::mapper::CdmVocabulary;
 use ferrobridge_testkit::containers;
 use omop_cdm::database::{self, CdmPool};
 use omop_cdm::ddl::SchemaName;
-use omop_cdm::vocabulary::ConceptResolver;
+use omop_cdm::vocabulary::{ConceptId, ConceptResolver};
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
 use serde_json::{Value, json};
@@ -169,6 +169,10 @@ impl ValueSource for Halting {
             return Err(ValueError::NotLoaded { url: map.url() });
         }
         self.package.concept(map, code).await
+    }
+
+    async fn is_standard(&self, concept: ConceptId) -> Result<bool, ValueError> {
+        self.package.is_standard(concept).await
     }
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {

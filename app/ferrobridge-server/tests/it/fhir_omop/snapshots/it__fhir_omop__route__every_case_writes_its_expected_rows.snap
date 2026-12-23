@@ -699,6 +699,70 @@ PersonMapV4/no-gender.json: PersonMapV4 person
     month_of_birth = 6
     race_concept_id = 0
     year_of_birth = 2002
+PersonMapV4/race-and-ethnicity.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 38003563
+    ethnicity_source_concept_id = 0
+    ethnicity_source_value = "2135-2"
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 8516
+    race_source_concept_id = 0
+    race_source_value = "2054-5"
+    year_of_birth = 1984
+PersonMapV4/race-of-no-concept.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    ethnicity_source_concept_id = 0
+    ethnicity_source_value = "UNK"
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    race_source_concept_id = 0
+    race_source_value = "2131-1"
+    year_of_birth = 1984
+PersonMapV4/race-several.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 38003564
+    ethnicity_source_concept_id = 0
+    ethnicity_source_value = "2186-5"
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 1546847
+    race_source_concept_id = 0
+    race_source_value = "2028-9; 2106-3; ASKU"
+    year_of_birth = 1984
+PersonMapV4/race-several.json: PersonMapV4 observation
+    observation_concept_id = 4013886
+    observation_date = 2024-11-03
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-33 PersonMapV4#0.0
+    value_as_concept_id = 8515
+    value_source_value = "2028-9"
+PersonMapV4/race-several.json: PersonMapV4 observation
+    observation_concept_id = 4013886
+    observation_date = 2024-11-03
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-33 PersonMapV4#0.0
+    value_as_concept_id = 8527
+    value_source_value = "2106-3"
+PersonMapV4/race-text.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    race_source_concept_id = 0
+    race_source_value = "Declined to answer"
+    year_of_birth = 1984
 PersonMapV4/replaced-by.json: refused: another patient record replaces this one
 PersonMapV4/see-also.json: PersonMapV4 person
     day_of_birth = 7

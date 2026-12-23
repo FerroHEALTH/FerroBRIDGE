@@ -23,8 +23,9 @@ use omop_cdm::vocabulary::{ConceptId, ConceptResolver, LookupError};
 /// `terminology/omop-values/` that answers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ValueMap {
-    /// The name the guide's own `ConceptMap` URL ends in.
-    guide: &'static str,
+    /// The name the guide's own `ConceptMap` URL ends in, `None` when the guide
+    /// gives the translation in its text alone.
+    guide: Option<&'static str>,
     /// The `id` the package's `ConceptMap` URL ends in.
     id: &'static str,
     /// The code system the source element is bound to.
@@ -48,66 +49,90 @@ const ALLERGY_CATEGORY: &str = "http://hl7.org/fhir/allergy-intolerance-category
 /// Every code of `AllergyIntolerance.category`.
 const ALLERGY_CATEGORIES: [&str; 4] = ["food", "medication", "environment", "biologic"];
 
+/// The code system of the race and ethnicity categories of US Core, the CDC's
+/// "Race and Ethnicity".
+const CDC_RACE_AND_ETHNICITY: &str = "urn:oid:2.16.840.1.113883.6.238";
+
+/// The map of a person's race.
+pub static RACE: ValueMap = ValueMap {
+    guide: None,
+    id: "person-race",
+    system: CDC_RACE_AND_ETHNICITY,
+    held: "2106-3",
+    bound: &["1002-5", "2028-9", "2054-5", "2076-8", "2106-3", "2131-1"],
+};
+
+/// The map of a person's ethnicity.
+pub static ETHNICITY: ValueMap = ValueMap {
+    guide: None,
+    id: "person-ethnicity",
+    system: CDC_RACE_AND_ETHNICITY,
+    held: "2135-2",
+    bound: &["2135-2", "2186-5"],
+};
+
 /// Every value map of the package.
-pub const VALUE_MAPS: [ValueMap; 9] = [
-    ValueMap {
-        guide: "GenderClass",
+pub static VALUE_MAPS: [&ValueMap; 11] = [
+    &RACE,
+    &ETHNICITY,
+    &ValueMap {
+        guide: Some("GenderClass"),
         id: "patient-gender",
         system: "http://hl7.org/fhir/administrative-gender",
         held: "male",
         bound: &["male", "female", "other", "unknown"],
     },
-    ValueMap {
-        guide: "EncounterClass",
+    &ValueMap {
+        guide: Some("EncounterClass"),
         id: "encounter-class",
         system: "http://terminology.hl7.org/CodeSystem/v3-ActCode",
         held: "AMB",
         bound: &[],
     },
-    ValueMap {
-        guide: "EncounterAdmitSource",
+    &ValueMap {
+        guide: Some("EncounterAdmitSource"),
         id: "encounter-admit-source",
         system: "http://terminology.hl7.org/CodeSystem/admit-source",
         held: "emd",
         bound: &[],
     },
-    ValueMap {
-        guide: "EncounterDischargeDisposition",
+    &ValueMap {
+        guide: Some("EncounterDischargeDisposition"),
         id: "encounter-discharge-disposition",
         system: "http://terminology.hl7.org/CodeSystem/discharge-disposition",
         held: "home",
         bound: &[],
     },
-    ValueMap {
-        guide: "ImmunizationRoute",
+    &ValueMap {
+        guide: Some("ImmunizationRoute"),
         id: "immunization-route",
         system: "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration",
         held: "IM",
         bound: &[],
     },
-    ValueMap {
-        guide: "ImmunizationSource",
+    &ValueMap {
+        guide: Some("ImmunizationSource"),
         id: "immunization-origin",
         system: "http://terminology.hl7.org/CodeSystem/immunization-origin",
         held: "recall",
         bound: &[],
     },
-    ValueMap {
-        guide: "AllergyType",
+    &ValueMap {
+        guide: Some("AllergyType"),
         id: "allergy-category",
         system: ALLERGY_CATEGORY,
         held: "food",
         bound: &ALLERGY_CATEGORIES,
     },
-    ValueMap {
-        guide: "IntoleranceType",
+    &ValueMap {
+        guide: Some("IntoleranceType"),
         id: "intolerance-category",
         system: ALLERGY_CATEGORY,
         held: "food",
         bound: &ALLERGY_CATEGORIES,
     },
-    ValueMap {
-        guide: "ConditionStatusConcepts",
+    &ValueMap {
+        guide: Some("ConditionStatusConcepts"),
         id: "condition-status",
         system: "http://terminology.hl7.org/CodeSystem/condition-clinical",
         held: "resolved",
@@ -121,7 +146,10 @@ impl ValueMap {
     #[must_use]
     pub fn of(url: &str) -> Option<&'static Self> {
         let name = url.strip_prefix(GUIDE_BASE)?;
-        VALUE_MAPS.iter().find(|map| map.guide == name)
+        VALUE_MAPS
+            .iter()
+            .copied()
+            .find(|map| map.guide == Some(name))
     }
 
     /// Returns the canonical URL of the package's `ConceptMap`.
@@ -202,6 +230,13 @@ pub trait ValueSource: Sync {
         code: &str,
     ) -> impl Future<Output = Result<Answer, ValueError>> + Send;
 
+    /// Returns whether the loaded vocabulary holds `concept` as a valid Standard
+    /// one.
+    fn is_standard(
+        &self,
+        concept: ConceptId,
+    ) -> impl Future<Output = Result<bool, ValueError>> + Send;
+
     /// Returns whether `text` is known to be a code of the value set of
     /// `map`, so a report may name it.
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send;
@@ -227,7 +262,7 @@ impl<'a> ServerMaps<'a> {
             client,
             answers: Mutex::new(BTreeMap::new()),
         };
-        for map in &VALUE_MAPS {
+        for map in VALUE_MAPS {
             if values.translated(map, map.held).await?.is_none() {
                 return Err(ValueError::NotLoaded { url: map.url() });
             }
@@ -324,16 +359,18 @@ impl ValueSource for ServerValues<'_> {
         };
         // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-031; a *_concept_id column takes a Standard concept
         // alone, and the vocabulary release loaded decides which one is.
-        let standard = self
-            .vocabulary
-            .is_standard(concept)
-            .await
-            .map_err(ValueError::Vocabulary)?;
-        Ok(if standard {
+        Ok(if self.is_standard(concept).await? {
             Answer::Concept(concept)
         } else {
             Answer::NotStandard
         })
+    }
+
+    async fn is_standard(&self, concept: ConceptId) -> Result<bool, ValueError> {
+        self.vocabulary
+            .is_standard(concept)
+            .await
+            .map_err(ValueError::Vocabulary)
     }
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {

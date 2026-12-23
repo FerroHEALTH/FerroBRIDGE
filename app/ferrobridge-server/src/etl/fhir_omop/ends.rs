@@ -191,6 +191,7 @@ mod tests {
         let clock = Clock {
             zone: &zone,
             extracted: date(2026, 4, 10),
+            visited: None,
         };
         let rule = derive(resource, table, &mut columns, clock);
         (Value::Object(columns), rule.is_some())

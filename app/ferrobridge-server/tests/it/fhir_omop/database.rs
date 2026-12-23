@@ -522,3 +522,75 @@ async fn an_event_older_than_the_vocabulary_keeps_its_concept() -> Result<(), Bo
     database.pool.pool().close().await;
     Ok(())
 }
+
+/// A synthetic `Patient/1` of two races, and a visit of theirs when `visited`.
+fn person_of_two_races(visited: bool) -> Vec<serde_json::Value> {
+    let race = |code: &str| {
+        json!({"url": "ombCategory", "valueCoding": {
+            "system": "urn:oid:2.16.840.1.113883.6.238", "code": code}})
+    };
+    let mut input = vec![json!({
+        "resourceType": "Patient", "id": "1", "gender": "female", "birthDate": "1970-03-14",
+        "extension": [{
+            "url": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race",
+            "extension": [race("2028-9"), race("2106-3")]}]
+    })];
+    if visited {
+        input.push(json!({
+            "resourceType": "Encounter", "id": "1", "status": "finished",
+            "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
+            "subject": {"reference": "Patient/1"},
+            "period": {"start": "2026-10-01T08:30:00Z", "end": "2026-10-01T09:30:00Z"}
+        }));
+    }
+    input
+}
+
+#[tokio::test]
+async fn several_races_are_rows_dated_by_the_last_visit() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    for (visited, expected, undated) in [
+        (false, vec![], 2),
+        (
+            true,
+            vec![
+                (4_013_886, 8515, String::from("2026-10-01")),
+                (4_013_886, 8527, String::from("2026-10-01")),
+            ],
+            0,
+        ),
+    ] {
+        let report = run(
+            &person_of_two_races(visited),
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("visited-{visited}"))?,
+        )
+        .await?;
+        assert_eq!(undated, counted(&report)?.undated, "{report}");
+        let races: Vec<i32> = sqlx::query_scalar("SELECT race_concept_id FROM person")
+            .fetch_all(database.pool.pool())
+            .await?;
+        assert_eq!(vec![1_546_847], races, "more than one race");
+        let rows: Vec<(i32, i32, String)> = sqlx::query_as(
+            "SELECT o.observation_concept_id, o.value_as_concept_id, o.observation_date::text
+             FROM observation o JOIN person p ON p.person_id = o.person_id
+             ORDER BY o.value_as_concept_id",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        assert_eq!(expected, rows);
+    }
+    database.pool.pool().close().await;
+    Ok(())
+}
