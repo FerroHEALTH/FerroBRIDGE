@@ -10,8 +10,8 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::connections::{mount, problem};
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::connections::mount;
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 fn events() -> Events {
     Events {
@@ -57,7 +57,13 @@ async fn the_change_feed_draws_its_consumers() {
 async fn a_refused_read_answers_its_page_never_an_empty_feed() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
-    mount(&console.bridge, "GET", "/operator/events", problem(403)).await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/events",
+        refusal(403, "not-permitted"),
+    )
+    .await;
     console
         .app
         .get("/connections/change-feed")
@@ -96,7 +102,7 @@ async fn a_replay_of_an_event_no_longer_parked_is_a_notice() {
         &console.bridge,
         "POST",
         "/operator/events/analytics/parked/7/retry",
-        problem(404),
+        refusal(404, "not-found"),
     )
     .await;
     console

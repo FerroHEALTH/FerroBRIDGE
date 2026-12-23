@@ -16,8 +16,8 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_string, body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::mappings::{body, mount, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::{body, mount};
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 /// A synthetic canonical composition, as a sample's text.
 const COMPOSITION: &str = r#"{"_type":"COMPOSITION","name":{"value":"Synthetic"}}"#;
@@ -202,7 +202,7 @@ async fn a_tab_opens_with_a_templates_example_or_says_it_has_none() {
         &console.bridge,
         "GET",
         "/operator/templates/synthetic.omop_only.v1/example",
-        problem(422, "no-example"),
+        refusal(422, "no-example"),
     )
     .await;
     console
@@ -299,7 +299,7 @@ async fn a_bridge_that_keeps_no_cases_offers_none() {
         &console.bridge,
         "GET",
         "/operator/test-cases",
-        problem(409, "not-configured"),
+        refusal(409, "not-configured"),
     )
     .await;
     console
@@ -320,7 +320,7 @@ async fn a_refused_read_answers_its_page_never_an_empty_tab() {
         &console.bridge,
         "GET",
         "/operator/templates",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     mount(
@@ -482,14 +482,14 @@ async fn a_sample_the_bridge_cannot_read_or_does_not_serve_is_drawn_without_outp
         &console.bridge,
         "POST",
         "/operator/omop/transform",
-        problem(400, "bad-sample"),
+        refusal(400, "bad-sample"),
     )
     .await;
     mount(
         &console.bridge,
         "POST",
         "/operator/validate",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     for (direction, answer) in [
@@ -680,7 +680,7 @@ async fn a_case_is_kept_only_as_json_and_only_where_the_bridge_keeps_cases() {
         &console.bridge,
         "POST",
         "/operator/test-cases",
-        problem(409, "not-configured"),
+        refusal(409, "not-configured"),
     )
     .await;
     console
@@ -722,8 +722,8 @@ async fn a_case_already_gone_or_kept_nowhere_is_told_and_a_refusal_answers_its_p
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
     for (id, answer, notice) in [
-        ("1", problem(404, "not-found"), "test-case-gone"),
-        ("2", problem(409, "not-configured"), "test-cases-off"),
+        ("1", refusal(404, "not-found"), "test-case-gone"),
+        ("2", refusal(409, "not-configured"), "test-cases-off"),
     ] {
         mount(
             &console.bridge,
@@ -744,7 +744,7 @@ async fn a_case_already_gone_or_kept_nowhere_is_told_and_a_refusal_answers_its_p
         &console.bridge,
         "DELETE",
         "/operator/test-cases/3",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     console

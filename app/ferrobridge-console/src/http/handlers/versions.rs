@@ -80,10 +80,7 @@ pub async fn revisions(
         .await
     {
         Ok(revisions) => Ok(Some(revisions)),
-        Err(BridgeError::Refused {
-            status,
-            problem: Some(problem),
-        }) if status == StatusCode::CONFLICT && problem.ends_with("/not-configured") => Ok(None),
+        Err(error) if error.slug() == Some("not-configured") => Ok(None),
         Err(error) => Err(error),
     }
 }

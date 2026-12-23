@@ -16,7 +16,7 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 fn info() -> Info {
     Info {
@@ -207,10 +207,7 @@ async fn a_refused_read_answers_its_status_on_the_error_page() {
     mount(&console.bridge, true).await;
     Mock::given(method("GET"))
         .and(path("/operator/overview"))
-        .respond_with(ResponseTemplate::new(403).set_body_raw(
-            r#"{"type":"https://ferrobridge.eu/problems/forbidden","title":"Forbidden","status":403}"#,
-            "application/problem+json",
-        ))
+        .respond_with(refusal(403, "not-permitted"))
         .with_priority(1)
         .mount(&console.bridge)
         .await;
@@ -315,10 +312,7 @@ async fn a_refused_runs_read_answers_its_status_on_the_error_page() {
     mount(&console.bridge, true).await;
     Mock::given(method("GET"))
         .and(path("/operator/etl/runs"))
-        .respond_with(ResponseTemplate::new(403).set_body_raw(
-            r#"{"type":"https://ferrobridge.eu/problems/forbidden","title":"Forbidden","status":403}"#,
-            "application/problem+json",
-        ))
+        .respond_with(refusal(403, "not-permitted"))
         .mount(&console.bridge)
         .await;
     let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;

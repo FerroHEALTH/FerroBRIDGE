@@ -13,8 +13,8 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::mappings::{mount, problem};
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::mappings::mount;
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 fn page() -> Page {
     Page {
@@ -65,7 +65,7 @@ async fn a_refused_report_leaves_the_sign_in_standing() {
         &console.bridge,
         "POST",
         "/operator/audit/sign-in",
-        problem(503, "audit-unavailable"),
+        refusal(503, "audit-unavailable"),
     )
     .await;
     let (session, _) = console.sign_in().await.expect("the operator signs in");
@@ -168,7 +168,7 @@ async fn a_bridge_with_no_record_draws_no_list() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
     for at in ["/operator/audit", "/operator/operators"] {
-        mount(&console.bridge, "GET", at, problem(404, "not-found")).await;
+        mount(&console.bridge, "GET", at, refusal(404, "not-found")).await;
     }
     let shown = console
         .app
@@ -190,7 +190,7 @@ async fn a_refused_read_answers_its_status_never_an_empty_list() {
         &console.bridge,
         "GET",
         "/operator/audit",
-        problem(503, "audit-unavailable"),
+        refusal(503, "audit-unavailable"),
     )
     .await;
     mount(

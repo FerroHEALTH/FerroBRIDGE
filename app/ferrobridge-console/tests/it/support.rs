@@ -10,12 +10,13 @@ use std::error::Error;
 use app::bridge::Bridge;
 use app::config::Config;
 use app::sign_in::sign_in;
+use ferrobridge_operator_api::problem::{ABOUT_BLANK, BASE, MEDIA_TYPE};
 use ferrobridge_testkit::oidc::{IdTokenClaims, Provider, TokenAnswer};
 use ferrohealth_session::clock::Clock;
 use laravel::Application;
 use laravel::testing::{MakesHttpRequests as _, TestResponse};
 use url::Url;
-use wiremock::MockServer;
+use wiremock::{MockServer, ResponseTemplate};
 
 /// The form of an authorization code grant (RFC 6749 §4.1.3).
 const CODE_GRANT: &str = "grant_type=authorization_code";
@@ -113,5 +114,31 @@ pub(crate) fn carried(response: &TestResponse) -> String {
         response.status(),
         headers.join("\n"),
         response.text()
+    )
+}
+
+/// The book's page of problem types, one row for each with its status.
+const PROBLEMS: &str = include_str!("../../../../website/book/src/operate/problems.md");
+
+/// The refusal the bridge answers with `status` and the problem type `slug`, or
+/// `about:blank` for a status that says all there is to say.
+///
+/// # Panics
+/// Panics for a pair the book's page does not name, so no test leans on a
+/// refusal the bridge never sends.
+pub(crate) fn refusal(status: u16, slug: &str) -> ResponseTemplate {
+    let kind = if slug == ABOUT_BLANK {
+        slug.to_owned()
+    } else {
+        let row = format!("| [`{slug}`](#{slug}) | `{status}` |");
+        assert!(
+            PROBLEMS.contains(&row),
+            "the bridge answers no {status} {slug}"
+        );
+        format!("{BASE}{slug}")
+    };
+    ResponseTemplate::new(status).set_body_raw(
+        format!(r#"{{"type":"{kind}","title":"Refused","status":{status}}}"#),
+        MEDIA_TYPE,
     )
 }

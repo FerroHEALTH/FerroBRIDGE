@@ -10,8 +10,8 @@ use ferrobridge_operator_api::hl7v2::{ConceptMaps, MessageType, Today};
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
-use crate::connections::{configuration, detail, mount, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::connections::{configuration, detail, mount};
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 fn today() -> Today {
     Today {
@@ -95,7 +95,7 @@ async fn a_bridge_that_runs_no_face_draws_none() {
         "/operator/hl7v2/concept-maps",
         "/operator/connections/hl7v2-listener",
     ] {
-        mount(bridge, "GET", at, problem(404)).await;
+        mount(bridge, "GET", at, refusal(404, "not-found")).await;
     }
     mount(
         bridge,
@@ -120,13 +120,25 @@ async fn a_refused_read_answers_its_page_never_an_empty_face() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
     let bridge = &console.bridge;
-    mount(bridge, "GET", "/operator/hl7v2", problem(403)).await;
-    mount(bridge, "GET", "/operator/hl7v2/concept-maps", problem(403)).await;
+    mount(
+        bridge,
+        "GET",
+        "/operator/hl7v2",
+        refusal(403, "not-permitted"),
+    )
+    .await;
+    mount(
+        bridge,
+        "GET",
+        "/operator/hl7v2/concept-maps",
+        refusal(403, "not-permitted"),
+    )
+    .await;
     mount(
         bridge,
         "GET",
         "/operator/connections/hl7v2-listener",
-        problem(403),
+        refusal(403, "not-permitted"),
     )
     .await;
     mount(

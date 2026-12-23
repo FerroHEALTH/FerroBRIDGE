@@ -15,7 +15,7 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_string, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 pub(crate) const CONSOLE_FILE: &str = "omocl/body_temperature.yml";
 const PROVISIONED_FILE: &str = "fhirconnect/vital_signs.context.yml";
@@ -100,13 +100,6 @@ fn revisions() -> Revisions {
             revision("13", Origin::Save, true).summary(),
         ],
     }
-}
-
-pub(crate) fn problem(status: u16, kind: &str) -> ResponseTemplate {
-    ResponseTemplate::new(status).set_body_raw(
-        format!(r#"{{"type":"https://ferrobridge.eu/problems/{kind}","title":"Refused","status":{status}}}"#),
-        "application/problem+json",
-    )
 }
 
 /// Mounts `answer` for `verb` at `at`, expecting the operator's own token.
@@ -238,7 +231,7 @@ async fn a_bridge_without_revisions_draws_the_mappings_with_none() {
         &console.bridge,
         "GET",
         "/operator/revisions",
-        problem(409, "not-configured"),
+        refusal(409, "not-configured"),
     )
     .await;
     console
@@ -266,7 +259,7 @@ async fn a_refused_listing_answers_its_page_never_an_empty_list() {
         &console.bridge,
         "GET",
         "/operator/mappings",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     mount(
@@ -353,7 +346,7 @@ async fn a_file_compiled_into_no_program_draws_none() {
         &console.bridge,
         "GET",
         &format!("/operator/programs/{CONSOLE_FILE}"),
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     console
@@ -520,7 +513,7 @@ async fn a_save_over_a_file_that_changed_is_refused_every_time_and_the_editor_ge
     Mock::given(method("PUT"))
         .and(path(file.as_str()))
         .and(header("if-match", format!("\"{DIGEST}\"").as_str()))
-        .respond_with(problem(412, "precondition-failed"))
+        .respond_with(refusal(412, "precondition-failed"))
         .expect(2)
         .mount(&console.bridge)
         .await;
@@ -556,7 +549,7 @@ async fn a_new_file_is_saved_only_where_none_is() {
     Mock::given(method("PUT"))
         .and(path("/operator/mappings/omocl/new.yml"))
         .and(header("if-none-match", "*"))
-        .respond_with(problem(412, "precondition-failed"))
+        .respond_with(refusal(412, "precondition-failed"))
         .expect(1)
         .mount(&console.bridge)
         .await;
@@ -608,7 +601,7 @@ async fn a_save_of_a_provisioned_path_answers_its_refusal() {
         &console.bridge,
         "PUT",
         &format!("/operator/mappings/{PROVISIONED_FILE}"),
-        problem(409, "provisioned"),
+        refusal(409, "provisioned"),
     )
     .await;
     console

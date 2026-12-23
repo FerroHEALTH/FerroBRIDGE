@@ -12,8 +12,8 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_string, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::mappings::{CONSOLE_FILE, body, mount, mount_set, problem, report, revision, set_calls};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::{CONSOLE_FILE, body, mount, mount_set, report, revision, set_calls};
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 #[tokio::test]
 async fn the_versions_show_the_newest_revision_with_its_changes() {
@@ -67,14 +67,14 @@ async fn a_revision_the_bridge_does_not_hold_or_that_is_no_number_is_not_found()
         &console.bridge,
         "GET",
         "/operator/revisions/99",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     mount(
         &console.bridge,
         "GET",
         "/operator/revisions/99/diff",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     for at in ["/versions/99", "/versions/latest"] {
@@ -102,7 +102,7 @@ async fn a_revision_exports_as_the_zip_the_bridge_holds() {
         &console.bridge,
         "GET",
         "/operator/revisions/99/export",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     let exported = console
@@ -165,7 +165,7 @@ async fn an_apply_over_a_revision_that_moved_on_is_a_notice() {
         &console.bridge,
         "POST",
         "/operator/revisions/12/apply",
-        problem(412, "precondition-failed"),
+        refusal(412, "precondition-failed"),
     )
     .await;
     console
