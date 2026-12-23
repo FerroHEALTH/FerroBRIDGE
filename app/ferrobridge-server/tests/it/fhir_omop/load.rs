@@ -480,6 +480,10 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
             String::from("a visit that is no admission ends when it starts"),
             6,
         )]),
+        stated: BTreeMap::from([(
+            String::from("a death with no date, which writes no DEATH row"),
+            8,
+        )]),
         ..Resources::default()
     };
     assert_eq!(
@@ -488,6 +492,7 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
          columns the new table has no place for: procedure_occurrence.procedure_end_date (1)\n\
          codes not looked up, by code system: http://hl7.org/fhir/sid/icd-10-nl (5) other code system (2)\n\
          end dates the input does not state: a visit that is no admission ends when it starts (6)\n\
+         stated by the resources: a death with no date, which writes no DEATH row (8)\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",

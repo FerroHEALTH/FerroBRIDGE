@@ -2457,6 +2457,23 @@ The shape:
   longer be used" (FHIR R4 link-type), which would become a second person. The
   other link types leave the record in use. A resource of a refused patient is
   refused too, since its person is not written.
+- **Modifiers that change a row.** The guide has each modifier element evaluated
+  (§f2o-063) and gives no row for these, so the outcomes are our own design:
+
+  | Element | Outcome |
+  |---|---|
+  | `Patient.deceasedDateTime` | a `DEATH` row with the type concept 32817 (EHR) |
+  | `Patient.deceasedBoolean` true | no row, counted: THEMIS asks for no `DEATH` without a realistic date |
+  | `Patient.active` false | the person is loaded, and counted: what was recorded about them still happened |
+  | `Condition.clinicalStatus` | the condition keeps its row and its code in `condition_status_source_value`; one that is `inactive`, `remission` or `resolved` with no end date is counted |
+  | `AllergyIntolerance.clinicalStatus` | the code in `qualifier_source_value` of the `OBSERVATION`, with `qualifier_concept_id` 0 |
+
+  A death known by its month or year is written on the last day of it, as THEMIS
+  asks (<https://ohdsi.github.io/Themis/death_month_day.html>), and counted. A
+  version of the record that states no death removes the row. The guide would send
+  the status of a condition that is over to `OBSERVATION` as a qualifier and calls
+  its own mappings provisional; its R4 map writes `CONDITION_OCCURRENCE`, which the
+  route follows, since a condition that is over was one.
 - **The domain decides the table.** A map picks its table by the FHIR resource,
   and the guide has the domain of the concept decide (§f2o-037). A condition,
   drug, procedure, measurement or device concept has a table of its own, and

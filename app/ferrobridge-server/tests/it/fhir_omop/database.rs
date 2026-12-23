@@ -594,3 +594,57 @@ async fn several_races_are_rows_dated_by_the_last_visit() -> Result<(), Box<dyn 
     database.pool.pool().close().await;
     Ok(())
 }
+
+/// A synthetic `Patient/1` whose record at `version` states `died`, or no
+/// death.
+fn person_who_died(version: &str, died: Option<&str>) -> serde_json::Value {
+    let mut patient = json!({
+        "resourceType": "Patient", "id": "1", "meta": {"versionId": version},
+        "gender": "female", "birthDate": "1970-03-14"
+    });
+    if let Some(died) = died {
+        patient["deceasedDateTime"] = json!(died);
+    }
+    patient
+}
+
+#[tokio::test]
+async fn a_death_is_one_row_that_follows_the_patient_record() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    for (version, died, expected) in [
+        ("1", Some("2026-02"), vec![String::from("2026-02-28")]),
+        ("2", Some("2026-02-11"), vec![String::from("2026-02-11")]),
+        ("3", None, vec![]),
+    ] {
+        run(
+            &[person_who_died(version, died)],
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("version-{version}"))?,
+        )
+        .await?;
+        let deaths: Vec<String> = sqlx::query_scalar(
+            "SELECT d.death_date::text FROM death d JOIN person p ON p.person_id = d.person_id",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        assert_eq!(expected, deaths, "version {version}");
+        assert_eq!(
+            1,
+            count(&database.pool, "SELECT count(*) FROM person").await?,
+            "the person stays at version {version}"
+        );
+    }
+    database.pool.pool().close().await;
+    Ok(())
+}

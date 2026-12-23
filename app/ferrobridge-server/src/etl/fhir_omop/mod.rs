@@ -33,6 +33,7 @@ pub mod priority;
 mod race;
 pub mod rows;
 pub mod screen;
+mod stated;
 mod tables;
 pub mod tally;
 mod uncoded;
@@ -112,6 +113,9 @@ pub struct Resources {
     /// The values of a person with several races or ethnicities that were left
     /// out, since the input holds no visit to date them by.
     pub undated: u64,
+    /// What the modifier elements of the loaded resources state that their rows
+    /// do not say in full, counted by the statement (§f2o-063).
+    pub stated: BTreeMap<String, u64>,
     /// The ends the resources do not state, counted by the rule that gave each.
     pub derived_ends: BTreeMap<String, u64>,
 }
@@ -136,6 +140,9 @@ impl Resources {
         self.notes = self.notes.saturating_add(mapped.notes);
         for text in &mapped.uncoded {
             add_one(&mut self.uncoded, (*text).to_owned());
+        }
+        for statement in &mapped.stated {
+            add_one(&mut self.stated, (*statement).to_owned());
         }
         for rule in &mapped.derived_ends {
             add_one(&mut self.derived_ends, (*rule).to_owned());
@@ -172,6 +179,7 @@ impl std::fmt::Display for Resources {
             (&self.unread_systems, "codes not looked up, by code system"),
             (&self.uncoded, "written as concept 0 from a text"),
             (&self.derived_ends, "end dates the input does not state"),
+            (&self.stated, "stated by the resources"),
         ] {
             if !counts.is_empty() {
                 write!(f, "\n{what}:")?;

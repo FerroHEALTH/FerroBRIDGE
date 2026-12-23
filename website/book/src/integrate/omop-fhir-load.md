@@ -169,6 +169,18 @@ Choose `UTC` when that order matters more to you than the local day.
 - **The wrong row is never written.** A vaccine dose marked as subpotent and a
   patient record that another one replaces are refused. The run report counts
   them by resource type and reason, and lists each one.
+- **Deaths.** A patient with a date of death gets a `DEATH` row. A death known by
+  its month or year is written on the last day of it, as THEMIS asks. A patient
+  marked as deceased with no date gets no row, since the CDM requires the date. The
+  run report counts both. When a newer version of the record states no death, the
+  row goes.
+- **Records no longer in use.** A patient record marked as not active is loaded like
+  any other and counted in the run report, so you can decide what to do with it.
+- **Conditions and allergies that are over.** A condition keeps its row and its
+  status. When it is resolved, inactive or in remission and your data states no end
+  date, the run report counts it, because an analysis reads it as ongoing. An allergy
+  keeps its status in `qualifier_source_value`: filter on it before you count active
+  allergies.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or

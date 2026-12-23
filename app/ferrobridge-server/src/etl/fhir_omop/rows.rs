@@ -37,6 +37,7 @@ use super::keys::{self, System};
 use super::note;
 use super::priority::Hierarchy;
 use super::race;
+use super::stated;
 use super::tables::{self, Moved};
 use super::tally::Untranslated;
 use super::uncoded;
@@ -86,6 +87,8 @@ pub struct Mapped {
     pub notes: u64,
     /// How many of several races or ethnicities no visit dates.
     pub undated: u64,
+    /// What the modifier elements of the resource are counted under.
+    pub stated: Vec<&'static str>,
     /// The rule of each end the resource does not state.
     pub derived_ends: Vec<&'static str>,
     /// The table a map wrote and the table its concept's domain decided, for
@@ -159,6 +162,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         uncoded: Vec::new(),
         notes: 0,
         undated: 0,
+        stated: Vec::new(),
         derived_ends: Vec::new(),
         moves: Vec::new(),
         left_out: Vec::new(),
@@ -205,11 +209,9 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                 let end = ends::derive(resource, table, columns, clock);
                 mapped.derived_ends.extend(end);
                 let text = note::split(moved.table, &mut moved.columns);
-                let several = split(values, resource, clock, (&mut moved, &mut mapped)).await?;
+                let beside = beside(values, resource, clock, (&mut moved, &mut mapped)).await?;
                 let mut rows = vec![(moved.table, moved.columns, entry)];
-                for (index, columns) in several.into_iter().enumerate() {
-                    rows.push((table_of("observation")?, columns, index));
-                }
+                rows.extend(beside);
                 // The rows of one code repeat its result, so one note holds it for all.
                 if let Some(text) = text
                     && !noted
@@ -239,25 +241,40 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     Ok(mapped)
 }
 
-/// Fills the race and the ethnicity of a `PERSON` row, and returns the columns
-/// of the `OBSERVATION` rows that hold several of either.
+/// A row the route writes beside a map's own: its table, its columns and its
+/// entry among the rows of that table.
+type Beside = (&'static TableMeta, Map<String, Value>, usize);
+
+/// Fills the columns of a row that no map writes, and returns the rows that
+/// stand beside it: the `DEATH` of a person, and an `OBSERVATION` for each of
+/// several races or ethnicities.
 ///
 /// # Errors
 ///
 /// Returns [`Stop::Value`] when a value could not be translated.
-async fn split<V: ValueSource>(
+async fn beside<V: ValueSource>(
     values: &V,
     resource: &Value,
     clock: Clock<'_>,
     (moved, mapped): (&mut Moved, &mut Mapped),
-) -> Result<Vec<Map<String, Value>>, Stop> {
-    if moved.table.name != "person" {
-        return Ok(Vec::new());
+) -> Result<Vec<Beside>, Stop> {
+    let stated = stated::read(resource, moved.table.name, &mut moved.columns);
+    mapped.stated.extend(stated.counted);
+    let mut rows = Vec::new();
+    if let Some(death) = stated.death {
+        rows.push((table_of("death")?, death, 0));
     }
-    let stated = race::fill(values, resource, clock.visited, &mut moved.columns).await?;
-    mapped.untranslated.extend(stated.untranslated);
-    mapped.undated = mapped.undated.saturating_add(stated.undated);
-    Ok(stated.observations)
+    if moved.table.name != "person" {
+        return Ok(rows);
+    }
+    let races = race::fill(values, resource, clock.visited, &mut moved.columns).await?;
+    mapped.untranslated.extend(races.untranslated);
+    mapped.undated = mapped.undated.saturating_add(races.undated);
+    let observation = table_of("observation")?;
+    for (entry, columns) in races.observations.into_iter().enumerate() {
+        rows.push((observation, columns, entry));
+    }
+    Ok(rows)
 }
 
 /// Returns the CDM table `name` the route writes beside a map's row.
