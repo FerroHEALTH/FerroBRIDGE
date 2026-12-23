@@ -106,7 +106,7 @@ name: ferrobridge
 
 services:
   ferrobridge:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.41}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.42}
     container_name: ferrobridge
     restart: unless-stopped
     ports:
@@ -271,7 +271,7 @@ services:
   #
   #   docker compose --profile cdm run --rm cdm-init
   cdm-init:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.41}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.42}
     profiles: [cdm]
     command: ["cdm", "init"]
     restart: "no"
@@ -300,7 +300,7 @@ services:
   #   FERROBRIDGE_VOCAB_DIR=/srv/athena/2026-09 \
   #     docker compose --profile vocab run --rm vocab-load
   vocab-load:
-    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.41}
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.42}
     profiles: [vocab]
     command: ["vocab", "load", "/vocabulary", "--schema", "cdm"]
     restart: "no"
@@ -359,7 +359,7 @@ services:
   # secrets/console.env (`APP_KEY=base64:` and 32 random bytes in base64);
   # without it the console refuses to start.
   console:
-    image: ghcr.io/ferrohealth/ferrobridge-console:${FERROBRIDGE_VERSION:-0.0.41}
+    image: ghcr.io/ferrohealth/ferrobridge-console:${FERROBRIDGE_VERSION:-0.0.42}
     profiles: [console]
     restart: unless-stopped
     depends_on:
