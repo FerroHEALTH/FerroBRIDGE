@@ -26,6 +26,95 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.42] - 2026-12-23
+
+`ferrobridge etl fhir` follows the HL7 FHIR to OMOP guide 2.0.0. Each FHIR R4 resource runs through the guide's own R4 maps, with no openEHR in between, and the FHIRconnect and OMOCL chain it ran before is gone.
+
+**Not ready for real use.** This release makes no claim of conformance to the guide. The R4 fixtures of the guide's reference tooling were run once by hand, against a small synthetic vocabulary: no fixture with valid R4 data was refused, apart from the one meant to be refused. The suite does not run in CI yet (#2960), and neither do the checks of the OHDSI Data Quality Dashboard on this route's output (#2923). These gaps are open:
+
+- A medication given as a reference to a separate `Medication` resource gets drug concept 0, which is common in real exports (#3002).
+- Race and ethnicity are written as concept 0 for every person (#3000).
+- A resource whose concept belongs in another CDM table is refused, and not moved there (#2963). A code that maps to several concepts is refused whole when one of them belongs in another table, as many ICD-10 codes of the chapters R and Z do.
+- A finished admission and a completed medication that state no end are refused, since nothing says on which day they ended.
+- A provisional, differential or refuted condition is left out, since the guide publishes no map for it.
+- A code from a national edition of ICD-10, such as the Dutch or the German one, writes concept 0.
+- A patient's death is not written, and a patient record marked inactive is loaded like any other (#2973).
+- A run does not record the versions the guide asks for (#2967).
+- One database holds one source, so two hospitals cannot be brought together in one CDM.
+- `etl run`, the openEHR route, still keeps the clock time each composition states (#2987).
+
+**Before you run `etl fhir` on this release:**
+
+1. Set `[etl] source` to your own name for the system the resources come from, and `[etl] time_zone` to an IANA name such as `Europe/Amsterdam`. Neither has a default, and the run refuses to start without them.
+2. Load the FHIR package `terminology/omop-values/` into the server `[terminology]` names, and point `[mappings] fhir_omop` at the patched copy of the guide. `etl fhir` no longer reads `[mappings] directory`, `templates` or `omocl`.
+3. Make the CDM and its bridge schema again if an earlier release made them, and load the data again. That schema records neither the source nor the time zone, so the run stops.
+4. Never fill one database from both `etl run` and `etl fhir` (#2987).
+
+The tables of the operator console now hold long names and many columns. The crates move to `ferrobridge-term` 0.39.0, `ferrobridge-validator` 0.40.0, `ferrobridge-hl7v2` 0.62.0 and `eehrxf` 0.75.0.
+
+### Added
+
+- The FHIR Mapping Language engine runs an R4 resource into a logical model, as the R4 maps of the HL7 FHIR to OMOP guide 2.0.0 need. A type a group names by a `uses` alias or URL is the logical model that URL names, and a logical model with a canonical URL is named by it, so the guide's `Observation` table stays apart from the R4 `Observation`. An R4 source is typed by its `resourceType` and FHIRPath reads it with its R4 definition, a choice element by its stem (`src.effective : dateTime`). `cast` reads `date`, `dateTime`, `code` and a strict `integer`, a `where` or `check` follows FHIRPath singleton evaluation, and a `translate` can ask the OHDSI vocabulary: the run records each code with its vocabulary key and the caller writes the concept ids once it has resolved them on the row's date. Two more defects of the guide's maps (#2946, #2947) are corrected by patches (#2919).
+- The OMOP CDM writer resolves `person_id`, `visit_occurrence_id`,
+  `visit_detail_id` and `provider_id` to a row another mapping writes, such
+  as the `VISIT_OCCURRENCE` row of a FHIR `Encounter`, by that row's natural
+  key, and refuses the commit with a typed error when no commit wrote it (#2951).
+- `ferrobridge etl fhir` writes the gender, visit, admission, discharge, route, allergy and condition status concepts of the FHIR value sets it reads. The terminology server translates them through the new FHIR package `terminology/omop-values/`, whose rows are the ones the HL7 FHIR to OMOP guide 2.0.0 marks equivalent, and a concept is written only when the loaded OHDSI vocabulary holds it as Standard. `etl fhir` now needs a `[terminology]` server that holds the package, and stops before it writes when the server does not answer. The run report lists each code written as concept 0 by its value set, with its count (#2959).
+- `ferrobridge-term` 0.39.0: `Client::lookup_properties` names the properties a
+  `CodeSystem/$lookup` answers (`property`, such as `parent` and `child`), and
+  `Client::value_sets` lists a server's value sets a page at a time, narrowed by
+  `title` or `url`, with `Client::value_sets_at` for the next page. This breaks
+  the API: a `Request::Lookup` you write field by field now takes `properties`,
+  and an empty list asks what it asked before (#2975).
+- `ferrobridge etl fhir` writes one row for each Standard concept a code maps to, as the CDM conventions ask: an ICD-10-CM code for two conditions gives two `CONDITION_OCCURRENCE` rows. A code with a concept of another CDM table refuses the resource, and the run report counts it by that reason (#2986).
+- `etl fhir` writes the visit of a patient still admitted and the exposure of a
+  medication still taken up to the day of the extract, and other visits and
+  statements with no end by the rules of the CDM, THEMIS and FHIR R4. The run
+  report counts each derived end. `--extracted` names the day of an older
+  export (#2966, #2971).
+
+### Changed
+
+- `ferrobridge etl fhir` runs each FHIR R4 resource through the R4 maps of the HL7 FHIR to OMOP guide 2.0.0 on the FHIR Mapping Language engine, read from the patched copy of the guide that the new `[mappings] fhir_omop` key names. Each `translate` is answered from the loaded OHDSI vocabulary on the row's record date, and each row is keyed by its resource's `type/id`, so a re-run writes the same rows. The run report counts each resource no map writes a row for by its type. A resource whose status describes no realized event is excluded and counted by its type and reason, one with an unknown modifier extension is refused, and either loses the rows an earlier version wrote. The in-memory FHIRconnect and OMOCL chain that `etl fhir` ran before is removed with its element ledger, and `etl fhir` no longer reads `[mappings] directory`, `templates` or `omocl` (#2920).
+- `ferrobridge etl fhir` writes every date and datetime in one time zone, the one the new required key `[etl] time_zone` names (`"Europe/Amsterdam"` for example). It refuses to start without the key, and it refuses a load into a database whose FHIR rows are written in another zone. A bridge schema made by an earlier release records no zone: make the CDM and its bridge schema again and load the data again. `ferrobridge etl run` does not follow the key yet (#2987), so do not fill one database from both routes (#2962).
+- `etl fhir` needs the new key `[etl] source`, the name of the system whose
+  resources it loads, and refuses to start without it. The database remembers
+  the name, and a load from another source is refused before it writes a row,
+  since two systems can both hold a `Patient/1`. The bridge schema's
+  `resource_origin` table has a new `source` column: make a CDM that `etl fhir`
+  filled before, and its bridge schema, again (#2999).
+
+### Fixed
+
+- The FHIR to OMOP guide's Measurement, Observation, vital signs, blood
+  pressure and medication maps write every `*_concept_id` through
+  `translate`, so the OHDSI vocabulary answers it, through a zero-context
+  patch. The vital signs and blood pressure maps write the measured concept
+  into `measurement_concept_id` and the EHR type concept 32817 into
+  `measurement_type_concept_id` (#2937), and ImmunizationMapV4 copies the
+  lot number into `lot_number` (#2953) (#2936).
+- The bridge corrects five defects in the R4 maps of the HL7 FHIR to OMOP
+  guide 2.0.0 with zero-context patches, applied only to its build copy.
+  Every type concept column the maps leave unwritten gets the guide's EHR
+  type concept, race and ethnicity get concept 0, and both vital signs
+  maps read the subject (#2938). ObservationV4 selects its categories
+  with `intersect` (#2939). medicationV4 no longer writes the reason a
+  medicine was taken as its stop reason (#2940). ProcedureV4 writes the end
+  of a performed period into `procedure_end_datetime` (#2941).
+  SimpleVitalSignsMapV4 writes the LOINC code into
+  `measurement_source_value` and casts no note (#2954).
+- `ferrobridge etl fhir` refuses and reports three rows it used to write without a word: a row whose concept belongs to another CDM table, a vaccine dose marked as subpotent, and a patient record that another record replaces. The run report counts them by resource type and reason (#2963).
+- `ferrobridge etl fhir` resolves all codings of an element together. A second coding, the hospital's own code for one, no longer overwrites the concept of the first with 0, and codings that name two different Standard concepts refuse the resource. Every concept has its source code beside it, and its source concept where the CDM has a column for one, so an allergy coded outside SNOMED CT keeps its substance. Vital sign and medication rows name the visit of their encounter, a laboratory result names a provider only when it has exactly one practitioner, and a blood pressure with a second code writes no extra row (#2965).
+- The terminology client escapes `\`, `,`, `$` and `|` in the value of a search,
+  as FHIR asks, so an assigning authority whose name holds a comma is looked up
+  as one name and not as two (#2975).
+- A form the console refuses goes back to its own page, also with a second tab open. The console answers `Referrer-Policy: no-referrer`, so its script names the page a visit leaves in the `Console-Page` header (`withConsolePage` of `@ferrohealth/ui` 0.34.6), and `ferrohealth-server` 0.17.2 reads it. The console went back to the last page its session saw in any tab (#2978).
+- The operator console is built on `@ferrohealth/ui` 0.34.5, so its tables hold real data: a long name wraps, a date, a count or a badge stays on one line, and the header row stays in view while the page scrolls. A table wider than its place scrolls with its first column in view (#2979).
+- `ferrobridge etl fhir` looks up ICD-10 (WHO), ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA and MeSH codes in the OHDSI vocabulary. A diagnosis coded in ICD-10 alone was written with concept 0. Several codings of one element are weighed by the HL7 FHIR to OMOP guide's Code Prioritization Framework, so a diagnosis coded in SNOMED CT and ICD-10 takes the SNOMED CT concept. The run report counts the codes of every code system it does not look up (#2986).
+- `etl fhir` loads a resource whose business identifier is text, such as the
+  record number `MRN-00001`. It refused each one, and with a patient every row
+  of that patient. No identifier reaches the CDM (#2999).
+
 ## [0.0.41] - 2026-12-22
 
 What v0.0.40 held, published: v0.0.40 was tagged and never published, since MyHealth@EU rebuilt its Core 1.0.1 CI build in place after the tag and the release lane's validation evidence refused the new bytes. The five MyHealth@EU CI builds the profile validator reads are now committed in the repository and read from there, so a rebuild upstream no longer stops a release, and Core and Laboratory are pinned to their builds of 2026-12-21. Every list and table of the operator console fits a phone on `@ferrohealth/ui` 0.29.0, and the Overview draws the HL7 v2 messages accepted per hour and lists the bridge's lanes. The mapping crates move to `serde-saphyr` 3 and `jsonschema` 0.66, publishing `openehr-mapping-core` 0.16.0, `fhirconnect` 0.30.0, `ferrobridge-hl7v2` 0.61.0 and `eehrxf` 0.74.0. The TLS stack moves to rustls 0.23.49, and FHIR Mapping Language maps are read in the FHIR R5 form.
@@ -8517,7 +8606,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.42...HEAD
+[0.0.42]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.38...v0.0.39
