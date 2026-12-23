@@ -1,4 +1,9 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
 # Departures from the FHIR to OMOP guide
+
+**Audience:** data stewards and researchers who have to judge what a load did.
 
 `ferrobridge etl fhir` runs the R4 maps of the
 [HL7 FHIR to OMOP guide 2.0.0](https://hl7.org/fhir/uv/omop/2.0.0/en/). The guide

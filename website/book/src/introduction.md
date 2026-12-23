@@ -9,7 +9,9 @@ Data Model v5.4, driven by OMOCL mappings. It runs as its own server beside
 any openEHR CDR it reaches over openEHR ITS-REST 1.1.0, and asks a FHIR
 terminology server for code systems and value sets. Mappings are
 specification-conformant YAML, never code written per FHIR resource or per
-OMOP table.
+OMOP table. FHIR resources go into an OMOP database without openEHR in
+between, through the maps of the
+[HL7 FHIR to OMOP guide](integrate/omop-fhir-load.md).
 
 ## Start here
 
