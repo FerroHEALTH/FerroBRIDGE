@@ -94,6 +94,20 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                             { id: 'refused', label: r.refused, value: n(run.compositions.refused) },
                             { id: 'concept-zero', label: r.conceptZero, value: n(run.concept_zero) },
                             { id: 'took', label: r.took, value: took(run, format.duration) },
+                            ...(run.versions
+                                ? [
+                                      { id: 'software', label: r.software, value: run.versions.software },
+                                      { id: 'cdm', label: r.cdm, value: run.versions.cdm },
+                                      {
+                                          id: 'vocabulary',
+                                          label: r.vocabulary,
+                                          value: run.versions.vocabulary ?? r.noRelease,
+                                      },
+                                      ...(run.versions.guide
+                                          ? [{ id: 'guide', label: r.guide, value: run.versions.guide }]
+                                          : []),
+                                  ]
+                                : []),
                             ...(run.retries
                                 ? [
                                       {

@@ -497,3 +497,11 @@ async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(),
     );
     Ok(())
 }
+
+#[test]
+fn the_guide_names_its_package_and_version() -> Result<(), Box<dyn Error>> {
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    assert_eq!("hl7.fhir.uv.omop 2.0.0", guide.version());
+    Ok(())
+}

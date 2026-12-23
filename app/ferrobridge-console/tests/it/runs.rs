@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Refusal, Run, RunKind, RunSummary, Runs, SweepMode,
+    Compositions, Deletions, Refusal, Run, RunKind, RunSummary, RunVersions, Runs, SweepMode,
 };
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path, query_param};
@@ -71,6 +71,12 @@ fn run() -> Run {
             unknown: Vec::new(),
             rows: BTreeMap::new(),
         },
+        versions: Some(RunVersions {
+            software: String::from("0.0.44"),
+            cdm: String::from("5.4"),
+            vocabulary: Some(String::from("v5.0 synthetic-1")),
+            guide: None,
+        }),
         retries: None,
     }
 }

@@ -2489,6 +2489,14 @@ The shape:
   and the row lacks, the end of a `DRUG_EXPOSURE` for one, refuses the resource.
   A concept of a value map stays where the guide's map puts it, since no
   vocabulary was asked for its domain.
+- **What a run was made with.** The guide has each run name the CDM version, the
+  vocabulary release, the guide version, the software version and the time it ran
+  (§f2o-040 and "Run Metadata and Reproducibility"). The run report and the run
+  history hold them. The release is the `vocabulary_version` of the vocabulary
+  `None`, read before the first resource, and the guide's version comes from its
+  own `ImplementationGuide` resource. A vocabulary that names no release is a
+  warning. An `etl run` records the same without a guide. Where they are kept is a
+  local decision by the guide, and ours is the bridge schema.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,

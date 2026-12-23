@@ -38,6 +38,9 @@ const ROUTES: [(&str, &str); 11] = [
     ("Observation", "ObservationV4.fml"),
 ];
 
+/// The guide's own resource, which names its package and version.
+const GUIDE: &str = "ImplementationGuide-hl7.fhir.uv.omop.json";
+
 /// The file prefix of the guide's logical models.
 const MODELS: &str = "StructureDefinition-";
 
@@ -57,7 +60,13 @@ pub enum GuideError {
         #[source]
         source: std::io::Error,
     },
-    /// A logical model is no JSON.
+    /// The guide's own resource names no package or version.
+    #[error("{path} names no package and version")]
+    Version {
+        /// The file.
+        path: PathBuf,
+    },
+    /// A file of the guide is no JSON.
     #[error("{path} is no JSON")]
     Json {
         /// The file.
@@ -112,11 +121,12 @@ pub struct Route {
 pub struct Guide {
     engine: Engine,
     routes: BTreeMap<&'static str, Vec<Route>>,
+    version: String,
 }
 
 impl Guide {
-    /// Loads the guide's patched copy at `directory`: every logical model
-    /// (`StructureDefinition-*.json`) and the R4 map of each route.
+    /// Loads the guide's patched copy at `directory`: its version, every logical
+    /// model (`StructureDefinition-*.json`) and the R4 map of each route.
     ///
     /// # Errors
     ///
@@ -129,6 +139,14 @@ impl Guide {
                 source,
             })
         };
+        let json = |path: &Path| -> Result<serde_json::Value, GuideError> {
+            serde_json::from_str(&read(path)?).map_err(|source| GuideError::Json {
+                path: path.to_path_buf(),
+                source,
+            })
+        };
+        let path = directory.join(GUIDE);
+        let version = version_of(&json(&path)?).ok_or(GuideError::Version { path })?;
         let mut known = Known::default();
         let entries = std::fs::read_dir(directory).map_err(|source| GuideError::Read {
             path: directory.to_path_buf(),
@@ -155,12 +173,7 @@ impl Guide {
         }
         models.sort();
         for path in models {
-            let text = read(&path)?;
-            let definition: serde_json::Value =
-                serde_json::from_str(&text).map_err(|source| GuideError::Json {
-                    path: path.clone(),
-                    source,
-                })?;
+            let definition = json(&path)?;
             known
                 .logical
                 .add(&Value::from_serde_json(definition))
@@ -181,6 +194,7 @@ impl Guide {
         Ok(Self {
             engine: Engine::new(maps, known).with_vocabulary(Systems::default()),
             routes,
+            version,
         })
     }
 
@@ -190,12 +204,24 @@ impl Guide {
         &self.engine
     }
 
+    /// Returns the guide's package and version, as `hl7.fhir.uv.omop 2.0.0`.
+    #[must_use]
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
     /// Returns the maps a resource of type `kind` runs through, empty when
     /// the guide maps no such resource.
     #[must_use]
     pub fn routes(&self, kind: &str) -> &[Route] {
         self.routes.get(kind).map_or(&[], Vec::as_slice)
     }
+}
+
+/// Returns the package and the version `guide`, an `ImplementationGuide`, names.
+fn version_of(guide: &serde_json::Value) -> Option<String> {
+    let text = |name: &str| guide.get(name).and_then(serde_json::Value::as_str);
+    Some(format!("{} {}", text("packageId")?, text("version")?))
 }
 
 /// Returns the route of `map`: the type its first group writes and the

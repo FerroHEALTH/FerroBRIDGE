@@ -181,6 +181,10 @@ Choose `UTC` when that order matters more to you than the local day.
   date, the run report counts it, because an analysis reads it as ongoing. An allergy
   keeps its status in `qualifier_source_value`: filter on it before you count active
   allergies.
+- **What the load was made with.** The run report names the FerroBRIDGE version, the
+  CDM version, the release of the OHDSI vocabulary and the guide's version, with the
+  time the run started. The run history keeps them, so you can tell later why two
+  loads of one export gave different concepts.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or

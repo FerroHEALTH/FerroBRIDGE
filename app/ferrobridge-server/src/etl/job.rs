@@ -16,7 +16,7 @@ use crate::etl::report::RunReport;
 use crate::etl::{RunError, RunOptions};
 use crate::mappings::files::{Language, Root};
 use crate::mappings::revisions::{Console, Revisions};
-use ferrobridge_operator_api::etl::RunKind;
+use ferrobridge_operator_api::etl::{RunKind, RunVersions};
 use omop_cdm::database::{CdmPool, ConnectError};
 use omop_cdm::graph::key::EmptyIdentifier;
 use omop_cdm::vocabulary::ConceptResolver;
@@ -51,6 +51,9 @@ pub enum JobError {
     /// The CDM database does not hold the concept resolver's session settings.
     #[error("the CDM database does not hold the concept resolver's session settings")]
     Session(#[source] omop_cdm::connection::session::SessionError),
+    /// The release of the loaded vocabulary could not be read.
+    #[error("reading the release of the OHDSI vocabulary")]
+    Release(#[source] sqlx::Error),
     /// The writer could not connect to the CDM database.
     #[error("connecting the CDM writer")]
     Writer(#[source] WriteError),
@@ -305,11 +308,13 @@ pub async fn execute(
     run_id: RunId,
 ) -> Result<RunReport, JobError> {
     let (mapper, pool) = mapper(etl, cdm, set).await?;
+    let versions = versions(&pool, None).await?;
     let (mut writer, started) = open_run(etl, cdm).await?;
     let mut report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
         .await
         .map_err(JobError::Run)?;
     report.vocabulary_misses = mapper.vocabulary().misses();
+    report.versions = Some(versions);
     close_run(
         &writer,
         (etl, &pool),
@@ -317,6 +322,27 @@ pub async fn execute(
         (RunKind::Compositions, started),
     )
     .await
+}
+
+/// Returns the versions a run is made with: the release of the vocabulary
+/// `pool` reads, as it is before the run, and `guide` for a run of its maps.
+///
+/// # Errors
+///
+/// Returns [`JobError::Release`] when the release cannot be read.
+async fn versions(pool: &CdmPool, guide: Option<&str>) -> Result<RunVersions, JobError> {
+    let vocabulary = omop_cdm::athena::release(pool)
+        .await
+        .map_err(JobError::Release)?;
+    if vocabulary.is_none() {
+        tracing::warn!("the loaded OHDSI vocabulary names no release, so the run records none");
+    }
+    Ok(RunVersions {
+        software: crate::build_info::VERSION.to_owned(),
+        cdm: omop_cdm::CDM_VERSION.to_owned(),
+        vocabulary,
+        guide: guide.map(str::to_owned),
+    })
 }
 
 /// Opens the CDM writer a run writes through, pseudonymising when `[cdm]`
@@ -358,6 +384,7 @@ async fn close_run(
     mut report: RunReport,
     (kind, started): (RunKind, jiff::Timestamp),
 ) -> Result<RunReport, JobError> {
+    report.started = Some(started.to_string());
     foreign_step(writer, &mut report).await?;
     quality_step(etl, pool, &mut report).await?;
     keep(writer, report, kind, started).await
@@ -540,6 +567,7 @@ pub async fn run_fhir(
         .await
         .map_err(|error| JobError::Values(Box::new(error)))?;
     let pool = vocabulary(cdm).await?;
+    let versions = versions(&pool, Some(guide.version())).await?;
     let resolver = ConceptResolver::new(pool.clone());
     let values = ServerValues {
         maps,
@@ -559,5 +587,6 @@ pub async fn run_fhir(
     .await
     .map_err(JobError::Run)?;
     report.vocabulary_misses = concepts.misses();
+    report.versions = Some(versions);
     close_run(&writer, (etl, &pool), report, (RunKind::Fhir, started)).await
 }
