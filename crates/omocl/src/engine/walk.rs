@@ -329,16 +329,17 @@ impl<'p, 'c> Walk<'p, 'c> {
                     let Some((datum, at)) = self.read(anchor, path, key)? else {
                         return Ok(None);
                     };
-                    let number = match datum {
-                        Datum::Quantity { magnitude, .. } | Datum::Number(magnitude) => magnitude,
-                        _ => {
-                            return Err(Refused::new(
-                                RefusalKind::UnsupportedValue,
-                                Some(key),
-                                at,
-                                "a multiplication factor is a number",
-                            ));
-                        }
+                    let (Datum::Quantity {
+                        magnitude: number, ..
+                    }
+                    | Datum::Number(number)) = datum
+                    else {
+                        return Err(Refused::new(
+                            RefusalKind::UnsupportedValue,
+                            Some(key),
+                            at,
+                            "a multiplication factor is a number",
+                        ));
                     };
                     read.push(at);
                     (number.value, number.bound)
