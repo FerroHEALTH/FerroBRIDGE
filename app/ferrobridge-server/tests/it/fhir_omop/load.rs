@@ -43,6 +43,7 @@ fn settings() -> Result<EtlSettings, Box<dyn Error>> {
         page_size: ferrobridge_server::cdr::query::PageSize::new(100)?,
         type_concept_id: 32817,
         observation_period_type_concept_id: 32880,
+        time_zone: Some(jiff::tz::TimeZone::get("Europe/Amsterdam")?),
         visits: None,
         deletions: DeletionPolicy::Remove,
         aliases: omocl::engine::concept::VocabularyAliases::default(),
@@ -454,6 +455,7 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
         BTreeMap::from([(set.to_owned(), BTreeMap::from([(code.to_owned(), count)]))])
     };
     let resources = Resources {
+        time_zone: String::from("Europe/Amsterdam"),
         read: 7,
         written: 7,
         no_equivalent: codes("patient-gender", "other", 3),
@@ -466,11 +468,100 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
         ..Resources::default()
     };
     assert_eq!(
-        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
+        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; datetimes in Europe/Amsterdam; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
          codes not looked up, by code system: http://hl7.org/fhir/sid/icd-10-nl (5) other code system (2)\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",
         resources.to_string()
     );
+}
+
+#[tokio::test]
+async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    // 00:30 on 2 April in Amsterdam, written as the hospital's own clock and as UTC.
+    let visit = |id: &str, start: &str, end: &str| {
+        json!({"resourceType": "Encounter", "id": id, "status": "finished",
+               "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
+               "subject": {"reference": "Patient/p-1"},
+               "period": {"start": start, "end": end}})
+    };
+    let input = vec![
+        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+               "birthDate": "1970-03-14"}),
+        visit(
+            "e-1",
+            "2026-04-02T00:30:00+02:00",
+            "2026-04-02T01:00:00+02:00",
+        ),
+        visit("e-2", "2026-04-01T22:30:00Z", "2026-04-01T23:00:00Z"),
+    ];
+    let amsterdam = settings()?;
+    run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        &amsterdam,
+        &mut database.writer,
+        &RunId::new("amsterdam")?,
+    )
+    .await?;
+    let starts = "SELECT visit_start_date::text, visit_start_datetime::text
+                  FROM visit_occurrence ORDER BY visit_occurrence_id";
+    let row = (
+        String::from("2026-04-02"),
+        String::from("2026-04-02 00:30:00"),
+    );
+    let expected = vec![row.clone(), row];
+    let held: Vec<(String, String)> = sqlx::query_as(starts)
+        .fetch_all(database.pool.pool())
+        .await?;
+    assert_eq!(expected, held, "one instant has one day and one clock");
+    let before = rows(&database.pool).await?;
+
+    let utc = EtlSettings {
+        time_zone: Some(jiff::tz::TimeZone::UTC),
+        ..settings()?
+    };
+    let refused = run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        &utc,
+        &mut database.writer,
+        &RunId::new("utc")?,
+    )
+    .await
+    .err()
+    .ok_or("a second zone is refused")?;
+    assert!(
+        matches!(
+            &refused,
+            RunError::TimeZone { held, configured }
+                if held == "Europe/Amsterdam" && configured == "UTC"
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(before, rows(&database.pool).await?, "no row is written");
+
+    run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        &amsterdam,
+        &mut database.writer,
+        &RunId::new("again")?,
+    )
+    .await?;
+    assert_eq!(before, rows(&database.pool).await?);
+    database.pool.pool().close().await;
+    Ok(())
 }

@@ -20,6 +20,7 @@
     reason = "a map's rows are read as the JSON the engine writes"
 )]
 
+use jiff::tz::TimeZone;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
 use omop_cdm::graph::key::{MappingName, ProviderSource, RecordKey, Source};
@@ -124,9 +125,9 @@ impl From<String> for Stop {
 pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     guide: &Guide,
     (concepts, values): (&C, &V),
-    resource: &Value,
-    kind: &str,
+    (resource, kind): (&Value, &str),
     source: &Source,
+    zone: &TimeZone,
 ) -> Result<Mapped, Stop> {
     let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
@@ -166,12 +167,15 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         unread.extend(unread_systems(&output));
         let mut further = Vec::new();
         if !output.questions.is_empty() {
-            let date = written.iter().find_map(record_date).ok_or_else(|| {
-                format!(
-                    "{} writes {root} with no date to resolve its codes on",
-                    route.name
-                )
-            })?;
+            let date = written
+                .iter()
+                .find_map(|row| record_date(row, zone))
+                .ok_or_else(|| {
+                    format!(
+                        "{} writes {root} with no date to resolve its codes on",
+                        route.name
+                    )
+                })?;
             let left = answer((concepts, values), &mut output, &date, route).await?;
             untranslated.extend(left.untranslated);
             further = left.further;
@@ -199,7 +203,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     occurrence: row.occurrence.clone(),
                     columns,
                 };
-                let row = build(&row, key, source, route)?;
+                let row = build(&row, key, source, (route, zone))?;
                 graph.push_row(row).map_err(|error| error.to_string())?;
             }
         }
@@ -264,16 +268,16 @@ fn rows_of<'a>(route: &Route, target: &'a Value) -> Result<Vec<Written<'a>>, Str
 }
 
 /// Returns the date a row is recorded on: its first `date` or `datetime`
-/// column, in the table's column order, that holds one. Section 5.2 dates an
-/// OMOCL row the same way.
-fn record_date(row: &Written<'_>) -> Option<CdmDate> {
+/// column, in the table's column order, that holds one, read in `zone`.
+/// Section 5.2 dates an OMOCL row by the same column.
+fn record_date(row: &Written<'_>, zone: &TimeZone) -> Option<CdmDate> {
     row.table
         .columns
         .iter()
         .filter(|column| matches!(column.cdm_datatype, "date" | "datetime"))
         .find_map(|column| {
-            let text = row.columns.get(column.name)?.as_str()?;
-            CdmDate::new(text.get(..10)?).ok()
+            let value = row.columns.get(column.name)?;
+            day(instant(row, column, value).as_str()?, zone)
         })
 }
 
@@ -282,7 +286,7 @@ fn build(
     written: &Written<'_>,
     key: RecordKey,
     source: &Source,
-    route: &Route,
+    (route, zone): (&Route, &TimeZone),
 ) -> Result<Row, String> {
     let table = written.table;
     let refused = |error: omop_cdm::graph::row::GraphError| error.to_string();
@@ -329,7 +333,7 @@ fn build(
                     route.name, table.name
                 ));
             }
-            _ => match cell(value, column, route)? {
+            _ => match cell(instant(written, column, value), column, (route, zone))? {
                 Some(cell) => builder.value(name, cell).map_err(refused)?,
                 None => builder,
             },
@@ -349,7 +353,11 @@ fn text_of<'a>(value: &'a Value, column: &ColumnMeta, route: &Route) -> Result<&
 
 /// Returns the CDM value `value` takes in `column`, `None` for a date and
 /// time that states no time, which a `datetime` column does not hold.
-fn cell(value: &Value, column: &ColumnMeta, route: &Route) -> Result<Option<Cell>, String> {
+fn cell(
+    value: &Value,
+    column: &ColumnMeta,
+    (route, zone): (&Route, &TimeZone),
+) -> Result<Option<Cell>, String> {
     let wrong = || {
         format!(
             "{} writes {} as no {}",
@@ -369,52 +377,118 @@ fn cell(value: &Value, column: &ColumnMeta, route: &Route) -> Result<Option<Cell
                 .filter(|number| number.is_finite())
                 .ok_or_else(wrong)?,
         ),
-        "date" => Cell::Date(
-            text_of(value, column, route)?
-                .get(..10)
-                .and_then(|date| CdmDate::new(date).ok())
-                .ok_or_else(wrong)?,
-        ),
+        "date" => Cell::Date(day(text_of(value, column, route)?, zone).ok_or_else(wrong)?),
         "datetime" => {
             let text = text_of(value, column, route)?;
             if !text.contains('T') {
                 return Ok(None);
             }
-            Cell::Datetime(wall_clock(text).ok_or_else(wrong)?)
+            Cell::Datetime(in_zone(text, zone).ok_or_else(wrong)?)
         }
         _ => Cell::Text(text_of(value, column, route)?.to_owned()),
     }))
 }
 
-/// Returns the CDM `datetime` of an R4 `dateTime` with a time: the
-/// wall-clock time as written, its offset dropped, as section 5.2 reads an
-/// openEHR date and time (the CDM `datetime` carries no zone).
-fn wall_clock(text: &str) -> Option<CdmDatetime> {
-    let (date, time) = text.split_once('T')?;
-    let clock = time
-        .find(['Z', '+', '-'])
-        .map_or(time, |zone| time.get(..zone).unwrap_or(time));
-    CdmDatetime::new(format!("{date}T{clock}")).ok()
+/// Returns the value the `date` column `column` is read from: the one of its
+/// `datetime` column when `written` holds a time there, since a map cuts the
+/// day out of the text and with it the offset, and `value` otherwise.
+fn instant<'a>(written: &'a Written<'_>, column: &ColumnMeta, value: &'a Value) -> &'a Value {
+    column
+        .name
+        .strip_suffix("_date")
+        .and_then(|name| written.columns.get(&format!("{name}_datetime")))
+        .filter(|datetime| datetime.as_str().is_some_and(|text| text.contains('T')))
+        .unwrap_or(value)
+}
+
+/// Returns the CDM `datetime` of an R4 `dateTime` or `instant` with a time: the
+/// wall clock of `zone` at that instant, `None` for a text with no offset.
+///
+/// A CDM `datetime` carries no zone, so one database writes one (§f2o-072 of
+/// the HL7 FHIR to OMOP guide 2.0.0).
+fn in_zone(text: &str, zone: &TimeZone) -> Option<CdmDatetime> {
+    let instant: jiff::Timestamp = text.parse().ok()?;
+    CdmDatetime::new(zone.to_datetime(instant).to_string()).ok()
+}
+
+/// Returns the day `text` names: the day in `zone` for a time with an offset,
+/// and the date as written for a date alone.
+fn day(text: &str, zone: &TimeZone) -> Option<CdmDate> {
+    if text.contains('T') {
+        let clock = in_zone(text, zone)?;
+        return CdmDate::new(clock.as_str().get(..10)?).ok();
+    }
+    CdmDate::new(text).ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CdmDatetime, wall_clock};
+    use jiff::tz::TimeZone;
+    use omop_cdm::value::{CdmDate, CdmDatetime};
+
+    use super::{day, in_zone};
+
+    /// The clock and the day `text` reads as in `zone`.
+    fn read(text: &str, zone: &str) -> (Option<String>, Option<String>) {
+        let zone = TimeZone::get(zone).expect("a zone of the IANA database");
+        (
+            in_zone(text, &zone)
+                .as_ref()
+                .map(|at| CdmDatetime::as_str(at).to_owned()),
+            day(text, &zone)
+                .as_ref()
+                .map(|at| CdmDate::as_str(at).to_owned()),
+        )
+    }
+
+    /// Asserts `text` reads as `clock` in `zone`, on the day of that clock.
+    fn assert_clock(text: &str, zone: &str, clock: &str) {
+        let (at, on) = read(text, zone);
+        assert_eq!(Some(clock), at.as_deref(), "{text} in {zone}");
+        assert_eq!(clock.get(..10), on.as_deref(), "{text} in {zone}");
+    }
 
     #[test]
-    fn a_date_time_keeps_its_wall_clock_and_drops_its_offset() {
-        assert_eq!(
-            Some("2020-05-01T10:00:00"),
-            wall_clock("2020-05-01T10:00:00+02:00")
-                .as_ref()
-                .map(CdmDatetime::as_str)
-        );
-        assert_eq!(
-            Some("2020-05-01T10:00:00.5"),
-            wall_clock("2020-05-01T10:00:00.5Z")
-                .as_ref()
-                .map(CdmDatetime::as_str)
-        );
-        assert_eq!(None, wall_clock("2020-05-01"));
+    fn one_instant_has_one_clock_and_day_however_it_is_written() {
+        for text in [
+            "2026-04-02T00:30:00+02:00",
+            "2026-04-01T22:30:00Z",
+            "2026-04-01T17:30:00-05:00",
+        ] {
+            assert_clock(text, "Europe/Amsterdam", "2026-04-02T00:30:00");
+            assert_clock(text, "UTC", "2026-04-01T22:30:00");
+        }
+    }
+
+    #[test]
+    fn a_fraction_of_a_second_is_kept() {
+        assert_clock("2026-01-01T10:00:00.5Z", "UTC", "2026-01-01T10:00:00.5");
+    }
+
+    #[test]
+    fn a_local_zone_repeats_one_hour_when_summer_time_ends() {
+        for (text, clock) in [
+            ("2026-10-25T00:30:00Z", "2026-10-25T02:30:00"),
+            ("2026-10-25T01:30:00Z", "2026-10-25T02:30:00"),
+            ("2026-10-25T02:30:00Z", "2026-10-25T03:30:00"),
+        ] {
+            assert_clock(text, "Europe/Amsterdam", clock);
+        }
+    }
+
+    #[test]
+    fn a_date_alone_stays_the_date_it_names() {
+        for zone in ["Europe/Amsterdam", "America/New_York", "UTC"] {
+            assert_eq!(
+                (None, Some(String::from("2026-04-02"))),
+                read("2026-04-02", zone),
+                "{zone}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_time_with_no_offset_names_no_instant() {
+        assert_eq!((None, None), read("2026-04-02T00:30:00", "UTC"));
     }
 }

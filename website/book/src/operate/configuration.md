@@ -613,6 +613,12 @@ The OMOP ETL jobs `ferrobridge etl run` and `ferrobridge etl fhir` run. Both que
 checked when the configuration loads, so a query the runner cannot read
 refuses every job.
 
+`ferrobridge etl fhir` needs `time_zone`, the IANA name of the zone it writes
+every date and datetime in, and refuses to start without it. One database holds
+one zone; [Loading FHIR into the CDM with no
+CDR](../integrate/omop-fhir-load.md#running-a-load) says how to choose it.
+`etl run` does not read the key.
+
 ### `[etl.visits]`
 
 The visit derivation, off until the section is present. The rows are grouped

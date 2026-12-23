@@ -523,3 +523,33 @@ fn an_unknown_derived_tables_scope_is_refused_naming_the_key()
     );
     Ok(())
 }
+
+#[test]
+fn etl_fhir_names_the_time_zone_it_lacks_and_gives_an_example()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = Config::from_sources(Some(ETL), &BTreeMap::new())?.resolve(Process::Server)?;
+    let missing = ferrobridge_server::etl::job::missing_fhir_section(&settings)
+        .ok_or("the time zone is missing")?;
+    assert!(
+        missing.contains("[etl] time_zone") && missing.contains("\"Europe/Amsterdam\""),
+        "{missing}"
+    );
+    let text = format!("{ETL}time_zone = \"Europe/Amsterdam\"\n");
+    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
+    assert_eq!(
+        Some("a [cdm] section"),
+        ferrobridge_server::etl::job::missing_fhir_section(&settings),
+        "the zone is there, and the next section is named"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_time_zone_the_iana_database_lacks_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
+    let error = refusal(&format!("{ETL}time_zone = \"Europe/Atlantis\"\n"))?;
+    assert!(
+        matches!(&error, Error::TimeZone { key, .. } if key == "etl.time_zone"),
+        "{error:?}"
+    );
+    Ok(())
+}

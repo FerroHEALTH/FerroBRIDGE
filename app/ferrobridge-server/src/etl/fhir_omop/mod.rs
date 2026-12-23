@@ -34,6 +34,7 @@ pub mod values;
 
 use std::collections::BTreeMap;
 
+use jiff::tz::TimeZone;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
 use omop_cdm::graph::key::Source;
@@ -57,6 +58,8 @@ use crate::etl::report::RunReport;
 /// The resources a run read, and what each came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Resources {
+    /// The time zone the dates and datetimes of the rows are written in.
+    pub time_zone: String,
     /// The resources read from the input.
     pub read: u64,
     /// The resources whose rows the writer committed.
@@ -96,6 +99,7 @@ impl std::fmt::Display for Resources {
             "resources: {} read, {} written, {} refused, {unmapped} unmapped, {excluded} excluded, {} retracted",
             self.read, self.written, self.refused, self.retracted
         )?;
+        write!(f, "; datetimes in {}", self.time_zone)?;
         for (kind, count) in &self.unmapped {
             write!(f, "; {count} {kind}")?;
         }
@@ -155,7 +159,12 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     run_id: &RunId,
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
-    let mut counts = Resources::default();
+    let zone = zone_of(settings, writer).await?;
+    let name = zone.iana_name().unwrap_or_default();
+    let mut counts = Resources {
+        time_zone: name.to_owned(),
+        ..Resources::default()
+    };
     let mut tally = Tally::default();
     // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
     // another resource's map writes, so Patients commit first, then Encounters.
@@ -188,7 +197,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                 continue;
             }
         };
-        let origin = origin_of(resource, kind);
+        let origin = origin_of(resource, kind, name);
         if let Verdict::Refused(reason) = verdict {
             refused(&mut report, &mut counts, Some(&source), reason);
             count(&mut counts.refused_by_rule, kind, reason);
@@ -197,7 +206,9 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let mapped = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
+        let mapped = match rows::graph(guide, (concepts, values), (resource, kind), &source, zone)
+            .await
+        {
             Ok(mapped) => mapped,
             Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
             Err(stop @ (Stop::Domain { .. } | Stop::Several { .. } | Stop::Elsewhere { .. })) => {
@@ -243,9 +254,36 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     Ok(report)
 }
 
-/// Returns the origin the writer records for `resource`, of type `kind`.
-fn origin_of(resource: &Value, kind: &str) -> ResourceOrigin {
+/// Returns the zone `settings` name, when the database's FHIR rows are written
+/// in it or it holds none.
+///
+/// # Errors
+///
+/// Returns [`RunError::NoTimeZone`] when no zone is set,
+/// [`RunError::TimeZone`] when an earlier load wrote in another one, and
+/// [`RunError::Database`] when the side table cannot be read.
+async fn zone_of<'a>(
+    settings: &'a EtlSettings,
+    writer: &CdmWriter,
+) -> Result<&'a TimeZone, RunError> {
+    let zone = settings.time_zone.as_ref().ok_or(RunError::NoTimeZone)?;
+    let configured = zone.iana_name().unwrap_or_default();
+    // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
+    let held = writer.time_zones().await.map_err(RunError::Database)?;
+    match held.into_iter().find(|held| held != configured) {
+        None => Ok(zone),
+        Some(held) => Err(RunError::TimeZone {
+            held,
+            configured: configured.to_owned(),
+        }),
+    }
+}
+
+/// Returns the origin the writer records for `resource`, of type `kind`,
+/// whose rows are written in `time_zone`.
+fn origin_of(resource: &Value, kind: &str, time_zone: &str) -> ResourceOrigin {
     ResourceOrigin {
+        time_zone: time_zone.to_owned(),
         resource_type: kind.to_owned(),
         id: resource
             .get("id")

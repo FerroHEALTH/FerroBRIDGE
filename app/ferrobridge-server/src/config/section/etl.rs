@@ -34,6 +34,10 @@ pub struct Etl {
     pub type_concept_id: Option<i32>,
     /// The `period_type_concept_id` of every observation period.
     pub observation_period_type_concept_id: Option<i32>,
+    /// The time zone `etl fhir` writes every date and datetime in, an IANA
+    /// name such as `Europe/Amsterdam` or `UTC`; no default, because one
+    /// database holds one zone and only the deployment knows it.
+    pub time_zone: Option<String>,
     /// The visit derivation, off until its section is present.
     pub visits: Option<EtlVisits>,
     /// What a run does with a composition the CDR reports deleted: `remove`
@@ -57,6 +61,7 @@ impl Default for Etl {
             page_size: 100,
             type_concept_id: None,
             observation_period_type_concept_id: None,
+            time_zone: None,
             visits: None,
             // NOTE: no specification governs this: our own design; keeping the rows of a
             // record the source deleted is the defect, so a confirmed deletion removes them.
