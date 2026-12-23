@@ -26,6 +26,86 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.43] - 2026-12-23
+
+Both OMOP routes lost the concept of a record that is older than the vocabulary's entry for it. This release repairs that, and it completes much of what `ferrobridge etl fhir` left out in 0.0.42. **Load every OMOP database again.**
+
+**What was lost (#3016).** A record dated before the vocabulary recorded its concept or its mapping got concept 0. On `etl fhir` 0.0.42 that took the gender of every person born before 1970. On `etl run` it has been so since 0.0.4, for events of any table. A retired source code lost its concept too. No wrong concept was written. The run report now counts the codes that got no standard concept, by the reason and the vocabulary:
+
+```text
+codes with no standard concept, the loaded vocabulary does not hold the code: LOINC (12)
+codes with no standard concept, the loaded vocabulary maps the code to no valid standard concept: ICD10CM (3)
+```
+
+Read these lines after your first load. A large count there means the vocabulary you loaded lacks codes your data uses.
+
+**Before you run `etl run`, the incremental load or `etl fhir` on this release:**
+
+1. Set `[etl] time_zone` to an IANA name such as `Europe/Amsterdam`. Every configuration with an `[etl]` section needs it now, also without `etl fhir`, and the server refuses to start without it.
+2. Make the CDM and its bridge schema again, and load the data again. An earlier bridge schema does not record the time zone of its rows, so a run stops before it writes.
+3. Name all files of one FHIR export in one `etl fhir` command, so that a medication statement finds its `Medication`.
+
+`etl run` now converts each time to that zone, where it kept the clock each composition stated.
+
+**`etl fhir` is still not ready for real use.** This release makes no claim of conformance to the HL7 FHIR to OMOP guide: its reference suite does not run in CI yet (#2960), and neither do the checks of the OHDSI Data Quality Dashboard on this route's output (#2923). These gaps are open:
+
+- Race and ethnicity are written as concept 0 for every person (#3000).
+- A patient's death is not written, and a patient record marked inactive is loaded like any other (#2973).
+- A medication statement whose `Medication` is not in the input is refused.
+- A finished admission and a completed medication that state no end are refused.
+- A provisional, differential or refuted condition is left out, since the guide publishes no map for it.
+- A code from a national edition of ICD-10, such as the Dutch or the German one, writes concept 0.
+- A run does not record the versions the guide asks for (#2967).
+- One database holds one source (#3004). Do not fill one database from both `etl run` and `etl fhir`: a person both know becomes two.
+
+The operator console's mapping editor no longer overwrites a change somebody else saved. The vulnerability record of a release now says which vulnerability database its scans read. No published crate moves.
+
+### Added
+
+- `ferrobridge etl fhir` writes each row to the CDM table its concept belongs in: a procedure code that is a measurement in the OHDSI vocabulary goes to `MEASUREMENT`, and a code of a domain with no table of its own to `OBSERVATION`. These rows were refused. The run report counts the rows moved and each column their new table has no place for (#2963).
+- The vulnerability record of a release names the vulnerability database its scans
+  read and the date that database was made. The release and the weekly image scan
+  download it first from the scanner project's own registry, and refuse one made
+  more than 24 hours ago (#3003).
+
+### Changed
+
+- `ferrobridge etl run` and the incremental load write every date and datetime in
+  the zone `[etl] time_zone` names, as `etl fhir` does. A time with an offset is
+  converted, and one with no offset is taken as the clock of that zone. They kept
+  the clock each composition stated, so one column could hold several zones. The
+  `[etl]` section now requires `time_zone`, and a run of either job in another zone
+  than the database holds is refused. The bridge schema records the zone with each
+  composition: make a CDM an earlier release filled, and its bridge schema, again
+  and load it again (#2987).
+
+### Fixed
+
+- On a phone, a failure with no mapping and a mapping with no template or target no longer show a doubled separator in the line under their name (#2992).
+- The console's mapping editor no longer overwrites a change somebody else saved. A save names the digest of the text the draft was started from, whatever the page reloaded since. When the file changed, the editor shows the newest text against the draft and saves nothing until you start from the newest text or choose to keep your draft. A new file at a path that already holds one says so (#2994).
+- Versions in the console exports a revision as a ZIP again, the archive Import takes (#2996).
+- `etl fhir` reads the code of a medicine a `MedicationStatement` names by
+  reference, from its `contained` or from a `Medication` of the same input. It
+  wrote drug concept 0 with the reference as the source value. A statement whose
+  medicine is not in the input is refused and counted. The command takes several
+  files and reads them as one input, so a Bulk Data export with a file per type
+  loads whole (#3002).
+- `etl fhir` loads a resource coded by text alone, with concept 0 and the text as
+  its source value, and an allergy keeps the text of its substance. It refused
+  the first and lost the second. The run report counts these rows (#3007).
+- `etl fhir` loads an observation whose text result is longer than its CDM column.
+  The whole text goes to a `NOTE` row of the same person, visit and time, and the
+  value column stays empty, since a cut result can say the opposite of the whole
+  one. It refused such an observation. The run report counts the notes (#3008).
+- A bridge without a state store shows its Versions page and its mapping pages in the console, where it answered a 409 error page (#3010).
+- `etl run` and `etl fhir` no longer write concept 0 for a record that is older than
+  the vocabulary's entry for its concept. The gender of a person born before 1970
+  was lost on `etl fhir`, and so was the concept of an event dated before the
+  vocabulary recorded the concept or its mapping, on both routes. A retired source
+  code follows a "Maps to" that still holds. The run report counts the codes that
+  got no standard concept, by the reason and the vocabulary. `etl run` has had
+  this fault since v0.0.4. Load a database again to repair its rows (#3016).
+
 ## [0.0.42] - 2026-12-23
 
 `ferrobridge etl fhir` follows the HL7 FHIR to OMOP guide 2.0.0. Each FHIR R4 resource runs through the guide's own R4 maps, with no openEHR in between, and the FHIRconnect and OMOCL chain it ran before is gone.
@@ -8606,7 +8686,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.42...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...HEAD
+[0.0.43]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.39...v0.0.40
