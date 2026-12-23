@@ -16,6 +16,7 @@ import {
 
 import { useConsoleMessages } from '@/lang';
 import { share } from '@/lib/omop';
+import { named } from '@/lib/phone';
 import { OmopFrame } from '@/lib/targets';
 import type { Tables } from '@/types/omop';
 
@@ -58,9 +59,11 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                             <TableRow key={table.name}>
                                                 <TableCell
                                                     under={[
-                                                        { label: t.lastRun, value: lastRun },
-                                                        { label: t.conceptColumn, value: column },
-                                                        { label: t.conceptZero, value: zero },
+                                                        named(t.lastRun, lastRun),
+                                                        table.concept_column
+                                                            ? { label: t.conceptColumn, value: column }
+                                                            : named(t.conceptColumn, column),
+                                                        named(t.conceptZero, zero),
                                                     ]}
                                                 >
                                                     <span className="font-mono [overflow-wrap:anywhere]">

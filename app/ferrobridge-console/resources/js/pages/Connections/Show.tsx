@@ -21,6 +21,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
+import { named } from '@/lib/phone';
 import type { Check, ConnectionDetail, Facts, OperationCalls } from '@/types/connections';
 
 /** The line under the state: when the last check ran, and today's calls when the bridge counts them. */
@@ -135,8 +136,8 @@ export default function ConnectionsShow({
                                     <TableRow key={call.operation}>
                                         <TableCell
                                             under={[
-                                                { label: t.p95, value: t.latency(format.number(call.p95_ms)) },
-                                                { label: t.refused, value: format.number(call.refused) },
+                                                named(t.p95, t.latency(format.number(call.p95_ms))),
+                                                named(t.refused, format.number(call.refused)),
                                                 { label: words.connections.usedBy, value: lanes(call.lanes) },
                                             ]}
                                         >

@@ -18,6 +18,7 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { named } from '@/lib/phone';
 import { SettingsFrame } from '@/lib/settings';
 import type { Operator } from '@/types/settings';
 
@@ -45,14 +46,7 @@ export default function SettingsUsers({ operators }: Readonly<{ operators: Opera
                             <TableBody>
                                 {operators.map((operator) => (
                                     <TableRow key={operator.subject}>
-                                        <TableCell
-                                            under={[
-                                                {
-                                                    label: t.lastSignIn,
-                                                    value: format.moment(operator.last_sign_in),
-                                                },
-                                            ]}
-                                        >
+                                        <TableCell under={[named(t.lastSignIn, format.moment(operator.last_sign_in))]}>
                                             <div className="flex flex-col">
                                                 <span className="font-medium [overflow-wrap:anywhere]">
                                                     {operator.name ?? operator.subject}

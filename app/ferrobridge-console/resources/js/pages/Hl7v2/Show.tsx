@@ -25,6 +25,7 @@ import { RadioTowerIcon } from 'lucide-react';
 
 import { useConsoleMessages } from '@/lang';
 import { CheckNow, ConfigFacts, checkTones } from '@/lib/connections';
+import { named } from '@/lib/phone';
 import type { ConnectionDetail, Facts } from '@/types/connections';
 import type { ConceptMaps, Today } from '@/types/hl7v2';
 
@@ -176,10 +177,7 @@ export default function Hl7v2Show({
                                                             { label: t.kind, value: t.kinds[map.kind] },
                                                             { label: t.ends, value: ends },
                                                             { label: t.origin, value: t.origins[map.origin] },
-                                                            {
-                                                                label: t.messages,
-                                                                value: format.number(map.messages),
-                                                            },
+                                                            named(t.messages, format.number(map.messages)),
                                                         ]}
                                                     >
                                                         <span className="flex min-w-0 flex-col">
