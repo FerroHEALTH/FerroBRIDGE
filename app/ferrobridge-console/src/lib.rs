@@ -14,6 +14,7 @@ pub mod config;
 pub mod console;
 pub mod healthcheck;
 pub mod http;
+pub mod log;
 pub mod routes;
 pub mod sign_in;
 pub mod testing;

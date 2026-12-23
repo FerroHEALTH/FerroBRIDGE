@@ -45,6 +45,13 @@ pub enum Error {
     /// The runtime the provider is read on could not start.
     #[error("the start-up runtime could not be built")]
     Runtime(#[source] std::io::Error),
+    /// The framework refused the app or its `APP_*`, `SERVER_*` or `LOG_*`
+    /// variables.
+    #[error("the console could not be built: {0}")]
+    App(#[source] Box<laravel::foundation::StartupError>),
+    /// The log could not start.
+    #[error("the console has no log")]
+    Log(#[source] crate::log::LogError),
 }
 
 impl From<ferrohealth_config::error::ConfigError> for Error {

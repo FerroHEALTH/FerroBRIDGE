@@ -52,8 +52,17 @@ behind a proxy that cannot speak TLS 1.3 (RFC 9325 §3.1.1).
 Laravel for Rust reads the rest from its own variables: `APP_KEY` (the key
 that seals the session cookie, `base64:` and 32 random bytes in base64),
 `APP_URL` (the address operators open), `SERVER_HOST` and `SERVER_PORT`
-(where the console listens), and `LOG_LEVEL`. `ferrobridge-console config
-check` reads the file and checks every section without contacting the
+(where the console listens), and the log's `LOG_LEVEL` and `LOG_FORMAT`.
+
+The console logs to standard output, at the level `LOG_LEVEL` or `RUST_LOG`
+sets (`info` by default). `LOG_FORMAT` is `json` in the image and `text`
+elsewhere. It writes one line for each request, with the method, the route's
+template, the status, the duration and the request's id, and no line names a
+path or a query. An error line of the framework carries no request id, so
+match it to its request by time. The console exports no traces and no
+metrics.
+
+`ferrobridge-console config check` reads the file and checks every section without contacting the
 provider, and exits 1 naming the key it refuses.
 `ferrobridge-console healthcheck` asks the console on loopback for `GET /up`
 and exits 0 only on `200`; the image's `HEALTHCHECK` runs it.

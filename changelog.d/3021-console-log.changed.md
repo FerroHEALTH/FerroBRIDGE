@@ -1,0 +1,2 @@
+- **Breaking:** The console writes the family's log to standard output and no longer reads Laravel's log channel or the `OTEL_*` variables. `LOG_FORMAT` and `LOG_LEVEL` or `RUST_LOG` keep their meaning. Each request has one line with its route, status, duration and id, and no line names a path or a query.
+- The console runs on Laravel for Rust 0.5.0.
