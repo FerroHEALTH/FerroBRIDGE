@@ -2353,8 +2353,8 @@ The shape:
   | Any other encounter | its start | CDM `visit_end_date` |
   | A `MedicationStatement` whose one dosage states a duration in days or weeks | the last day of that duration | THEMIS, drug end date, step 1 |
   | One with an `effectiveDateTime` | that day | FHIR R4: a moment asserts no longer use |
-  | A `Procedure` at one time whose concept is a drug | that day | THEMIS, step 3: an administration |
   | An `active` one whose period has no end | the day of the extract | FHIR R4: the period "is ongoing" and the medication "is still being taken" |
+  | A `Procedure` at one time whose concept is a drug | that day | THEMIS, step 3: an administration |
 
   `verbatim_end_date` holds only an end the source states. `--extracted` names the
   day of the extract, and the day of the run stands in for it. A later run moves

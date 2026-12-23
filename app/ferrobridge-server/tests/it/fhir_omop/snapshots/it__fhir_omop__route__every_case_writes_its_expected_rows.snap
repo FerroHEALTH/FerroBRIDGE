@@ -183,6 +183,13 @@ ConditionMapV4/no-category.json: ConditionMapV4 condition_occurrence
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/no-date.json: no row
+ConditionMapV4/no-mapping-other-domain.json: ConditionMapV4 observation
+    observation_concept_id = 0
+    observation_date = 2016-08-09
+    observation_source_concept_id = 7117
+    observation_source_value = "SYN-NOMAP-1"
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/one-code-two-concepts.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 7101
     condition_source_concept_id = 7114
@@ -201,7 +208,22 @@ ConditionMapV4/one-code-two-concepts.json: ConditionMapV4 condition_occurrence
     condition_status_source_value = "active"
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
-ConditionMapV4/one-code-two-domains.json: refused: one code names several Standard concepts, and one of the domain Procedure does not belong in condition_occurrence
+ConditionMapV4/one-code-two-domains.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7101
+    condition_source_concept_id = 7116
+    condition_source_value = "SYN-TWO-2"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/one-code-two-domains.json: ConditionMapV4 procedure_occurrence
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+    procedure_concept_id = 7104
+    procedure_date = 2016-08-09
+    procedure_source_concept_id = 7116
+    procedure_source_value = "SYN-TWO-2"
+    procedure_type_concept_id = 32817
 ConditionMapV4/onset-abatement.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 7102
     condition_end_date = 2023-01-20
@@ -391,6 +413,19 @@ MeasurementMapV4/laboratory-string-instant.json: MeasurementMapV4 measurement
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
     value_source_value = "clear"
+MeasurementMapV4/observation-concept.json: MeasurementMapV4 observation
+    observation_concept_id = 7009
+    observation_date = 2019-04-02
+    observation_datetime = 2019-04-02T08:30:00
+    observation_source_concept_id = 7009
+    observation_source_value = "72166-2"
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    provider_id = provider fo-practitioner-1
+    unit_concept_id = 7302
+    unit_source_value = "mg/dL"
+    value_as_number = 104
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 MeasurementMapV4/practitioner-and-organization.json: MeasurementMapV4 measurement
     measurement_concept_id = 7001
     measurement_date = 2019-04-02
@@ -500,7 +535,26 @@ ObservationMapV4/exam-quantity-period.json: ObservationMapV4 observation
     unit_concept_id = 7306
     unit_source_value = "cm"
     value_as_number = 56.5
-ObservationMapV4/measurement-concept.json: refused: a concept of the domain Measurement does not belong in observation
+ObservationMapV4/measurement-concept-text.json: ObservationMapV4 measurement
+    measurement_concept_id = 7002
+    measurement_date = 2022-10-11
+    measurement_datetime = 2022-10-11T09:05:00
+    measurement_source_concept_id = 7002
+    measurement_source_value = "5767-9"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+    value_source_value = "synthetic occupation"
+ObservationMapV4/measurement-concept.json: ObservationMapV4 measurement
+    measurement_concept_id = 7001
+    measurement_date = 2024-01-03
+    measurement_datetime = 2024-01-03T22:30:00
+    measurement_source_concept_id = 7001
+    measurement_source_value = "2339-0"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-3 PersonMapV4#0.0
+    unit_concept_id = 7306
+    unit_source_value = "cm"
+    value_as_number = 56.5
 ObservationMapV4/no-effective.json: no row
 ObservationMapV4/social-history-codeable.json: ObservationMapV4 observation
     observation_concept_id = 7009
@@ -559,6 +613,26 @@ PersonMapV4/see-also.json: PersonMapV4 person
     month_of_birth = 3
     race_concept_id = 0
     year_of_birth = 1984
+ProcedureMapV4/drug-concept-no-end.json: ProcedureMapV4 drug_exposure
+    drug_concept_id = 7201
+    drug_exposure_end_date = 2019-04-03
+    drug_exposure_start_date = 2019-04-03
+    drug_exposure_start_datetime = 2019-04-03T13:20:00
+    drug_source_concept_id = 7201
+    drug_source_value = "197361"
+    drug_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+ProcedureMapV4/drug-concept-period.json: ProcedureMapV4 drug_exposure
+    drug_concept_id = 7201
+    drug_exposure_end_date = 2022-10-11
+    drug_exposure_end_datetime = 2022-10-11T09:25:00
+    drug_exposure_start_date = 2022-10-11
+    drug_exposure_start_datetime = 2022-10-11T09:05:00
+    drug_source_concept_id = 7201
+    drug_source_value = "197361"
+    drug_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ProcedureMapV4/icd-9-cm-procedure.json: ProcedureMapV4 procedure_occurrence
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
     procedure_concept_id = 7105
@@ -568,7 +642,15 @@ ProcedureMapV4/icd-9-cm-procedure.json: ProcedureMapV4 procedure_occurrence
     procedure_source_value = "47.09"
     procedure_type_concept_id = 32817
     visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
-ProcedureMapV4/measurement-concept.json: refused: a concept of the domain Measurement does not belong in procedure_occurrence
+ProcedureMapV4/measurement-concept.json: ProcedureMapV4 measurement
+    measurement_concept_id = 7109
+    measurement_date = 2019-04-03
+    measurement_datetime = 2019-04-03T13:20:00
+    measurement_source_concept_id = 7109
+    measurement_source_value = "364075005"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 ProcedureMapV4/not-performed.json: excluded: not-done
 ProcedureMapV4/performed-datetime.json: ProcedureMapV4 procedure_occurrence
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0

@@ -49,7 +49,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use self::priority::Hierarchy;
-use self::rows::{Clock, Stop};
+use self::rows::{Clock, Mapped, Stop};
 use self::screen::Verdict;
 use self::tally::{Counts, Tally};
 use self::values::ValueSource;
@@ -103,6 +103,28 @@ pub struct Resources {
     pub derived_ends: BTreeMap<String, u64>,
 }
 
+impl Resources {
+    /// Counts a resource whose rows were committed, and what became of them.
+    fn add(&mut self, mapped: &Mapped) {
+        self.written = self.written.saturating_add(1);
+        for (from, to) in &mapped.moves {
+            add_one(&mut self.moved, format!("{from} to {to}"));
+        }
+        for column in &mapped.left_out {
+            add_one(&mut self.left_out, column.clone());
+        }
+        for system in &mapped.unread {
+            add_one(
+                &mut self.unread_systems,
+                tally::system_name(system).to_owned(),
+            );
+        }
+        for rule in &mapped.derived_ends {
+            add_one(&mut self.derived_ends, (*rule).to_owned());
+        }
+    }
+}
+
 impl std::fmt::Display for Resources {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let unmapped: u64 = self.unmapped.values().sum();
@@ -130,10 +152,7 @@ impl std::fmt::Display for Resources {
             (&self.moved, "rows moved to the table of their concept"),
             (&self.left_out, "columns the new table has no place for"),
             (&self.unread_systems, "codes not looked up, by code system"),
-            (
-                &self.derived_ends,
-                "end dates the input does not state",
-            ),
+            (&self.derived_ends, "end dates the input does not state"),
         ] {
             if !counts.is_empty() {
                 write!(f, "\n{what}:")?;
@@ -248,30 +267,17 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                     continue;
                 }
             };
-        let graph = mapped.graph;
+        let graph = &mapped.graph;
         if graph.rows().is_empty() {
             unmapped(&mut counts);
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
         report.compositions.read = report.compositions.read.saturating_add(1);
-        match writer.commit(&graph, run_id, Some(&origin)).await {
+        match writer.commit(graph, run_id, Some(&origin)).await {
             Ok(written) => {
-                counts.written = counts.written.saturating_add(1);
+                counts.add(&mapped);
                 tally.add(mapped.untranslated);
-                for (from, to) in mapped.moves {
-                    add_one(&mut counts.moved, format!("{from} to {to}"));
-                }
-                for column in mapped.left_out {
-                    add_one(&mut counts.left_out, column);
-                }
-                for system in mapped.unread {
-                    let name = tally::system_name(&system).to_owned();
-                    add_one(&mut counts.unread_systems, name);
-                }
-                for rule in mapped.derived_ends {
-                    add_one(&mut counts.derived_ends, rule.to_owned());
-                }
                 report.committed(&source, &written);
             }
             Err(error) if writer.is_closed() => return Err(RunError::Database(error)),
