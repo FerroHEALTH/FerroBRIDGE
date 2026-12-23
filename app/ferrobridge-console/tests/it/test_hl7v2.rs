@@ -9,13 +9,14 @@
 
 use app::views::test_pages::{Hl7v2Ran, Hl7v2Transformed};
 use ferrobridge_operator_api::hl7v2::{AckError, Acknowledgment, Refused, Today};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use std::collections::BTreeMap;
 use wiremock::matchers::{body_string, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::mappings::{body, mount};
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 /// A synthetic message as an operator pastes it, one segment per line.
 const PASTED: &str = "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261219104500||ORU^R01^ORU_R01|SYN-1|P|2.5.1\nPID|1||synthetic-0001^^^&2.999.1&ISO^MR\n";

@@ -9,7 +9,8 @@ use ferrobridge_operator_api::failures::{
     Entry, EntryKind, Failure, FailureSummary, Outcome, OutcomeKind, Page, Place, Settled,
 };
 use ferrobridge_operator_api::operators::{Operator, Operators};
-use wiremock::{Request, Respond, ResponseTemplate};
+use wiremock::matchers::{method, path, path_regex, query_param};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use crate::runs::RUNS;
 
@@ -29,11 +30,11 @@ pub(super) type Fixture = (
     Option<&'static str>,
 );
 
-pub(super) const OPEN: [Fixture; 7] = [
+const OPEN: [Fixture; 7] = [
     (
         3108,
         failures::Lane::OmopEtl,
-        "composition 8c1f02aa::acme-cdr::3",
+        "8c1f02aa-5d1e-4c7a-9f3b-1e2d3c4b5a69",
         Some("body_temperature"),
         "mapping-refused",
         "unit_concept_id is required and the record has no unit",
@@ -46,7 +47,7 @@ pub(super) const OPEN: [Fixture; 7] = [
     (
         3107,
         failures::Lane::OmopEtl,
-        "composition 51f00e3a::acme-cdr::1",
+        "51f00e3a-7b2c-4d18-8a5e-0c9d1e2f3a4b",
         Some("body_temperature"),
         "mapping-refused",
         "unit_concept_id is required and the record has no unit",
@@ -59,10 +60,10 @@ pub(super) const OPEN: [Fixture; 7] = [
     (
         3106,
         failures::Lane::OmopEtl,
-        "composition 0b7d22c4::acme-cdr::2",
+        "0b7d22c4-3e6f-4a91-b2d7-5f8c6a7b9d01",
         Some("diagnosis"),
-        "concept-not-found",
-        "Concept not found in the vocabulary",
+        "mapping-refused",
+        "the vocabulary holds no concept for the code",
         "2026-12-18T06:01:00Z",
         "2026-12-18T06:01:00Z",
         1,
@@ -72,10 +73,10 @@ pub(super) const OPEN: [Fixture; 7] = [
     (
         3102,
         failures::Lane::FhirFacade,
-        "Observation lab-result-77",
+        "Observation/lab-result-77",
         Some("lab_result"),
-        "cdr-refused",
-        "The CDR refused the commit: 409 version conflict",
+        "reference-unfetched",
+        "a resource the mapping reads could not be fetched",
         "2026-12-18T03:10:00Z",
         "2026-12-18T05:40:00Z",
         3,
@@ -85,10 +86,10 @@ pub(super) const OPEN: [Fixture; 7] = [
     (
         3099,
         failures::Lane::Hl7v2,
-        "message MSG-20261218-0042",
-        None,
-        "no-program",
-        "No program maps segment ZPV; message refused",
+        "MSG-20261218-0042",
+        Some("ORU^R01"),
+        "message-refused",
+        "the face answered the message with an application error (AE)",
         "2026-12-17T23:12:00Z",
         "2026-12-17T23:12:00Z",
         1,
@@ -98,10 +99,10 @@ pub(super) const OPEN: [Fixture; 7] = [
     (
         3095,
         failures::Lane::ChangeFeed,
-        "event 88412",
-        Some("problem_list"),
+        "c41d7e90-6a5b-4f2c-8e13-9b0a7d6c5e42",
+        None,
         "parked",
-        "Consumer omop-feed parked the event after 5 passes",
+        "the vocabulary holds no concept for the code",
         "2026-12-17T04:20:00Z",
         "2026-12-17T09:20:00Z",
         5,
@@ -111,10 +112,10 @@ pub(super) const OPEN: [Fixture; 7] = [
     (
         3090,
         failures::Lane::FhirFacade,
-        "MedicationRequest order-19",
+        "MedicationRequest/order-19",
         Some("medication_order"),
-        "terminology-timeout",
-        "Terminology server did not answer within 10 s",
+        "terminology-failed",
+        "the terminology server failed while the mapping ran",
         "2026-12-17T02:00:00Z",
         "2026-12-17T08:30:00Z",
         4,
@@ -123,14 +124,14 @@ pub(super) const OPEN: [Fixture; 7] = [
     ),
 ];
 
-pub(super) const RESOLVED: [Fixture; 3] = [
+const RESOLVED: [Fixture; 3] = [
     (
         3088,
         failures::Lane::FhirFacade,
-        "Observation lab-result-61",
+        "Observation/lab-result-61",
         Some("lab_result"),
-        "terminology-timeout",
-        "Terminology server did not answer within 10 s",
+        "terminology-failed",
+        "the terminology server failed while the mapping ran",
         "2026-12-18T07:00:00Z",
         "2026-12-18T09:12:00Z",
         2,
@@ -140,10 +141,10 @@ pub(super) const RESOLVED: [Fixture; 3] = [
     (
         3081,
         failures::Lane::ChangeFeed,
-        "event 88233",
-        Some("problem_list"),
-        "cdr-unavailable",
-        "The CDR answered 503",
+        "5e80b1c7-2d94-4a6f-b3e5-1f7c8d9a0b26",
+        None,
+        "parked",
+        "the CDR answered 503 Service Unavailable",
         "2026-12-18T07:30:00Z",
         "2026-12-18T07:40:00Z",
         1,
@@ -153,7 +154,7 @@ pub(super) const RESOLVED: [Fixture; 3] = [
     (
         3079,
         failures::Lane::OmopEtl,
-        "composition 7a2c11d0::acme-cdr::4",
+        "7a2c11d0-9f4e-4b63-a1c8-2d5e7f80b9c3",
         Some("blood_pressure"),
         "mapping-refused",
         "Unit mmHg not mapped",
@@ -165,14 +166,14 @@ pub(super) const RESOLVED: [Fixture; 3] = [
     ),
 ];
 
-pub(super) const DISMISSED: [Fixture; 2] = [
+const DISMISSED: [Fixture; 2] = [
     (
         3072,
         failures::Lane::Hl7v2,
-        "message MSG-20261217-0007",
-        None,
-        "duplicate",
-        "Duplicate message id",
+        "MSG-20261217-0007",
+        Some("ADT^A08"),
+        "message-rejected",
+        "the face rejected the message (AR)",
         "2026-12-17T10:00:00Z",
         "2026-12-17T10:00:00Z",
         1,
@@ -182,10 +183,10 @@ pub(super) const DISMISSED: [Fixture; 2] = [
     (
         3044,
         failures::Lane::ChangeFeed,
-        "event 87011",
-        Some("problem_list"),
-        "composition-deleted",
-        "Composition deleted later",
+        "94a3f6d2-8c17-4e5b-9d20-6b1e3f7a8c55",
+        None,
+        "parked",
+        "the composition was deleted",
         "2026-12-13T09:00:00Z",
         "2026-12-14T09:00:00Z",
         3,
@@ -254,7 +255,7 @@ fn failure_summary(fixture: &Fixture) -> FailureSummary {
 }
 
 /// One tab of the queue.
-pub(super) fn tab(fixtures: &[Fixture]) -> Page {
+fn tab(fixtures: &[Fixture]) -> Page {
     Page {
         failures: fixtures.iter().map(failure_summary).collect(),
         total: u64::try_from(fixtures.len()).unwrap_or(u64::MAX),
@@ -273,7 +274,7 @@ pub(super) fn tab(fixtures: &[Fixture]) -> Page {
 }
 
 /// The oldest open failure whole, with its history.
-pub(super) fn failure() -> Failure {
+fn failure() -> Failure {
     let entry = |at: &str, kind, by: Option<&str>, detail: Option<&str>| Entry {
         at: at.to_owned(),
         kind,
@@ -358,7 +359,7 @@ struct Selected {
 }
 
 /// The bridge's answer to a retry, a dismissal or an assignment: done for every selected failure.
-pub(super) struct EveryOneDone;
+struct EveryOneDone;
 
 impl Respond for EveryOneDone {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -375,4 +376,39 @@ impl Respond for EveryOneDone {
             run: None,
         })
     }
+}
+
+/// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
+pub(super) async fn mount(bridge: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(tab(&OPEN)))
+        .mount(bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", OPEN[0].0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(failure()))
+        .mount(bridge)
+        .await;
+    for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
+        Mock::given(method("GET"))
+            .and(path("/operator/failures"))
+            .and(query_param("state", state))
+            .respond_with(ResponseTemplate::new(200).set_body_json(tab(fixtures)))
+            .with_priority(1)
+            .mount(bridge)
+            .await;
+    }
+    for action in ["retry", "dismiss", "assign"] {
+        Mock::given(method("POST"))
+            .and(path(format!("/operator/failures/{action}")))
+            .respond_with(EveryOneDone)
+            .mount(bridge)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path_regex(r"^/operator/failures/[0-9]+/notes$"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(bridge)
+        .await;
 }

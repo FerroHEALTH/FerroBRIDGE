@@ -7,11 +7,12 @@
 
 use ferrobridge_operator_api::connections::Kind;
 use ferrobridge_operator_api::hl7v2::{ConceptMaps, MessageType, Today};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
 use crate::connections::{configuration, detail, mount};
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 fn today() -> Today {
     Today {

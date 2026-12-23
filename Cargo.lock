@@ -2099,6 +2099,7 @@ dependencies = [
  "argon2",
  "aws-lc-rs",
  "base64 0.23.1",
+ "ferrobridge-operator-api",
  "fhir-types",
  "jiff 1.1.1",
  "jsonwebtoken",

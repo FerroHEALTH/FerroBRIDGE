@@ -7,11 +7,12 @@
 
 use ferrobridge_operator_api::operator::{Language, Listed, MappingState, Owner};
 use ferrobridge_operator_api::templates::{OperationalTemplate, TemplateSource, TemplateState};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
 use crate::mappings::{DIGEST, mount};
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 fn file(path: &str, language: Language, kind: &str, name: &str, target: &str) -> Listed {
     Listed {

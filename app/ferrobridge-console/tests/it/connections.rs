@@ -12,11 +12,12 @@ use ferrobridge_operator_api::connections::{
 };
 use ferrobridge_operator_api::facade::{Facade, Requests, ServedType};
 use ferrobridge_operator_api::omop::{LoadedVocabulary, Vocabulary};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 /// Mounts `answer` for `verb` at `at`, expecting the operator's own token.
 pub(crate) async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTemplate) {

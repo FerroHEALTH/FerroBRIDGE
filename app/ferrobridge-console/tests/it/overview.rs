@@ -11,12 +11,13 @@ use ferrobridge_operator_api::overview::{
     Attention, AttentionKind, AttentionState, ChangeFeed, Connections, Counts, Hour, Mappings,
     Overview,
 };
+use ferrobridge_testkit::problems::refusal;
 use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 fn info() -> Info {
     Info {

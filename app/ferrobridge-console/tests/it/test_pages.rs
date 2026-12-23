@@ -12,12 +12,13 @@ use ferrobridge_operator_api::operator::{Counts, EngineState, Omocl, Program};
 use ferrobridge_operator_api::samples::{DryRun, Issue, Outcome};
 use ferrobridge_operator_api::templates::{OperationalTemplate, TemplateSource, TemplateState};
 use ferrobridge_operator_api::test_cases::{Direction, Summary, TestCases};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_string, body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::mappings::{body, mount};
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 /// A synthetic canonical composition, as a sample's text.
 const COMPOSITION: &str = r#"{"_type":"COMPOSITION","name":{"value":"Synthetic"}}"#;

@@ -8,11 +8,12 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::health::{Build, Info, Pin};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
 use crate::mappings::mount;
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 /// The cookie the console keeps the operator's choices in.
 pub(crate) const PREFERENCES_COOKIE: &str = "ferrobridge_console_preferences";
