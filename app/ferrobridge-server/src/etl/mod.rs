@@ -171,6 +171,20 @@ pub enum RunError {
     /// `[etl] aql` names no composition query, which `etl run` reads by.
     #[error("`etl run` needs [etl] aql, the composition query")]
     NoQuery,
+    /// The FHIR resources of the database are written in another time zone.
+    #[error(
+        "the FHIR rows of this database are written in the time zone {held}, and [etl] time_zone \
+         is {configured}: one database holds one zone"
+    )]
+    TimeZone {
+        /// The zone the earlier loads wrote in.
+        held: String,
+        /// The configured zone.
+        configured: String,
+    },
+    /// `[etl] time_zone` is not set, which `etl fhir` needs.
+    #[error("`etl fhir` needs [etl] time_zone, for example \"Europe/Amsterdam\"")]
+    NoTimeZone,
     /// The terminology server did not answer a value a FHIR resource states.
     #[error("a value of the FHIR input could not be translated")]
     Value(#[source] Box<fhir_omop::values::ValueError>),

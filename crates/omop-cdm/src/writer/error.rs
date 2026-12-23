@@ -110,6 +110,16 @@ pub enum WriteError {
         #[source]
         source: tokio_postgres::Error,
     },
+    /// The bridge schema was made before it recorded the time zone of the
+    /// FHIR rows, so nothing says which zone they are in.
+    #[error(
+        "the bridge schema `{schema}` was made before it recorded the time zone of the FHIR rows: \
+         make the CDM and its bridge schema again, and load the data again"
+    )]
+    EarlierSchema {
+        /// The bridge schema.
+        schema: String,
+    },
     /// The sequence of a table has no id left for a 32-bit key.
     #[error("the id sequence of `{table}` is exhausted")]
     SequenceExhausted {

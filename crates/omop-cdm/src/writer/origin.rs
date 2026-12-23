@@ -12,6 +12,7 @@
 //! identifier. No specification governs lineage storage: our own design.
 
 use tokio_postgres::Transaction;
+use tokio_postgres::error::SqlState;
 
 use crate::ddl::SchemaName;
 use crate::writer::CdmWriter;
@@ -28,6 +29,8 @@ pub struct ResourceOrigin {
     pub id: String,
     /// The resource's `meta.versionId`, when it carries one.
     pub version: Option<String>,
+    /// The time zone its rows' dates and datetimes are written in.
+    pub time_zone: String,
 }
 
 /// A CDM row, by its table and its surrogate id.
@@ -48,7 +51,8 @@ pub(super) fn origin_ddl(bridge: &SchemaName) -> [String; 2] {
                 versioned_object_uid text PRIMARY KEY,
                 resource_type text NOT NULL,
                 resource_id text NOT NULL,
-                resource_version text)"
+                resource_version text,
+                time_zone text NOT NULL)"
         ),
         format!(
             "CREATE INDEX IF NOT EXISTS resource_origin_resource
@@ -69,18 +73,20 @@ pub(super) async fn record(
         .execute(
             &format!(
                 "INSERT INTO {bridge}.resource_origin
-                    (versioned_object_uid, resource_type, resource_id, resource_version)
-                 VALUES ($1, $2, $3, $4)
+                    (versioned_object_uid, resource_type, resource_id, resource_version, time_zone)
+                 VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (versioned_object_uid) DO UPDATE SET
                     resource_type = EXCLUDED.resource_type,
                     resource_id = EXCLUDED.resource_id,
-                    resource_version = EXCLUDED.resource_version"
+                    resource_version = EXCLUDED.resource_version,
+                    time_zone = EXCLUDED.time_zone"
             ),
             &[
                 &versioned_object_uid,
                 &origin.resource_type,
                 &origin.id,
                 &origin.version,
+                &origin.time_zone,
             ],
         )
         .await
@@ -105,6 +111,39 @@ pub(super) async fn forget(
 }
 
 impl CdmWriter {
+    /// Returns the time zones the rows of FHIR resources are written in, one
+    /// at most in a database whose loads agree, and none before the first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WriteError::EarlierSchema`] when the table has no column for
+    /// the zone, and [`WriteError::Database`] with [`Step::Read`] when
+    /// PostgreSQL refuses the lookup.
+    pub async fn time_zones(&self) -> Result<Vec<String>, WriteError> {
+        let rows = self
+            .client
+            .query(
+                &format!(
+                    "SELECT DISTINCT time_zone FROM {}.resource_origin ORDER BY time_zone",
+                    self.bridge
+                ),
+                &[],
+            )
+            .await
+            .map_err(|source| {
+                if source.code() == Some(&SqlState::UNDEFINED_COLUMN) {
+                    WriteError::EarlierSchema {
+                        schema: self.bridge.to_string(),
+                    }
+                } else {
+                    database(Step::Read)(source)
+                }
+            })?;
+        rows.iter()
+            .map(|row| row.try_get(0).map_err(database(Step::Read)))
+            .collect()
+    }
+
     /// Returns the FHIR resources the row `id` of `table` was mapped from,
     /// ordered by type and id; a `PERSON` or `DEATH` row may have several
     /// writers, and a row written from a CDR composition has none.
@@ -122,7 +161,8 @@ impl CdmWriter {
             .client
             .query(
                 &format!(
-                    "SELECT DISTINCT o.resource_type, o.resource_id, o.resource_version
+                    "SELECT DISTINCT o.resource_type, o.resource_id, o.resource_version,
+                            o.time_zone
                      FROM {bridge}.record AS r
                      JOIN {bridge}.resource_origin AS o
                        ON o.versioned_object_uid = r.versioned_object_uid
@@ -140,6 +180,7 @@ impl CdmWriter {
                     resource_type: row.try_get(0).map_err(database(Step::Read))?,
                     id: row.try_get(1).map_err(database(Step::Read))?,
                     version: row.try_get(2).map_err(database(Step::Read))?,
+                    time_zone: row.try_get(3).map_err(database(Step::Read))?,
                 })
             })
             .collect()

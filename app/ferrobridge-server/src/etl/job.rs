@@ -473,6 +473,15 @@ async fn quality_step(
 pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
     if settings.etl.is_none() {
         Some("an [etl] section")
+    } else if settings
+        .etl
+        .as_ref()
+        .is_some_and(|etl| etl.time_zone.is_none())
+    {
+        Some(
+            "[etl] time_zone, the zone of every date and datetime it writes, for example \
+             \"Europe/Amsterdam\"",
+        )
     } else if settings.cdm.is_none() {
         Some("a [cdm] section")
     } else if settings.fhir_omop_directory.is_none() {
@@ -504,8 +513,9 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
 pub async fn run_fhir(settings: &Settings, input: &std::path::Path) -> Result<RunReport, JobError> {
     let missing =
         || JobError::MissingFhir(missing_fhir_section(settings).unwrap_or("its configuration"));
-    let (Some(etl), Some(cdm), Some(directory), Some(terminology)) = (
+    let (Some(etl), Some(_zone), Some(cdm), Some(directory), Some(terminology)) = (
         settings.etl.as_ref(),
+        settings.etl.as_ref().and_then(|etl| etl.time_zone.as_ref()),
         settings.cdm.as_ref(),
         settings.fhir_omop_directory.as_deref(),
         settings.terminology.as_ref(),

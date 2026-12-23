@@ -125,11 +125,25 @@ fn settings(etl: &Etl) -> Result<crate::config::EtlSettings, Error> {
             "etl.observation_period_type_concept_id",
             etl.observation_period_type_concept_id,
         )?,
+        time_zone: etl.time_zone.as_deref().map(time_zone).transpose()?,
         visits,
         deletions,
         aliases: resolve_aliases(&etl.vocabulary_aliases)?,
         quality_checks: etl.quality_checks,
         derived_tables,
+    })
+}
+
+/// Returns the time zone `name` names in the IANA database of the machine.
+///
+/// # Errors
+///
+/// Returns [`Error::TimeZone`] when the database holds no such zone.
+fn time_zone(name: &str) -> Result<jiff::tz::TimeZone, Error> {
+    jiff::tz::TimeZone::get(name).map_err(|source| Error::TimeZone {
+        key: String::from("etl.time_zone"),
+        value: name.to_owned(),
+        source: Box::new(source),
     })
 }
 
