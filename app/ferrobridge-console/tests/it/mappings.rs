@@ -530,7 +530,7 @@ async fn a_save_over_a_file_that_changed_is_refused_every_time_and_the_editor_ge
             .cookie(SESSION_COOKIE, &session)
             .await;
         refused.assert_status(303);
-        refused.assert_session_has("notice", "mapping-moved");
+        refused.assert_session_missing("notice");
         console
             .app
             .get(format!("/mappings/edit/{CONSOLE_FILE}"))

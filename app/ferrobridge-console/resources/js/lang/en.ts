@@ -42,7 +42,6 @@ export const en = {
         'event-gone': 'The event is no longer parked, so nothing changed.',
         'mapping-saved': 'The file is saved and the set reloaded.',
         'mapping-refused': 'The set does not compile with this draft, so nothing was saved.',
-        'mapping-moved': 'Someone changed the file since you opened it, so nothing was saved.',
         'mapping-exists': 'A file is already at this path, so nothing was saved. Choose another path.',
         'set-reloaded': 'The set is reloaded.',
         'set-refused': 'The set does not compile, so the running set stays.',

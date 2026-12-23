@@ -383,10 +383,10 @@ pub async fn check(
 /// `POST /mappings/save`: saves the draft as the console file at its path
 /// with the operator's reason, then shows the file.
 ///
-/// A draft the set does not
-/// compile with goes back to the editor with its report, and a file that
-/// changed since the draft was started goes back with a notice, as does a new
-/// file at a path that holds one.
+/// A draft the set does not compile with goes back to the editor with its
+/// report. A file that changed since the draft was started goes back to it
+/// too, where the page shows the newest text beside the draft, and a new file
+/// at a path that holds one goes back with a notice.
 ///
 /// # Errors
 /// Fails with `422` for a path that names no mapping file, and with the
@@ -399,9 +399,10 @@ pub async fn save(
     if !is_wire_path(&saving.path) {
         return Err(laravel::abort(422));
     }
-    let (precondition, moved) = match saving.sha256 {
-        Some(digest) => (("if-match", format!("\"{digest}\"")), "mapping-moved"),
-        None => (("if-none-match", String::from("*")), "mapping-exists"),
+    let edits = saving.sha256.is_some();
+    let precondition = match saving.sha256 {
+        Some(digest) => ("if-match", format!("\"{digest}\"")),
+        None => ("if-none-match", String::from("*")),
     };
     let headers = [precondition, (REASON, saving.reason.trim().to_owned())];
     let segments = under(&["operator", "mappings"], &saving.path);
@@ -426,10 +427,13 @@ pub async fn save(
             .with(NOTICE, "mapping-saved")
             .into_response()),
         Err(BridgeError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
-            Ok(Redirect::back()
-                .status(303)
-                .with(NOTICE, moved)
-                .into_response())
+            let back = Redirect::back().status(303);
+            // The editor shows a file that changed beside the draft, so it needs no notice.
+            Ok(if edits {
+                back.into_response()
+            } else {
+                back.with(NOTICE, "mapping-exists").into_response()
+            })
         }
         Err(error) => Err(refused(&error)),
     }

@@ -45,7 +45,6 @@ export const nl: ConsoleMessages = {
         'event-gone': 'Het event is niet meer geparkeerd, dus er veranderde niets.',
         'mapping-saved': 'Het bestand is opgeslagen en de set herladen.',
         'mapping-refused': 'De set compileert niet met dit concept, dus er is niets opgeslagen.',
-        'mapping-moved': 'Iemand heeft het bestand gewijzigd sinds u het opende, dus er is niets bewaard.',
         'mapping-exists': 'Op dit pad staat al een bestand, dus er is niets bewaard. Kies een ander pad.',
         'set-reloaded': 'De set is herladen.',
         'set-refused': 'De set compileert niet, dus de actieve set blijft.',
