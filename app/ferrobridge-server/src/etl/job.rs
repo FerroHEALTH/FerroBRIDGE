@@ -476,6 +476,14 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
     } else if settings
         .etl
         .as_ref()
+        .is_some_and(|etl| etl.source.is_none())
+    {
+        Some(
+            "[etl] source, the name of the system whose resources it loads, for example \"clinic-a\"",
+        )
+    } else if settings
+        .etl
+        .as_ref()
         .is_some_and(|etl| etl.time_zone.is_none())
     {
         Some(

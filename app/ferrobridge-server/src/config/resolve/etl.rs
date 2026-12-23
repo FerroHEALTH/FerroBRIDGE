@@ -125,6 +125,7 @@ fn settings(etl: &Etl) -> Result<crate::config::EtlSettings, Error> {
             "etl.observation_period_type_concept_id",
             etl.observation_period_type_concept_id,
         )?,
+        source: etl.source.as_deref().map(source).transpose()?,
         time_zone: etl.time_zone.as_deref().map(time_zone).transpose()?,
         visits,
         deletions,
@@ -132,6 +133,20 @@ fn settings(etl: &Etl) -> Result<crate::config::EtlSettings, Error> {
         quality_checks: etl.quality_checks,
         derived_tables,
     })
+}
+
+/// Returns the name of the FHIR source, as written.
+///
+/// # Errors
+///
+/// Returns [`Error::Missing`] when `name` is blank.
+fn source(name: &str) -> Result<String, Error> {
+    if name.trim().is_empty() {
+        return Err(Error::Missing {
+            key: String::from("etl.source"),
+        });
+    }
+    Ok(name.to_owned())
 }
 
 /// Returns the time zone `name` names in the IANA database of the machine.

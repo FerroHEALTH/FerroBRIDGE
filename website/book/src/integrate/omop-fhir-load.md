@@ -50,12 +50,20 @@ The job reads the maps and the guide's logical models from the directory
 `[etl]` and `[cdm]` for the database and the vocabulary, and `[terminology]`
 for the value sets; it needs no `[cdr]`.
 
-Set the time zone first, since the job refuses to start without it:
+Name the source and set the time zone first, since the job refuses to start without
+them:
 
 ```toml
 [etl]
+source = "clinic-a"
 time_zone = "Europe/Amsterdam"
 ```
+
+`source` is your name for the system the resources come from. Two systems can both
+hold a `Patient/1` that names different people, so one database holds one source:
+the name is recorded with the first load, and a load under another name is refused
+before it writes a row. Keep the name the same for every load, and give each source
+a database of its own.
 
 A CDM `datetime` carries no zone, so one database holds one. Every time in your
 data is converted to it, and the date beside it is the day in that zone: a visit
@@ -169,6 +177,8 @@ report:
   Z map to such concepts, and the run report counts them by this reason.
 - **An end that is over but not stated.** A finished admission and a completed
   medication with no end are refused, since nothing says on which day they ended.
+- **Several sources in one database.** A second source is refused, so you cannot
+  bring two hospitals together in one CDM yet.
 - **Two routes in one database.** `ferrobridge etl run`, the load from an
   openEHR CDR, does not follow `time_zone`: it writes each time as its
   composition states it. This one is not in the run report. Do not fill one

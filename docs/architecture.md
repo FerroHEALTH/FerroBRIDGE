@@ -2284,6 +2284,12 @@ The shape:
   into one column is refused and reported, so the order of the input never
   decides a row. A laboratory result names its provider when it has exactly one
   `Practitioner` among its performers. Our own design.
+- **One source.** A FHIR id is unique in one server only, and the rows are keyed by
+  it, so the same `Patient/1` of two systems would become one person. `[etl] source`
+  names the system, with no default: `etl fhir` refuses to start without it. The
+  `resource_origin` table records the name with each resource's rows, and a run
+  from another source is refused before a row is written. A bridge schema made
+  before it recorded one is refused too. Our own design.
 - **One time zone.** A CDM `datetime` carries no zone, so the route writes every
   date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
   name with no default: `etl fhir` refuses to start without it. A FHIR time
