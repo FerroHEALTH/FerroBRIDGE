@@ -192,9 +192,9 @@ loads a page ahead of a click.
   and one without an OMOP ETL shows no runs. Review failures leads to the
   failures queue.
 - **Runs** (`/runs`): the OMOP ETL runs the bridge keeps, newest first, with
-  the rows each wrote and the records it refused as a chart, a table that
-  filters by state and kind, and Run now (`GET` and `POST
-  /operator/etl/runs`). A bridge without an OMOP ETL says so. A start goes
+  the rows each wrote and the records it refused as a chart of the newest
+  50, a table that pages over every recorded run and filters by state and
+  kind, and Run now (`GET` and `POST /operator/etl/runs`). A bridge without an OMOP ETL says so. A start goes
   back to the list with a notice, since a run shows there once it finished,
   and a run that is going on already is a notice too.
 - **A run** (`/runs/{run}`): its facts, the records it refused (reason,
@@ -319,8 +319,9 @@ loads a page ahead of a click.
   console and every sign-in, newest first, with the actor, the action, its
   object by ids and the reason; the Actor, Action and Date filters, and
   Export CSV of the selection (`GET /operator/audit` and
-  `/operator/audit.csv`). A day is a UTC day, as the bridge records each
-  action. A bridge without a state store keeps no trail and says so.
+  `/operator/audit.csv`), every action of it. A day is a day in the time zone
+  the page shows times in: the one of your Preferences, else the browser's.
+  A bridge without a state store keeps no trail and says so.
 - **Settings** (`/settings`, `/settings/users`, `/settings/notifications`
   and `/settings/logging`): the `general`, `notifications` and `logging`
   registers (`GET /operator/registers/{register}`), each beside what the

@@ -5,7 +5,8 @@
 //! keeps, one run's report as a file, Run now, and the retry of a run's
 //! refused compositions.
 //!
-//! `GET /operator/etl/runs` lists the newest runs and
+//! `GET /operator/etl/runs` lists the runs newest first, a page at a time with
+//! the count of the selection, filtered by a kind and a state, and
 //! `GET /operator/etl/runs/{run_id}` answers one whole, `404` when the bridge
 //! has no `[cdm]`. `GET /operator/etl/runs/{run_id}/report` serves the same
 //! document as a download. `POST /operator/etl/runs` starts a run and `POST
@@ -18,19 +19,20 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{FromRef, Path};
+use axum::extract::{FromRef, Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use ferrobridge_operator_api::etl::{Run, Started};
+use ferrobridge_operator_api::etl::{Run, RunKind, RunState, Started};
 use ferrohealth_smart::resource::Access;
 use http::{StatusCode, header};
+use serde::Deserialize;
 
 use super::guard::audited;
 use super::lane::Lane;
 use super::refused::Refused;
 use super::save::subject_of;
 use crate::etl::RunOptions;
-use crate::etl::history::Store;
+use crate::etl::history::{LISTED, Selection, Store};
 use crate::etl::launch::{Launcher, StartError};
 use crate::problem::Kind;
 
@@ -65,11 +67,30 @@ pub(super) fn routes(etl: Etl) -> Router {
         .with_state(etl)
 }
 
-/// `GET /operator/etl/runs`: the newest OMOP ETL runs the bridge schema
-/// keeps, newest first.
-async fn runs(Lane(history): Lane<Store>) -> Result<Response, Refused> {
+/// The query of `GET /operator/etl/runs`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Asked {
+    /// The job.
+    kind: Option<RunKind>,
+    /// How the run ended.
+    state: Option<RunState>,
+    /// How many runs the page skips.
+    offset: u32,
+    /// How many runs the page names, [`LISTED`] at most and when unnamed.
+    limit: Option<u16>,
+}
+
+/// `GET /operator/etl/runs`: a page of the OMOP ETL runs the bridge schema
+/// keeps, newest first, with the count of the selection.
+async fn runs(Lane(history): Lane<Store>, Query(asked): Query<Asked>) -> Result<Response, Refused> {
     let runs = history
-        .runs()
+        .runs(Selection {
+            kind: asked.kind,
+            state: asked.state,
+            offset: asked.offset,
+            limit: asked.limit.unwrap_or(LISTED),
+        })
         .await
         .map_err(|error| history_unavailable(&error))?;
     Ok(axum::Json(runs).into_response())

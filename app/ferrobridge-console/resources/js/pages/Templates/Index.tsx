@@ -85,9 +85,7 @@ function TemplatePanel({ template }: Readonly<{ template: Template }>) {
         <Card className="self-start">
             <CardHeader>
                 <p className="text-xs font-medium text-muted-foreground">{t.operationalTemplate}</p>
-                <CardTitle>
-                    <h2 className="font-mono text-base [overflow-wrap:anywhere]">{template.id}</h2>
-                </CardTitle>
+                <CardTitle className="font-mono [overflow-wrap:anywhere]">{template.id}</CardTitle>
                 <CardDescription>{origin}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">

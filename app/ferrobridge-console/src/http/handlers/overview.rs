@@ -26,11 +26,12 @@ pub async fn show(
     bridge: Inject<Bridge>,
     OperatorToken(token): OperatorToken,
 ) -> laravel::Result<Response> {
+    let newest = [("limit", RECENT.to_string())];
     let (overview, info, failures, runs) = tokio::try_join!(
         bridge.read::<Overview>(&token, &["operator", "overview"], &[]),
         bridge.read::<Info>(&token, &["health", "info"], &[]),
         bridge.open_failures(&token),
-        bridge.read_kept::<Runs>(&token, &["operator", "etl", "runs"], &[]),
+        bridge.read_kept::<Runs>(&token, &["operator", "etl", "runs"], &newest),
     )
     .map_err(|error| refused(&error))?;
     let lanes = lanes(&info, overview.change_feed);

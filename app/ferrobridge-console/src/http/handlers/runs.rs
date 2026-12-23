@@ -9,7 +9,7 @@
 //! /runs` and `POST /runs/{run}/retry` start a run on the bridge and go back
 //! to the list with a notice, since a run shows there once it finished.
 
-use ferrobridge_operator_api::etl::{Run, RunKind, Runs};
+use ferrobridge_operator_api::etl::{Run, RunKind, RunState, Runs};
 use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
@@ -20,7 +20,7 @@ use crate::bridge::{Bridge, BridgeError};
 use crate::http::handlers::{Empty, filter_word, refused};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
 use crate::views::operator::OperatorToken;
-use crate::views::runs::{Filters, RunState, RunsPage};
+use crate::views::runs::{Filters, PAGE, RunsPage};
 
 /// The filters of the runs list, from the address.
 #[laravel::query]
@@ -32,7 +32,7 @@ pub struct RunsQuery {
     pub kind: Option<String>,
     /// The page, from 1.
     #[default = 1]
-    pub page: usize,
+    pub page: u32,
 }
 
 /// The run id of the address, as the bridge mints it.
@@ -46,6 +46,28 @@ fn run_id(request: &Request) -> laravel::Result<String> {
         .and_then(|id| Uuid::try_parse(id).ok())
         .map(|id| id.to_string())
         .or_abort(404)
+}
+
+/// The bridge's query for the page of `query`, whose words the bridge reads as
+/// the address spells them.
+fn asked(query: &RunsQuery) -> Vec<(&'static str, String)> {
+    let mut asked = vec![
+        (
+            "offset",
+            query
+                .page
+                .saturating_sub(1)
+                .saturating_mul(PAGE)
+                .to_string(),
+        ),
+        ("limit", PAGE.to_string()),
+    ];
+    for (name, word) in [("state", &query.state), ("kind", &query.kind)] {
+        if let Some(word) = word.as_ref().filter(|word| !word.is_empty()) {
+            asked.push((name, word.clone()));
+        }
+    }
+    asked
 }
 
 /// `GET /runs`: one page of the runs, newest first. A bridge without an
@@ -65,11 +87,15 @@ pub async fn index(
         kind: filter_word::<RunKind>(query.kind.as_deref())?,
         page: query.page.max(1),
     };
-    let runs = bridge
-        .read_kept::<Runs>(&token, &["operator", "etl", "runs"], &[])
-        .await
-        .map_err(|error| refused(&error))?
-        .map(|runs| RunsPage::of(runs.runs, filters));
+    let (asked, at) = (asked(&query), ["operator", "etl", "runs"]);
+    let (page, newest) = tokio::try_join!(
+        bridge.read_kept::<Runs>(&token, &at, &asked),
+        bridge.read_kept::<Runs>(&token, &at, &[]),
+    )
+    .map_err(|error| refused(&error))?;
+    let runs = page
+        .zip(newest)
+        .map(|(page, newest)| RunsPage::of(page, newest, filters));
     Ok(inertia::render("Runs/Index", props! { runs => runs }).into_response())
 }
 

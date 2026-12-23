@@ -11,7 +11,7 @@ use ferrobridge_operator_api::etl::{
     Compositions, Deletions, Refusal, Run, RunKind, RunSummary, Runs, SweepMode,
 };
 use laravel::testing::MakesHttpRequests as _;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
@@ -86,35 +86,51 @@ async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTempla
 }
 
 #[tokio::test]
-async fn the_list_pages_and_filters_the_runs_the_bridge_keeps() {
+async fn the_list_reaches_a_run_past_the_newest_fifty_with_the_true_total() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
-    let runs = Runs {
-        runs: vec![
-            summary("run-3", RunKind::Compositions, 2),
-            summary("run-2", RunKind::Fhir, 0),
-            summary("run-1", RunKind::Compositions, 0),
-        ],
-    };
+    // The page's own query is mounted first, so the chart's read alone falls through to the newest.
+    Mock::given(method("GET"))
+        .and(path("/operator/etl/runs"))
+        .and(query_param("state", "refusals"))
+        .and(query_param("kind", "fhir"))
+        .and(query_param("offset", "50"))
+        .and(query_param("limit", "25"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Runs {
+            runs: vec![summary("run-1", RunKind::Fhir, 2)],
+            total: 51,
+        }))
+        .expect(1)
+        .mount(&console.bridge)
+        .await;
     mount(
         &console.bridge,
         "GET",
         "/operator/etl/runs",
-        ResponseTemplate::new(200).set_body_json(runs),
+        ResponseTemplate::new(200).set_body_json(Runs {
+            runs: vec![
+                summary("run-60", RunKind::Compositions, 0),
+                summary("run-59", RunKind::Compositions, 0),
+            ],
+            total: 60,
+        }),
     )
     .await;
     let page = console
         .app
-        .get("/runs?state=refusals")
+        .get("/runs?state=refusals&kind=fhir&page=3")
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();
     page.assert_inertia()
         .component("Runs/Index")
-        .equals("runs.total", 1)
-        .equals("runs.rows.0.id", "run-3")
-        .equals("runs.bars.0.id", "run-1")
-        .equals("runs.filters.state", "refusals");
+        .equals("runs.total", 51)
+        .equals("runs.rows.0.id", "run-1")
+        .equals("runs.bars.0.id", "run-59")
+        .equals("runs.bars.1.id", "run-60")
+        .equals("runs.filters.state", "refusals")
+        .equals("runs.filters.kind", "fhir")
+        .equals("runs.filters.page", 3);
 }
 
 #[tokio::test]

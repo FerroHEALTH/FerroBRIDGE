@@ -12,7 +12,7 @@
 //! specification governs the history: our own design.
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Refusal, Run, RunKind, RunSummary, Runs,
+    Compositions, Deletions, Refusal, Run, RunKind, RunState, RunSummary, Runs,
 };
 use omop_cdm::runs::{History, HistoryError, RunRecord};
 use omop_cdm::writer::CdmWriter;
@@ -22,8 +22,49 @@ use omop_cdm::writer::input::RunId;
 use crate::config::CdmSettings;
 use crate::etl::report::RunReport;
 
-/// How many runs the listing names.
+/// The most runs one page of the listing names.
 pub const LISTED: u16 = 50;
+
+/// Which runs a page of the listing names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    /// The job, when one.
+    pub kind: Option<RunKind>,
+    /// How the run ended, when one.
+    pub state: Option<RunState>,
+    /// How many runs the page skips.
+    pub offset: u32,
+    /// How many runs the page names at most, never more than [`LISTED`].
+    pub limit: u16,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self {
+            kind: None,
+            state: None,
+            offset: 0,
+            limit: LISTED,
+        }
+    }
+}
+
+impl Selection {
+    /// Returns the SQL/JSON path that yields an item for each recorded
+    /// [`Run`] the selection keeps, `None` when it keeps every run.
+    fn condition(self) -> Option<String> {
+        let kind = self.kind.map(|kind| match kind {
+            RunKind::Compositions => r#"@.kind == "compositions""#,
+            RunKind::Fhir => r#"@.kind == "fhir""#,
+        });
+        let state = self.state.map(|state| match state {
+            RunState::Finished => "!(exists(@.refusals[*]))",
+            RunState::Refusals => "exists(@.refusals[*])",
+        });
+        let kept: Vec<&str> = kind.into_iter().chain(state).collect();
+        (!kept.is_empty()).then(|| format!("$ ? ({})", kept.join(" && ")))
+    }
+}
 
 /// Why a run could not be recorded.
 #[derive(Debug, thiserror::Error)]
@@ -146,6 +187,18 @@ pub async fn record(writer: &CdmWriter, run: &Run) -> Result<(), RecordError> {
         .map_err(RecordError::Write)
 }
 
+/// Returns the listing entries of `reports`, recorded run documents.
+fn summaries(reports: &[String]) -> Result<Vec<RunSummary>, ReadError> {
+    reports
+        .iter()
+        .map(|report| {
+            serde_json::from_str(report)
+                .map(|run| summary(&run))
+                .map_err(ReadError::Document)
+        })
+        .collect()
+}
+
 /// The run history `serve` reads, and the catalogue of the CDM it ran into.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -180,27 +233,44 @@ impl Store {
         })
     }
 
-    /// Returns the newest [`LISTED`] runs, newest first.
+    /// Returns the page of runs `selection` names, newest first, with how many
+    /// runs it selects in all.
     ///
     /// # Errors
     ///
     /// Returns [`ReadError`] when the history cannot be read or holds a
     /// report that is no run document.
-    pub async fn runs(&self) -> Result<Runs, ReadError> {
-        let reports = self
+    pub async fn runs(&self, selection: Selection) -> Result<Runs, ReadError> {
+        let (reports, total) = self
             .history
-            .recent(LISTED)
+            .selected(
+                selection.condition().as_deref(),
+                selection.offset,
+                selection.limit.clamp(1, LISTED),
+            )
             .await
             .map_err(ReadError::Database)?;
-        let runs = reports
-            .iter()
-            .map(|report| {
-                serde_json::from_str(report)
-                    .map(|run| summary(&run))
-                    .map_err(ReadError::Document)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Runs { runs })
+        Ok(Runs {
+            runs: summaries(&reports)?,
+            total,
+        })
+    }
+
+    /// Returns every run that finished at `from` or after it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::runs`].
+    pub async fn finished_since(
+        &self,
+        from: jiff::Timestamp,
+    ) -> Result<Vec<RunSummary>, ReadError> {
+        let reports = self
+            .history
+            .finished_since(&from.to_string())
+            .await
+            .map_err(ReadError::Database)?;
+        summaries(&reports)
     }
 
     /// Returns the newest run, `None` when the history holds none.
@@ -249,5 +319,34 @@ impl Store {
             .as_deref()
             .map(|report| serde_json::from_str(report).map_err(ReadError::Document))
             .transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_operator_api::etl::{RunKind, RunState};
+
+    use super::Selection;
+
+    #[test]
+    fn a_selection_is_a_path_over_the_run_document() {
+        assert_eq!(None, Selection::default().condition());
+        let both = Selection {
+            kind: Some(RunKind::Fhir),
+            state: Some(RunState::Finished),
+            ..Selection::default()
+        };
+        assert_eq!(
+            Some(r#"$ ? (@.kind == "fhir" && !(exists(@.refusals[*])))"#),
+            both.condition().as_deref()
+        );
+        let refused = Selection {
+            state: Some(RunState::Refusals),
+            ..Selection::default()
+        };
+        assert_eq!(
+            Some("$ ? (exists(@.refusals[*]))"),
+            refused.condition().as_deref()
+        );
     }
 }

@@ -88,6 +88,7 @@ pub(super) const RUNS: [(&str, RunKind, &str, &str, u64, u64, u64); 8] = [
 
 pub(super) fn runs() -> Runs {
     Runs {
+        total: u64::try_from(RUNS.len()).unwrap_or(u64::MAX),
         runs: RUNS
             .iter()
             .map(

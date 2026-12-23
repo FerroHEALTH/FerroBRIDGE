@@ -31,7 +31,8 @@ tokio::task_local! {
     static JOURNAL: Option<Arc<Journal>>;
 }
 
-/// The most rows one read answers, and the most a CSV export carries.
+/// The most rows one read answers; an export reads as many such batches as its
+/// selection takes.
 pub const MOST: u32 = 10_000;
 
 /// The record in the state store.
@@ -118,6 +119,19 @@ impl Noted {
 /// A row as the store answers it.
 type Row = (i64, String, String, String, String, Option<String>, i32);
 
+/// Returns the entry of `row`.
+fn entry((id, at, actor, action, object, reason, status): Row) -> Result<Entry, sqlx::Error> {
+    Ok(Entry {
+        id: id.cast_unsigned(),
+        at,
+        actor,
+        action,
+        object,
+        reason,
+        status: u16::try_from(status).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+    })
+}
+
 impl Journal {
     /// Returns the journal in `store`.
     #[must_use]
@@ -149,6 +163,36 @@ impl Journal {
         }
     }
 
+    /// Returns the actions `filter` selects, newest first, its `limit` of them
+    /// after its `offset`, all of them older than the action `before` when one
+    /// is given.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`sqlx::Error`] when the read fails or a row does not read.
+    pub async fn batch(
+        &self,
+        filter: &Filter,
+        before: Option<u64>,
+    ) -> Result<Vec<Entry>, sqlx::Error> {
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+             actor, action, object, reason, status FROM operator_action WHERE ",
+            selected!(),
+            " AND ($5::bigint IS NULL OR id < $5) ORDER BY id DESC LIMIT $6 OFFSET $7"
+        ))
+        .bind(filter.from.map(|from| from.to_string()))
+        .bind(filter.to.map(|to| to.to_string()))
+        .bind(filter.actor.as_deref())
+        .bind(filter.action.as_deref())
+        .bind(before.map(u64::cast_signed))
+        .bind(i64::from(filter.limit.clamp(1, MOST)))
+        .bind(i64::from(filter.offset))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(entry).collect()
+    }
+
     /// Returns the page of actions `filter` selects, newest first, with the
     /// count of the selection and the actors and actions its facets offer.
     ///
@@ -158,20 +202,7 @@ impl Journal {
     pub async fn read(&self, filter: &Filter) -> Result<Page, sqlx::Error> {
         let from = filter.from.map(|from| from.to_string());
         let to = filter.to.map(|to| to.to_string());
-        let rows: Vec<Row> = sqlx::query_as(concat!(
-            "SELECT id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-             actor, action, object, reason, status FROM operator_action WHERE ",
-            selected!(),
-            " ORDER BY id DESC LIMIT $5 OFFSET $6"
-        ))
-        .bind(from.as_deref())
-        .bind(to.as_deref())
-        .bind(filter.actor.as_deref())
-        .bind(filter.action.as_deref())
-        .bind(i64::from(filter.limit.clamp(1, MOST)))
-        .bind(i64::from(filter.offset))
-        .fetch_all(&self.pool)
-        .await?;
+        let actions = self.batch(filter, None).await?;
         let total: i64 = sqlx::query_scalar(concat!(
             "SELECT count(*) FROM operator_action WHERE ",
             selected!()
@@ -206,21 +237,6 @@ impl Journal {
         .bind(None::<&str>)
         .fetch_all(&self.pool)
         .await?;
-        let actions = rows
-            .into_iter()
-            .map(|(id, at, actor, action, object, reason, status)| {
-                Ok(Entry {
-                    id: id.cast_unsigned(),
-                    at,
-                    actor,
-                    action,
-                    object,
-                    reason,
-                    status: u16::try_from(status)
-                        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
-                })
-            })
-            .collect::<Result<Vec<Entry>, sqlx::Error>>()?;
         Ok(Page {
             actions,
             total: total.cast_unsigned(),
@@ -294,12 +310,15 @@ pub async fn scoped(
     JOURNAL.scope(journal, next.run(request)).await
 }
 
-/// Returns the CSV of `actions`: a header line, then one line per action,
-/// every field quoted as RFC 4180 §2 allows.
+/// The header line of the CSV [`csv`] writes the lines of.
+pub const CSV_HEADER: &str = "at,actor,action,object,reason,status\r\n";
+
+/// Returns the CSV lines of `actions`, one per action, every field quoted as
+/// RFC 4180 §2 allows.
 #[must_use]
 pub fn csv(actions: &[Entry]) -> String {
     let quoted = |field: &str| format!("\"{}\"", field.replace('"', "\"\""));
-    let mut text = String::from("at,actor,action,object,reason,status\r\n");
+    let mut text = String::new();
     for action in actions {
         let line = [
             quoted(&action.at),
@@ -335,7 +354,7 @@ mod tests {
 
     use http::StatusCode;
 
-    use super::{Noted, csv};
+    use super::{CSV_HEADER, Noted, csv};
 
     #[test]
     fn a_field_named_reason_is_the_reason_and_the_others_the_object() {
@@ -349,7 +368,7 @@ mod tests {
 
     #[test]
     fn the_csv_quotes_each_field_and_doubles_a_quote() {
-        let text = csv(&[Entry {
+        let lines = csv(&[Entry {
             id: 7,
             at: String::from("2026-12-19T10:00:00Z"),
             actor: String::from("operator-1"),
@@ -358,6 +377,7 @@ mod tests {
             reason: Some(String::from("fix the \"unit\"")),
             status: 200,
         }]);
+        let text = format!("{CSV_HEADER}{lines}");
         assert_eq!(
             "at,actor,action,object,reason,status\r\n\
              \"2026-12-19T10:00:00Z\",\"operator-1\",\"save\",\"file=fhirconnect/a.yml\",\"fix the \"\"unit\"\"\",200\r\n",

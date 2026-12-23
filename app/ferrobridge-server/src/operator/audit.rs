@@ -6,8 +6,8 @@
 //! `GET /operator/audit` answers the record newest first, a page at a time
 //! with the count of the selection and the actors and actions it holds,
 //! filtered by a date range, an actor and an action; `GET
-//! /operator/audit.csv` answers the same selection as CSV from its newest
-//! action, at most [`MOST`] rows. `POST /operator/audit/sign-in` is how the
+//! /operator/audit.csv` answers the same selection as CSV, every action of
+//! it from the newest. `POST /operator/audit/sign-in` is how the
 //! console reports an operator's sign-in, recorded under the subject of the
 //! operator's own token, which also keeps the operator, with the roles of
 //! that token, in the list `GET /operator/operators` answers. Every route
@@ -17,15 +17,18 @@
 use std::sync::Arc;
 
 use axum::Router;
+use axum::body::Body;
 use axum::extract::Query;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use ferrobridge_operator_api::audit::Entry;
 use ferrohealth_smart::resource::Access;
+use futures_util::{StreamExt as _, stream};
 use http::{StatusCode, header};
 use serde::{Deserialize, Deserializer};
 
 use super::guard::audited;
-use super::journal::{Filter, Journal, MOST, csv};
+use super::journal::{CSV_HEADER, Filter, Journal, MOST, csv};
 use super::lane::Lane;
 use super::refused::Refused;
 use super::save::subject_of;
@@ -99,18 +102,43 @@ async fn page(
     Ok(axum::Json(page).into_response())
 }
 
-/// `GET /operator/audit.csv`: the selection as CSV, at most [`MOST`] rows.
+/// `GET /operator/audit.csv`: the whole selection as CSV, newest first, sent
+/// a batch at a time. The first batch is read before the answer starts, so a
+/// record that cannot be read is a problem; one that fails later breaks the
+/// answer off, which the reader sees as a failed transfer and never as the end
+/// of the file.
 async fn export(
     Lane(journal): Lane<Journal>,
     Query(asked): Query<Asked>,
 ) -> Result<Response, Refused> {
-    let page = journal
-        .read(&Filter {
-            offset: 0,
-            ..asked.filter(MOST)
-        })
+    let filter = Filter {
+        offset: 0,
+        limit: MOST,
+        ..asked.filter(MOST)
+    };
+    let first = journal
+        .batch(&filter, None)
         .await
         .map_err(|error| unreadable(&error))?;
+    let head = stream::once(std::future::ready(Ok(format!(
+        "{CSV_HEADER}{}",
+        csv(&first)
+    ))));
+    let rest = stream::try_unfold(last(&first), move |before| {
+        let (journal, filter) = (Arc::clone(&journal), filter.clone());
+        async move {
+            let Some(before) = before else {
+                return Ok(None);
+            };
+            let batch = journal
+                .batch(&filter, Some(before))
+                .await
+                .inspect_err(|error| {
+                    tracing::warn!(reason = %crate::indicators::reason(error), "an export of the operator action record broke off");
+                })?;
+            Ok::<_, sqlx::Error>(Some((csv(&batch), last(&batch))))
+        }
+    });
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
@@ -119,9 +147,15 @@ async fn export(
                 "attachment; filename=\"operator-actions.csv\"",
             ),
         ],
-        csv(&page.actions),
+        Body::from_stream(head.chain(rest)),
     )
         .into_response())
+}
+
+/// Returns the id the batch after `batch` starts below, `None` after an empty
+/// one, which ends the selection.
+fn last(batch: &[Entry]) -> Option<u64> {
+    batch.last().map(|action| action.id)
 }
 
 /// `POST /operator/audit/sign-in`: records the console's sign-in of the
