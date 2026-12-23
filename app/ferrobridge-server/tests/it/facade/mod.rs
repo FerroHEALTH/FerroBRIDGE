@@ -126,13 +126,13 @@ const BASE_URL: &str = "http://ferrobridge.invalid/fhir";
 const VALIDATE: &str = "/fhir/Condition/$validate";
 
 /// Everything one case drives.
-struct Harness {
+pub(crate) struct Harness {
     /// The stub CDR, kept alive for the case's lifetime.
     cdr: MockServer,
     /// The identity map, so a case can assert what was recorded.
     store: Arc<MemoryStore>,
     /// The facade the router is built over.
-    facade: Arc<Facade>,
+    pub(crate) facade: Arc<Facade>,
 }
 
 impl Harness {
@@ -284,7 +284,7 @@ pub(crate) fn settings() -> Settings {
 }
 
 /// Returns a harness whose CDR serves the fixture template.
-async fn harness() -> Harness {
+pub(crate) async fn harness() -> Harness {
     harness_with(settings()).await
 }
 

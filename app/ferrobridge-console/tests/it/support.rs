@@ -48,6 +48,7 @@ impl Console {
     pub(crate) async fn start() -> Result<Self, Box<dyn Error>> {
         let provider = Provider::start().await?;
         let bridge = MockServer::start().await;
+        ferrobridge_testkit::served::guard(&bridge).await;
         let text = format!(
             "[bridge]\nbase_url = \"{server}\"\n\n\
              [session]\nsecure_cookie = false\n\n\

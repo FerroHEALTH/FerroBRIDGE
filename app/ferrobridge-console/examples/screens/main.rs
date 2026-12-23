@@ -59,6 +59,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .approve(CLIENT_ID, "synthetic-operator-access-token")
         .await;
     let bridge = MockServer::start().await;
+    ferrobridge_testkit::served::guard(&bridge).await;
     for (at, answer) in [
         (
             String::from("/health/info"),
