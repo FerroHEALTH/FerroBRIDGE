@@ -2284,6 +2284,13 @@ The shape:
   holds 50 characters, so a longer text is cut there, and the run report counts
   both. The concept column beside it says 0, so no analysis reads the cut text as a
   finding.
+- **A result longer than its column.** `value_as_string` holds 60 characters, and a
+  cut result can say the opposite of the whole one. The whole text goes to a `NOTE`
+  of the same person, visit, provider and time, with the type concept 32817 and
+  the code of the observation as its source value (§f2o-081), and the value column
+  stays empty. That the width decides is our own design. `note_event_id` stays
+  empty, since the concept it needs for the field is not confirmed; the bridge
+  schema ties both rows to one resource. The run report counts the notes.
 - **A medicine named by reference.** `medicationV4` writes the text of a
   `medicationReference` where the source code belongs (§f2o-033). The bridge puts
   the code of the `Medication` into the statement before the map runs, from

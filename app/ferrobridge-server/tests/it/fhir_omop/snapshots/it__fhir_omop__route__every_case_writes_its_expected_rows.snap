@@ -594,6 +594,24 @@ ObservationMapV4/exam-quantity-period.json: ObservationMapV4 observation
     unit_concept_id = 7306
     unit_source_value = "cm"
     value_as_number = 56.5
+ObservationMapV4/long-text.json: ObservationMapV4 observation
+    observation_concept_id = 7010
+    observation_date = 2022-10-11
+    observation_datetime = 2022-10-11T09:05:00
+    observation_source_concept_id = 7010
+    observation_source_value = "11341-5"
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ObservationMapV4/long-text.json: ObservationMapV4 note
+    encoding_concept_id = 32678
+    language_concept_id = 0
+    note_class_concept_id = 0
+    note_date = 2022-10-11
+    note_datetime = 2022-10-11T09:05:00
+    note_source_value = "11341-5"
+    note_text = "No sign of a fracture in either wrist on the images of today, and none of the soft tissue swelling the last visit described"
+    note_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ObservationMapV4/measurement-concept-text.json: ObservationMapV4 measurement
     measurement_concept_id = 7002
     measurement_date = 2022-10-11

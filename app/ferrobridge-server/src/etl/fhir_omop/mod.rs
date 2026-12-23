@@ -28,6 +28,7 @@ pub mod guide;
 pub mod input;
 pub mod keys;
 pub mod medicine;
+mod note;
 pub mod priority;
 pub mod rows;
 pub mod screen;
@@ -104,6 +105,8 @@ pub struct Resources {
     /// The rows written as concept 0 from a text with no code, and the texts cut
     /// to fit their column.
     pub uncoded: BTreeMap<String, u64>,
+    /// The text results too long for their column, each written to a `NOTE`.
+    pub notes: u64,
     /// The ends the resources do not state, counted by the rule that gave each.
     pub derived_ends: BTreeMap<String, u64>,
 }
@@ -124,6 +127,7 @@ impl Resources {
                 tally::system_name(system).to_owned(),
             );
         }
+        self.notes = self.notes.saturating_add(mapped.notes);
         for text in &mapped.uncoded {
             add_one(&mut self.uncoded, (*text).to_owned());
         }
@@ -169,6 +173,9 @@ impl std::fmt::Display for Resources {
                     write!(f, " {name} ({count})")?;
                 }
             }
+        }
+        if self.notes > 0 {
+            write!(f, "\nlong text results written to NOTE: {}", self.notes)?;
         }
         for (sets, why) in [
             (&self.no_equivalent, "no equivalent concept"),

@@ -345,3 +345,59 @@ async fn a_row_stands_in_the_table_of_the_concept_its_resource_has_now()
     database.pool.pool().close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_long_result_stands_whole_in_a_note_until_it_fits_its_column()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    let long = "No sign of a fracture. ".repeat(5);
+    let long = long.trim_end();
+    for (version, text, stays) in [("1", long, false), ("2", "No fracture", true)] {
+        let input = [
+            json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+                   "birthDate": "1970-03-14"}),
+            json!({"resourceType": "Observation", "id": "o-1", "meta": {"versionId": version},
+                   "status": "final", "subject": {"reference": "Patient/p-1"},
+                   "category": [{"coding": [
+                       {"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                        "code": "survey"}]}],
+                   "code": {"coding": [{"system": "http://loinc.org", "code": "11341-5"}]},
+                   "effectiveDateTime": "2026-10-01T09:00:00Z", "valueString": text}),
+        ];
+        let report = run(
+            &input,
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("run-{version}"))?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!((2, 0), (resources.written, resources.refused), "{report}");
+        let values: Vec<Option<String>> =
+            sqlx::query_scalar("SELECT value_as_string::text FROM observation")
+                .fetch_all(database.pool.pool())
+                .await?;
+        assert_eq!(vec![stays.then(|| text.to_owned())], values, "{version}");
+        let notes: Vec<String> = sqlx::query_scalar(
+            "SELECT n.note_text::text FROM note n
+             JOIN observation o ON o.person_id = n.person_id
+              AND o.observation_datetime = n.note_datetime",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        let expected: Vec<String> = (!stays).then(|| text.to_owned()).into_iter().collect();
+        assert_eq!(expected, notes, "{version}");
+    }
+    database.pool.pool().close().await;
+    Ok(())
+}

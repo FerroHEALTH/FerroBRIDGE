@@ -34,6 +34,7 @@ use super::answers::{Placed, answer};
 use super::ends;
 use super::guide::{Guide, Route};
 use super::keys;
+use super::note;
 use super::priority::Hierarchy;
 use super::tables::{self, Moved};
 use super::tally::Untranslated;
@@ -78,6 +79,8 @@ pub struct Mapped {
     pub unread: Vec<String>,
     /// What each text that stands in for a code is counted under.
     pub uncoded: Vec<&'static str>,
+    /// How many text results went to a `NOTE`.
+    pub notes: u64,
     /// The rule of each end the resource does not state.
     pub derived_ends: Vec<&'static str>,
     /// The table a map wrote and the table its concept's domain decided, for
@@ -148,6 +151,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         untranslated: Vec::new(),
         unread: Vec::new(),
         uncoded: Vec::new(),
+        notes: 0,
         derived_ends: Vec::new(),
         moves: Vec::new(),
         left_out: Vec::new(),
@@ -163,21 +167,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         if written.is_empty() {
             continue;
         }
-        // NOTE: no specification governs this: our own design; `source_columns` resolves a source
-        // value, and the writer assigns each key, so any other second value is refused.
-        if let Some(column) = output.overwritten.iter().find(|name| {
-            !name.ends_with("_source_value")
-                && !written.iter().any(|row| {
-                    row.table
-                        .column(name)
-                        .is_some_and(|column| column.primary_key)
-                })
-        }) {
-            return Err(Stop::Resource(format!(
-                "{} writes two different values into {column}",
-                route.name
-            )));
-        }
+        one_value_per_column(&output, &written, route)?;
         mapped.unread.extend(unread_systems(&output));
         let mut placed = Vec::new();
         if !output.questions.is_empty() {
@@ -199,6 +189,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
         for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
             let branches = branches(&row, &placed, &mut mapped.moves)?;
+            let mut noted = false;
             for (branch, mut moved) in branches.into_iter().enumerate() {
                 let (table, columns) = (moved.table.name, &mut moved.columns);
                 mapped
@@ -206,23 +197,63 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     .extend(uncoded::fill(resource, table, columns));
                 let end = ends::derive(resource, table, columns, clock);
                 mapped.derived_ends.extend(end);
-                let place = (row.occurrence.as_str(), entry, branch);
-                let key = keys::row(source, &root, place, &mapping)?;
-                let row = Written {
-                    table: moved.table,
-                    occurrence: row.occurrence.clone(),
-                    columns: &moved.columns,
-                };
+                let text = note::split(moved.table, &mut moved.columns);
+                let mut rows = vec![(moved.table, moved.columns)];
+                // The rows of one code repeat its result, so one note holds it for all.
+                if let Some(text) = text
+                    && !noted
+                {
+                    noted = true;
+                    rows.push((cdm_table("note").map_err(|error| error.to_string())?, text));
+                    mapped.notes = mapped.notes.saturating_add(1);
+                }
                 mapped.left_out.extend(moved.left_out);
-                let row = build(&row, key, source, (route, clock.zone))?;
-                mapped
-                    .graph
-                    .push_row(row)
-                    .map_err(|error| error.to_string())?;
+                for (table, columns) in &rows {
+                    let place = (row.occurrence.as_str(), entry, branch);
+                    let key = keys::row(source, &root, place, &mapping)?;
+                    let row = Written {
+                        table,
+                        occurrence: row.occurrence.clone(),
+                        columns,
+                    };
+                    let row = build(&row, key, source, (route, clock.zone))?;
+                    mapped
+                        .graph
+                        .push_row(row)
+                        .map_err(|error| error.to_string())?;
+                }
             }
         }
     }
     Ok(mapped)
+}
+
+/// Refuses an output whose map wrote two different values into one column.
+///
+/// # Errors
+///
+/// Returns why, naming the column.
+fn one_value_per_column(
+    output: &Output,
+    written: &[Written<'_>],
+    route: &Route,
+) -> Result<(), String> {
+    // NOTE: no specification governs this: our own design; `source_columns` resolves a source
+    // value, and the writer assigns each key, so any other second value is refused.
+    let twice = output.overwritten.iter().find(|name| {
+        !name.ends_with("_source_value")
+            && !written.iter().any(|row| {
+                row.table
+                    .column(name)
+                    .is_some_and(|column| column.primary_key)
+            })
+    });
+    twice.map_or(Ok(()), |column| {
+        Err(format!(
+            "{} writes two different values into {column}",
+            route.name
+        ))
+    })
 }
 
 /// Returns the rows `row` becomes: one for each concept of its event, in the
