@@ -1,7 +1,7 @@
 {
   "resourceType": "Procedure",
   "id": "fo-procedure-1",
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/procedure", "value": "4001"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/procedure", "value": "004001"}],
   "status": "completed",
   "code": {"coding": [{"system": "http://snomed.info/sct", "code": "80146002", "display": "Excision of appendix"}]},
   "subject": {"reference": "Patient/fo-patient-1"},

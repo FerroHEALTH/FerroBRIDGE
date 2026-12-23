@@ -23,6 +23,7 @@
 )]
 
 mod answers;
+mod ends;
 pub mod guide;
 pub mod input;
 pub mod keys;
@@ -34,6 +35,7 @@ pub mod values;
 
 use std::collections::BTreeMap;
 
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
@@ -46,7 +48,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use self::priority::Hierarchy;
-use self::rows::Stop;
+use self::rows::{Clock, Stop};
 use self::screen::Verdict;
 use self::tally::{Counts, Tally};
 use self::values::ValueSource;
@@ -58,6 +60,8 @@ use crate::etl::report::RunReport;
 /// The resources a run read, and what each came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Resources {
+    /// The name of the system the resources were read from.
+    pub source: String,
     /// The time zone the dates and datetimes of the rows are written in.
     pub time_zone: String,
     /// The resources read from the input.
@@ -88,6 +92,8 @@ pub struct Resources {
     /// The codes that wrote concept 0 because the loaded vocabulary holds
     /// their concept as no Standard one, counted by value set and code.
     pub not_standard: Counts,
+    /// The ends the resources do not state, counted by the rule that gave each.
+    pub derived_ends: BTreeMap<String, u64>,
 }
 
 impl std::fmt::Display for Resources {
@@ -99,7 +105,7 @@ impl std::fmt::Display for Resources {
             "resources: {} read, {} written, {} refused, {unmapped} unmapped, {excluded} excluded, {} retracted",
             self.read, self.written, self.refused, self.retracted
         )?;
-        write!(f, "; datetimes in {}", self.time_zone)?;
+        write!(f, "; from {}; datetimes in {}", self.source, self.time_zone)?;
         for (kind, count) in &self.unmapped {
             write!(f, "; {count} {kind}")?;
         }
@@ -117,6 +123,12 @@ impl std::fmt::Display for Resources {
             write!(f, "\ncodes not looked up, by code system:")?;
             for (system, count) in &self.unread_systems {
                 write!(f, " {system} ({count})")?;
+            }
+        }
+        if !self.derived_ends.is_empty() {
+            write!(f, "\nend dates the input does not state:")?;
+            for (rule, count) in &self.derived_ends {
+                write!(f, " {rule} ({count})")?;
             }
         }
         for (sets, why) in [
@@ -141,6 +153,8 @@ impl std::fmt::Display for Resources {
 /// each `translate` from `concepts`, or from `values` when the map it names
 /// is a value map, and returns the run's report.
 ///
+/// `extracted` is the day the input left its source.
+///
 /// A resource the guide maps no row for and one a map or the writer refuses
 /// are each counted in the report and the run goes on; the visit derivation
 /// needs a CDR, so the run derives no visit.
@@ -154,14 +168,16 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     resources: &[Value],
     guide: &guide::Guide,
     (concepts, values): (&C, &V),
-    settings: &EtlSettings,
+    (settings, extracted): (&EtlSettings, Date),
     writer: &mut CdmWriter,
     run_id: &RunId,
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
-    let zone = zone_of(settings, writer).await?;
+    let (from, zone) = load_of(settings, writer).await?;
+    let clock = Clock { zone, extracted };
     let name = zone.iana_name().unwrap_or_default();
     let mut counts = Resources {
+        source: from.to_owned(),
         time_zone: name.to_owned(),
         ..Resources::default()
     };
@@ -197,7 +213,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                 continue;
             }
         };
-        let origin = origin_of(resource, kind, name);
+        let origin = origin_of(resource, kind, (from, name));
         if let Verdict::Refused(reason) = verdict {
             refused(&mut report, &mut counts, Some(&source), reason);
             count(&mut counts.refused_by_rule, kind, reason);
@@ -206,7 +222,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let mapped = match rows::graph(guide, (concepts, values), (resource, kind), &source, zone)
+        let mapped = match rows::graph(guide, (concepts, values), (resource, kind), &source, clock)
             .await
         {
             Ok(mapped) => mapped,
@@ -238,6 +254,10 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                     let count = counts.unread_systems.entry(name.to_owned()).or_default();
                     *count = count.saturating_add(1);
                 }
+                for rule in mapped.derived_ends {
+                    let count = counts.derived_ends.entry(rule.to_owned()).or_default();
+                    *count = count.saturating_add(1);
+                }
                 report.committed(&source, &written);
             }
             Err(error) if writer.is_closed() => return Err(RunError::Database(error)),
@@ -254,35 +274,47 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     Ok(report)
 }
 
-/// Returns the zone `settings` name, when the database's FHIR rows are written
-/// in it or it holds none.
+/// Returns the source and the zone `settings` name, when the FHIR rows of the
+/// database are of that source and in that zone, or it holds none.
 ///
 /// # Errors
 ///
-/// Returns [`RunError::NoTimeZone`] when no zone is set,
-/// [`RunError::TimeZone`] when an earlier load wrote in another one, and
-/// [`RunError::Database`] when the side table cannot be read.
-async fn zone_of<'a>(
+/// Returns [`RunError::NoSource`] and [`RunError::NoTimeZone`] when one is
+/// not set, [`RunError::Source`] and [`RunError::TimeZone`] when an earlier
+/// load had another one, and [`RunError::Database`] when the side table
+/// cannot be read.
+async fn load_of<'a>(
     settings: &'a EtlSettings,
     writer: &CdmWriter,
-) -> Result<&'a TimeZone, RunError> {
+) -> Result<(&'a str, &'a TimeZone), RunError> {
+    let source = settings.source.as_deref().ok_or(RunError::NoSource)?;
     let zone = settings.time_zone.as_ref().ok_or(RunError::NoTimeZone)?;
     let configured = zone.iana_name().unwrap_or_default();
-    // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
-    let held = writer.time_zones().await.map_err(RunError::Database)?;
-    match held.into_iter().find(|held| held != configured) {
-        None => Ok(zone),
-        Some(held) => Err(RunError::TimeZone {
-            held,
-            configured: configured.to_owned(),
-        }),
+    for held in writer.fhir_loads().await.map_err(RunError::Database)? {
+        // NOTE: no specification governs this: our own design; FHIR R4 has an id unique in one
+        // server only, and the rows are keyed by it, so two sources would share a person.
+        if held.source != source {
+            return Err(RunError::Source {
+                held: held.source,
+                configured: source.to_owned(),
+            });
+        }
+        // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
+        if held.time_zone != configured {
+            return Err(RunError::TimeZone {
+                held: held.time_zone,
+                configured: configured.to_owned(),
+            });
+        }
     }
+    Ok((source, zone))
 }
 
 /// Returns the origin the writer records for `resource`, of type `kind`,
-/// whose rows are written in `time_zone`.
-fn origin_of(resource: &Value, kind: &str, time_zone: &str) -> ResourceOrigin {
+/// read from `source`, whose rows are written in `time_zone`.
+fn origin_of(resource: &Value, kind: &str, (source, time_zone): (&str, &str)) -> ResourceOrigin {
     ResourceOrigin {
+        source: source.to_owned(),
         time_zone: time_zone.to_owned(),
         resource_type: kind.to_owned(),
         id: resource

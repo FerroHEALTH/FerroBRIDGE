@@ -2,7 +2,7 @@
   "resourceType": "Condition",
   "id": "fo-condition-1",
   "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-condition"]},
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/condition", "value": "2001"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/condition", "value": "002001"}],
   "clinicalStatus": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/condition-clinical", "code": "resolved"}]},
   "verificationStatus": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/condition-ver-status", "code": "confirmed"}]},
   "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/condition-category", "code": "problem-list-item"}]}],

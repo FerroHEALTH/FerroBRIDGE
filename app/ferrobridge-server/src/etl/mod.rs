@@ -171,6 +171,21 @@ pub enum RunError {
     /// `[etl] aql` names no composition query, which `etl run` reads by.
     #[error("`etl run` needs [etl] aql, the composition query")]
     NoQuery,
+    /// The FHIR resources of the database were read from another system.
+    #[error(
+        "this database holds the FHIR resources of the source {held}, and [etl] source is \
+         {configured}: the ids of two sources may be equal and name different people, so load \
+         each source into a database of its own"
+    )]
+    Source {
+        /// The source of the earlier loads.
+        held: String,
+        /// The configured source.
+        configured: String,
+    },
+    /// `[etl] source` is not set, which `etl fhir` needs.
+    #[error("`etl fhir` needs [etl] source, the name of the system it loads")]
+    NoSource,
     /// The FHIR resources of the database are written in another time zone.
     #[error(
         "the FHIR rows of this database are written in the time zone {held}, and [etl] time_zone \

@@ -1,0 +1,301 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a database keeps from one `etl fhir` load to the next
+//! (`docs/architecture.md` §5.6), behind the `FERROBRIDGE_E2E` gate: one time
+//! zone, one source, and the row of a visit or an exposure whose end moves.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the resources are FHIR JSON written for the case"
+)]
+
+use std::error::Error;
+
+use ferrobridge_server::config::EtlSettings;
+use ferrobridge_server::etl::RunError;
+use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::run;
+use ferrobridge_server::etl::mapper::CdmVocabulary;
+use ferrobridge_testkit::containers;
+use omop_cdm::vocabulary::ConceptResolver;
+use omop_cdm::writer::error::WriteError;
+use omop_cdm::writer::input::RunId;
+use serde_json::json;
+
+use super::load::{Cdm, EXTRACTED, cdm, count, counted, rows, settings};
+use super::values::Package;
+use crate::structuremap::omop_guide::patched;
+
+#[tokio::test]
+async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    // 00:30 on 2 April in Amsterdam, written as the hospital's own clock and as UTC.
+    let visit = |id: &str, start: &str, end: &str| {
+        json!({"resourceType": "Encounter", "id": id, "status": "finished",
+               "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
+               "subject": {"reference": "Patient/p-1"},
+               "period": {"start": start, "end": end}})
+    };
+    let input = vec![
+        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+               "birthDate": "1970-03-14"}),
+        visit(
+            "e-1",
+            "2026-04-02T00:30:00+02:00",
+            "2026-04-02T01:00:00+02:00",
+        ),
+        visit("e-2", "2026-04-01T22:30:00Z", "2026-04-01T23:00:00Z"),
+    ];
+    let amsterdam = settings()?;
+    run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        (&amsterdam, EXTRACTED),
+        &mut database.writer,
+        &RunId::new("amsterdam")?,
+    )
+    .await?;
+    let starts = "SELECT visit_start_date::text, visit_start_datetime::text
+                  FROM visit_occurrence ORDER BY visit_occurrence_id";
+    let row = (
+        String::from("2026-04-02"),
+        String::from("2026-04-02 00:30:00"),
+    );
+    let expected = vec![row.clone(), row];
+    let held: Vec<(String, String)> = sqlx::query_as(starts)
+        .fetch_all(database.pool.pool())
+        .await?;
+    assert_eq!(expected, held, "one instant has one day and one clock");
+    let before = rows(&database.pool).await?;
+
+    let utc = EtlSettings {
+        time_zone: Some(jiff::tz::TimeZone::UTC),
+        ..settings()?
+    };
+    let refused = run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        (&utc, EXTRACTED),
+        &mut database.writer,
+        &RunId::new("utc")?,
+    )
+    .await
+    .err()
+    .ok_or("a second zone is refused")?;
+    assert!(
+        matches!(
+            &refused,
+            RunError::TimeZone { held, configured }
+                if held == "Europe/Amsterdam" && configured == "UTC"
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(before, rows(&database.pool).await?, "no row is written");
+
+    run(
+        &input,
+        &guide,
+        (&concepts, &package),
+        (&amsterdam, EXTRACTED),
+        &mut database.writer,
+        &RunId::new("again")?,
+    )
+    .await?;
+    assert_eq!(before, rows(&database.pool).await?);
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_open_admission_and_medication_move_their_end_until_the_source_states_one()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    // Both end on the day of the extract while `end` is none.
+    let input = |version: &str, end: Option<&str>| {
+        let mut period = json!({"start": "2026-10-01T08:30:00Z"});
+        if let Some(end) = end {
+            period["end"] = json!(end);
+        }
+        let state = |open: &'static str, closed: &'static str| end.map_or(open, |_end| closed);
+        vec![
+            json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+                   "identifier": [{"system": "https://example.org/a", "value": "00123"}],
+                   "birthDate": "1970-03-14"}),
+            json!({"resourceType": "Encounter", "id": "e-1", "meta": {"versionId": version},
+                   "status": state("in-progress", "finished"),
+                   "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+                             "code": "IMP"},
+                   "subject": {"reference": "Patient/p-1"}, "period": period}),
+            json!({"resourceType": "MedicationStatement", "id": "m-1",
+                   "meta": {"versionId": version}, "status": state("active", "completed"),
+                   "medicationCodeableConcept": {"coding": [
+                       {"system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                        "code": "197361"}]},
+                   "subject": {"reference": "Patient/p-1"},
+                   "context": {"reference": "Encounter/e-1"}, "effectivePeriod": period}),
+        ]
+    };
+    let mut keys = Vec::new();
+    for (version, extracted, end, still) in [
+        ("1", jiff::civil::date(2026, 10, 3), None, 32220),
+        ("1", jiff::civil::date(2026, 10, 4), None, 32220),
+        (
+            "2",
+            jiff::civil::date(2026, 10, 9),
+            Some("2026-10-07T10:00:00Z"),
+            32817,
+        ),
+    ] {
+        let report = run(
+            &input(version, end),
+            &guide,
+            (&concepts, &package),
+            (&settings, extracted),
+            &mut database.writer,
+            &RunId::new(format!("run-{extracted}"))?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!((3, 0), (resources.written, resources.refused), "{report}");
+        let derived: u64 = resources.derived_ends.values().sum();
+        assert_eq!(end.map_or(2, |_end| 0), derived, "{report}");
+        let day = end.map_or_else(|| extracted.to_string(), |_end| String::from("2026-10-07"));
+        let visits: Vec<(i32, String, i32)> = sqlx::query_as(
+            "SELECT visit_occurrence_id, visit_end_date::text, visit_type_concept_id
+             FROM visit_occurrence",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        let drugs: Vec<(i32, String, Option<String>)> = sqlx::query_as(
+            "SELECT person_id, drug_exposure_end_date::text, verbatim_end_date::text
+             FROM drug_exposure WHERE visit_occurrence_id =
+                   (SELECT visit_occurrence_id FROM visit_occurrence)",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        let ([visit], [drug]) = (visits.as_slice(), drugs.as_slice()) else {
+            return Err(format!("one visit and one exposure: {visits:?} {drugs:?}").into());
+        };
+        assert_eq!((day.as_str(), still), (visit.1.as_str(), visit.2));
+        assert_eq!(
+            (day.as_str(), end.map(|_end| "2026-10-07")),
+            (drug.1.as_str(), drug.2.as_deref()),
+            "the verbatim end is the one the source states"
+        );
+        keys.push((visit.0, drug.0));
+    }
+    assert!(
+        keys.windows(2).all(|pair| pair.first() == pair.last()),
+        "the visit and the person keep their ids: {keys:?}"
+    );
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+/// A load of one `Patient/p-1`, born in `year`, from `source`.
+async fn load_patient(
+    database: &mut Cdm,
+    guide: &Guide,
+    source: Option<&str>,
+    year: &str,
+) -> Result<Result<(), RunError>, Box<dyn Error>> {
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let settings = EtlSettings {
+        source: source.map(str::to_owned),
+        ..settings()?
+    };
+    let input = [
+        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+                        "birthDate": format!("{year}-03-14")}),
+    ];
+    Ok(run(
+        &input,
+        guide,
+        (&concepts, &Package::load()?),
+        (&settings, EXTRACTED),
+        &mut database.writer,
+        &RunId::new(format!("run-{year}"))?,
+    )
+    .await
+    .map(|_report| ()))
+}
+
+#[tokio::test]
+async fn a_database_holds_one_source() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+
+    let unnamed = load_patient(&mut database, &guide, None, "1970").await?;
+    assert!(matches!(unnamed, Err(RunError::NoSource)), "{unnamed:?}");
+    assert_eq!(
+        0,
+        count(&database.pool, "SELECT count(*) FROM person").await?
+    );
+
+    load_patient(&mut database, &guide, Some("clinic-a"), "1970").await??;
+    let before = rows(&database.pool).await?;
+    load_patient(&mut database, &guide, Some("clinic-a"), "1970").await??;
+    assert_eq!(before, rows(&database.pool).await?, "the same source again");
+
+    // The same id names another person in another system.
+    let other = load_patient(&mut database, &guide, Some("clinic-b"), "1941").await?;
+    assert!(
+        matches!(
+            &other,
+            Err(RunError::Source { held, configured })
+                if held == "clinic-a" && configured == "clinic-b"
+        ),
+        "{other:?}"
+    );
+    assert_eq!(before, rows(&database.pool).await?, "no row is written");
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_database_that_recorded_no_source_is_refused() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    load_patient(&mut database, &guide, Some("clinic-a"), "1970").await??;
+    sqlx::query("ALTER TABLE ferrobridge.resource_origin DROP COLUMN source")
+        .execute(database.pool.pool())
+        .await?;
+    let before = rows(&database.pool).await?;
+    let refused = load_patient(&mut database, &guide, Some("clinic-a"), "1941").await?;
+    assert!(
+        matches!(
+            &refused,
+            Err(RunError::Database(WriteError::EarlierSchema { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(before, rows(&database.pool).await?, "no row is written");
+    database.pool.pool().close().await;
+    Ok(())
+}

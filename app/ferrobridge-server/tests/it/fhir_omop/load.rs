@@ -36,13 +36,17 @@ use serde_json::{Value, json};
 use super::values::Package;
 use crate::structuremap::omop_guide::patched;
 
+/// The day the input of a run left its source.
+pub(super) const EXTRACTED: jiff::civil::Date = jiff::civil::date(2026, 10, 3);
+
 /// The settings of the run.
-fn settings() -> Result<EtlSettings, Box<dyn Error>> {
+pub(super) fn settings() -> Result<EtlSettings, Box<dyn Error>> {
     Ok(EtlSettings {
         compositions: None,
         page_size: ferrobridge_server::cdr::query::PageSize::new(100)?,
         type_concept_id: 32817,
         observation_period_type_concept_id: 32880,
+        source: Some(String::from("clinic-a")),
         time_zone: Some(jiff::tz::TimeZone::get("Europe/Amsterdam")?),
         visits: None,
         deletions: DeletionPolicy::Remove,
@@ -103,21 +107,26 @@ fn resources(condition: Value) -> Vec<Value> {
                "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
                "subject": {"reference": "Patient/p-1"},
                "period": {"start": "2026-10-01T08:30:00Z", "end": "2026-10-01T09:30:00Z"}}),
-        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+        json!({"resourceType": "Patient", "id": "p-1", "identifier": [
+                   {"system": "https://example.org/a", "value": "MRN-00001"},
+                   {"system": "https://example.org/b", "value": "MRN-00001"}],
+               "gender": "female",
                "birthDate": "1970-03-14"}),
     ]
 }
 
 /// A CDM with the synthetic vocabulary loaded, and its writer.
-struct Cdm {
+pub(super) struct Cdm {
     /// Held for the case; dropping it stops the container.
     postgres: containers::Postgres,
-    pool: CdmPool,
-    writer: CdmWriter,
+    /// The CDM database.
+    pub(super) pool: CdmPool,
+    /// Its writer.
+    pub(super) writer: CdmWriter,
 }
 
 /// Builds the CDM and the bridge schema on a PostgreSQL of its own.
-async fn cdm() -> Result<Cdm, Box<dyn Error>> {
+pub(super) async fn cdm() -> Result<Cdm, Box<dyn Error>> {
     let postgres = containers::postgres().await?;
     let pool = CdmPool::connect(
         sqlx::postgres::PgPoolOptions::new().max_connections(2),
@@ -197,7 +206,7 @@ fn two_conditions_in_one_code() -> Value {
 }
 
 /// Every row of the tables a load writes, each with its table, in order.
-async fn rows(pool: &CdmPool) -> Result<Vec<String>, Box<dyn Error>> {
+pub(super) async fn rows(pool: &CdmPool) -> Result<Vec<String>, Box<dyn Error>> {
     let mut all = Vec::new();
     for table in [
         "person",
@@ -220,7 +229,7 @@ async fn rows(pool: &CdmPool) -> Result<Vec<String>, Box<dyn Error>> {
 }
 
 /// Counts the rows `query` selects.
-async fn count(pool: &CdmPool, query: &'static str) -> Result<i64, Box<dyn Error>> {
+pub(super) async fn count(pool: &CdmPool, query: &'static str) -> Result<i64, Box<dyn Error>> {
     Ok(sqlx::query_scalar(query).fetch_one(pool.pool()).await?)
 }
 
@@ -254,7 +263,7 @@ async fn assert_blood_pressure(pool: &CdmPool) -> Result<(), Box<dyn Error>> {
 }
 
 /// Returns what `report` counted for its resources.
-fn counted(
+pub(super) fn counted(
     report: &ferrobridge_server::etl::report::RunReport,
 ) -> Result<&Resources, Box<dyn Error>> {
     Ok(report
@@ -285,7 +294,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
             &resources(condition("1", "confirmed")),
             &guide,
             (&concepts, &values),
-            &settings,
+            (&settings, EXTRACTED),
             &mut writer,
             &RunId::new(run_id)?,
         )
@@ -325,7 +334,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
         &resources(condition("2", "refuted")),
         &guide,
         (&concepts, &values),
-        &settings,
+        (&settings, EXTRACTED),
         &mut writer,
         &RunId::new("run-3")?,
     )
@@ -375,7 +384,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &input,
         &guide,
         (&concepts, &package),
-        &settings,
+        (&settings, EXTRACTED),
         &mut clean.writer,
         &RunId::new("clean")?,
     )
@@ -414,7 +423,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &input,
         &guide,
         (&concepts, &halting),
-        &settings,
+        (&settings, EXTRACTED),
         &mut halted.writer,
         &RunId::new("halted")?,
     )
@@ -437,7 +446,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &input,
         &guide,
         (&concepts, &package),
-        &settings,
+        (&settings, EXTRACTED),
         &mut halted.writer,
         &RunId::new("again")?,
     )
@@ -455,6 +464,7 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
         BTreeMap::from([(set.to_owned(), BTreeMap::from([(code.to_owned(), count)]))])
     };
     let resources = Resources {
+        source: String::from("clinic-a"),
         time_zone: String::from("Europe/Amsterdam"),
         read: 7,
         written: 7,
@@ -465,103 +475,19 @@ fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
             (String::from("http://hl7.org/fhir/sid/icd-10-nl"), 5),
             (String::from("other code system"), 2),
         ]),
+        derived_ends: BTreeMap::from([(
+            String::from("a visit that is no admission ends when it starts"),
+            6,
+        )]),
         ..Resources::default()
     };
     assert_eq!(
-        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; datetimes in Europe/Amsterdam; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
+        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; from clinic-a; datetimes in Europe/Amsterdam; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
          codes not looked up, by code system: http://hl7.org/fhir/sid/icd-10-nl (5) other code system (2)\n\
+         end dates the input does not state: a visit that is no admission ends when it starts (6)\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",
         resources.to_string()
     );
-}
-
-#[tokio::test]
-async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
-    if !containers::e2e_enabled() {
-        return Ok(());
-    }
-    let mut database = cdm().await?;
-    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
-    let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
-    let package = Package::load()?;
-    // 00:30 on 2 April in Amsterdam, written as the hospital's own clock and as UTC.
-    let visit = |id: &str, start: &str, end: &str| {
-        json!({"resourceType": "Encounter", "id": id, "status": "finished",
-               "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
-               "subject": {"reference": "Patient/p-1"},
-               "period": {"start": start, "end": end}})
-    };
-    let input = vec![
-        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
-               "birthDate": "1970-03-14"}),
-        visit(
-            "e-1",
-            "2026-04-02T00:30:00+02:00",
-            "2026-04-02T01:00:00+02:00",
-        ),
-        visit("e-2", "2026-04-01T22:30:00Z", "2026-04-01T23:00:00Z"),
-    ];
-    let amsterdam = settings()?;
-    run(
-        &input,
-        &guide,
-        (&concepts, &package),
-        &amsterdam,
-        &mut database.writer,
-        &RunId::new("amsterdam")?,
-    )
-    .await?;
-    let starts = "SELECT visit_start_date::text, visit_start_datetime::text
-                  FROM visit_occurrence ORDER BY visit_occurrence_id";
-    let row = (
-        String::from("2026-04-02"),
-        String::from("2026-04-02 00:30:00"),
-    );
-    let expected = vec![row.clone(), row];
-    let held: Vec<(String, String)> = sqlx::query_as(starts)
-        .fetch_all(database.pool.pool())
-        .await?;
-    assert_eq!(expected, held, "one instant has one day and one clock");
-    let before = rows(&database.pool).await?;
-
-    let utc = EtlSettings {
-        time_zone: Some(jiff::tz::TimeZone::UTC),
-        ..settings()?
-    };
-    let refused = run(
-        &input,
-        &guide,
-        (&concepts, &package),
-        &utc,
-        &mut database.writer,
-        &RunId::new("utc")?,
-    )
-    .await
-    .err()
-    .ok_or("a second zone is refused")?;
-    assert!(
-        matches!(
-            &refused,
-            RunError::TimeZone { held, configured }
-                if held == "Europe/Amsterdam" && configured == "UTC"
-        ),
-        "{refused:?}"
-    );
-    assert_eq!(before, rows(&database.pool).await?, "no row is written");
-
-    run(
-        &input,
-        &guide,
-        (&concepts, &package),
-        &amsterdam,
-        &mut database.writer,
-        &RunId::new("again")?,
-    )
-    .await?;
-    assert_eq!(before, rows(&database.pool).await?);
-    database.pool.pool().close().await;
-    Ok(())
 }

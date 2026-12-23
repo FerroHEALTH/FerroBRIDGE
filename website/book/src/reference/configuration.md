@@ -731,6 +731,7 @@ The OMOP ETL job, when one is configured. Optional.
 | `observation_period_type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__OBSERVATION_PERIOD_TYPE_CONCEPT_ID` | The `period_type_concept_id` of every observation period. |
 | `page_size` | integer | `100` | `FERROBRIDGE__ETL__PAGE_SIZE` | How many rows one page of a query asks for. |
 | `quality_checks` | boolean | `false` | `FERROBRIDGE__ETL__QUALITY_CHECKS` | Whether `etl run` runs the ported Data Quality Dashboard checks over the tables it wrote once the load is done. |
+| `source` | string, optional | none | `FERROBRIDGE__ETL__SOURCE` | The name of the system whose FHIR resources `etl fhir` loads, such as `clinic-a`; no default, because one database holds one source and the ids of two may be equal. |
 | `time_zone` | string, optional | none | `FERROBRIDGE__ETL__TIME_ZONE` | The time zone `etl fhir` writes every date and datetime in, an IANA name such as `Europe/Amsterdam` or `UTC`; no default, because one database holds one zone and only the deployment knows it. |
 | `type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__TYPE_CONCEPT_ID` | The `*_type_concept_id` the mappings write; no default, because it records a provenance only the deployment knows. |
 | `vocabulary_aliases` | table of string | `{}` | `FERROBRIDGE__ETL__VOCABULARY_ALIASES` | The OHDSI `vocabulary_id` each terminology id names, a URI or an OID among them, added over the engine's defaults. |
@@ -1338,7 +1339,7 @@ The FHIRconnect operations.
 | `composer` | string | `"FHIRconnect"` | `FERROBRIDGE__OPERATIONS__COMPOSER` | The composer an inbound run fills in when no mapping does. |
 | `composition_language` | string, optional | none | `FERROBRIDGE__OPERATIONS__COMPOSITION_LANGUAGE` | The composition language, as an ISO 639-1 code, for a resource that states no `language` and comes in no document whose Composition states one. |
 | `composition_territory` | string, optional | none | `FERROBRIDGE__OPERATIONS__COMPOSITION_TERRITORY` | The composition territory, as an ISO 3166-1 alpha-2 code. |
-| `device_reference` | string | `"Device/ferrobridge-0.0.41"` | `FERROBRIDGE__OPERATIONS__DEVICE_REFERENCE` | The `Device` reference the `Provenance` `agent.who` carries when a call supplies no `context.who`. |
+| `device_reference` | string | `"Device/ferrobridge-0.0.42"` | `FERROBRIDGE__OPERATIONS__DEVICE_REFERENCE` | The `Device` reference the `Provenance` `agent.who` carries when a call supplies no `context.who`. |
 | `enabled` | boolean | `true` | `FERROBRIDGE__OPERATIONS__ENABLED` | Whether the two operations are served. |
 
 ## `[operator]`
