@@ -1,0 +1,27 @@
+{
+  "resourceType": "Procedure",
+  "id": "fo-procedure-7",
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/procedure",
+      "value": "MRN-4007/a"
+    }
+  ],
+  "status": "completed",
+  "code": {
+    "coding": [
+      {
+        "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+        "code": "197361",
+        "display": "amlodipine 5 MG Oral Tablet"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-2"
+  },
+  "performedPeriod": {
+    "start": "2022-10-11T09:05:00+02:00",
+    "end": "2022-10-11T09:25:00+02:00"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "resourceType": "Procedure",
+  "id": "fo-procedure-6",
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/procedure",
+      "value": "MRN-4006/a"
+    }
+  ],
+  "status": "completed",
+  "code": {
+    "coding": [
+      {
+        "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+        "code": "197361",
+        "display": "amlodipine 5 MG Oral Tablet"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "encounter": {
+    "reference": "Encounter/fo-encounter-1"
+  },
+  "performedDateTime": "2019-04-03T13:20:00+02:00"
+}

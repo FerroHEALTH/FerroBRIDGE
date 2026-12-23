@@ -3,7 +3,8 @@
 
 //! What a database keeps from one `etl fhir` load to the next
 //! (`docs/architecture.md` §5.6), behind the `FERROBRIDGE_E2E` gate: one time
-//! zone, one source, and the row of a visit or an exposure whose end moves.
+//! zone, one source, the row of a visit or an exposure whose end moves, and the table of
+//! a row whose concept changes.
 
 #![expect(
     clippy::disallowed_types,
@@ -296,6 +297,107 @@ async fn a_database_that_recorded_no_source_is_refused() -> Result<(), Box<dyn E
         "{refused:?}"
     );
     assert_eq!(before, rows(&database.pool).await?, "no row is written");
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_row_stands_in_the_table_of_the_concept_its_resource_has_now()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    // The first code is a Measurement in the vocabulary, the second a Procedure.
+    for (version, code, expected) in [("1", "364075005", (1, 0)), ("2", "80146002", (0, 1))] {
+        let input = [
+            json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+                   "birthDate": "1970-03-14"}),
+            json!({"resourceType": "Procedure", "id": "pr-1", "meta": {"versionId": version},
+                   "status": "completed", "subject": {"reference": "Patient/p-1"},
+                   "code": {"coding": [{"system": "http://snomed.info/sct", "code": code}]},
+                   "performedDateTime": "2026-10-01T09:00:00Z"}),
+        ];
+        let report = run(
+            &input,
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("run-{version}"))?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!((2, 0), (resources.written, resources.refused), "{report}");
+        let moved: u64 = resources.moved.values().sum();
+        assert_eq!(expected.0, moved, "version {version}: {report}");
+        let held = (
+            u64::try_from(count(&database.pool, "SELECT count(*) FROM measurement").await?)?,
+            count(&database.pool, "SELECT count(*) FROM procedure_occurrence").await?,
+        );
+        assert_eq!(expected, held, "version {version}");
+    }
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_long_result_stands_whole_in_a_note_until_it_fits_its_column()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    let long = "No sign of a fracture. ".repeat(5);
+    let long = long.trim_end();
+    for (version, text, stays) in [("1", long, false), ("2", "No fracture", true)] {
+        let input = [
+            json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+                   "birthDate": "1970-03-14"}),
+            json!({"resourceType": "Observation", "id": "o-1", "meta": {"versionId": version},
+                   "status": "final", "subject": {"reference": "Patient/p-1"},
+                   "category": [{"coding": [
+                       {"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                        "code": "survey"}]}],
+                   "code": {"coding": [{"system": "http://loinc.org", "code": "11341-5"}]},
+                   "effectiveDateTime": "2026-10-01T09:00:00Z", "valueString": text}),
+        ];
+        let report = run(
+            &input,
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("run-{version}"))?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!((2, 0), (resources.written, resources.refused), "{report}");
+        let values: Vec<Option<String>> =
+            sqlx::query_scalar("SELECT value_as_string::text FROM observation")
+                .fetch_all(database.pool.pool())
+                .await?;
+        assert_eq!(vec![stays.then(|| text.to_owned())], values, "{version}");
+        let notes: Vec<String> = sqlx::query_scalar(
+            "SELECT n.note_text::text FROM note n
+             JOIN observation o ON o.person_id = n.person_id
+              AND o.observation_datetime = n.note_datetime",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        let expected: Vec<String> = (!stays).then(|| text.to_owned()).into_iter().collect();
+        assert_eq!(expected, notes, "{version}");
+    }
     database.pool.pool().close().await;
     Ok(())
 }

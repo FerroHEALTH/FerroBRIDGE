@@ -1,0 +1,53 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Medication",
+        "id": "fo-medicine-2",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medication"
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "197361",
+              "display": "amlodipine 5 MG Oral Tablet"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "fo-medication-33",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"
+          ]
+        },
+        "identifier": [
+          {
+            "system": "https://example.org/fhir/omop-cases/medication",
+            "value": "RX-0033/A"
+          }
+        ],
+        "status": "active",
+        "subject": {
+          "reference": "Patient/fo-patient-1"
+        },
+        "effectivePeriod": {
+          "start": "2026-03-20T12:00:00+01:00"
+        },
+        "medicationReference": {
+          "reference": "Medication/fo-medicine-2"
+        }
+      }
+    }
+  ]
+}
