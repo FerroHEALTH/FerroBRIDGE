@@ -355,6 +355,9 @@ impl ConceptSource for StubSource {
     }
 }
 
+/// The zone the engine tests write their dates in.
+static UTC: jiff::tz::TimeZone = jiff::tz::TimeZone::UTC;
+
 /// Returns the seams over `stub`.
 pub(crate) fn seams<'a>(
     stub: &'a StubSource,
@@ -364,5 +367,6 @@ pub(crate) fn seams<'a>(
         concepts: stub,
         type_concept: ConceptId::new(TYPE_CONCEPT),
         aliases,
+        zone: &UTC,
     }
 }

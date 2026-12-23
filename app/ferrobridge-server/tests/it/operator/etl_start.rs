@@ -155,7 +155,8 @@ async fn a_retry_maps_exactly_the_refused_compositions_again() -> Result<(), Box
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
     let mut refused = RunReport::new("0b6c5a3e-1d3f-4c7e-9a43-000000000011");
     refused.refusals = vec![

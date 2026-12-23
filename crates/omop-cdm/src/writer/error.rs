@@ -110,11 +110,14 @@ pub enum WriteError {
         #[source]
         source: tokio_postgres::Error,
     },
+    /// The writer was given no time zone to record its rows in.
+    #[error("the writer names no time zone for the dates it writes")]
+    NoTimeZone,
     /// The bridge schema was made before it recorded the source and the time
-    /// zone of the FHIR rows, so nothing says where they came from.
+    /// zone of its rows, so nothing says where they came from.
     #[error(
         "the bridge schema `{schema}` was made before it recorded the source and the time zone \
-         of the FHIR rows: make the CDM and its bridge schema again, and load the data again"
+         of its rows: make the CDM and its bridge schema again, and load the data again"
     )]
     EarlierSchema {
         /// The bridge schema.

@@ -79,7 +79,7 @@ async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
     let before = rows(&database.pool).await?;
 
     let utc = EtlSettings {
-        time_zone: Some(jiff::tz::TimeZone::UTC),
+        time_zone: jiff::tz::TimeZone::UTC,
         ..settings()?
     };
     let refused = run(

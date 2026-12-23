@@ -89,7 +89,8 @@ async fn cdm(postgres: &Postgres) -> Result<(CdmPool, CdmWriter), Box<dyn Error>
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
     Ok((pool, writer))
 }
@@ -170,7 +171,7 @@ async fn run_person(
 /// `[etl.vocabulary_aliases]` resolves to.
 fn configured_aliases(table: &str) -> Result<VocabularyAliases, Box<dyn Error>> {
     let text = format!(
-        "[etl]\naql = \"{}\"\ntype_concept_id = 32817\nobservation_period_type_concept_id = 32880\n\
+        "[etl]\naql = \"{}\"\ntype_concept_id = 32817\nobservation_period_type_concept_id = 32880\ntime_zone = \"UTC\"\n\
          [etl.vocabulary_aliases]\n{table}\n",
         super::COMPOSITIONS
     );

@@ -240,7 +240,11 @@ impl Incremental {
                 self.cdm.person_policy,
             )
             .await
-            .map_err(LoadError::Connect)?;
+            .map_err(LoadError::Connect)?
+            .in_time_zone(self.etl.time_zone.iana_name().unwrap_or_default());
+            crate::etl::one_zone(&self.etl, &writer)
+                .await
+                .map_err(LoadError::Run)?;
             if let Some(pseudonymiser) = self.cdm.pseudonymiser.as_ref() {
                 writer = writer.pseudonymise(pseudonymiser.clone());
             }
@@ -368,6 +372,7 @@ impl Incremental {
             source: &source,
             context: MappingContext {
                 type_concept_id: self.etl.type_concept_id,
+                zone: self.etl.time_zone.clone(),
             },
             windows: windows.as_ref(),
         };

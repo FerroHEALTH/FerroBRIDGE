@@ -668,9 +668,8 @@ pub struct EtlSettings {
     /// The name of the system whose resources `etl fhir` loads, which it needs
     /// and `etl run` does not read.
     pub source: Option<String>,
-    /// The zone `etl fhir` writes every date and datetime in, which it needs
-    /// and `etl run` does not read.
-    pub time_zone: Option<jiff::tz::TimeZone>,
+    /// The zone every date and datetime is written in.
+    pub time_zone: jiff::tz::TimeZone,
     /// The visit derivation, when configured.
     pub visits: Option<VisitSettings>,
     /// What the run does with a composition the CDR reports deleted.

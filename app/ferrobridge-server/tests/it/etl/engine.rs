@@ -94,7 +94,8 @@ async fn laboratory_harness() -> Result<LaboratoryHarness, Box<dyn Error>> {
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
 
     let mappings = laboratory_mappings()?;

@@ -18,6 +18,7 @@ const ETL: &str = r#"
 aql = "SELECT e/ehr_id/value AS ehr_id, vo/uid/value AS versioned_object_uid, v/uid/value AS version_uid, c AS composition FROM EHR e CONTAINS VERSIONED_OBJECT vo CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c ORDER BY v/uid/value"
 type_concept_id = 32817
 observation_period_type_concept_id = 32880
+time_zone = "UTC"
 "#;
 
 /// A visit query with the four projections.
@@ -525,8 +526,7 @@ fn an_unknown_derived_tables_scope_is_refused_naming_the_key()
 }
 
 #[test]
-fn etl_fhir_names_the_source_and_the_time_zone_it_lacks() -> Result<(), Box<dyn std::error::Error>>
-{
+fn etl_fhir_names_the_source_it_lacks() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Config::from_sources(Some(ETL), &BTreeMap::new())?.resolve(Process::Server)?;
     let missing = ferrobridge_server::etl::job::missing_fhir_section(&settings)
         .ok_or("the source is missing")?;
@@ -536,18 +536,10 @@ fn etl_fhir_names_the_source_and_the_time_zone_it_lacks() -> Result<(), Box<dyn 
     );
     let text = format!("{ETL}source = \"clinic-a\"\n");
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
-    let missing = ferrobridge_server::etl::job::missing_fhir_section(&settings)
-        .ok_or("the time zone is missing")?;
-    assert!(
-        missing.contains("[etl] time_zone") && missing.contains("\"Europe/Amsterdam\""),
-        "{missing}"
-    );
-    let text = format!("{ETL}source = \"clinic-a\"\ntime_zone = \"Europe/Amsterdam\"\n");
-    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     assert_eq!(
         Some("a [cdm] section"),
         ferrobridge_server::etl::job::missing_fhir_section(&settings),
-        "the zone is there, and the next section is named"
+        "the source is there, and the next section is named"
     );
     Ok(())
 }
@@ -564,9 +556,19 @@ fn a_blank_source_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn a_time_zone_the_iana_database_lacks_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
-    let error = refusal(&format!("{ETL}time_zone = \"Europe/Atlantis\"\n"))?;
+    let error = refusal(&ETL.replace("\"UTC\"", "\"Europe/Atlantis\""))?;
     assert!(
         matches!(&error, Error::TimeZone { key, .. } if key == "etl.time_zone"),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_etl_section_with_no_time_zone_refuses_to_boot() -> Result<(), Box<dyn std::error::Error>> {
+    let error = refusal(&ETL.replace("time_zone = \"UTC\"\n", ""))?;
+    assert!(
+        matches!(&error, Error::Missing { key } if key == "etl.time_zone"),
         "{error:?}"
     );
     Ok(())

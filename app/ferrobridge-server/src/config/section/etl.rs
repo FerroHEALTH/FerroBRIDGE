@@ -38,7 +38,7 @@ pub struct Etl {
     /// `clinic-a`; no default, because one database holds one source and the ids
     /// of two may be equal.
     pub source: Option<String>,
-    /// The time zone `etl fhir` writes every date and datetime in, an IANA
+    /// The time zone every date and datetime is written in, an IANA
     /// name such as `Europe/Amsterdam` or `UTC`; no default, because one
     /// database holds one zone and only the deployment knows it.
     pub time_zone: Option<String>,

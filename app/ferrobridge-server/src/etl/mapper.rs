@@ -246,6 +246,7 @@ impl<S: ConceptSource> OmoclMapper<S> {
             concepts: &self.vocabulary,
             type_concept: ConceptId::new(composition.context.type_concept_id),
             aliases: &self.aliases,
+            zone: &composition.context.zone,
         };
         let outcome = omocl::engine::run(
             &program,

@@ -171,6 +171,8 @@ pub struct CdmWriter {
     bridge: SchemaName,
     policy: PersonPolicy,
     pseudonymiser: Option<Pseudonymiser>,
+    /// The time zone the rows are written in.
+    zone: Option<String>,
     /// How many watermark queries this writer sent.
     watermark_queries: AtomicU64,
 }
@@ -255,6 +257,7 @@ impl CdmWriter {
             bridge,
             policy,
             pseudonymiser: None,
+            zone: None,
             watermark_queries: AtomicU64::new(0),
         })
     }
@@ -267,6 +270,17 @@ impl CdmWriter {
     #[must_use]
     pub fn pseudonymise(mut self, pseudonymiser: Pseudonymiser) -> Self {
         self.pseudonymiser = Some(pseudonymiser);
+        self
+    }
+
+    /// Returns the writer recording `zone`, an IANA name, as the time zone the
+    /// dates and datetimes of every later commit are written in.
+    ///
+    /// A CDM `datetime` carries no zone, so the bridge schema says which one it
+    /// is, and [`CdmWriter::time_zones`] returns it.
+    #[must_use]
+    pub fn in_time_zone(mut self, zone: impl Into<String>) -> Self {
+        self.zone = Some(zone.into());
         self
     }
 
@@ -427,7 +441,8 @@ impl CdmWriter {
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::SequenceExhausted`] when a table has no id left,
+    /// Returns [`WriteError::NoTimeZone`] when the writer names no time zone,
+    /// [`WriteError::SequenceExhausted`] when a table has no id left,
     /// [`WriteError::UnknownPerson`], [`WriteError::UnknownVisit`] and
     /// [`WriteError::UnknownRow`] for a reference that does not resolve,
     /// [`WriteError::SideTable`] for a side table this writer did not write,
@@ -446,8 +461,10 @@ impl CdmWriter {
             bridge,
             policy,
             pseudonymiser,
+            zone,
             ..
         } = self;
+        let zone = zone.as_ref().ok_or(WriteError::NoTimeZone)?;
         let transaction = client.transaction().await.map_err(database(Step::Begin))?;
         let source = graph.source();
         let versioned_object_uid = source.versioned_object_uid().value();
@@ -524,17 +541,20 @@ impl CdmWriter {
             .execute(
                 &format!(
                     "INSERT INTO {bridge}.watermark
-                        (versioned_object_uid, ehr_id, version_uid, run_id, committed_at)
-                     VALUES ($1, $2, $3, $4, now())
+                        (versioned_object_uid, ehr_id, version_uid, run_id, time_zone,
+                         committed_at)
+                     VALUES ($1, $2, $3, $4, $5, now())
                      ON CONFLICT (versioned_object_uid) DO UPDATE SET
                         ehr_id = EXCLUDED.ehr_id, version_uid = EXCLUDED.version_uid,
-                        run_id = EXCLUDED.run_id, committed_at = EXCLUDED.committed_at"
+                        run_id = EXCLUDED.run_id, time_zone = EXCLUDED.time_zone,
+                        committed_at = EXCLUDED.committed_at"
                 ),
                 &[
                     &versioned_object_uid,
                     &source.ehr_id().value(),
                     &source.version_uid().value(),
                     &run.as_str(),
+                    zone,
                 ],
             )
             .await

@@ -10,13 +10,15 @@
 //! name of the composition's `context/health_care_facility` wins; when that
 //! does not decide, the composition carries no visit and the run counts it as
 //! ambiguous, as it counts a composition inside no window. Moments are read
-//! as wall-clock times to the second, the offset dropped, as the visits are
+//! as wall-clock times of `[etl] time_zone` to the second, as the visits are
 //! (`etl::visits`); where one side carries no time, the dates are compared.
 //! The CDM asks every clinical event to carry its visit where one exists
 //! (<https://ohdsi.github.io/CommonDataModel/cdm54.html#VISIT_OCCURRENCE>)
 //! and leaves the tie to the ETL. No specification governs the rule, its
 //! reading of time or its tie-breaker: our own design.
 
+use jiff::tz::TimeZone;
+use omocl::engine::clock::in_zone;
 use omop_cdm::graph::{
     RecordGraph, key::Visit, key::VisitKey, report::Refusal, row::Cell, row::Value,
 };
@@ -37,7 +39,7 @@ pub struct Wall {
 }
 
 impl Wall {
-    /// Reads an ISO 8601 date or date and time through `openehr-base`, or
+    /// Reads the date or the date and time of a CDM column, or
     /// `None` when the value carries no full calendar date.
     #[must_use]
     pub fn read(text: &str) -> Option<Self> {
@@ -83,7 +85,8 @@ pub struct Anchor {
     pub facility: Option<String>,
 }
 
-/// Reads the context start time and the facility name of `composition`.
+/// Reads the context start time in `zone` and the facility name of
+/// `composition`.
 ///
 /// A composition without a `context`, legitimately a persistent one (RM
 /// Composition, `COMPOSITION.context`), has no anchor moment.
@@ -92,7 +95,7 @@ pub struct Anchor {
 ///
 /// Returns a [`Refusal`] when the `context` does not read as an RM
 /// `EVENT_CONTEXT`.
-pub fn anchor(composition: &CanonicalComposition) -> Result<Anchor, Refusal> {
+pub fn anchor(composition: &CanonicalComposition, zone: &TimeZone) -> Result<Anchor, Refusal> {
     let Some(context) = composition.value().get("context") else {
         return Ok(Anchor {
             moment: None,
@@ -113,7 +116,7 @@ pub fn anchor(composition: &CanonicalComposition) -> Result<Anchor, Refusal> {
             PartyIdentified::PartyRelated(related) => related.name.clone(),
         });
     Ok(Anchor {
-        moment: Wall::read(&context.start_time.value),
+        moment: in_zone(&context.start_time.value, zone).and_then(|local| Wall::read(&local)),
         facility,
     })
 }
@@ -253,6 +256,7 @@ impl Windows {
 #[cfg(test)]
 mod tests {
     use super::{Tie, Wall, Windows, anchor, resolved_moment};
+    use jiff::tz::TimeZone;
     use omop_cdm::graph::{
         RecordGraph, key::ArchetypeRootPath, key::Discriminator, key::MappingName,
         key::OccurrencePath, key::RecordKey, key::Source, key::Visit, key::VisitKey,
@@ -283,9 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn an_offset_is_dropped_and_a_partial_date_has_no_moment() {
-        let wall = Wall::read("2026-06-14T10:00:00+02:00").expect("a moment");
-        assert_eq!(Wall::read("2026-06-14T10:00:00Z"), Some(wall));
+    fn a_partial_date_has_no_moment() {
         assert_eq!(None, Wall::read("2026-06"));
         assert!(Wall::read("2026-06-14").is_some_and(|wall| wall.time.is_none()));
     }
@@ -347,29 +349,41 @@ mod tests {
         reason = "the test's fixtures and wire assertions are JSON"
     )]
     fn the_anchor_is_the_context_start_and_the_facility_name() {
-        let anchored = anchor(&canonical(json!({
-            "context": {
-                "_type": "EVENT_CONTEXT",
-                "start_time": {"_type": "DV_DATE_TIME", "value": "2026-06-14T10:00:00+02:00"},
-                "setting": {
-                    "_type": "DV_CODED_TEXT",
-                    "value": "other care",
-                    "defining_code": {
-                        "_type": "CODE_PHRASE",
-                        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
-                        "code_string": "238"
-                    }
-                },
-                "health_care_facility": {"_type": "PARTY_IDENTIFIED", "name": "ward-a"}
-            }
-        })))
+        let anchored = anchor(
+            &canonical(json!({
+                "context": {
+                    "_type": "EVENT_CONTEXT",
+                    "start_time": {"_type": "DV_DATE_TIME", "value": "2026-06-14T10:00:00+02:00"},
+                    "setting": {
+                        "_type": "DV_CODED_TEXT",
+                        "value": "other care",
+                        "defining_code": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                            "code_string": "238"
+                        }
+                    },
+                    "health_care_facility": {"_type": "PARTY_IDENTIFIED", "name": "ward-a"}
+                }
+            })),
+            &TimeZone::UTC,
+        )
         .expect("the context reads");
-        assert_eq!(Wall::read("2026-06-14T10:00:00"), anchored.moment);
+        assert_eq!(
+            Wall::read("2026-06-14T08:00:00"),
+            anchored.moment,
+            "the moment is read in the zone"
+        );
         assert_eq!(Some("ward-a"), anchored.facility.as_deref());
-        let persistent = anchor(&canonical(json!({}))).expect("no context is no anchor");
+        let persistent =
+            anchor(&canonical(json!({})), &TimeZone::UTC).expect("no context is no anchor");
         assert_eq!(None, persistent.moment);
         assert!(
-            anchor(&canonical(json!({"context": {"_type": "EVENT_CONTEXT"}}))).is_err(),
+            anchor(
+                &canonical(json!({"context": {"_type": "EVENT_CONTEXT"}})),
+                &TimeZone::UTC
+            )
+            .is_err(),
             "a context without its start time is refused"
         );
     }

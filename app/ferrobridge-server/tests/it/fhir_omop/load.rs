@@ -47,7 +47,7 @@ pub(super) fn settings() -> Result<EtlSettings, Box<dyn Error>> {
         type_concept_id: 32817,
         observation_period_type_concept_id: 32880,
         source: Some(String::from("clinic-a")),
-        time_zone: Some(jiff::tz::TimeZone::get("Europe/Amsterdam")?),
+        time_zone: jiff::tz::TimeZone::get("Europe/Amsterdam")?,
         visits: None,
         deletions: DeletionPolicy::Remove,
         aliases: omocl::engine::concept::VocabularyAliases::default(),
@@ -143,7 +143,8 @@ pub(super) async fn cdm() -> Result<Cdm, Box<dyn Error>> {
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("Europe/Amsterdam");
     writer.init().await?;
     Ok(Cdm {
         postgres,

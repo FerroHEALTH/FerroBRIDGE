@@ -31,17 +31,6 @@ pub struct ResourceOrigin {
     pub version: Option<String>,
     /// The name of the system the resource was read from.
     pub source: String,
-    /// The time zone its rows' dates and datetimes are written in.
-    pub time_zone: String,
-}
-
-/// What every FHIR load of one database shares.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FhirLoad {
-    /// The name of the system the resources were read from.
-    pub source: String,
-    /// The time zone the dates and datetimes are written in.
-    pub time_zone: String,
 }
 
 /// A CDM row, by its table and its surrogate id.
@@ -63,8 +52,7 @@ pub(super) fn origin_ddl(bridge: &SchemaName) -> [String; 2] {
                 resource_type text NOT NULL,
                 resource_id text NOT NULL,
                 resource_version text,
-                source text NOT NULL,
-                time_zone text NOT NULL)"
+                source text NOT NULL)"
         ),
         format!(
             "CREATE INDEX IF NOT EXISTS resource_origin_resource
@@ -85,15 +73,13 @@ pub(super) async fn record(
         .execute(
             &format!(
                 "INSERT INTO {bridge}.resource_origin
-                    (versioned_object_uid, resource_type, resource_id, resource_version, source,
-                     time_zone)
-                 VALUES ($1, $2, $3, $4, $5, $6)
+                    (versioned_object_uid, resource_type, resource_id, resource_version, source)
+                 VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (versioned_object_uid) DO UPDATE SET
                     resource_type = EXCLUDED.resource_type,
                     resource_id = EXCLUDED.resource_id,
                     resource_version = EXCLUDED.resource_version,
-                    source = EXCLUDED.source,
-                    time_zone = EXCLUDED.time_zone"
+                    source = EXCLUDED.source"
             ),
             &[
                 &versioned_object_uid,
@@ -101,7 +87,6 @@ pub(super) async fn record(
                 &origin.id,
                 &origin.version,
                 &origin.source,
-                &origin.time_zone,
             ],
         )
         .await
@@ -126,42 +111,46 @@ pub(super) async fn forget(
 }
 
 impl CdmWriter {
-    /// Returns the source and the time zone of the FHIR loads, one pair at most
-    /// in a database whose loads agree, and none before the first.
+    /// Returns the names of the systems the FHIR resources were read from, one
+    /// at most in a database whose loads agree, and none before the first.
     ///
     /// # Errors
     ///
     /// Returns [`WriteError::EarlierSchema`] when the table has no column for
-    /// either, and [`WriteError::Database`] with [`Step::Read`] when
+    /// the source, and [`WriteError::Database`] with [`Step::Read`] when
     /// PostgreSQL refuses the lookup.
-    pub async fn fhir_loads(&self) -> Result<Vec<FhirLoad>, WriteError> {
-        let rows = self
-            .client
-            .query(
-                &format!(
-                    "SELECT DISTINCT source, time_zone FROM {}.resource_origin
-                     ORDER BY source, time_zone",
-                    self.bridge
-                ),
-                &[],
-            )
-            .await
-            .map_err(|source| {
-                if source.code() == Some(&SqlState::UNDEFINED_COLUMN) {
-                    WriteError::EarlierSchema {
-                        schema: self.bridge.to_string(),
-                    }
-                } else {
-                    database(Step::Read)(source)
+    pub async fn fhir_sources(&self) -> Result<Vec<String>, WriteError> {
+        self.distinct("source", "resource_origin").await
+    }
+
+    /// Returns the time zones the committed compositions and resources are
+    /// written in, one at most in a database whose loads agree, and none before
+    /// the first.
+    ///
+    /// # Errors
+    ///
+    /// As [`CdmWriter::fhir_sources`], for the time zone.
+    pub async fn time_zones(&self) -> Result<Vec<String>, WriteError> {
+        self.distinct("time_zone", "watermark").await
+    }
+
+    /// Returns the values the bridge table `table` holds in `column`, in order.
+    async fn distinct(&self, column: &str, table: &str) -> Result<Vec<String>, WriteError> {
+        let query = format!(
+            "SELECT DISTINCT {column} FROM {}.{table} ORDER BY {column}",
+            self.bridge
+        );
+        let rows = self.client.query(&query, &[]).await.map_err(|source| {
+            if source.code() == Some(&SqlState::UNDEFINED_COLUMN) {
+                WriteError::EarlierSchema {
+                    schema: self.bridge.to_string(),
                 }
-            })?;
+            } else {
+                database(Step::Read)(source)
+            }
+        })?;
         rows.iter()
-            .map(|row| {
-                Ok(FhirLoad {
-                    source: row.try_get(0).map_err(database(Step::Read))?,
-                    time_zone: row.try_get(1).map_err(database(Step::Read))?,
-                })
-            })
+            .map(|row| row.try_get(0).map_err(database(Step::Read)))
             .collect()
     }
 
@@ -183,7 +172,7 @@ impl CdmWriter {
             .query(
                 &format!(
                     "SELECT DISTINCT o.resource_type, o.resource_id, o.resource_version,
-                            o.source, o.time_zone
+                            o.source
                      FROM {bridge}.record AS r
                      JOIN {bridge}.resource_origin AS o
                        ON o.versioned_object_uid = r.versioned_object_uid
@@ -202,7 +191,6 @@ impl CdmWriter {
                     id: row.try_get(1).map_err(database(Step::Read))?,
                     version: row.try_get(2).map_err(database(Step::Read))?,
                     source: row.try_get(3).map_err(database(Step::Read))?,
-                    time_zone: row.try_get(4).map_err(database(Step::Read))?,
                 })
             })
             .collect()

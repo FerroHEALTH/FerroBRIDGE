@@ -260,7 +260,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                 continue;
             }
         };
-        let origin = origin_of(resource, kind, (from, name));
+        let origin = origin_of(resource, kind, from);
         if let Verdict::Refused(reason) = verdict {
             refused(&mut report, &mut counts, Some(&source), reason);
             count(&mut counts.refused_by_rule, kind, reason);
@@ -316,43 +316,31 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
 ///
 /// # Errors
 ///
-/// Returns [`RunError::NoSource`] and [`RunError::NoTimeZone`] when one is
-/// not set, [`RunError::Source`] and [`RunError::TimeZone`] when an earlier
-/// load had another one, and [`RunError::Database`] when the side table
+/// Returns [`RunError::NoSource`] when none is set, [`RunError::Source`] and
+/// [`RunError::TimeZone`] when an earlier load had another one, and [`RunError::Database`] when the side table
 /// cannot be read.
 async fn load_of<'a>(
     settings: &'a EtlSettings,
     writer: &CdmWriter,
 ) -> Result<(&'a str, &'a TimeZone), RunError> {
     let source = settings.source.as_deref().ok_or(RunError::NoSource)?;
-    let zone = settings.time_zone.as_ref().ok_or(RunError::NoTimeZone)?;
-    let configured = zone.iana_name().unwrap_or_default();
-    for held in writer.fhir_loads().await.map_err(RunError::Database)? {
-        // NOTE: no specification governs this: our own design; FHIR R4 has an id unique in one
-        // server only, and the rows are keyed by it, so two sources would share a person.
-        if held.source != source {
-            return Err(RunError::Source {
-                held: held.source,
-                configured: source.to_owned(),
-            });
-        }
-        // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
-        if held.time_zone != configured {
-            return Err(RunError::TimeZone {
-                held: held.time_zone,
-                configured: configured.to_owned(),
-            });
-        }
+    // NOTE: no specification governs this: our own design; FHIR R4 has an id unique in one
+    // server only, and the rows are keyed by it, so two sources would share a person.
+    let held = writer.fhir_sources().await.map_err(RunError::Database)?;
+    if let Some(held) = held.into_iter().find(|held| held != source) {
+        return Err(RunError::Source {
+            held,
+            configured: source.to_owned(),
+        });
     }
-    Ok((source, zone))
+    Ok((source, crate::etl::one_zone(settings, writer).await?))
 }
 
 /// Returns the origin the writer records for `resource`, of type `kind`,
-/// read from `source`, whose rows are written in `time_zone`.
-fn origin_of(resource: &Value, kind: &str, (source, time_zone): (&str, &str)) -> ResourceOrigin {
+/// read from `source`.
+fn origin_of(resource: &Value, kind: &str, source: &str) -> ResourceOrigin {
     ResourceOrigin {
         source: source.to_owned(),
-        time_zone: time_zone.to_owned(),
         resource_type: kind.to_owned(),
         id: resource
             .get("id")

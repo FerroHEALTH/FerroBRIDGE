@@ -19,6 +19,7 @@
 )]
 
 use core::str::FromStr;
+use jiff::tz::TimeZone;
 use std::collections::BTreeSet;
 
 use openehr_sdt::flat::navigate::Navigator;
@@ -109,6 +110,7 @@ pub(crate) struct Task<'p> {
 #[derive(Debug)]
 pub(crate) struct Walk<'p, 'c> {
     navigator: &'c Navigator,
+    zone: &'c TimeZone,
     pub(crate) drafts: Vec<Draft<'p>>,
     pub(crate) failed: Vec<Failed<'p>>,
     pub(crate) tasks: Vec<Task<'p>>,
@@ -123,9 +125,11 @@ impl<'p, 'c> Walk<'p, 'c> {
         program: &'p Program,
         composition: &'c Value,
         navigator: &'c Navigator,
+        zone: &'c TimeZone,
     ) -> Self {
         let mut walk = Self {
             navigator,
+            zone,
             drafts: Vec::new(),
             failed: Vec::new(),
             tasks: Vec::new(),
@@ -365,7 +369,7 @@ impl<'p, 'c> Walk<'p, 'c> {
             [] => Ok(None),
             [only] => {
                 let at = only.path();
-                match datum::read(only.value()) {
+                match datum::read(only.value(), self.zone) {
                     Ok(Some(datum)) => Ok(Some((datum, at))),
                     Ok(None) => Ok(None),
                     Err(error) => {

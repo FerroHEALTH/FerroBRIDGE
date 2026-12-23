@@ -62,10 +62,12 @@ use std::future::Future;
 use std::sync::Arc;
 
 /// What a mapper is handed besides the composition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappingContext {
     /// The configured `*_type_concept_id`.
     pub type_concept_id: i32,
+    /// The zone every date and datetime is written in.
+    pub zone: jiff::tz::TimeZone,
 }
 
 /// One composition version, validated against its template, for a mapper.
@@ -186,9 +188,9 @@ pub enum RunError {
     /// `[etl] source` is not set, which `etl fhir` needs.
     #[error("`etl fhir` needs [etl] source, the name of the system it loads")]
     NoSource,
-    /// The FHIR resources of the database are written in another time zone.
+    /// The rows of the database are written in another time zone.
     #[error(
-        "the FHIR rows of this database are written in the time zone {held}, and [etl] time_zone \
+        "the rows of this database are written in the time zone {held}, and [etl] time_zone \
          is {configured}: one database holds one zone"
     )]
     TimeZone {
@@ -197,9 +199,6 @@ pub enum RunError {
         /// The configured zone.
         configured: String,
     },
-    /// `[etl] time_zone` is not set, which `etl fhir` needs.
-    #[error("`etl fhir` needs [etl] time_zone, for example \"Europe/Amsterdam\"")]
-    NoTimeZone,
     /// The terminology server did not answer a value a FHIR resource states.
     #[error("a value of the FHIR input could not be translated")]
     Value(#[source] Box<fhir_omop::values::ValueError>),
@@ -379,6 +378,7 @@ pub async fn run<M: Mapper>(
         }
         _ => {}
     }
+    one_zone(settings, writer).await?;
     let mut report = RunReport::new(run_id.as_str());
     report.retries = options.retry.as_ref().map(|retry| retry.of.clone());
     let visited = read_visits(settings, cdr, writer, &mut report, VisitScope::All).await?;
@@ -386,6 +386,7 @@ pub async fn run<M: Mapper>(
 
     let context = MappingContext {
         type_concept_id: settings.type_concept_id,
+        zone: settings.time_zone.clone(),
     };
     let mut templates = Templates::new();
     let mut seen = BTreeSet::new();
@@ -616,7 +617,7 @@ pub(crate) async fn read_visits(
     let rows = rows(cdr, query, parameters, settings.page_size)
         .await
         .map_err(RunError::Visits)?;
-    let grouped = visits::group(query, &rows);
+    let grouped = visits::group(query, &rows, &settings.time_zone);
     for refusal in &grouped.refusals {
         report.refusal(None, refusal);
     }
@@ -776,7 +777,7 @@ async fn tied<M: Mapper>(
     index: &WebTemplateIndex,
     windows: &Windows,
 ) -> Result<(RecordGraph, Option<Tie>), Refusal> {
-    let anchor = tie::anchor(canonical)?;
+    let anchor = tie::anchor(canonical, &read.context.zone)?;
     let ehr = read.source.ehr_id();
     let facility = anchor.facility.as_deref();
     if let Some(moment) = anchor.moment {
@@ -869,5 +870,28 @@ mod tests {
             source(&query, &row).is_err(),
             "the version is no version of it"
         );
+    }
+}
+
+/// Returns the zone of `settings` when the database's rows are written in it
+/// or it holds none.
+///
+/// # Errors
+///
+/// Returns [`RunError::TimeZone`] when an earlier load wrote in another zone,
+/// and [`RunError::Database`] when the side table cannot be read.
+pub(crate) async fn one_zone<'a>(
+    settings: &'a EtlSettings,
+    writer: &CdmWriter,
+) -> Result<&'a jiff::tz::TimeZone, RunError> {
+    let configured = settings.time_zone.iana_name().unwrap_or_default();
+    // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
+    let held = writer.time_zones().await.map_err(RunError::Database)?;
+    match held.into_iter().find(|held| held != configured) {
+        None => Ok(&settings.time_zone),
+        Some(held) => Err(RunError::TimeZone {
+            held,
+            configured: configured.to_owned(),
+        }),
     }
 }
