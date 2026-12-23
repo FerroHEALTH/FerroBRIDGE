@@ -12,7 +12,7 @@
 #   changelog-guard.sh [--waived] <base-ref> [head-ref]
 #   changelog-guard.sh --self-test
 #
-# The user-visible surfaces are app/, crates/, docker/, compose.yaml and the
+# The user-visible surfaces are app/, crates/, docker/, compose.yaml and its Caddy overlay, and the
 # root Cargo manifest and lock file; a change that touches none needs no
 # entry. An edit of CHANGELOG.md outside [Unreleased] (the release cut, or a
 # correction of a released section) counts as the change's record.
@@ -30,7 +30,7 @@
 # [Unreleased], and 2 on a usage error or a base and head with no merge base.
 set -euo pipefail
 
-readonly SURFACES='^(app/|crates/|docker/|compose\.yaml|Cargo\.toml|Cargo\.lock)'
+readonly SURFACES='^(app/|crates/|docker/|compose\.yaml|compose\.caddy\.yaml|Caddyfile|Cargo\.toml|Cargo\.lock)'
 
 # The self-test builds a stub repository in a temporary directory, with a copy
 # of this script in it, and runs the guard there as CI does: the base is
@@ -266,5 +266,5 @@ if [[ -n "$(git diff --name-only "$fork" "$head" -- CHANGELOG.md)" ]]; then
   echo "changelog-guard: the change edits CHANGELOG.md outside [Unreleased]."
   exit 0
 fi
-echo "::error::no changelog entry: the change touches a user-visible surface (app/, crates/, docker/, compose.yaml, the root Cargo.toml and Cargo.lock); add a fragment, changelog.d/<issue>-<kebab-slug>.<section>.md, as changelog.d/README.md describes, or apply the 'no-changelog' label when the change has no user-visible effect." >&2
+echo "::error::no changelog entry: the change touches a user-visible surface (app/, crates/, docker/, compose.yaml, compose.caddy.yaml, Caddyfile, the root Cargo.toml and Cargo.lock); add a fragment, changelog.d/<issue>-<kebab-slug>.<section>.md, as changelog.d/README.md describes, or apply the 'no-changelog' label when the change has no user-visible effect." >&2
 exit 1

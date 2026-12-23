@@ -864,6 +864,19 @@ if [[ -f compose.yaml ]] && [[ -f docs/VERSIONS.md ]]; then
   else
     note "OK: the CDM service runs $cdm_image"
   fi
+
+  caddy_image="$(sed -nE 's|^[[:space:]]*image:[[:space:]]*(caddy:[^[:space:]]+)[[:space:]]*$|\1|p' compose.caddy.yaml | sort -u)"
+  want_caddy="$(pin_of "Caddy image" docs/VERSIONS.md)"
+  want_caddy_version="$(pin_of "Caddy" docs/VERSIONS.md)"
+  if [[ -z "$want_caddy" ]]; then
+    bad "docs/VERSIONS.md has no 'Caddy image' row"
+  elif [[ "$caddy_image" != "$want_caddy" ]]; then
+    bad "Caddy image: compose.caddy.yaml runs $caddy_image, docs/VERSIONS.md pins $want_caddy"
+  elif [[ "$want_caddy" != "caddy:$want_caddy_version-alpine@sha256:"* ]]; then
+    bad "Caddy: docs/VERSIONS.md pins $want_caddy_version beside the image $want_caddy"
+  else
+    note "OK: the Caddy overlay runs $caddy_image"
+  fi
 else
   note "no compose.yaml yet, skipped"
 fi

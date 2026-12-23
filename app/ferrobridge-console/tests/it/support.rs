@@ -46,6 +46,11 @@ pub(crate) struct Console {
 impl Console {
     /// A console whose provider and server are fresh.
     pub(crate) async fn start() -> Result<Self, Box<dyn Error>> {
+        Self::start_with("").await
+    }
+
+    /// The console of [`Console::start`], its file closing with `tail`.
+    pub(crate) async fn start_with(tail: &str) -> Result<Self, Box<dyn Error>> {
         let provider = Provider::start().await?;
         let bridge = MockServer::start().await;
         let text = format!(
@@ -58,7 +63,7 @@ impl Console {
              end_session_endpoint = \"{end}\"\n\
              client_id = \"{CLIENT_ID}\"\n\
              redirect_uri = \"http://127.0.0.1:3000/auth/callback\"\n\
-             post_logout_redirect_uri = \"http://127.0.0.1:3000/signed-out\"\n",
+             post_logout_redirect_uri = \"http://127.0.0.1:3000/signed-out\"\n\n{tail}",
             server = bridge.uri(),
             issuer = provider.issuer(),
             authorization = provider.authorization_endpoint(),
@@ -68,8 +73,13 @@ impl Console {
         );
         let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve()?;
         let sign_in = sign_in(&settings, Clock::system()).await?;
-        let app = app::testing::configure(settings.site, sign_in, Bridge::new(&settings.bridge)?)
-            .create();
+        let app = app::testing::configure(
+            settings.server,
+            settings.site,
+            sign_in,
+            Bridge::new(&settings.bridge)?,
+        )
+        .create();
         Ok(Self {
             app,
             provider,

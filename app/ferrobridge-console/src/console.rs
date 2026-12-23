@@ -20,7 +20,7 @@ use laravel::prelude::*;
 
 use crate::bridge::Bridge;
 use crate::config::error::Error;
-use crate::config::{Config, Site};
+use crate::config::{Config, Server, Site};
 use crate::http::middleware::content_security_policy::ContentSecurityPolicy;
 use crate::http::middleware::handle_inertia_requests::{HandleInertiaRequests, NOTICE};
 use crate::http::middleware::privacy_headers::privacy_headers;
@@ -42,6 +42,7 @@ pub fn boot() -> Result<ApplicationBuilder, Error> {
         .map_err(Error::Runtime)?;
     let sign_in = runtime.block_on(sign_in::sign_in(&settings, Clock::system()))?;
     Ok(configure(
+        settings.server,
         settings.site,
         sign_in,
         Bridge::new(&settings.bridge)?,
@@ -75,8 +76,14 @@ pub fn install_tls_provider() {
     }
 }
 
-/// The console app over `site`, `sign_in` and `bridge`.
-pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, bridge: Bridge) -> ApplicationBuilder {
+/// The console app behind the proxies of `server`, over `site`, `sign_in` and
+/// `bridge`.
+pub fn configure(
+    server: Server,
+    site: Site,
+    sign_in: SignIn<ConsolePages>,
+    bridge: Bridge,
+) -> ApplicationBuilder {
     Application::configure()
         .with_config(|config, _| {
             // NOTE: NIST SP 800-38D; laravel-rust 0.5 encryption.md, "Configuration": cookies
@@ -103,6 +110,9 @@ pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, bridge: Bridge) -> A
                 bridge: bridge.clone(),
             };
             move |middleware, config| {
+                // NOTE: RFC 7239 §8.1: a forwarded header is believed only from a proxy the
+                // operator names; it says whether the browser is on https.
+                middleware.trust_proxies(server.trusted_proxies.iter().map(ToString::to_string));
                 middleware.append(policy.for_debug(config.app.debug));
                 middleware.append(privacy_headers);
                 // A mapping draft is YAML, whose leading and trailing whitespace the

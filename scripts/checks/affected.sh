@@ -173,6 +173,8 @@ classify() {
     website/book/src/evaluate/ehds-readiness.md) echo "only fhirconnect ferrobridge-testkit" ;;
     # Read by the console's book test, which loads every configuration block.
     website/book/src/operate/operator-console.md) echo "only ferrobridge-console" ;;
+    # Run by the console job, which starts the quickstart behind Caddy.
+    compose.caddy.yaml | Caddyfile | scripts/quickstart/caddy.sh) echo "only ferrobridge-console" ;;
     scripts/checks/affected.sh | scripts/checks/fast.sh | scripts/checks/featured.sh) echo ci ;;
     # Run by sonar.yml on main alone, and self-tested in tier 1 on every change.
     scripts/ci/prune-target.sh | scripts/ci/cache-size.sh) echo inert ;;
@@ -623,6 +625,8 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the console image recipe is inert" "docker/console/Dockerfile" false ""
   check "the console release lane is inert" ".github/workflows/release-console.yml" false ""
   check "the quickstart is inert" "compose.yaml" false ""
+  check "the Caddy overlay reaches the console, whose job runs it" "compose.caddy.yaml" false \
+    "+ferrobridge-console -ferrobridge-server -ferrobridge-testkit"
   check "the toolchain reaches everything" "rust-toolchain.toml" false ALL
   check "the pin matrix reaches every member testing with the testkit" "docs/VERSIONS.md" false \
     "+ferrobridge-testkit +fhirconnect +omocl +omop-cdm +ferrobridge-server -fhir-codegen"

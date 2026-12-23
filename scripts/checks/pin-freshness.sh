@@ -66,6 +66,7 @@ zizmor	zizmorcore/zizmor
 actionlint	rhysd/actionlint
 shellcheck	koalaman/shellcheck
 hadolint	hadolint/hadolint
+Caddy	caddyserver/caddy
 cargo-semver-checks	obi1kenobi/cargo-semver-checks
 trivy	aquasecurity/trivy
 mdBook	rust-lang/mdBook

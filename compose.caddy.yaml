@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# FerroBRIDGE and its console over HTTPS on one host name, an overlay of
+# compose.yaml. Download it and the Caddyfile beside compose.yaml and run
+#
+#   docker compose -f compose.yaml -f compose.caddy.yaml --profile console up
+#
+# Caddy ends TLS and is the only service with a published port, 80 and 443.
+# The console is at https://localhost/ and the FHIR facade, once you turn it
+# on, at https://localhost/fhir.
+#
+# THE HOST NAME. Put these in a .env file beside the files:
+#
+#   FERROBRIDGE_HOST=bridge.example.org
+#   FERROBRIDGE_BIND_HOST=0.0.0.0
+#
+# The name has to resolve to this machine, and ports 80 and 443 have to be
+# reachable from the internet, so that Caddy can obtain the certificate.
+#
+# THE SIGN-IN. The console's redirect URI follows the host name. Register it
+# at your OpenID Provider and set it beside the provider's other variables:
+#
+#   FERROBRIDGE_CONSOLE__OIDC__REDIRECT_URI=https://${FERROBRIDGE_HOST}/auth/callback
+#
+# ON LOCALHOST, without FERROBRIDGE_HOST, Caddy signs with a CA of its own,
+# which your browser does not know. To trust it, export its certificate:
+#
+#   docker compose -f compose.yaml -f compose.caddy.yaml \
+#     cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-root.crt
+
+name: ferrobridge
+
+services:
+  # The bridge and the console share Caddy's network namespace: they listen
+  # on 127.0.0.1 there, and the console reaches the bridge on it.
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: ferrobridge-caddy
+    restart: unless-stopped
+    environment:
+      FERROBRIDGE_HOST: ${FERROBRIDGE_HOST:-localhost}
+    ports:
+      - "${FERROBRIDGE_BIND_HOST:-127.0.0.1}:80:80"
+      - "${FERROBRIDGE_BIND_HOST:-127.0.0.1}:443:443"
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+      - caddy-data:/data
+    tmpfs:
+      - /config
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+  ferrobridge:
+    network_mode: service:caddy
+    ports: !reset []
+    environment:
+      FERROBRIDGE__SERVER__LISTEN: 127.0.0.1:8080
+      FERROBRIDGE__SERVER__TRUSTED_PROXIES: 127.0.0.1
+      FERROBRIDGE__SERVER__FORWARDED_HEADER: x-forwarded-for
+
+  console:
+    network_mode: service:caddy
+    ports: !reset []
+    environment:
+      APP_URL: https://${FERROBRIDGE_HOST:-localhost}
+      SERVER_HOST: 127.0.0.1
+      FERROBRIDGE_CONSOLE__SERVER__TRUSTED_PROXIES: 127.0.0.1
+      FERROBRIDGE_CONSOLE__SESSION__SECURE_COOKIE: "true"
+      FERROBRIDGE_CONSOLE__BRIDGE__BASE_URL: http://127.0.0.1:8080/
+
+volumes:
+  caddy-data:

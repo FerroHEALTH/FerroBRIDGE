@@ -171,5 +171,5 @@ fn main() -> ExitCode {
         }
     };
     app::console::install_tls_provider();
-    app::console::configure(site, sign_in, bridge).run()
+    app::console::configure(app::config::Server::default(), site, sign_in, bridge).run()
 }
