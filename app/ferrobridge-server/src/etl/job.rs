@@ -10,6 +10,7 @@
 //! governs the job: our own design.
 
 use crate::config::Settings;
+use crate::etl::fhir_omop::values::{ServerMaps, ServerValues};
 use crate::etl::mapper::{CdmVocabulary, MapperError, OmoclMapper, read_tree};
 use crate::etl::report::RunReport;
 use crate::etl::{RunError, RunOptions};
@@ -68,12 +69,15 @@ pub enum JobError {
     /// The configuration lacks a section `etl fhir` needs.
     #[error("`etl fhir` needs {0}")]
     MissingFhir(&'static str),
-    /// The FHIRconnect mapping set does not load.
-    #[error("reading the FHIRconnect mapping set")]
-    FhirMappings(#[source] crate::mappings::Error),
+    /// The HL7 FHIR to OMOP guide does not load.
+    #[error("reading the HL7 FHIR to OMOP guide")]
+    Guide(#[source] crate::etl::fhir_omop::guide::GuideError),
+    /// The terminology server does not answer the value maps.
+    #[error("asking the terminology server for the FHIR to OMOP value maps")]
+    Values(#[source] Box<crate::etl::fhir_omop::values::ValueError>),
     /// The FHIR input does not read.
     #[error("reading the FHIR input")]
-    Input(#[source] crate::etl::fhir::InputError),
+    Input(#[source] crate::etl::fhir_omop::input::InputError),
     /// The run finished and its report could not be kept in the run history;
     /// the report is carried so it is still shown.
     #[error("keeping the report of run {} in the run history", .report.run_id)]
@@ -471,10 +475,10 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
         Some("an [etl] section")
     } else if settings.cdm.is_none() {
         Some("a [cdm] section")
-    } else if settings.mappings.is_none() {
-        Some("[mappings] directory and templates")
-    } else if !has_omocl(settings) {
-        Some("[mappings] omocl")
+    } else if settings.fhir_omop_directory.is_none() {
+        Some("[mappings] fhir_omop")
+    } else if settings.terminology.is_none() {
+        Some("a [terminology] section, whose server translates the FHIR value sets")
     } else {
         None
     }
@@ -483,47 +487,54 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
 /// Runs `etl fhir` once over the FHIR resources at `input` and returns its
 /// report.
 ///
-/// The FHIRconnect set loads from `[mappings] directory` against the
-/// operational templates of `[mappings] templates`, with no CDR, and the
-/// OMOCL set as `etl run` reads it; both load and the input reads before the
-/// database is reached.
+/// The guide loads from `[mappings] fhir_omop` and the input reads before
+/// the database is reached; each `translate` is answered from the `[cdm]`
+/// database's vocabulary, or by the `[terminology]` server when it reads one
+/// of the value maps. The server shows it holds each map before the database
+/// is reached.
 ///
 /// # Errors
 ///
 /// Returns [`JobError::MissingFhir`] naming the first section the
-/// configuration lacks, [`JobError::FhirMappings`] and [`JobError::Mappings`]
-/// when a mapping set does not load, [`JobError::Input`] when the input does
-/// not read, the connection variants when a client cannot connect, and
-/// [`JobError::Run`] when the run stops.
+/// configuration lacks, [`JobError::Guide`] when the guide does not load,
+/// [`JobError::Input`] when the input does not read, [`JobError::Values`]
+/// when the terminology server does not answer the value maps, the connection
+/// variants when a client cannot connect, and [`JobError::Run`] when the run
+/// stops.
 pub async fn run_fhir(settings: &Settings, input: &std::path::Path) -> Result<RunReport, JobError> {
     let missing =
         || JobError::MissingFhir(missing_fhir_section(settings).unwrap_or("its configuration"));
-    let (Some(etl), Some(cdm), Some(mappings), true) = (
+    let (Some(etl), Some(cdm), Some(directory), Some(terminology)) = (
         settings.etl.as_ref(),
         settings.cdm.as_ref(),
-        settings.mappings.as_ref(),
-        has_omocl(settings),
+        settings.fhir_omop_directory.as_deref(),
+        settings.terminology.as_ref(),
     ) else {
         return Err(missing());
     };
-    let programs = crate::mappings::load(mappings).map_err(JobError::FhirMappings)?;
-    let set = omocl_set(settings, None).await?;
-    let resources = crate::etl::fhir::read_input(input).map_err(JobError::Input)?;
-    let (mapper, pool) = mapper(etl, cdm, set).await?;
+    let guide = crate::etl::fhir_omop::guide::Guide::load(directory).map_err(JobError::Guide)?;
+    let resources = crate::etl::fhir_omop::input::read(input).map_err(JobError::Input)?;
+    let maps = ServerMaps::connect(terminology)
+        .await
+        .map_err(|error| JobError::Values(Box::new(error)))?;
+    let pool = vocabulary(cdm).await?;
+    let resolver = ConceptResolver::new(pool.clone());
+    let values = ServerValues {
+        maps,
+        vocabulary: resolver.clone(),
+    };
+    let concepts = CdmVocabulary::new(resolver);
     let run_id = run_id()?;
     let (mut writer, started) = open_run(cdm).await?;
-    let operations = &settings.operations;
-    let now = jiff::Timestamp::now().to_string();
-    let side = crate::etl::fhir::FhirSide {
-        programs: &programs,
-        device: &operations.device_reference,
-        composer: &operations.composer,
-        language: operations.composition_language.as_deref(),
-        territory: operations.composition_territory.as_deref(),
-        now: &now,
-    };
-    let report = crate::etl::fhir::run(&resources, &side, etl, &mut writer, &mapper, &run_id)
-        .await
-        .map_err(JobError::Run)?;
+    let report = crate::etl::fhir_omop::run(
+        &resources,
+        &guide,
+        (&concepts, &values),
+        etl,
+        &mut writer,
+        &run_id,
+    )
+    .await
+    .map_err(JobError::Run)?;
     close_run(&writer, (etl, &pool), report, (RunKind::Fhir, started)).await
 }

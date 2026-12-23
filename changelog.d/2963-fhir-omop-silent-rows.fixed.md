@@ -1,0 +1,1 @@
+- `ferrobridge etl fhir` refuses and reports three rows it used to write without a word: a row whose concept belongs to another CDM table, a vaccine dose marked as subpotent, and a patient record that another record replaces. The run report counts them by resource type and reason.

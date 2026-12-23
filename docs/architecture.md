@@ -2212,7 +2212,13 @@ The shape:
   which imports the R5 maps and routes no `Immunization` or
   `MedicationStatement` entry; that defect is an `upstream-report` issue. The
   engine's target instance is a row of the logical model, and the CDM
-  writer of section 5.1 writes it, one resource per transaction. A facade
+  writer of section 5.1 writes it, one resource per transaction. The bridge
+  reads the maps and the logical models from the patched copy of the guide
+  that `[mappings] fhir_omop` names, which
+  `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes. An
+  `Observation` runs through `MeasurementV4`, `SimpleVitalSignsMapV4`,
+  `BloodPressureVitalSignsMapV4` and `ObservationV4`, and the conditions of
+  each map pick the observations it writes. A facade
   route is not part of this decision: a client posting to the facade
   already reaches a CDR.
 - **Concepts.** A `*_concept_id` is the OHDSI vocabulary's answer for the
@@ -2224,25 +2230,146 @@ The shape:
   vocabulary, and records the defect in an `upstream-report` issue. The
   maps pass a bare `code`; the engine takes its system from the `Coding` or
   `Quantity` it was read from (R4 datatypes) and reads the system URI as an
-  OHDSI `vocabulary_id` through a table that starts with SNOMED CT, LOINC,
-  RxNorm, CVX and UCUM. A code of no system, or of a system the table does
-  not name, has no key and writes concept 0. The run records each
+  OHDSI `vocabulary_id` through a table of the code systems HL7 publishes a
+  URI for and OHDSI loads a vocabulary from: SNOMED CT, LOINC, RxNorm, CVX,
+  UCUM, ICD-10 of the WHO, ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT,
+  HCPCS, CDT, ATC, NDC, MedDRA and MeSH. A code of no system, or of a system
+  the table does not name, has no key and writes concept 0; the run report
+  counts those codes by system, and names a system only when HL7 lists it. The
+  national editions of ICD-10 have either no URI HL7 publishes or no
+  vocabulary of their own at OHDSI, so they are counted there. The run records each
   `translate` as a question and leaves its column empty; the route resolves
-  the keys on the row's record date and writes the concept ids. The table
-  and the deferred answer are our own design.
+  the keys on the row's record date and writes the concept ids. The record
+  date is the row's first `date` or `datetime` column, as section 5.2
+  dates an OMOCL row. A map asks
+  once for each coding of an element, so the route resolves the codes of all
+  questions that write one column together, whatever their order, and writes
+  concept 0 when they name none. The table and the deferred answer are our own
+  design.
+- **Several codings.** Codings that name different Standard concepts are
+  weighed by the guide's Code Prioritization Framework (§f2o-034 to
+  §f2o-036), in this order:
+
+  1. The vocabulary: RxNorm first for a drug, LOINC first for a measurement
+     and SNOMED CT first for every other column. ICD-10, ICD-9, CPT and HCPCS
+     count only when no other coding names a Standard concept.
+  2. Within one code system, the concept below another one in
+     `CONCEPT_ANCESTOR`, never its ancestor.
+  3. The coding with `Coding.userSelected`, R4's mark of a coding a user chose.
+
+  Codings that still differ refuse the resource, as section 5.3 refuses an
+  ambiguous match. The guide leaves two points open, and these are our own
+  design: the vocabularies it does not order (ATC, CVX, MedDRA and the others)
+  stand between the first one and the classifications, and an `OBSERVATION`
+  takes SNOMED CT before LOINC, since the guide names both for clinical
+  observations.
+- **One code, several concepts.** One code may map to several Standard
+  concepts, each of them right, and the CDM conventions have each write its own
+  record ("multiple CONDITION_OCCURRENCE records will be generated for the one
+  source value record"). The guide leaves the case to the vocabulary, so the
+  route follows the CDM: the event of the row gets one row for each concept,
+  equal in every other column, and the rows' keys tell them apart by a branch.
+  When one of the concepts belongs in another table, the resource is refused
+  whole and counted by that reason, so no part of it is written alone.
+- **Source codes.** Beside each concept the route writes the code it came from
+  into the column the CDM names after it (`condition_source_value` beside
+  `condition_concept_id`, §f2o-033), and the concept the vocabulary holds for
+  that code itself into the `_source_concept_id` column, where the table has
+  one (§f2o-031), 0 when no vocabulary holds the code. It is the code that names the concept, or the first code when
+  none does. `value_source_value` keeps to the result: a row that holds a
+  number takes no code of its interpretation there.
+- **One value per column.** A map may read a repeating element item by item
+  into a column that holds one value. The patches of the guide state which
+  value is meant, and a resource whose map still writes two different values
+  into one column is refused and reported, so the order of the input never
+  decides a row. A laboratory result names its provider when it has exactly one
+  `Practitioner` among its performers. Our own design.
+- **Value sets.** The gender, the encounter class, the admit source, the
+  discharge disposition, the immunization route and origin, the allergy
+  category and the clinical status are codes of FHIR and HL7 code systems
+  the OHDSI vocabulary does not hold. The guide asks for
+  `ConceptMap/$translate` over a crosswalk in the transformation
+  (§f2o-038), so the `[terminology]` server translates them, through the FHIR
+  package `terminology/omop-values/`. Its rows are the ones the guide's example
+  maps mark `equivalent`; a code the guide maps to a wider or narrower
+  concept, or to one it names as not Standard, writes concept 0 and keeps its
+  source value where a map writes one. Neither the guide nor its reference
+  tooling names the vocabulary release of the concept ids, so the route writes
+  a translated concept only when the loaded vocabulary holds it as Standard on
+  the record date (§f2o-031). `etl fhir` needs a `[terminology]` server and has
+  it answer a code of each map before the database is reached. A server that
+  does not answer stops the run with a typed error, and never becomes concept
+  0. The run report counts each code of a value set that wrote concept 0, by
+  value set and code, apart for a code with no equivalent and for a concept
+  the vocabulary does not hold as Standard (§f2o-063); a code is named only
+  when it is on the fixed list of its value set or the server finds it in its
+  code system (`CodeSystem/$lookup`), and every other text is counted as "not a
+  known code" and never shown. The package, the check and the count are our
+  own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
-  "would be a map from FHIR ID to an external key". The bridge assigns each
-  row's key and resolves its `person_id` and `visit_occurrence_id` through
-  the bridge schema's natural-key table, keyed by the resource's `type/id`
-  and by the `Patient` and `Encounter` its references name, so every
-  resource of one patient lands on one person and a visit's rows join it. A
-  re-run of the same input is idempotent, and a new `meta.versionId` of a
-  resource replaces its rows. Our own design.
+  "would be a map from FHIR ID to an external key". The bridge keys each row
+  by the resource's `type/id`, the map and the row's place in the map's
+  target, in the bridge schema's natural-key table. A `person_id` names the
+  `PERSON` row `PersonMapV4` writes for the `Patient` the resource's subject
+  names, and a `visit_occurrence_id` the `VISIT_OCCURRENCE` row
+  `EncounterVisitV4` writes for the `Encounter` it names, each by that row's
+  natural key, as section 5.4 resolves a foreign key to a mapped row. A run
+  commits the `Patient` resources first and the `Encounter` resources next,
+  and a resource whose person or visit no commit wrote is refused with the
+  writer's typed error, so every resource of one patient lands on one person
+  and a visit's rows join it. A re-run of the same input is idempotent, and
+  a new `meta.versionId` of a resource replaces its rows. The writer assigns
+  each table's own id. The guide maps a performer into `provider_id` and
+  ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
+  writer makes the `PROVIDER` row from the performer's id, with only
+  `provider_id` and `provider_source_value` set. Our own design.
+- **Realized events only.** The guide's maps read no status, and the guide
+  requires the transformation to do so before a row is written (§f2o-060 to
+  §f2o-063, "Status and Intent Elements in FHIR Resources"). The bridge
+  screens each resource first, on fixed rules that are no setting
+  (§f2o-061):
+
+  | Resource | Reaches its maps when |
+  |---|---|
+  | `Procedure`, `Immunization` | `status` is `completed` |
+  | `MedicationStatement` | `status` is `active` or `completed` |
+  | `Observation` | `status` is `final`, `amended` or `corrected`, with no `dataAbsentReason` |
+  | `Encounter` | `status` is `finished`, `in-progress`, `arrived` or `triaged` |
+  | `Condition` | `verificationStatus` is `confirmed` or absent |
+  | `AllergyIntolerance` | `verificationStatus` is `confirmed`, `unconfirmed` or absent |
+
+  Every other resource is excluded and counted by its type and the reason
+  (§f2o-062). The guide asks for a qualified `OBSERVATION` row for a
+  provisional, differential or refuted condition and publishes no map that
+  writes one, so the bridge excludes it. A resource with `implicitRules`, or
+  with a `modifierExtension` at its root or on a backbone element a map
+  reads, is refused, since the bridge knows none and each may negate what
+  the row would say. The guide excludes only the element an unknown backbone
+  modifier sits on; a row without it would be incomplete, so the bridge
+  refuses the resource, and a modifier on an element no map reads changes
+  nothing. An earlier version's rows go when the version read
+  writes none.
+- **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
+  since its row would count a dose that does not protect as a full one, and so
+  is a `Patient` with a `link` of type `replaced-by`, a record that "must no
+  longer be used" (FHIR R4 link-type), which would become a second person. The
+  other link types leave the record in use. A resource of a refused patient is
+  refused too, since its person is not written.
+- **The domain decides the table.** A condition, drug, procedure,
+  measurement or device concept belongs in its own table, and `OBSERVATION`
+  takes the concepts of every other domain (§f2o-037, and the CDM's own rule
+  for `observation_concept_id`). A map picks the table by the FHIR resource,
+  so a resource whose concept belongs to another table is refused, never
+  written to the wrong one. The check reads the domain the vocabulary gives a
+  looked-up concept; a concept of a value map has the table the guide's map
+  gives it. The run report counts these refusals by resource type and reason.
+  Refusing is our own design until the row moves to its table.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
-  `MedicationAdministration` among them) is reported in the run report with
-  its type and id, never dropped silently. A resource a map refuses, or whose
-  rows the writer refuses, is reported with the reason. Our own design.
+  `MedicationAdministration` among them), or for which no map writes a row,
+  is counted by its type in the run report, never dropped silently. A
+  resource a map refuses, or whose rows the writer refuses, is reported with
+  the reason. Our own design.
 - **Where the guide is wrong or silent.** Each place has an
   `upstream-report` issue. The guide publishes no example instances, which
   is one of them, so the conformance cases run each map over synthetic

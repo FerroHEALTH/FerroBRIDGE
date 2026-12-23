@@ -22,13 +22,15 @@ use omop_cdm::vocabulary::{ConceptCode, ConceptId, SourceKey, VocabularyId};
 use super::{Bound, MapError, Output, Place, Root, Run, Scope, Step, System, transform};
 use crate::structuremap::syntax::Invocation;
 
-/// The OHDSI `vocabulary_id` each FHIR code system URI is read as.
+/// The OHDSI vocabularies each FHIR code system URI is read as.
 ///
 /// No specification maps one to the other: our own design. The defaults are
-/// the URIs FHIR R4 names for the code systems the guide's maps read
-/// (terminologies-systems.html) and the ids the OHDSI vocabulary gives them.
+/// the code systems HL7 publishes a URI for (the `NamingSystem`s of
+/// `hl7.terminology`, and FHIR R4 terminologies-systems.html) and OHDSI loads
+/// a vocabulary from, each under the `vocabulary_id` of its load script
+/// (<https://github.com/OHDSI/Vocabulary-v5.0>).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Systems(BTreeMap<String, String>);
+pub struct Systems(BTreeMap<String, Vec<String>>);
 
 impl Default for Systems {
     fn default() -> Self {
@@ -38,27 +40,71 @@ impl Default for Systems {
             .with("http://www.nlm.nih.gov/research/umls/rxnorm", "RxNorm")
             .with("http://hl7.org/fhir/sid/cvx", "CVX")
             .with("http://unitsofmeasure.org", "UCUM")
+            .with("http://hl7.org/fhir/sid/icd-10", "ICD10")
+            .with("http://hl7.org/fhir/sid/icd-10-cm", "ICD10CM")
+            .with("http://www.cms.gov/Medicare/Coding/ICD10", "ICD10PCS")
+            .with("http://hl7.org/fhir/sid/icd-9-cm", "ICD9CM")
+            .with("http://hl7.org/fhir/sid/icd-9-cm", "ICD9Proc")
+            .with("http://terminology.hl7.org/CodeSystem/icd-o-3", "ICDO3")
+            .with("http://www.ama-assn.org/go/cpt", "CPT4")
+            .with(
+                "http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets",
+                "HCPCS",
+            )
+            .with("http://www.ada.org/cdt", "CDT")
+            .with("http://www.whocc.no/atc", "ATC")
+            .with("http://hl7.org/fhir/sid/ndc", "NDC")
+            .with("https://www.meddra.org", "MedDRA")
+            .with("https://www.nlm.nih.gov/mesh", "MeSH")
     }
 }
 
 impl Systems {
     /// Returns this table with the code system `system` read as the
-    /// vocabulary `vocabulary`.
+    /// vocabulary `vocabulary` too, after those it is read as already.
     #[must_use]
     pub fn with(mut self, system: impl Into<String>, vocabulary: impl Into<String>) -> Self {
-        self.0.insert(system.into(), vocabulary.into());
+        self.0
+            .entry(system.into())
+            .or_default()
+            .push(vocabulary.into());
         self
     }
 
-    /// Returns the key `code` of `system` is looked up by, `None` when the
-    /// table names no vocabulary for the system or the code is wider than
-    /// `CONCEPT.concept_code`.
-    fn key(&self, system: &str, code: &str) -> Option<SourceKey> {
+    /// Returns the keys `code` of `system` is looked up by, one for each
+    /// vocabulary of the system; none for a code wider than
+    /// `CONCEPT.concept_code`, and `None` for a system the table lacks.
+    fn keys(&self, system: &str, code: &str) -> Option<Vec<SourceKey>> {
         // NOTE: a code no vocabulary column can hold is legitimately no key, so the refused
         // construction reads as an unmapped code that writes concept 0 (section 5.3).
-        let vocabulary = VocabularyId::new(self.0.get(system)?.as_str()).ok()?;
-        let code = ConceptCode::new(code).ok()?;
-        Some(SourceKey::new(vocabulary, code))
+        let vocabularies = self.0.get(system)?;
+        let key = |vocabulary: &String| {
+            Some(SourceKey::new(
+                VocabularyId::new(vocabulary.as_str()).ok()?,
+                ConceptCode::new(code).ok()?,
+            ))
+        };
+        Some(vocabularies.iter().filter_map(key).collect())
+    }
+}
+
+/// One code a `translate` reads.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The code system, when the source states one.
+    pub system: Option<String>,
+    /// The code.
+    pub code: String,
+    /// Whether a user chose the coding (FHIR R4 `Coding.userSelected`).
+    pub selected: bool,
+    /// The vocabulary keys of the code, `None` when its system is not one the
+    /// table reads.
+    pub keys: Option<Vec<SourceKey>>,
+}
+
+impl fmt::Debug for Asked {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Asked").finish_non_exhaustive()
     }
 }
 
@@ -66,16 +112,15 @@ impl Systems {
 #[derive(Clone, PartialEq)]
 pub struct Question {
     place: Place,
-    keys: Vec<SourceKey>,
+    codes: Vec<Asked>,
     map: String,
 }
 
 impl Question {
-    /// Returns the keys of the codes the source carried, in its order; none
-    /// for a code of no known system.
+    /// Returns the codes the source carried, in its order.
     #[must_use]
-    pub fn keys(&self) -> &[SourceKey] {
-        &self.keys
+    pub fn codes(&self) -> &[Asked] {
+        &self.codes
     }
 
     /// Returns the concept map URL the map named.
@@ -85,37 +130,134 @@ impl Question {
     }
 }
 
+impl From<ConceptId> for Answered {
+    fn from(concept: ConceptId) -> Self {
+        Self {
+            concept,
+            beside: Vec::new(),
+        }
+    }
+}
+
+impl Question {
+    /// Returns whether this question and `other` write one element, as the
+    /// questions a map asks for each coding of a concept do.
+    #[must_use]
+    pub fn writes_with(&self, other: &Self) -> bool {
+        self.place == other.place
+    }
+
+    /// Returns the place of the row the answer is written in: `/` for the
+    /// target itself, and `/member[index]` for an item of its member.
+    #[must_use]
+    pub fn occurrence(&self) -> String {
+        let row = self
+            .place
+            .steps
+            .split_last()
+            .map_or(&[][..], |(_element, row)| row);
+        let mut occurrence = String::from("/");
+        for step in row {
+            match step {
+                Step::Member(name) => occurrence.push_str(name),
+                Step::Index(index) => {
+                    occurrence.push('[');
+                    occurrence.push_str(&index.to_string());
+                    occurrence.push(']');
+                }
+            }
+        }
+        occurrence
+    }
+
+    /// Returns the element the answer is written to, and the element of the
+    /// target that holds its row, `None` when the target is the row.
+    #[must_use]
+    pub fn element(&self) -> Option<(Option<&str>, &str)> {
+        let mut members = self.place.steps.iter().filter_map(|step| match step {
+            Step::Member(name) => Some(name.as_str()),
+            Step::Index(_) => None,
+        });
+        let element = members.next_back()?;
+        Some((members.next(), element))
+    }
+}
+
+/// The answer to one question: the concept, and what is written beside it.
+#[derive(Clone, PartialEq)]
+pub struct Answered {
+    /// The concept id.
+    pub concept: ConceptId,
+    /// The elements set beside the one the question left null, by name.
+    pub beside: Vec<(String, Value)>,
+}
+
+impl fmt::Debug for Answered {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.beside.iter().map(|(name, _)| name.as_str()).collect();
+        formatter
+            .debug_struct("Answered")
+            .field("concept", &self.concept)
+            .field("beside", &names)
+            .finish()
+    }
+}
+
 impl fmt::Debug for Question {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Question")
-            .field("keys", &self.keys.len())
+            .field("codes", &self.codes.len())
             .field("map", &self.map)
             .finish_non_exhaustive()
     }
 }
 
 impl Output {
-    /// Writes `answers`, one concept id per question in order, into the
-    /// places the questions left null.
+    /// Returns the value of the element `name` beside the one `question`
+    /// writes, `None` when the map wrote none.
+    pub fn beside(&mut self, question: &Question, name: &str) -> Option<&Value> {
+        match self.row(&question.place)? {
+            Value::Object(row) => row.get(name),
+            _ => None,
+        }
+    }
+
+    /// Writes `answers`, one per question in order, into the places the
+    /// questions left null and beside them.
     ///
     /// # Errors
     /// Returns [`MapError::Answers`] when the count differs from the
     /// questions', and [`MapError::NotTarget`] when a place is gone.
-    pub fn answer(&mut self, answers: &[ConceptId]) -> Result<(), MapError> {
+    pub fn answer(&mut self, answers: &[Answered]) -> Result<(), MapError> {
         if answers.len() != self.questions.len() {
             return Err(MapError::Answers {
                 asked: self.questions.len(),
                 answered: answers.len(),
             });
         }
-        for (question, concept) in std::mem::take(&mut self.questions).iter().zip(answers) {
+        for (question, answer) in std::mem::take(&mut self.questions).iter().zip(answers) {
             let slot = self
                 .slot(&question.place)
                 .ok_or_else(|| MapError::NotTarget(question.map.clone()))?;
-            *slot = Value::Number(Number::from(concept.get()));
+            *slot = Value::Number(Number::from(answer.concept.get()));
+            if let Some(Value::Object(row)) = self.row(&question.place) {
+                for (name, value) in &answer.beside {
+                    row.insert(name.clone(), value.clone());
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Returns the object that holds the element at `place`.
+    fn row(&mut self, place: &Place) -> Option<&mut Value> {
+        let (_element, steps) = place.steps.split_last()?;
+        self.slot(&Place {
+            root: place.root,
+            steps: steps.to_vec(),
+            type_name: None,
+        })
     }
 
     /// Returns the value at `place`.
@@ -159,32 +301,41 @@ impl Run<'_> {
                 "asks the OHDSI vocabulary for a concept id, which only the output code names",
             ));
         }
-        let keys = codes(&transform::coded(self, source, scope))
-            .into_iter()
-            .filter_map(|(system, code)| systems.key(&system, &code))
-            .collect();
+        let codes = codes(&transform::coded(self, source, scope), systems);
         let written = self.write(place, element, Value::Null, many, element_type)?;
         self.questions.push(Question {
             place: written.clone(),
-            keys,
+            codes,
             map,
         });
         Ok(Some(Bound::Target(written)))
     }
 }
 
-/// Returns the `(system, code)` pairs of a coded `source`, in order: a
-/// `Coding`, each coding of a `CodeableConcept`, or a `code` that carries
-/// its system. A code of no system names none.
-fn codes(source: &Value) -> Vec<(String, String)> {
-    let pair = |coding: &Value| {
-        let system = coding.get("system").and_then(Value::as_str)?;
+/// Returns the codes of a coded `source`, in order, each with its keys in
+/// `systems`: a `Coding`, each coding of a `CodeableConcept`, or a bare `code`.
+fn codes(source: &Value, systems: &Systems) -> Vec<Asked> {
+    let asked = |coding: &Value| {
+        let system = coding.get("system").and_then(Value::as_str);
         let code = coding.get("code").and_then(Value::as_str)?;
-        Some((system.to_owned(), code.to_owned()))
+        Some(Asked {
+            system: system.map(str::to_owned),
+            code: code.to_owned(),
+            selected: coding.get("userSelected") == Some(&Value::Bool(true)),
+            keys: system.and_then(|system| systems.keys(system, code)),
+        })
     };
+    if let Value::String(code) = source {
+        return vec![Asked {
+            system: None,
+            code: code.clone(),
+            selected: false,
+            keys: None,
+        }];
+    }
     match source.get("coding") {
-        Some(Value::Array(codings)) => codings.iter().filter_map(pair).collect(),
-        _ => pair(source).into_iter().collect(),
+        Some(Value::Array(codings)) => codings.iter().filter_map(asked).collect(),
+        _ => asked(source).into_iter().collect(),
     }
 }
 
@@ -205,6 +356,9 @@ impl System {
             object.insert(String::from("version"), Value::String(version.clone()));
         }
         object.insert(String::from("code"), Value::String(code.to_owned()));
+        if self.selected {
+            object.insert(String::from("userSelected"), Value::Bool(true));
+        }
         Value::Object(object)
     }
 }

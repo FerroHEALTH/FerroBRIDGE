@@ -1,0 +1,305 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `etl fhir`: FHIR R4 resources into the OMOP CDM through the R4 maps of the
+//! HL7 FHIR to OMOP guide 2.0.0 on the FHIR Mapping Language engine, with no
+//! CDR (`docs/architecture.md` §5.6).
+//!
+//! Patients commit first and Encounters next, so the rows of the other
+//! resources find the PERSON and the visit they name ([`rows`]).
+//! A resource the guide's status and modifier rules exclude reaches no map
+//! ([`screen`]). Each other resource runs through the maps of its type
+//! ([`guide`]), each
+//! `translate` is answered from the OHDSI vocabulary, and the rows it writes
+//! are committed through the CDM writer, one resource per transaction
+//! ([`rows`]). A resource no map reads, or for which no map writes a row, is
+//! counted by its type in the report; a resource a map or the writer refuses
+//! is reported with the reason. A resource whose current version writes no
+//! row loses the rows an earlier version wrote.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the resources are read as the JSON the input holds"
+)]
+
+mod answers;
+pub mod guide;
+pub mod input;
+pub mod keys;
+pub mod priority;
+pub mod rows;
+pub mod screen;
+pub mod tally;
+pub mod values;
+
+use std::collections::BTreeMap;
+
+use omocl::engine::concept::ConceptSource;
+use omop_cdm::graph::RecordGraph;
+use omop_cdm::graph::key::Source;
+use omop_cdm::graph::report::Refusal;
+use omop_cdm::writer::CdmWriter;
+use omop_cdm::writer::input::RunId;
+use omop_cdm::writer::origin::ResourceOrigin;
+use serde::Serialize;
+use serde_json::Value;
+
+use self::priority::Hierarchy;
+use self::rows::Stop;
+use self::screen::Verdict;
+use self::tally::{Counts, Tally};
+use self::values::ValueSource;
+
+use crate::config::EtlSettings;
+use crate::etl::RunError;
+use crate::etl::report::RunReport;
+
+/// The resources a run read, and what each came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Resources {
+    /// The resources read from the input.
+    pub read: u64,
+    /// The resources whose rows the writer committed.
+    pub written: u64,
+    /// The resources a map or the writer refused, or that carry no id or no
+    /// subject.
+    pub refused: u64,
+    /// The resources no map of the guide wrote a row for, counted by type.
+    pub unmapped: BTreeMap<String, u64>,
+    /// The resources the guide's status and modifier rules kept from the
+    /// maps, counted by type and reason (§f2o-062).
+    pub excluded: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The resources an earlier run committed whose version read now writes no
+    /// row, so none of their rows stays.
+    pub retracted: u64,
+    /// The resources refused by a rule of the route, counted by type and
+    /// reason; each is also one of `refused` and listed in the run's refusals.
+    pub refused_by_rule: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The codes of a system the route reads no OHDSI vocabulary for, counted
+    /// by the system; one HL7 does not list is counted under
+    /// [`tally::OTHER_SYSTEM`].
+    pub unread_systems: BTreeMap<String, u64>,
+    /// The codes that wrote concept 0 because the terminology server's map
+    /// holds no equivalent concept, counted by value set and code (§f2o-063).
+    pub no_equivalent: Counts,
+    /// The codes that wrote concept 0 because the loaded vocabulary holds
+    /// their concept as no Standard one, counted by value set and code.
+    pub not_standard: Counts,
+}
+
+impl std::fmt::Display for Resources {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let unmapped: u64 = self.unmapped.values().sum();
+        let excluded: u64 = self.excluded.values().flat_map(BTreeMap::values).sum();
+        write!(
+            f,
+            "resources: {} read, {} written, {} refused, {unmapped} unmapped, {excluded} excluded, {} retracted",
+            self.read, self.written, self.refused, self.retracted
+        )?;
+        for (kind, count) in &self.unmapped {
+            write!(f, "; {count} {kind}")?;
+        }
+        for (kind, reasons) in &self.excluded {
+            for (reason, count) in reasons {
+                write!(f, "; {count} {kind} excluded: {reason}")?;
+            }
+        }
+        for (kind, reasons) in &self.refused_by_rule {
+            for (reason, count) in reasons {
+                write!(f, "; {count} {kind} refused: {reason}")?;
+            }
+        }
+        if !self.unread_systems.is_empty() {
+            write!(f, "\ncodes not looked up, by code system:")?;
+            for (system, count) in &self.unread_systems {
+                write!(f, " {system} ({count})")?;
+            }
+        }
+        for (sets, why) in [
+            (&self.no_equivalent, "no equivalent concept"),
+            (
+                &self.not_standard,
+                "a concept the loaded vocabulary does not hold as Standard",
+            ),
+        ] {
+            for (set, codes) in sets {
+                write!(f, "\nwritten as concept 0, {set}, {why}:")?;
+                for (code, count) in codes {
+                    write!(f, " {code} ({count})")?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Runs `resources` through `guide` into the CDM through `writer`, answering
+/// each `translate` from `concepts`, or from `values` when the map it names
+/// is a value map, and returns the run's report.
+///
+/// A resource the guide maps no row for and one a map or the writer refuses
+/// are each counted in the report and the run goes on; the visit derivation
+/// needs a CDR, so the run derives no visit.
+///
+/// # Errors
+///
+/// Returns [`RunError::Database`] when the CDM database stops the run and
+/// [`RunError::Value`] when the terminology server does not answer a value;
+/// the resources committed before it stay committed.
+pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
+    resources: &[Value],
+    guide: &guide::Guide,
+    (concepts, values): (&C, &V),
+    settings: &EtlSettings,
+    writer: &mut CdmWriter,
+    run_id: &RunId,
+) -> Result<RunReport, RunError> {
+    let mut report = RunReport::new(run_id.as_str());
+    let mut counts = Resources::default();
+    let mut tally = Tally::default();
+    // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
+    // another resource's map writes, so Patients commit first, then Encounters.
+    let mut ordered: Vec<&Value> = resources.iter().collect();
+    ordered.sort_by_key(|resource| match input::resource_type(resource) {
+        Some("Patient") => 0,
+        Some("Encounter") => 1,
+        _ => 2,
+    });
+    for resource in ordered {
+        counts.read = counts.read.saturating_add(1);
+        let kind = input::resource_type(resource).unwrap_or_default();
+        let unmapped = |counts: &mut Resources| {
+            let count = counts.unmapped.entry(kind.to_owned()).or_default();
+            *count = count.saturating_add(1);
+        };
+        if guide.routes(kind).is_empty() {
+            unmapped(&mut counts);
+            continue;
+        }
+        let verdict = screen::screen(resource, kind);
+        if let Verdict::Excluded(reason) = verdict {
+            count(&mut counts.excluded, kind, reason);
+        }
+        let source = match keys::source_of(resource, kind) {
+            Ok(source) => source,
+            Err(_unnamed) if matches!(verdict, Verdict::Excluded(_)) => continue,
+            Err(reason) => {
+                refused(&mut report, &mut counts, None, &reason);
+                continue;
+            }
+        };
+        let origin = origin_of(resource, kind);
+        if let Verdict::Refused(reason) = verdict {
+            refused(&mut report, &mut counts, Some(&source), reason);
+            count(&mut counts.refused_by_rule, kind, reason);
+        }
+        if verdict != Verdict::Admitted {
+            retract(writer, &source, run_id, &origin, &mut counts).await?;
+            continue;
+        }
+        let mapped = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
+            Ok(mapped) => mapped,
+            Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
+            Err(stop @ (Stop::Domain { .. } | Stop::Several { .. } | Stop::Elsewhere { .. })) => {
+                let reason = stop.to_string();
+                refused(&mut report, &mut counts, Some(&source), &reason);
+                count(&mut counts.refused_by_rule, kind, &reason);
+                continue;
+            }
+            Err(Stop::Resource(reason)) => {
+                refused(&mut report, &mut counts, Some(&source), &reason);
+                continue;
+            }
+        };
+        let graph = mapped.graph;
+        if graph.rows().is_empty() {
+            unmapped(&mut counts);
+            retract(writer, &source, run_id, &origin, &mut counts).await?;
+            continue;
+        }
+        report.compositions.read = report.compositions.read.saturating_add(1);
+        match writer.commit(&graph, run_id, Some(&origin)).await {
+            Ok(written) => {
+                counts.written = counts.written.saturating_add(1);
+                tally.add(mapped.untranslated);
+                for system in mapped.unread {
+                    let name = tally::system_name(&system);
+                    let count = counts.unread_systems.entry(name.to_owned()).or_default();
+                    *count = count.saturating_add(1);
+                }
+                report.committed(&source, &written);
+            }
+            Err(error) if writer.is_closed() => return Err(RunError::Database(error)),
+            Err(error) => {
+                report.engine_outcomes(Some(&source), graph.report());
+                let reason = ferrohealth_server::run::chain(&error);
+                refused(&mut report, &mut counts, Some(&source), &reason);
+            }
+        }
+    }
+    (counts.no_equivalent, counts.not_standard) = tally.counts(values).await;
+    report.resources = Some(counts);
+    crate::etl::derive(settings, writer, &mut report, None).await?;
+    Ok(report)
+}
+
+/// Returns the origin the writer records for `resource`, of type `kind`.
+fn origin_of(resource: &Value, kind: &str) -> ResourceOrigin {
+    ResourceOrigin {
+        resource_type: kind.to_owned(),
+        id: resource
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        version: resource
+            .pointer("/meta/versionId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    }
+}
+
+/// Removes the rows an earlier version of the resource `source` names wrote,
+/// when one was committed: the version read writes none.
+///
+/// # Errors
+///
+/// Returns [`RunError::Database`] when the side table cannot be read or the
+/// rows cannot be removed, since rows the source withdrew would stay.
+async fn retract(
+    writer: &mut CdmWriter,
+    source: &Source,
+    run_id: &RunId,
+    origin: &ResourceOrigin,
+    counts: &mut Resources,
+) -> Result<(), RunError> {
+    let committed = writer
+        .watermark(source.versioned_object_uid())
+        .await
+        .map_err(RunError::Database)?;
+    if committed.is_none() {
+        return Ok(());
+    }
+    writer
+        .commit(&RecordGraph::new(source.clone()), run_id, Some(origin))
+        .await
+        .map_err(RunError::Database)?;
+    counts.retracted = counts.retracted.saturating_add(1);
+    Ok(())
+}
+
+/// Counts one resource of type `kind` under `reason`.
+fn count(by: &mut BTreeMap<String, BTreeMap<String, u64>>, kind: &str, reason: &str) {
+    let count = by
+        .entry(kind.to_owned())
+        .or_default()
+        .entry(reason.to_owned())
+        .or_default();
+    *count = count.saturating_add(1);
+}
+
+/// Counts the resource `source` names as refused for `reason`.
+fn refused(report: &mut RunReport, counts: &mut Resources, source: Option<&Source>, reason: &str) {
+    counts.refused = counts.refused.saturating_add(1);
+    report.composition_refused(source, &Refusal::new(reason));
+}

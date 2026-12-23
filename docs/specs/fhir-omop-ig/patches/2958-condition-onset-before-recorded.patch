@@ -1,0 +1,17 @@
+Issue: #2958
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The map writes recordedDate over the onset it has just written, and reads
+no onset Period; the patch reads the start of a Period, and recordedDate
+only where the onset gives no date, as the guide's Condition page asks.
+
+--- a/ConditionMapV4.fml
++++ b/ConditionMapV4.fml
+@@ -33 +33,6 @@
+-        src.recordedDate as rd -> tgt.condition_start_datetime = cast(rd,"dateTime"), tgt.condition_start_date = cast(rd, "date");
++        src.onset : Period as op -> tgt then {
++            op.start as ops -> tgt.condition_start_datetime = cast(ops, "dateTime"), tgt.condition_start_date = cast(ops, "date");
++        } "onsetPeriod";
++        src where (src.onset.ofType(dateTime).empty() and src.onset.ofType(Period).start.empty()) then {
++            src.recordedDate as rd -> tgt.condition_start_datetime = cast(rd, "dateTime"), tgt.condition_start_date = cast(rd, "date");
++        } "recordedWithoutOnset";

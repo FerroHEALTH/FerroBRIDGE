@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 
-use ferrobridge_server::structuremap::engine::vocabulary::Systems;
+use ferrobridge_server::structuremap::engine::vocabulary::{Answered, Systems};
 use ferrobridge_server::structuremap::engine::{Engine, MapError, Output};
 use ferrobridge_server::structuremap::model::Known;
 use ferrobridge_server::structuremap::parse::parse;
@@ -86,15 +86,17 @@ fn vocabulary() -> Result<BTreeMap<SourceKey, ConceptId>, Box<dyn Error>> {
 /// key it knows, concept 0 when it knows none.
 fn answered(mut output: Output) -> Result<Output, Box<dyn Error>> {
     let vocabulary = vocabulary()?;
-    let answers: Vec<ConceptId> = output
+    let answers: Vec<Answered> = output
         .questions
         .iter()
         .map(|question| {
             question
-                .keys()
+                .codes()
                 .iter()
+                .flat_map(|asked| asked.keys.iter().flatten())
                 .find_map(|key| vocabulary.get(key).copied())
                 .unwrap_or(ConceptId::NO_MATCHING_CONCEPT)
+                .into()
         })
         .collect();
     output.answer(&answers)?;
@@ -146,11 +148,12 @@ fn person_map_writes_a_person_with_the_gender_left_to_the_vocabulary() -> Result
                "gender": "female", "birthDate": "1970-03-14"}),
         "Person",
     )?;
+    // NOTE: FerroBRIDGE #2950; the patched rule writes the parts of the birth date as integers.
     assert_eq!(
         written,
         json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "female",
-               "birth_datetime": "1970-03-14", "year_of_birth": "1970",
-               "month_of_birth": "03", "day_of_birth": "14",
+               "birth_datetime": "1970-03-14", "year_of_birth": 1970,
+               "month_of_birth": 3, "day_of_birth": 14,
                "race_concept_id": 0, "ethnicity_concept_id": 0})
     );
     Ok(())
@@ -174,7 +177,7 @@ fn condition_map_asks_the_vocabulary_for_the_snomed_code() -> Result<(), Box<dyn
     assert_eq!(
         written,
         json!({"condition_occurrence_id": 2001, "person_id": "p1", "visit_occurrence_id": "e1",
-               "condition_concept_id": 9_000_001, "condition_source_value": "Hypertensive disorder",
+               "condition_concept_id": 9_000_001,
                "condition_start_datetime": "2020-05-01T10:00:00Z", "condition_start_date": "2020-05-01",
                "condition_status_concept_id": 0, "condition_status_source_value": "active",
                "condition_type_concept_id": 32817})

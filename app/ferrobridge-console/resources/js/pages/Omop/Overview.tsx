@@ -126,7 +126,6 @@ export default function OmopOverview({
                                             return (
                                                 <TableRow key={table.name}>
                                                     <TableCell
-                                                        className="max-sm:whitespace-normal"
                                                         under={[
                                                             { label: t.conceptZero, value: zero },
                                                             { label: t.lastRun, value: lastRun },
@@ -136,13 +135,21 @@ export default function OmopOverview({
                                                             {table.name}
                                                         </span>
                                                     </TableCell>
-                                                    <TableCell className="text-right tabular-nums">
+                                                    <TableCell oneLine className="text-right tabular-nums">
                                                         {format.number(table.rows)}
                                                     </TableCell>
-                                                    <TableCell phone="under" className="text-right tabular-nums">
+                                                    <TableCell
+                                                        oneLine
+                                                        phone="under"
+                                                        className="text-right tabular-nums"
+                                                    >
                                                         {zero}
                                                     </TableCell>
-                                                    <TableCell phone="under" className="text-right tabular-nums">
+                                                    <TableCell
+                                                        oneLine
+                                                        phone="under"
+                                                        className="text-right tabular-nums"
+                                                    >
                                                         {lastRun}
                                                     </TableCell>
                                                 </TableRow>

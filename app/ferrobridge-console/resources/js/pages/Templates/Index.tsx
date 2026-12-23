@@ -166,27 +166,28 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
             id: 'archetypes',
             header: () => <span className="block text-right">{t.archetypes}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => count(row.original.archetypes.length),
         },
         {
             id: 'contexts',
             header: () => <span className="block text-right">{t.contexts}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => count(row.original.contexts.length),
         },
         {
             id: 'omocl',
             header: () => <span className="block text-right">{t.omocl}</span>,
             enableSorting: false,
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => count(row.original.mappings.length),
         },
         {
             id: 'state',
             header: t.state,
             enableSorting: false,
+            meta: { oneLine: true },
             cell: ({ row }) => (
                 <StatusBadge tone={stateTones[row.original.state]}>{t.states[row.original.state]}</StatusBadge>
             ),

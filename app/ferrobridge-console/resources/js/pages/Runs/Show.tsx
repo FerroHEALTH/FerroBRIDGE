@@ -133,7 +133,6 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                                 {run.refusals.map((refusal, index) => (
                                     <TableRow key={`${refusal.composition ?? ''}-${index}`}>
                                         <TableCell
-                                            className="max-sm:whitespace-normal"
                                             under={[
                                                 { label: r.composition, value: refusal.composition ?? null },
                                                 { label: r.mapping, value: refusal.mapping ?? null },
@@ -146,7 +145,7 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                                         >
                                             {refusal.reason}
                                         </TableCell>
-                                        <TableCell phone="under" className="font-mono break-all whitespace-normal">
+                                        <TableCell phone="under" className="font-mono">
                                             {refusal.composition ?? ''}
                                         </TableCell>
                                         <TableCell phone="under">{refusal.mapping ?? ''}</TableCell>
@@ -183,13 +182,11 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                                 <TableBody>
                                     {tables.map((table) => (
                                         <TableRow key={table}>
-                                            <TableCell className="max-sm:whitespace-normal font-mono [overflow-wrap:anywhere]">
-                                                {table}
-                                            </TableCell>
-                                            <TableCell className="text-right tabular-nums">
+                                            <TableCell className="font-mono">{table}</TableCell>
+                                            <TableCell oneLine className="text-right tabular-nums">
                                                 {n(run.rows[table] ?? 0)}
                                             </TableCell>
-                                            <TableCell className="text-right tabular-nums">
+                                            <TableCell oneLine className="text-right tabular-nums">
                                                 {n(run.deletions.rows[table] ?? 0)}
                                             </TableCell>
                                         </TableRow>

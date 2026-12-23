@@ -1,0 +1,15 @@
+Issue: #2950
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The year, month and day of birth are substrings, which FHIRPath types as
+String; the patch converts each to the integer its column holds.
+
+--- a/PersonMapV4.fml
++++ b/PersonMapV4.fml
+@@ -25,3 +25,3 @@
+-		tgt.year_of_birth = (src.birthDate.toString().substring(0,4)), 
+-		tgt.month_of_birth = (src.birthDate.toString().substring(5,2)), 
+-		tgt.day_of_birth = (src.birthDate.toString().substring(8,2));
++		tgt.year_of_birth = (src.birthDate.toString().substring(0,4).toInteger()), 
++		tgt.month_of_birth = (src.birthDate.toString().substring(5,2).toInteger()), 
++		tgt.day_of_birth = (src.birthDate.toString().substring(8,2).toInteger());

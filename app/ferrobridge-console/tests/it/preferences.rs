@@ -172,3 +172,23 @@ async fn help_draws_without_the_bridge_when_it_does_not_answer() {
         .component("Help")
         .equals("bridge", serde_json::Value::Null);
 }
+
+#[tokio::test]
+async fn a_refused_form_goes_back_to_the_page_the_script_names() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let refused = console
+        .app
+        .put("/preferences")
+        .header("x-inertia", "true")
+        .header("console-page", "/preferences")
+        .form(BTreeMap::from([
+            ("language", "en"),
+            ("density", "invented"),
+            ("dateFormat", "medium"),
+            ("singleKeyShortcuts", "true"),
+        ]))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    refused.assert_redirect_to("/preferences");
+}

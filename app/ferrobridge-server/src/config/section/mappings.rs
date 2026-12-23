@@ -39,4 +39,8 @@ pub struct Mappings {
     /// The directory the OMOCL files `etl run` maps with are read from,
     /// recursively.
     pub omocl: Option<PathBuf>,
+    /// The directory holding the patched copy of the HL7 FHIR to OMOP guide
+    /// 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as
+    /// `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it.
+    pub fhir_omop: Option<PathBuf>,
 }

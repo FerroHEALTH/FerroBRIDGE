@@ -195,10 +195,7 @@ function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words
                     const state = runState(run);
                     return (
                         <TableRow key={run.id}>
-                            <TableCell
-                                className="max-sm:whitespace-normal"
-                                under={[{ label: r.started, value: format.moment(run.started) }]}
-                            >
+                            <TableCell under={[{ label: r.started, value: format.moment(run.started) }]}>
                                 <AppLink
                                     href={`/runs/${run.id}`}
                                     className="font-mono text-link underline-offset-4 hover:underline"
@@ -206,9 +203,13 @@ function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words
                                     {shortId(run.id)}
                                 </AppLink>
                             </TableCell>
-                            <TableCell phone="under">{format.moment(run.started)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{format.number(run.rows)}</TableCell>
-                            <TableCell>
+                            <TableCell oneLine phone="under">
+                                {format.moment(run.started)}
+                            </TableCell>
+                            <TableCell oneLine className="text-right tabular-nums">
+                                {format.number(run.rows)}
+                            </TableCell>
+                            <TableCell oneLine>
                                 <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{r.states[state]}</StatusBadge>
                             </TableCell>
                         </TableRow>

@@ -1,0 +1,49 @@
+{
+  "resourceType": "Condition",
+  "id": "fo-condition-7",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-condition"
+    ]
+  },
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/condition",
+      "value": "2007"
+    }
+  ],
+  "clinicalStatus": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+        "code": "active"
+      }
+    ]
+  },
+  "verificationStatus": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+        "code": "confirmed"
+      }
+    ]
+  },
+  "code": {
+    "coding": [
+      {
+        "system": "http://snomed.info/sct",
+        "code": "38341003",
+        "display": "Hypertensive disorder"
+      },
+      {
+        "system": "https://example.org/fhir/omop-cases/codes",
+        "code": "HT-01",
+        "display": "High blood pressure"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-2"
+  },
+  "onsetDateTime": "2016-08-09"
+}

@@ -1,0 +1,33 @@
+Issue: #2984
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+The vital sign maps and medicationV4 read no encounter; the patch adds the
+encounter rule of the other maps. MedicationStatement.context may name an
+EpisodeOfCare, which is no visit, so its rule reads an Encounter alone.
+
+--- a/BloodPressureVitalSignsMapV4.fml
++++ b/BloodPressureVitalSignsMapV4.fml
+@@ -39,0 +40,3 @@
++    src.encounter as encounter -> tgt then {
++        encounter.reference as e -> tgt.visit_occurrence_id = (%e.substring(%e.indexOf('/') + 1));
++    } "bpVisit";
+@@ -57,0 +61,3 @@
++    parent.encounter as encounter -> tgt then {
++        encounter.reference as e -> tgt.visit_occurrence_id = (%e.substring(%e.indexOf('/') + 1));
++    } "componentVisit";
+@@ -74,0 +81,3 @@
++    parent.encounter as encounter -> tgt then {
++        encounter.reference as e -> tgt.visit_occurrence_id = (%e.substring(%e.indexOf('/') + 1));
++    } "componentVisit";
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -20,0 +21,3 @@
++                            src.encounter as encounter -> tgt then {
++                                encounter.reference as e -> tgt.visit_occurrence_id = (%e.substring(%e.indexOf('/') + 1));
++                            } "vitalSignVisit";
+--- a/medicationV4.fml
++++ b/medicationV4.fml
+@@ -20,0 +21,3 @@
++        src.context as context where (context.reference.startsWith('Encounter/')) -> tgt then {
++            context.reference as e -> tgt.visit_occurrence_id = (%e.substring(%e.indexOf('/') + 1));
++        } "medicationVisit";

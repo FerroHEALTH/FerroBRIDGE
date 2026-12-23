@@ -10,6 +10,7 @@
 
 mod answers;
 mod display;
+mod laboratory;
 mod lane;
 mod refusals;
 mod round_trip;

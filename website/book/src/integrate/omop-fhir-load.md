@@ -5,74 +5,110 @@
 
 **Audience:** integrators whose site exposes FHIR R4 and runs no openEHR CDR.
 
-`ferrobridge etl fhir` chains a FHIRconnect set and an OMOCL set to load FHIR
-resources into the CDM. The CDM side works as [The OMOP ETL](omop-etl.md)
-describes.
+`ferrobridge etl fhir` loads FHIR R4 resources into the CDM through the R4
+maps of the HL7 FHIR to OMOP Implementation Guide 2.0.0
+(<https://hl7.org/fhir/uv/omop/2.0.0/>), run on the bridge's FHIR Mapping
+Language engine. No openEHR composition is built on this route. The CDM side
+works as [The OMOP ETL](omop-etl.md) describes.
 
-## Loading FHIR with no CDR
+## Loading the value maps
 
-A site that exposes FHIR R4 and runs no openEHR CDR loads the CDM with
-`ferrobridge etl fhir PATH`. The job reads a Bundle, one resource or an NDJSON
-file of resources (the FHIR Bulk Data format), and runs each resource through
-the two mapping languages in turn: the FHIRconnect set of `[mappings]
-directory`, compiled against the templates of `[mappings] templates`, maps it
-into an openEHR composition held in memory, and the OMOCL set of `[mappings]
-omocl` maps that composition to CDM rows the writer commits. No composition is
-stored anywhere. The job reads `[etl]` for the type concepts and the
-vocabulary aliases, and `[cdm]` for the database; it needs no `[cdr]` and no
-`[etl] aql`. No specification governs the chaining: it is FerroBRIDGE's own
-design, and each hop stays governed by its own specification.
+The value package is `terminology/omop-values/` in the repository. Pack it from
+the FerroBRIDGE release you run, then load it into the terminology server
+beside HL7 Terminology (`hl7.terminology`):
 
-- **Identity.** A composition built in memory has no identifiers a CDR issued,
-  so the job derives them: the versioned composition from the resource's type
-  and id, the version from `meta.versionId` when it is a positive integer
-  (`1` otherwise), and the EHR from the reference the resource names its
-  subject by, a Patient naming itself. Running the job again over the same
-  input writes the same rows under the same ids, and a resource whose
-  `meta.versionId` moves replaces its rows.
-- **Time.** A resource is mapped at its `meta.lastUpdated`, so a composition
-  field FHIRconnect defaults to the run time takes the same value on every
-  run. A resource without one takes the time the job started.
-- **References.** A resource read from a Bundle is mapped with the whole
-  Bundle beside it, so a reference to another entry resolves by the FHIR R4
-  rules for references in a Bundle (`fullUrl` first, then a relative
-  reference against it). A laboratory report carries the results and
-  specimens it references. A reference no entry resolves is skipped and
-  declared as a loss, since FHIRconnect has the engine proceed without it.
-- **Documents.** A document Bundle is one document whose Composition sets its
-  context. When a program maps the Composition and its composition is
-  written, every entry the Composition's mapping read is carried in that
-  composition: it is counted as `carried in a document`, its ledger shows
-  where its elements went, and it is not mapped again on its own. Any other
-  entry is mapped on its own, with the Bundle beside it.
-- **Language.** `COMPOSITION.language` comes from the resource's own
-  `language`, then from the `Composition.language` of the document it came
-  in, then from `[operations] composition_language`. A BCP 47 tag takes its
-  code of the openEHR `languages` code set (the whole tag, else its primary
-  language subtag), and a tag with no code is refused.
-- **What reaches the CDM** is what the two mapping sets cover. The published
-  FHIRconnect library's Procedure and MedicationAdministration mappings are
-  left out at load (`mapping check` names why), so a site maps those
-  resources with mappings of its own. An Encounter reaches no VISIT_OCCURRENCE,
-  and the job derives no visit, since the visit query reads a CDR.
-- **Nothing disappears.** A resource no FHIRconnect program maps, one the
-  FHIRconnect run refuses, one with no id or no subject, and a composition
-  OMOCL refuses are each counted and listed in the run report, which adds a
-  `resources` line (read, mapped, unmapped, refused, carried in a document,
-  and the losses the FHIRconnect run declared).
-- **Every element has an outcome.** The JSON report carries a `ledger`: per
-  input resource, every element with a value and one of four outcomes:
-  `mapped` (with the openEHR node it reached and the `table.column` targets
-  that read it), `dropped` (a mapping declared it does not run, with the
-  loss), `refused` (with the reason), or `unmapped` (no mapping names it, or
-  no OMOCL column reads where it went). A data-type cell reads its element
-  whole, so the elements below one share its outcome, and the text report
-  adds a `ledger` line with the counts.
+```sh
+scripts/terminology/pack-values.sh omop-values /tmp/omop-values
+# /tmp/omop-values/package/ and /tmp/omop-values/eu.ferrobridge.omop.values-0.1.0.tgz
+```
+
+For FerroTERM, name the `package/` directory in `terminology.code_systems` of
+FerroTERM's own configuration file. `etl fhir` asks the server for a code of
+each map before it reaches the database, and stops when one is not answered.
+
+## Running a load
+
+`ferrobridge etl fhir PATH` reads a Bundle, one resource or an NDJSON file of
+resources (the FHIR Bulk Data format) and runs each resource, a Bundle's
+entries one by one, through the guide's maps for its type:
+
+| FHIR R4 resource | Map | CDM table |
+|---|---|---|
+| `Patient` | `PersonMapV4` | `PERSON` |
+| `Encounter` | `EncounterVisitV4` | `VISIT_OCCURRENCE` |
+| `Condition` | `ConditionMapV4` | `CONDITION_OCCURRENCE` |
+| `Procedure` | `ProcedureV4` | `PROCEDURE_OCCURRENCE` |
+| `Immunization` | `ImmunizationMapV4` | `DRUG_EXPOSURE` |
+| `MedicationStatement` | `medicationV4` | `DRUG_EXPOSURE` |
+| `AllergyIntolerance` | `AllergyV4` | `OBSERVATION` |
+| `Observation` | `MeasurementV4`, `SimpleVitalSignsMapV4`, `BloodPressureVitalSignsMapV4` | `MEASUREMENT` |
+| `Observation` | `ObservationV4` | `OBSERVATION` |
+
+The job reads the maps and the guide's logical models from the directory
+`[mappings] fhir_omop` names, which holds the patched copy of the guide
+`scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes. It reads
+`[etl]` and `[cdm]` for the database and the vocabulary, and `[terminology]`
+for the value sets; it needs no `[cdr]`.
+
+- **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
+  loaded into the CDM database for the code and system the resource carries,
+  on the row's record date. A code of a system the bridge does not know
+  or of no system, writes concept 0, and the run report counts it by code
+  system. It knows SNOMED CT, LOINC, RxNorm, CVX, UCUM, ICD-10 (WHO),
+  ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA
+  and MeSH. A national edition of ICD-10, the Dutch or the German one for
+  example, is not among them. The guide's own ConceptMaps are examples and are never read.
+- **Several codings.** All codings of an element count, whatever their order:
+  a condition coded in SNOMED CT and in your own system gets the SNOMED CT
+  concept. When SNOMED CT and ICD-10 name different concepts, SNOMED CT
+  decides; RxNorm decides for drugs and LOINC for measurements. After that the
+  more specific code of one system wins, then the coding marked
+  `userSelected`. Codings that still differ refuse the resource. The source value holds the code the concept came from, and your own
+  code when no coding has a concept.
+- **Value sets.** The terminology server translates the gender, the encounter
+  class, the admit source, the discharge disposition, the immunization route
+  and origin, the allergy category and the clinical status, through the value
+  package below. A code the package does not hold, or whose concept your
+  vocabulary release does not hold as Standard, writes concept 0.
+  The end of the run report lists those codes with their count, one line per
+  value set, so you see what was not mapped. A text the terminology
+  server does not know as a code is counted as "not a known code" and never
+  shown. When the server stops answering
+  during a load, the load stops; run it again over the same input to finish
+  it, and the rows are those of one load.
+- **Identity.** Each row is keyed by its resource's type and id, so running
+  the job again over the same input writes the same rows under the same ids,
+  and a resource whose `meta.versionId` moves replaces its rows. A
+  `person_id` names the `PERSON` row of the `Patient` the resource names, and
+  a `visit_occurrence_id` the visit row of the `Encounter`. The job loads the
+  `Patient` resources first and the `Encounter` resources next; a resource
+  whose patient or encounter is not in the load is refused. A performer gets
+  a `PROVIDER` row of its own, holding only its id.
+- **Only what happened.** The status of a resource decides whether it reaches
+  a map, as the guide's "Status and Intent Elements in FHIR Resources" lists
+  them: a completed `Procedure` or `Immunization`, an active or completed
+  `MedicationStatement`, a final, amended or corrected `Observation` whose
+  value is not absent, an `Encounter` that has begun, a confirmed `Condition`
+  and an `AllergyIntolerance` that is neither refuted nor entered in error.
+  A `Condition` or `AllergyIntolerance` with no `verificationStatus` is
+  loaded. The rules are fixed. Every other resource is counted under
+  `excluded` by type and reason, and when an earlier version of it was
+  loaded, its rows are removed. A resource with a `modifierExtension` or
+  `implicitRules` the bridge does not know is refused.
+- **The wrong row is never written.** A vaccine dose marked as subpotent, a
+  patient record that another one replaces, and a resource whose concept
+  belongs to another CDM table (a procedure code that is a measurement in the
+  OHDSI vocabulary, for one) are refused. The run report counts them by
+  resource type and reason, and lists each one.
+- **Nothing disappears.** A resource no map of the guide reads
+  (`MedicationRequest` and `DiagnosticReport` among them), one for which no
+  map writes a row, one a map or the writer refuses, and one with no id or
+  no subject are each counted and listed in the run report's `resources`
+  line. A row without a date the CDM requires is refused, never filled in.
 - **Every row names its resource.** The bridge schema's `resource_origin`
-  table ties each composition to the resource type, id and `meta.versionId`
-  it was mapped from, and through the natural-key side table each CDM row to
-  that resource. To find where a row came from, or every row a resource
-  became:
+  table ties each resource to its type, id and `meta.versionId`, and through
+  the natural-key side table each CDM row to that resource. To find where a
+  row came from, or every row a resource became:
 
   ```sql
   SELECT o.resource_type, o.resource_id, o.resource_version
@@ -85,3 +121,20 @@ design, and each hop stays governed by its own specification.
   JOIN ferrobridge.record r USING (versioned_object_uid)
   WHERE o.resource_type = 'Condition' AND o.resource_id = 'c-1';
   ```
+
+## What this route does not do yet
+
+Check these limits against your own data before you use the load for real
+work. Each one leaves data out and says so in the run report:
+
+- **Another table.** A resource whose concept belongs to another CDM table than
+  the one its map writes is refused and not moved. The count under "does not
+  belong in" shows how many of your resources wait for this.
+- **One code, several tables.** A code that maps to several Standard concepts
+  writes a row for each, as the CDM asks. When one of them belongs in another
+  table, the whole resource is refused. Many ICD-10 codes of the chapters R and
+  Z map to such concepts, and the run report counts them by this reason.
+- **No end date.** An encounter in progress and a medication statement with no
+  end are refused, since the CDM requires an end date.
+- **Uncertain diagnoses.** A provisional, differential or refuted condition is
+  excluded, since the guide publishes no map for it.

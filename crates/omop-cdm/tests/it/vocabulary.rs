@@ -556,3 +556,50 @@ fn a_key_longer_than_its_column_is_refused() {
         "concept_code is varchar(50)"
     );
 }
+
+/// CDM conventions, "Concepts": only a concept with `standard_concept` `S`
+/// may appear in a `*_concept_id` field.
+#[tokio::test]
+async fn only_a_valid_standard_concept_is_standard() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let loaded = loaded().await?;
+    let date = CdmDate::new(RECORD_DATE)?;
+    for (concept, standard, what) in [
+        (1001, true, "a valid standard concept"),
+        (2001, false, "a source concept"),
+        (1008, false, "a concept valid from 2030"),
+        (1012, false, "a concept valid until 2019"),
+        (999_999, false, "a concept the vocabulary lacks"),
+    ] {
+        assert_eq!(
+            standard,
+            loaded
+                .resolver
+                .is_standard(ConceptId::new(concept), &date)
+                .await?,
+            "{what}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_concept_descends_from_its_ancestor_and_never_from_itself() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let loaded = loaded().await?;
+    for (descendant, ancestor, below) in
+        [(1010, 1011, true), (1011, 1010, false), (1010, 1010, false)]
+    {
+        assert_eq!(
+            below,
+            loaded.resolver.descends(descendant, ancestor).await?,
+            "{descendant} below {ancestor}"
+        );
+    }
+    Ok(())
+}

@@ -141,6 +141,16 @@ fn lookup(error: omop_cdm::vocabulary::LookupError) -> LookupError {
     }
 }
 
+impl crate::etl::fhir_omop::priority::Hierarchy for CdmVocabulary {
+    async fn descends(
+        &self,
+        descendant: i32,
+        ancestor: i32,
+    ) -> Result<bool, omop_cdm::vocabulary::LookupError> {
+        self.resolver.descends(descendant, ancestor).await
+    }
+}
+
 impl ConceptSource for CdmVocabulary {
     fn resolve(
         &self,
@@ -257,12 +267,5 @@ impl<S: ConceptSource> Mapper for OmoclMapper<S> {
         composition: &SourceComposition<'_>,
     ) -> impl Future<Output = Result<RecordGraph, Refusal>> {
         self.graph(composition)
-    }
-
-    fn column_reads(
-        &self,
-        template: &WebTemplateIndex,
-    ) -> Result<Vec<omocl::resolve::program::ColumnRead>, Refusal> {
-        Ok(self.program(template)?.column_reads())
     }
 }

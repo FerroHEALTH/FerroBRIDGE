@@ -23,7 +23,12 @@ use ferrobridge_validator::set::PackageSet;
 use ferrobridge_validator::validate::Validator;
 use fhir_types::codec::Value;
 
-// TODO(#2920): run each case through `etl fhir` and assert the CDM rows it writes.
+mod input;
+mod load;
+mod priority;
+mod route;
+mod screen;
+mod values;
 
 /// The IPA package and its declared dependencies, by directory under
 /// `docs/specs/fhir-packages/` (`hl7.fhir.uv.ipa` 1.1.0 `package.json`).
@@ -219,6 +224,6 @@ fn every_case_conforms_to_the_profile_it_claims() -> Result<(), Box<dyn Error>> 
             checked += 1;
         }
     }
-    assert_eq!(46, checked, "every case and every entry of a Bundle case");
+    assert_eq!(71, checked, "every case and every entry of a Bundle case");
     Ok(())
 }

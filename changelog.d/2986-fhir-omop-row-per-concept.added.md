@@ -1,0 +1,1 @@
+- `ferrobridge etl fhir` writes one row for each Standard concept a code maps to, as the CDM conventions ask: an ICD-10-CM code for two conditions gives two `CONDITION_OCCURRENCE` rows. A code with a concept of another CDM table refuses the resource, and the run report counts it by that reason.

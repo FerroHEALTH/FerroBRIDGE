@@ -267,7 +267,7 @@ export default function VersionsIndex({
                                 const on = revision.id === picked?.id;
                                 return (
                                     <TableRow key={revision.id} className={on ? 'bg-muted' : undefined}>
-                                        <TableCell>
+                                        <TableCell oneLine>
                                             <AppLink
                                                 href={`/versions/${revision.id}`}
                                                 aria-current={on ? 'page' : undefined}
@@ -276,7 +276,7 @@ export default function VersionsIndex({
                                                 {revision.id}
                                             </AppLink>
                                         </TableCell>
-                                        <TableCell className="min-w-40 whitespace-normal">
+                                        <TableCell className="min-w-40">
                                             <span className="flex min-w-0 flex-col">
                                                 <span>{t.origins[revision.origin]}</span>
                                                 <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -290,10 +290,10 @@ export default function VersionsIndex({
                                         <TableCell className="hidden md:table-cell">
                                             {author(revision.author)}
                                         </TableCell>
-                                        <TableCell className="hidden whitespace-nowrap sm:table-cell">
+                                        <TableCell oneLine className="hidden sm:table-cell">
                                             {format.moment(revision.time)}
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell oneLine>
                                             <StatusBadge tone={stateTones[state]}>{t.states[state]}</StatusBadge>
                                         </TableCell>
                                     </TableRow>

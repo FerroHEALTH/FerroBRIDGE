@@ -28,12 +28,11 @@
 
 pub mod deletions;
 pub mod dry_run;
-pub mod fhir;
+pub mod fhir_omop;
 pub mod history;
 pub mod incremental;
 pub mod job;
 pub mod launch;
-pub mod ledger;
 pub mod mapper;
 pub mod report;
 pub mod tie;
@@ -95,21 +94,6 @@ pub trait Mapper {
         &self,
         composition: &SourceComposition<'_>,
     ) -> impl Future<Output = Result<RecordGraph, Refusal>>;
-
-    /// Returns the composition node each CDM column the mapper writes reads,
-    /// for the template given, so the element ledger can name
-    /// where an element went ([`ledger`]); empty when the mapper cannot say.
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`Refusal`] the mapper answers for a template it cannot
-    /// map.
-    fn column_reads(
-        &self,
-        _template: &WebTemplateIndex,
-    ) -> Result<Vec<omocl::resolve::program::ColumnRead>, Refusal> {
-        Ok(Vec::new())
-    }
 }
 
 /// How one run reads the CDR.
@@ -187,6 +171,9 @@ pub enum RunError {
     /// `[etl] aql` names no composition query, which `etl run` reads by.
     #[error("`etl run` needs [etl] aql, the composition query")]
     NoQuery,
+    /// The terminology server did not answer a value a FHIR resource states.
+    #[error("a value of the FHIR input could not be translated")]
+    Value(#[source] Box<fhir_omop::values::ValueError>),
     /// The CDM database refused the visits, a derivation, or a read, or its
     /// connection closed.
     #[error("the CDM database stopped the run")]

@@ -16,7 +16,12 @@ async function capture(page: Page, name: string) {
     if (stretch && screen) {
         await page.setViewportSize({ width: screen.width, height: tall });
     }
-    await page.screenshot({ path: `screens/${test.info().project.name}/${name}.png`, fullPage: true });
+    // A sheet or a dialog that still slides in is drawn where it comes to rest.
+    await page.screenshot({
+        path: `screens/${test.info().project.name}/${name}.png`,
+        fullPage: true,
+        animations: 'disabled',
+    });
     if (stretch && screen) {
         await page.setViewportSize(screen);
     }

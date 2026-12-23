@@ -226,7 +226,8 @@ named in `FERROTERM__TERMINOLOGY__CODE_SYSTEMS`, and serves each FHIR release
 under its own path prefix (`/r4`, `/r4b`). For the HL7 v2 face it reads HL7
 Terminology, the v2-to-FHIR guide and FerroBRIDGE's value package
 `terminology/hl7v2-values/`, packed by `scripts/terminology/pack-values.sh hl7v2-values` and
-unpacked, the same way (`containers::v2_terminology`).
+unpacked, the same way (`containers::terminology_with_values`), and for the
+FHIR to OMOP route `terminology/omop-values/`.
 
 ## FHIR packages (the `fhir-types` generator input)
 
@@ -639,7 +640,7 @@ browser is the Chromium build its locked release names, installed in the
 | Item | Pin | Repeated in |
 |---|---|---|
 | Laravel for Rust (`laravel-rust`) | `=0.4.0` | the root `Cargo.toml` `[workspace.dependencies]` |
-| FerroUI (`@ferrohealth/ui`) | `0.33.0` | `app/ferrobridge-console/package.json` |
+| FerroUI (`@ferrohealth/ui`) | `0.34.6` | `app/ferrobridge-console/package.json` |
 | Node.js | `26.15.0` | `app/ferrobridge-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrobridge-console/package.json` |
 

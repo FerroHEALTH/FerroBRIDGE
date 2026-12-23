@@ -1,0 +1,27 @@
+{
+  "resourceType": "Procedure",
+  "id": "fo-procedure-5",
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/procedure",
+      "value": "4005"
+    }
+  ],
+  "status": "completed",
+  "code": {
+    "coding": [
+      {
+        "system": "http://hl7.org/fhir/sid/icd-9-cm",
+        "code": "47.09",
+        "display": "Other appendectomy"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "encounter": {
+    "reference": "Encounter/fo-encounter-1"
+  },
+  "performedDateTime": "2019-04-03T13:20:00+02:00"
+}

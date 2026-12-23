@@ -1,0 +1,60 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "encounter-admit-source",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/encounter-admit-source",
+  "version": "0.1.0",
+  "name": "EncounterAdmitSourceToOmop",
+  "title": "Encounter admit source to the OMOP visit concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/EncounterAdmitSource of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://terminology.hl7.org/CodeSystem/admit-source",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "hosp-trans",
+          "target": [
+            {
+              "code": "38004515",
+              "display": "Hospital",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "emd",
+          "target": [
+            {
+              "code": "8870",
+              "display": "Emergency Room - Hospital",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "nursing",
+          "target": [
+            {
+              "code": "8676",
+              "display": "Nursing Facility",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "rehab",
+          "target": [
+            {
+              "code": "38004254",
+              "display": "Rehabilitation Clinic/Center",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

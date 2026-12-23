@@ -8,3 +8,8 @@ UCUM	FerroBRIDGE synthetic stand-in for UCUM	https://example.org/ferrobridge/voc
 SNOMED	FerroBRIDGE synthetic stand-in for SNOMED	https://example.org/ferrobridge/vocabulary/snomed	synthetic-1	9007
 FB-GENDER	FerroBRIDGE synthetic gender vocabulary	https://example.org/ferrobridge/vocabulary/gender	synthetic-1	9008
 None	FerroBRIDGE synthetic vocabulary release	https://example.org/ferrobridge/vocabulary/release	v5.0 synthetic-1	9009
+RxNorm	FerroBRIDGE synthetic stand-in for RxNorm	https://example.org/ferrobridge/vocabulary/rxnorm	synthetic-1	9035
+CVX	FerroBRIDGE synthetic stand-in for CVX	https://example.org/ferrobridge/vocabulary/cvx	synthetic-1	9036
+ICD10	FerroBRIDGE synthetic stand-in for ICD10	https://example.org/ferrobridge/vocabulary/icd10	synthetic-1	9041
+ICD10CM	FerroBRIDGE synthetic stand-in for ICD10CM	https://example.org/ferrobridge/vocabulary/icd10cm	synthetic-1	9042
+ICD9Proc	FerroBRIDGE synthetic stand-in for ICD9Proc	https://example.org/ferrobridge/vocabulary/icd9proc	synthetic-1	9043

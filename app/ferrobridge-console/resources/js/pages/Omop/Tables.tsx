@@ -57,7 +57,6 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                         return (
                                             <TableRow key={table.name}>
                                                 <TableCell
-                                                    className="max-sm:whitespace-normal"
                                                     under={[
                                                         { label: t.lastRun, value: lastRun },
                                                         { label: t.conceptColumn, value: column },
@@ -68,16 +67,16 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                                         {table.name}
                                                     </span>
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums">
+                                                <TableCell oneLine className="text-right tabular-nums">
                                                     {format.number(table.rows)}
                                                 </TableCell>
-                                                <TableCell phone="under" className="text-right tabular-nums">
+                                                <TableCell oneLine phone="under" className="text-right tabular-nums">
                                                     {lastRun}
                                                 </TableCell>
                                                 <TableCell phone="under" className="font-mono">
                                                     {column}
                                                 </TableCell>
-                                                <TableCell phone="under" className="text-right tabular-nums">
+                                                <TableCell oneLine phone="under" className="text-right tabular-nums">
                                                     {zero}
                                                 </TableCell>
                                             </TableRow>

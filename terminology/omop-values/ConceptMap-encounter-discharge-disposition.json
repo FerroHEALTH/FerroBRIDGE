@@ -1,0 +1,80 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "encounter-discharge-disposition",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/encounter-discharge-disposition",
+  "version": "0.1.0",
+  "name": "EncounterDischargeDispositionToOmop",
+  "title": "Encounter discharge disposition to the OMOP visit concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The OMOP concepts of ConceptMap/EncounterDischargeDisposition of the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop), which the guide marks experimental. Each row is one the guide marks equivalent. A code it maps to a wider or narrower concept, to none, or to one it names as no Standard concept is left out, so it writes concept 0.",
+  "group": [
+    {
+      "source": "http://terminology.hl7.org/CodeSystem/discharge-disposition",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "home",
+          "target": [
+            {
+              "code": "8536",
+              "display": "Home",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "other-hcf",
+          "target": [
+            {
+              "code": "33007",
+              "display": "Alternate care site (ACS)",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "hosp",
+          "target": [
+            {
+              "code": "8546",
+              "display": "Hospice",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "aadvice",
+          "target": [
+            {
+              "code": "32216",
+              "display": "Left against medical advice or discontinued care.",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "exp",
+          "target": [
+            {
+              "code": "32218",
+              "display": "Expired",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "snf",
+          "target": [
+            {
+              "code": "8863",
+              "display": "Skilled Nursing Facility",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
