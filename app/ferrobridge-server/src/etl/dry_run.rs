@@ -206,7 +206,7 @@ fn shown(cell: &GraphCell) -> Cell {
             Reference::Visit(_) => Referenced::Visit,
             Reference::VisitDetail(_) => Referenced::VisitDetail,
             Reference::Provider(_) => Referenced::Provider,
-            Reference::Row(_) => Referenced::Row,
+            Reference::Row(_) | Reference::Event(..) => Referenced::Row,
         }),
     }
 }

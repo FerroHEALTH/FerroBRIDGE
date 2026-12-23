@@ -107,7 +107,10 @@ Choose `UTC` when that order matters more to you than the local day.
   substance the same way.
 - **Long text results.** A text result that does not fit its column goes whole to a
   `NOTE` row of the same person, visit and time, and the value column stays
-  empty. No result is ever cut. The run report counts them.
+  empty. No result is ever cut. The note names its row in
+  `note_event_id` when the vocabulary you loaded holds the vocabulary `CDM`, which
+  Athena offers among the others. The run report counts the notes, and those that
+  could not name their row.
 - **Medicines by reference.** A medication statement that points to a `Medication`
   gets that medicine's code. When the `Medication` is not in the input, the
   statement is refused and counted.

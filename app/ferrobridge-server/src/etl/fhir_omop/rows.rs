@@ -70,6 +70,8 @@ struct Written<'a> {
     table: &'static TableMeta,
     occurrence: String,
     columns: &'a Map<String, Value>,
+    /// The row its `*_event_id` column names.
+    event: Option<Reference>,
 }
 
 /// One resource's rows, and the codes that wrote concept 0 in them.
@@ -85,6 +87,9 @@ pub struct Mapped {
     pub uncoded: Vec<&'static str>,
     /// How many text results went to a `NOTE`.
     pub notes: u64,
+    /// How many of them name no row, since the vocabulary has no concept for its
+    /// key column.
+    pub unlinked_notes: u64,
     /// How many of several races or ethnicities no visit dates.
     pub undated: u64,
     /// What the modifier elements of the resource are counted under.
@@ -98,7 +103,25 @@ pub struct Mapped {
     pub left_out: Vec<String>,
 }
 
-/// Why a resource gets no record graph.
+impl Mapped {
+    /// Starts the rows of the resource `source` names.
+    fn of(source: &Source) -> Self {
+        Self {
+            graph: RecordGraph::new(source.clone()),
+            untranslated: Vec::new(),
+            unread: Vec::new(),
+            uncoded: Vec::new(),
+            notes: 0,
+            unlinked_notes: 0,
+            undated: 0,
+            stated: Vec::new(),
+            derived_ends: Vec::new(),
+            moves: Vec::new(),
+            left_out: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Stop {
     /// The resource is refused, for the reason the run reports, and the run
@@ -155,18 +178,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let root = format!("{kind}/{id}");
-    let mut mapped = Mapped {
-        graph: RecordGraph::new(source.clone()),
-        untranslated: Vec::new(),
-        unread: Vec::new(),
-        uncoded: Vec::new(),
-        notes: 0,
-        undated: 0,
-        stated: Vec::new(),
-        derived_ends: Vec::new(),
-        moves: Vec::new(),
-        left_out: Vec::new(),
-    };
+    let mut mapped = Mapped::of(source);
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -208,7 +220,8 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     .extend(uncoded::fill(resource, table, columns));
                 let end = ends::derive(resource, table, columns, clock);
                 mapped.derived_ends.extend(end);
-                let text = note::split(moved.table, &mut moved.columns);
+                let field = values.key_field(moved.table.name);
+                let text = note::split((moved.table, field), &mut moved.columns);
                 let beside = beside(values, resource, clock, (&mut moved, &mut mapped)).await?;
                 let mut rows = vec![(moved.table, moved.columns, entry)];
                 rows.extend(beside);
@@ -219,8 +232,12 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     noted = true;
                     rows.push((table_of("note")?, text, entry));
                     mapped.notes = mapped.notes.saturating_add(1);
+                    let unlinked = u64::from(field.is_none());
+                    mapped.unlinked_notes = mapped.unlinked_notes.saturating_add(unlinked);
                 }
                 mapped.left_out.extend(moved.left_out);
+                let place = (row.occurrence.as_str(), entry, branch);
+                let event = keys::row(source, &root, place, &mapping)?;
                 for (table, columns, entry) in &rows {
                     let place = (row.occurrence.as_str(), *entry, branch);
                     let key = keys::row(source, &root, place, &mapping)?;
@@ -228,6 +245,9 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                         table,
                         occurrence: row.occurrence.clone(),
                         columns,
+                        event: columns
+                            .contains_key(note::EVENT_FIELD)
+                            .then(|| Reference::Event(moved.table.name, event.clone())),
                     };
                     let row = build(&row, key, (system, source), (route, clock.zone))?;
                     mapped
@@ -378,6 +398,7 @@ fn rows_of<'a>(route: &Route, target: &'a Value) -> Result<Vec<Written<'a>>, Str
             table: table(name)?,
             occurrence: String::from("/"),
             columns: object,
+            event: None,
         }]);
     }
     let mut rows = Vec::new();
@@ -394,6 +415,7 @@ fn rows_of<'a>(route: &Route, target: &'a Value) -> Result<Vec<Written<'a>>, Str
                 table: meta,
                 occurrence: format!("/{member}[{index}]"),
                 columns,
+                event: None,
             });
         }
     }
@@ -472,6 +494,11 @@ fn build(
                 None => builder,
             },
         };
+    }
+    if let Some(ref event) = written.event {
+        builder = builder
+            .reference(note::EVENT, event.clone())
+            .map_err(refused)?;
     }
     builder
         .build()

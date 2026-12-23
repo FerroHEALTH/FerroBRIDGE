@@ -15,6 +15,7 @@
 )]
 
 use omop_cdm::meta::TableMeta;
+use omop_cdm::vocabulary::ConceptId;
 use serde_json::{Map, Value};
 
 /// The EHR type concept the guide's maps write.
@@ -24,10 +25,19 @@ const EHR: i32 = 32817;
 /// `encoding_concept_id`).
 const UTF_8: i32 = 32678;
 
+/// The column of a `NOTE` that names the row it belongs to.
+pub(super) const EVENT: &str = "note_event_id";
+
+/// The column that names the table and field [`EVENT`] is the id of.
+pub(super) const EVENT_FIELD: &str = "note_event_field_concept_id";
+
 /// Takes the text result out of `columns` of `table` when it does not fit its
 /// column, and returns the columns of the `NOTE` that holds it whole.
+///
+/// `field` is the concept of the table's key column; the note names its row in
+/// the two event columns only with it, since the id alone names no table.
 pub(super) fn split(
-    table: &TableMeta,
+    (table, field): (&TableMeta, Option<ConceptId>),
     columns: &mut Map<String, Value>,
 ) -> Option<Map<String, Value>> {
     let result = match table.name {
@@ -55,6 +65,9 @@ pub(super) fn split(
         (String::from("encoding_concept_id"), Value::from(UTF_8)),
         (String::from("language_concept_id"), Value::from(0)),
     ]);
+    if let Some(field) = field {
+        note.insert(EVENT_FIELD.to_owned(), Value::from(field.get()));
+    }
     let name = table.name;
     for (from, to) in [
         ("person_id", "person_id"),
@@ -78,15 +91,17 @@ pub(super) fn split(
 )]
 mod tests {
     use omop_cdm::graph::row::cdm_table;
+    use omop_cdm::vocabulary::ConceptId;
     use serde_json::{Value, json};
 
-    use super::split;
+    use super::{EVENT_FIELD, split};
 
-    /// What stays in `table` of `columns`, and the note.
+    /// What stays in `table` of `columns`, and the note, with no concept for the
+    /// key column.
     fn parts(table: &str, columns: &Value) -> (Value, Option<Value>) {
         let mut columns = columns.as_object().expect("the columns").clone();
         let table = cdm_table(table).expect("a CDM table");
-        let note = split(table, &mut columns).map(Value::Object);
+        let note = split((table, None), &mut columns).map(Value::Object);
         (Value::Object(columns), note)
     }
 
@@ -106,6 +121,20 @@ mod tests {
                 note.expect("a note")["note_text"].as_str(),
                 "{table}"
             );
+        }
+    }
+
+    #[test]
+    fn a_note_names_the_field_of_its_row_when_the_vocabulary_does() {
+        let table = cdm_table("observation").expect("a CDM table");
+        for (field, expected) in [
+            (Some(ConceptId::new(1_990_101)), Some(1_990_101)),
+            (None, None),
+        ] {
+            let mut columns = json!({"value_as_string": "No sign of ".repeat(9)});
+            let columns = columns.as_object_mut().expect("the columns");
+            let note = split((table, field), columns).expect("a note");
+            assert_eq!(expected, note.get(EVENT_FIELD).and_then(Value::as_i64));
         }
     }
 

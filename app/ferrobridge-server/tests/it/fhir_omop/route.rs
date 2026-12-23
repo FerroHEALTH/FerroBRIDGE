@@ -259,6 +259,13 @@ fn rendered(cell: &Cell) -> String {
         Cell::Reference(Reference::Row(key)) => {
             format!("row {} {}", key.archetype_root_path(), key.discriminator())
         }
+        Cell::Reference(Reference::Event(table, key)) => {
+            format!(
+                "{table} {} {}",
+                key.archetype_root_path(),
+                key.discriminator()
+            )
+        }
         Cell::Reference(Reference::Provider(source)) => format!("provider {}", source.as_str()),
         Cell::Reference(other) => format!("{other:?}"),
     }

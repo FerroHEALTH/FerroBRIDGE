@@ -2312,9 +2312,13 @@ The shape:
   cut result can say the opposite of the whole one. The whole text goes to a `NOTE`
   of the same person, visit, provider and time, with the type concept 32817 and
   the code of the observation as its source value (§f2o-081), and the value column
-  stays empty. That the width decides is our own design. `note_event_id` stays
-  empty, since the concept it needs for the field is not confirmed; the bridge
-  schema ties both rows to one resource. The run report counts the notes.
+  stays empty. That the width decides is our own design. The note names
+  its observation in `note_event_id`, and `note_event_field_concept_id` says that the
+  id is one of that table: the concept `observation.observation_id` or
+  `measurement.measurement_id` of the vocabulary `CDM`, class `Field`, as OHDSI's
+  load script names it. The loaded vocabulary gives the concept, read once a run. A
+  vocabulary without `CDM` leaves both columns empty, since the id alone names no
+  table. The run report counts the notes, and those that name no row.
 - **A medicine named by reference.** `medicationV4` writes the text of a
   `medicationReference` where the source code belongs (§f2o-033). The bridge puts
   the code of the `Medication` into the statement before the map runs, from

@@ -17,6 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use ferrobridge_term::client::Client;
 use ferrobridge_term::outcome::{LookupOutcome, TranslateOutcome};
 use ferrobridge_term::request::Translation;
+use omop_cdm::fields::KeyFields;
 use omop_cdm::vocabulary::{ConceptId, ConceptResolver, LookupError};
 
 /// One value set the guide's maps translate and the `ConceptMap` of
@@ -237,6 +238,10 @@ pub trait ValueSource: Sync {
         concept: ConceptId,
     ) -> impl Future<Output = Result<bool, ValueError>> + Send;
 
+    /// Returns the concept the loaded vocabulary names the key column of the CDM
+    /// table `table` by, `None` when it names none.
+    fn key_field(&self, table: &str) -> Option<ConceptId>;
+
     /// Returns whether `text` is known to be a code of the value set of
     /// `map`, so a report may name it.
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send;
@@ -350,6 +355,8 @@ pub struct ServerValues<'a> {
     pub maps: ServerMaps<'a>,
     /// The vocabulary of the CDM database.
     pub vocabulary: ConceptResolver,
+    /// The concepts of the CDM's key columns, read from that vocabulary.
+    pub fields: KeyFields,
 }
 
 impl ValueSource for ServerValues<'_> {
@@ -371,6 +378,10 @@ impl ValueSource for ServerValues<'_> {
             .is_standard(concept)
             .await
             .map_err(ValueError::Vocabulary)
+    }
+
+    fn key_field(&self, table: &str) -> Option<ConceptId> {
+        self.fields.of(table)
     }
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {

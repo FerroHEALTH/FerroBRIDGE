@@ -110,6 +110,9 @@ pub struct Resources {
     pub uncoded: BTreeMap<String, u64>,
     /// The text results too long for their column, each written to a `NOTE`.
     pub notes: u64,
+    /// The notes that do not name the row they belong to, since the loaded
+    /// vocabulary holds no concept for its key column.
+    pub unlinked_notes: u64,
     /// The values of a person with several races or ethnicities that were left
     /// out, since the input holds no visit to date them by.
     pub undated: u64,
@@ -138,6 +141,7 @@ impl Resources {
         }
         self.undated = self.undated.saturating_add(mapped.undated);
         self.notes = self.notes.saturating_add(mapped.notes);
+        self.unlinked_notes = self.unlinked_notes.saturating_add(mapped.unlinked_notes);
         for text in &mapped.uncoded {
             add_one(&mut self.uncoded, (*text).to_owned());
         }
@@ -197,6 +201,13 @@ impl std::fmt::Display for Resources {
         }
         if self.notes > 0 {
             write!(f, "\nlong text results written to NOTE: {}", self.notes)?;
+        }
+        if self.unlinked_notes > 0 {
+            write!(
+                f,
+                "\nnotes that do not name their row, since the vocabulary CDM is not loaded: {}",
+                self.unlinked_notes
+            )?;
         }
         for (sets, why) in [
             (&self.no_equivalent, "no equivalent concept"),

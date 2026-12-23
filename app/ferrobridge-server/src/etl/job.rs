@@ -18,6 +18,7 @@ use crate::mappings::files::{Language, Root};
 use crate::mappings::revisions::{Console, Revisions};
 use ferrobridge_operator_api::etl::{RunKind, RunVersions};
 use omop_cdm::database::{CdmPool, ConnectError};
+use omop_cdm::fields::KeyFields;
 use omop_cdm::graph::key::EmptyIdentifier;
 use omop_cdm::vocabulary::ConceptResolver;
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
@@ -51,6 +52,9 @@ pub enum JobError {
     /// The CDM database does not hold the concept resolver's session settings.
     #[error("the CDM database does not hold the concept resolver's session settings")]
     Session(#[source] omop_cdm::connection::session::SessionError),
+    /// The concepts of the CDM's key columns could not be read.
+    #[error("reading the concepts of the CDM's key columns")]
+    Fields(#[source] omop_cdm::vocabulary::LookupError),
     /// The release of the loaded vocabulary could not be read.
     #[error("reading the release of the OHDSI vocabulary")]
     Release(#[source] sqlx::Error),
@@ -572,6 +576,7 @@ pub async fn run_fhir(
     let values = ServerValues {
         maps,
         vocabulary: resolver.clone(),
+        fields: KeyFields::read(&pool).await.map_err(JobError::Fields)?,
     };
     let concepts = CdmVocabulary::new(resolver);
     let run_id = run_id()?;

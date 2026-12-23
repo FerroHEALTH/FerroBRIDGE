@@ -90,6 +90,10 @@ impl ValueSource for Package {
         std::future::ready(Ok(true))
     }
 
+    fn key_field(&self, _table: &str) -> Option<ConceptId> {
+        None
+    }
+
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send {
         let known = [("condition-status", "active"), ("patient-gender", "other")];
         std::future::ready(known.contains(&(map.name(), text)))
@@ -308,6 +312,10 @@ impl ValueSource for Unchecked<'_> {
         _concept: ConceptId,
     ) -> impl Future<Output = Result<bool, ValueError>> + Send {
         std::future::ready(Ok(false))
+    }
+
+    fn key_field(&self, _table: &str) -> Option<ConceptId> {
+        None
     }
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
