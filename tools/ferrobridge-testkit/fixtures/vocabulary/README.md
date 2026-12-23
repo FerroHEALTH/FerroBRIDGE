@@ -49,12 +49,12 @@ default end date, for example).
 | `FB-STANDARD` `STD-MEAS` | a standard concept, returned as itself |
 | `FB-SOURCE` `SRC-ONE` | one `Maps to` hop to one standard concept |
 | `FB-SOURCE` `SRC-FAN` | one source concept mapped to two standard concepts, listed out of order |
-| `FB-SOURCE` `SRC-DELETED` | a source concept with `invalid_reason` set |
+| `FB-SOURCE` `SRC-DELETED` | a retired source code whose mapping still holds |
 | `FB-SOURCE` `SRC-STALE` | three mappings: a deleted relationship, an invalid target, one valid target |
-| `FB-STANDARD` `STD-FUTURE`, `STD-PAST` | concepts whose validity dates exclude the record date |
-| `FB-SOURCE` `SRC-LATER` | a relationship whose validity starts after the record date |
+| `FB-STANDARD` `STD-FUTURE`, `STD-PAST` | concepts the vocabulary dates from 2030 and until 2019, which a record of any date uses |
+| `FB-SOURCE` `SRC-LATER` | a relationship recorded in 2030, which a record of any date follows |
 | `FB-SOURCE` `SRC-TWIN` | two valid concepts under one key |
-| `FB-SOURCE` `SRC-SUCCEEDED` | two concepts under one key where only one is valid on the date |
+| `FB-SOURCE` `SRC-SUCCEEDED` | two concepts under one key, where the record date takes the one in force |
 | `FB-SOURCE` `SRC-NOMAP` | a valid source concept with no `Maps to` row |
 | `FB-UNIT` `U-SYNTH` | a standard unit concept, with a multi-byte name |
 | `LOINC` `SYN-LAB-1` | a standard laboratory measurement, as the laboratory compositions code it |

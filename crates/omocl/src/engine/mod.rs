@@ -364,7 +364,7 @@ async fn ask<S: ConceptSource>(
                 answers.concepts.insert((key, date), answer);
             }
             Question::Operator(operator) => {
-                let concept = seams.concepts.operator(operator, &date).await?;
+                let concept = seams.concepts.operator(operator).await?;
                 answers.operators.insert((operator, date), concept);
             }
         }

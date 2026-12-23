@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,\n                      c.concept_class_id, c.standard_concept, c.concept_code,\n                      to_char(c.valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(c.valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      c.invalid_reason, r.concept_id_1 AS \"maps_from?\",\n                      to_char(r.valid_start_date, 'YYYY-MM-DD') AS \"relationship_start?\",\n                      to_char(r.valid_end_date, 'YYYY-MM-DD') AS \"relationship_end?\"\n               FROM concept_relationship AS r\n               JOIN concept AS c ON c.concept_id = r.concept_id_2\n               WHERE r.concept_id_1 = ANY($1) AND r.relationship_id = 'Maps to'\n                 AND r.invalid_reason IS NULL\n                 AND c.standard_concept = 'S'\n                 AND c.invalid_reason IS NULL\n               ORDER BY r.concept_id_1, c.concept_id",
+  "query": "SELECT c.concept_id, c.concept_name, c.domain_id, c.vocabulary_id,\n                      c.concept_class_id, c.standard_concept, c.concept_code,\n                      to_char(c.valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(c.valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      c.invalid_reason, r.concept_id_1 AS \"maps_from?\"\n               FROM concept_relationship AS r\n               JOIN concept AS c ON c.concept_id = r.concept_id_2\n               WHERE r.concept_id_1 = ANY($1) AND r.relationship_id = 'Maps to'\n                 AND r.invalid_reason IS NULL\n                 AND c.standard_concept = 'S'\n                 AND c.invalid_reason IS NULL\n               ORDER BY r.concept_id_1, c.concept_id",
   "describe": {
     "columns": [
       {
@@ -113,18 +113,6 @@
             "name": "concept_id_1"
           }
         }
-      },
-      {
-        "ordinal": 11,
-        "name": "relationship_start?",
-        "type_info": "Text",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 12,
-        "name": "relationship_end?",
-        "type_info": "Text",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -143,10 +131,8 @@
       null,
       null,
       true,
-      false,
-      null,
-      null
+      false
     ]
   },
-  "hash": "7ab2007ffc07ee251ccad5f759f350789b029dcfedccde2769937dd71c6c2ec3"
+  "hash": "ef467da22e1a226009e148c18c691fed375d64d10957ccbddc135c671d66e4c3"
 }

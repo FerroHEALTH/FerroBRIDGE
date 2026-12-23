@@ -84,7 +84,7 @@ pub struct LookupError {
 
 /// The vocabulary the engine resolves concepts through.
 pub trait ConceptSource: Sync {
-    /// Resolves a source code on the record date, as
+    /// Resolves a source code for a record of `date`, as
     /// `omop_cdm::vocabulary::ConceptResolver::resolve` resolves it.
     fn resolve(
         &self,
@@ -93,12 +93,10 @@ pub trait ConceptSource: Sync {
     ) -> impl Future<Output = Result<Resolution, ResolveError>> + Send;
 
     /// Returns the standard concept of an operator in the `Meas Value
-    /// Operator` domain valid on the record date, `None` when the vocabulary
-    /// holds none.
+    /// Operator` domain, `None` when the vocabulary holds no valid one.
     fn operator(
         &self,
         operator: Operator,
-        date: &CdmDate,
     ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send;
 
     /// Returns the `domain_concept_id` of a domain, as the `DOMAIN` table

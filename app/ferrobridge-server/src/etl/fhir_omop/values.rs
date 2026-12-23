@@ -17,7 +17,6 @@ use std::sync::{Mutex, PoisonError};
 use ferrobridge_term::client::Client;
 use ferrobridge_term::outcome::{LookupOutcome, TranslateOutcome};
 use ferrobridge_term::request::Translation;
-use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::{ConceptId, ConceptResolver, LookupError};
 
 /// One value set the guide's maps translate and the `ConceptMap` of
@@ -196,12 +195,11 @@ pub enum Answer {
 
 /// What answers the codes of a [`ValueMap`].
 pub trait ValueSource: Sync {
-    /// Returns what `map` answers for `code` on `date`.
+    /// Returns what `map` answers for `code`.
     fn concept(
         &self,
         map: &'static ValueMap,
         code: &str,
-        date: &CdmDate,
     ) -> impl Future<Output = Result<Answer, ValueError>> + Send;
 
     /// Returns whether `text` is known to be a code of the value set of
@@ -320,12 +318,7 @@ pub struct ServerValues<'a> {
 }
 
 impl ValueSource for ServerValues<'_> {
-    async fn concept(
-        &self,
-        map: &'static ValueMap,
-        code: &str,
-        date: &CdmDate,
-    ) -> Result<Answer, ValueError> {
+    async fn concept(&self, map: &'static ValueMap, code: &str) -> Result<Answer, ValueError> {
         let Some(concept) = self.maps.translated(map, code).await? else {
             return Ok(Answer::NoEquivalent);
         };
@@ -333,7 +326,7 @@ impl ValueSource for ServerValues<'_> {
         // alone, and the vocabulary release loaded decides which one is.
         let standard = self
             .vocabulary
-            .is_standard(concept, date)
+            .is_standard(concept)
             .await
             .map_err(ValueError::Vocabulary)?;
         Ok(if standard {

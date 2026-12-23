@@ -19,6 +19,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 
 use omocl::engine::Seams;
 use omocl::engine::concept::ConceptSource;
@@ -123,13 +124,47 @@ pub fn read_tree(tree: &Tree, directory: Option<&Path>) -> Result<MappingSet, Ma
 #[derive(Debug, Clone)]
 pub struct CdmVocabulary {
     resolver: ConceptResolver,
+    misses: Arc<Mutex<Misses>>,
+}
+
+/// The codes a loaded vocabulary gave no standard concept, counted by why and
+/// then by `vocabulary_id`.
+pub type Misses = BTreeMap<&'static str, BTreeMap<String, u64>>;
+
+/// Returns why `resolution` reached no standard concept, `None` when it did.
+#[must_use]
+pub fn miss(resolution: &Resolution) -> Option<&'static str> {
+    match resolution {
+        Resolution::Standard { .. } | Resolution::Mapped { .. } => None,
+        Resolution::Unmapped { source: None, .. } => {
+            Some("the loaded vocabulary does not hold the code")
+        }
+        Resolution::Unmapped {
+            source: Some(_), ..
+        } => Some("the loaded vocabulary maps the code to no valid standard concept"),
+    }
 }
 
 impl CdmVocabulary {
     /// Asks `resolver`.
     #[must_use]
     pub fn new(resolver: ConceptResolver) -> Self {
-        Self { resolver }
+        Self {
+            resolver,
+            misses: Arc::new(Mutex::new(Misses::new())),
+        }
+    }
+
+    /// Returns the codes asked so far, by this vocabulary and its clones, that
+    /// reached no standard concept.
+    #[must_use]
+    pub fn misses(&self) -> Misses {
+        // NOTE: no specification governs this: our own design; a count is added whole, so a
+        // map a panicking thread left behind is still sound.
+        self.misses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -152,24 +187,28 @@ impl crate::etl::fhir_omop::priority::Hierarchy for CdmVocabulary {
 }
 
 impl ConceptSource for CdmVocabulary {
-    fn resolve(
-        &self,
-        key: &SourceKey,
-        date: &CdmDate,
-    ) -> impl Future<Output = Result<Resolution, ResolveError>> + Send {
-        self.resolver.resolve(key, date)
+    async fn resolve(&self, key: &SourceKey, date: &CdmDate) -> Result<Resolution, ResolveError> {
+        let resolution = self.resolver.resolve(key, date).await?;
+        if let Some(why) = miss(&resolution) {
+            let mut misses = self.misses.lock().unwrap_or_else(PoisonError::into_inner);
+            let count = misses
+                .entry(why)
+                .or_default()
+                .entry(key.vocabulary().as_str().to_owned())
+                .or_default();
+            *count = count.saturating_add(1);
+        }
+        Ok(resolution)
     }
 
     fn operator(
         &self,
         operator: Operator,
-        date: &CdmDate,
     ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send {
         let resolver = self.resolver.clone();
-        let date = date.clone();
         async move {
             resolver
-                .operator_concept(operator.symbol(), &date)
+                .operator_concept(operator.symbol())
                 .await
                 .map(|id| id.map(|id| ConceptId::new(id.get())))
                 .map_err(lookup)
@@ -211,6 +250,12 @@ impl<S: ConceptSource> OmoclMapper<S> {
             vocabulary,
             aliases,
         }
+    }
+
+    /// Returns the vocabulary the mapper resolves concepts through.
+    #[must_use]
+    pub const fn vocabulary(&self) -> &S {
+        &self.vocabulary
     }
 
     /// Returns the program of `template`, compiling it on first use.

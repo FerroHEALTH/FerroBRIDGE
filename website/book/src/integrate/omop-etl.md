@@ -83,8 +83,11 @@ CONCEPT_RELATIONSHIP "Maps to" traversal. This is SQL over the vocabulary
 tables in the same database as the CDM rows. It never goes to the FHIR
 terminology server, which is a different component serving the FHIR side.
 
-The lookup requires a valid concept (`invalid_reason` empty, the validity
-dates containing the record date) and a deterministic order, and an ambiguous
+The lookup requires a valid standard concept, or a "Maps to" that still holds
+(`invalid_reason` empty). The date of the record does not matter, so a diagnosis
+of 1965 keeps its concept, and a retired source code keeps its mapping. Only when
+a vocabulary gave one code to two concepts over time does the record date choose
+the one in force. The order is deterministic, and an ambiguous
 match is an error rather than the first row. An unmapped code lands as
 `concept_id = 0` with the source value kept in its source column and is counted
 in the run report. The CDM defines `0` as "no matching concept", and keeping

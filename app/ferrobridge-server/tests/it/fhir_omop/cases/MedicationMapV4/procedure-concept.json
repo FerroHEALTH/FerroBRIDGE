@@ -1,0 +1,31 @@
+{
+  "resourceType": "MedicationStatement",
+  "id": "fo-medication-34",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"
+    ]
+  },
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/medication",
+      "value": "RX-0034/A"
+    }
+  ],
+  "status": "active",
+  "medicationCodeableConcept": {
+    "coding": [
+      {
+        "system": "http://snomed.info/sct",
+        "code": "80146002",
+        "display": "Appendectomy"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "effectivePeriod": {
+    "start": "2026-03-20T12:00:00+01:00"
+  }
+}

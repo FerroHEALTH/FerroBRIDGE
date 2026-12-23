@@ -306,9 +306,10 @@ pub async fn execute(
 ) -> Result<RunReport, JobError> {
     let (mapper, pool) = mapper(etl, cdm, set).await?;
     let (mut writer, started) = open_run(etl, cdm).await?;
-    let report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
+    let mut report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
         .await
         .map_err(JobError::Run)?;
+    report.vocabulary_misses = mapper.vocabulary().misses();
     close_run(
         &writer,
         (etl, &pool),
@@ -547,7 +548,7 @@ pub async fn run_fhir(
     let concepts = CdmVocabulary::new(resolver);
     let run_id = run_id()?;
     let (mut writer, started) = open_run(etl, cdm).await?;
-    let report = crate::etl::fhir_omop::run(
+    let mut report = crate::etl::fhir_omop::run(
         &resources,
         &guide,
         (&concepts, &values),
@@ -557,5 +558,6 @@ pub async fn run_fhir(
     )
     .await
     .map_err(JobError::Run)?;
+    report.vocabulary_misses = concepts.misses();
     close_run(&writer, (etl, &pool), report, (RunKind::Fhir, started)).await
 }

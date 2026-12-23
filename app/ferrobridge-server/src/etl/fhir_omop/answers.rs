@@ -94,7 +94,7 @@ pub(super) async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
         for asked in questions.iter().filter(|other| other.writes_with(question)) {
             match ValueMap::of(asked.map()) {
                 Some(map) => {
-                    translate(values, map, asked, date, (&mut codes, &mut unanswered)).await?;
+                    translate(values, map, asked, (&mut codes, &mut unanswered)).await?;
                 }
                 None => resolve(concepts, asked, date, &mut codes)
                     .await
@@ -192,7 +192,6 @@ async fn translate<V: ValueSource>(
     values: &V,
     map: &'static ValueMap,
     question: &Question,
-    date: &CdmDate,
     (codes, unanswered): (&mut Vec<Coded>, &mut Vec<Untranslated>),
 ) -> Result<(), Stop> {
     for asked in question.codes().iter().filter(|asked| {
@@ -202,7 +201,7 @@ async fn translate<V: ValueSource>(
             .is_none_or(|uri| uri == map.system())
     }) {
         let code = &asked.code;
-        let answer = values.concept(map, code, date).await.map_err(Stop::Value)?;
+        let answer = values.concept(map, code).await.map_err(Stop::Value)?;
         let mut standard = Vec::new();
         if let Answer::Concept(concept) = answer {
             standard.push((concept.get(), None));

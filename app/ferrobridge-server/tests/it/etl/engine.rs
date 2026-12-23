@@ -72,12 +72,12 @@ fn laboratory_mappings() -> Result<tempfile::TempDir, Box<dyn Error>> {
     Ok(mappings)
 }
 
-/// Starts the laboratory harness.
+/// Starts the laboratory harness over compositions of `year`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn laboratory_harness() -> Result<LaboratoryHarness, Box<dyn Error>> {
+async fn laboratory_harness(year: &str) -> Result<LaboratoryHarness, Box<dyn Error>> {
     let postgres = containers::postgres().await?;
     let pool = CdmPool::connect(
         sqlx::postgres::PgPoolOptions::new().max_connections(2),
@@ -107,7 +107,9 @@ async fn laboratory_harness() -> Result<LaboratoryHarness, Box<dyn Error>> {
         omocl::engine::concept::VocabularyAliases::default(),
     );
 
-    let composition = laboratory_composition()?;
+    let written = laboratory_composition()?.to_string();
+    let composition: serde_json::Value =
+        serde_json::from_str(&written.replace("\"2026-", &format!("\"{year}-")))?;
     let rows: Vec<serde_json::Value> = COMPOSITIONS_UIDS
         .iter()
         .take(2)
@@ -176,7 +178,7 @@ async fn the_omocl_engine_writes_the_laboratory_compositions_and_a_rerun_changes
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    let mut harness = laboratory_harness().await?;
+    let mut harness = laboratory_harness("2026").await?;
     let first = engine_run(&mut harness, false, "run-1").await?;
     assert_eq!(2, first.compositions.committed, "{first}");
     assert!(first.refusals.is_empty(), "{first}");
@@ -223,7 +225,7 @@ async fn the_catalogue_counts_the_rows_the_engine_wrote() -> Result<(), Box<dyn 
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    let mut harness = laboratory_harness().await?;
+    let mut harness = laboratory_harness("2026").await?;
     let run = engine_run(&mut harness, false, "run-1").await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -257,6 +259,45 @@ async fn the_catalogue_counts_the_rows_the_engine_wrote() -> Result<(), Box<dyn 
         Some(0),
         catalogue.tables.get("death").map(|counted| counted.rows)
     );
+    Ok(())
+}
+
+/// CDM v5.4 `concept.valid_start_date` says when a concept was recorded, and its
+/// default is 1 January 1970, so a result of 1965 keeps the concepts of one of
+/// 2026.
+#[tokio::test]
+async fn a_result_older_than_the_vocabulary_keeps_its_concepts() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut held = Vec::new();
+    for year in ["2026", "1965"] {
+        let mut harness = laboratory_harness(year).await?;
+        let report = engine_run(&mut harness, false, "run-1").await?;
+        assert_eq!(2, report.compositions.committed, "{year}: {report}");
+        assert_eq!(
+            4,
+            count(
+                &harness.postgres,
+                &format!(
+                    "SELECT count(*) FROM cdm.measurement
+                     WHERE extract(year FROM measurement_date) = {year}"
+                ),
+            )
+            .await?
+        );
+        let concepts = count(
+            &harness.postgres,
+            "SELECT count(*) FROM cdm.measurement WHERE measurement_concept_id <> 0",
+        )
+        .await?;
+        held.push((concepts, harness.mapper.vocabulary().misses()));
+    }
+    assert!(
+        held.first().is_some_and(|(concepts, _)| *concepts > 0),
+        "{held:?}"
+    );
+    assert_eq!(held.first(), held.last());
     Ok(())
 }
 

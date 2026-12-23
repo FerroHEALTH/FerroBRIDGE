@@ -332,9 +332,8 @@ impl ConceptSource for StubSource {
     fn operator(
         &self,
         operator: Operator,
-        date: &CdmDate,
     ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send {
-        self.record(format!("operator {operator} on {date}"));
+        self.record(format!("operator {operator}"));
         let answer = if self.fail_operators {
             Err(LookupError {
                 what: format!("the operator {operator}"),

@@ -83,7 +83,7 @@ Choose `UTC` when that order matters more to you than the local day.
 
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
-  on the row's record date. A code of a system the bridge does not know
+  whatever the date of the row. A code of a system the bridge does not know
   or of no system, writes concept 0, and the run report counts it by code
   system. It knows SNOMED CT, LOINC, RxNorm, CVX, UCUM, ICD-10 (WHO),
   ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA
