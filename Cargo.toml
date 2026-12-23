@@ -220,7 +220,7 @@ async-trait = "0.1.92"
 # The bridge's own timestamps: the one instant an ingest defaults every
 # composition field from (docs/architecture.md section 7). UTC only, so the
 # platform time-zone database features stay off.
-jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 # The canonical decomposition fhir-search folds a string value with before the
 # default and the :contains match compare it.
 unicode-normalization = "0.1.26"
