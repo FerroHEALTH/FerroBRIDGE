@@ -11,17 +11,18 @@ import {
     useFormat,
     type DataTableColumn,
 } from '@ferrohealth/ui';
-import { Head, router, setLayoutProps } from '@inertiajs/react';
+import { Head, router, setLayoutProps, usePage } from '@inertiajs/react';
 import { DownloadIcon, ShieldCheckIcon, ShieldOffIcon } from 'lucide-react';
 
 import { useConsoleMessages } from '@/lang';
 import { assigneeName } from '@/lib/failures';
+import { shownZone } from '@/lib/zone';
 import type { AuditEntry, AuditFilters, AuditPage } from '@/types/audit';
 
-/** The query of `filters`, as `/audit` and `/audit/export` read it. */
-function query(filters: AuditFilters, paged: boolean): Record<string, string> {
+/** The query of `filters` with its days in `zone`, as `/audit` and `/audit/export` read it. */
+function query(filters: AuditFilters, zone: string, paged: boolean): Record<string, string> {
     return {
-        ...(filters.days ? { from: filters.days.from, to: filters.days.to } : {}),
+        ...(filters.days ? { from: filters.days.from, to: filters.days.to, zone } : {}),
         ...(filters.actor ? { actor: filters.actor } : {}),
         ...(filters.action ? { action: filters.action } : {}),
         ...(paged ? { page: String(filters.page), size: String(filters.size) } : {}),
@@ -38,6 +39,7 @@ function actionWord(action: string, words: Record<string, string | undefined>) {
 export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null }>) {
     const t = useConsoleMessages().audit;
     const format = useFormat();
+    const zone = shownZone(usePage().props.preferences);
     setLayoutProps({ crumbs: [{ title: t.title }] });
 
     if (trail === null) {
@@ -52,8 +54,8 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
 
     const { filters } = trail;
     const visit = (next: Partial<AuditFilters>) =>
-        router.get('/audit', query({ ...filters, ...next }, true), { preserveState: true });
-    const exported = new URLSearchParams(query(filters, false)).toString();
+        router.get('/audit', query({ ...filters, ...next }, zone, true), { preserveState: true });
+    const exported = new URLSearchParams(query(filters, zone, false)).toString();
     const columns: DataTableColumn<AuditEntry>[] = [
         {
             id: 'when',

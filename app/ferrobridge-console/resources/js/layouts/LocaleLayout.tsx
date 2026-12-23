@@ -5,8 +5,7 @@ import { I18nProvider, ThemeProvider, useRecentRequests } from '@ferrohealth/ui'
 import { usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-/** The browser's own time zone, which dates follow while the operator chose none. */
-const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+import { shownZone } from '@/lib/zone';
 
 /**
  * Gives every page the language, time zone, date format and density the operator chose, and keeps
@@ -19,7 +18,7 @@ export function LocaleLayout({ children }: Readonly<{ children: ReactNode }>) {
         <ThemeProvider density={preferences?.density}>
             <I18nProvider
                 locale={locale ?? 'en'}
-                timeZone={preferences?.timeZone ?? browserZone}
+                timeZone={shownZone(preferences)}
                 dateFormat={preferences?.dateFormat ?? 'medium'}
             >
                 {children}

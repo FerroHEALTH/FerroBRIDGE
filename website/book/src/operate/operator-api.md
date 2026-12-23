@@ -97,7 +97,9 @@ The FHIR facade counts each resource it writes or renders, the HL7 v2 face
 each message it acknowledges (`AA` mapped, `AE` and `AR` refused), the
 change feed each event it publishes or parks, and the incremental OMOP load
 each composition it commits or refuses; a batch ETL run counts from the run
-history, at the instant it finished. The bridge keeps its own counts in
+history, at the instant it finished, however many runs the two days hold. A
+run history that cannot be read refuses the overview with `503`
+([`run-history-unavailable`](problems.md#run-history-unavailable)). The bridge keeps its own counts in
 memory, so a restart starts them again. No count carries a clinical value
 or an identifier of a patient.
 
@@ -227,10 +229,13 @@ each vocabulary of the `vocabulary` table with its `version` and
 
 ## `GET /operator/etl/runs`
 
-The newest 50 [OMOP ETL](../integrate/omop-etl.md#the-run-history) runs the
-bridge schema keeps, newest first, as `{"runs": [...]}`. Each run names its
-`id`, its `kind` (`compositions` for `etl run`, `fhir` for `etl fhir`), when
-it `started` and `finished` (RFC 3339 UTC), its `compositions` (`read`,
+The [OMOP ETL](../integrate/omop-etl.md#the-run-history) runs the bridge schema
+keeps, newest first, as `{"runs": [...], "total": <count>}`. The query takes
+`kind`, `state` (`finished` for a run that refused no record, `refusals` for
+one that did), `offset` (0 by default) and `limit` (50 by default and at
+most), and `total` counts the runs the filters select over every page. Each
+run names its `id`, its `kind` (`compositions` for `etl run`, `fhir` for
+`etl fhir`), when it `started` and `finished` (RFC 3339 UTC), its `compositions` (`read`,
 `committed`, `skipped` and `refused`), the `rows` it wrote over every table,
 its `refusals`, and the compositions it `removed` because the CDR reports
 them deleted. A bridge with no `[cdm]` answers `404`, and one whose CDM
@@ -379,8 +384,8 @@ actions the filters select over every page as `total`, and the values the
 facets offer: `actors`, the actors in the date range and the action filter,
 and `action_names`, the actions in the date range and the actor filter, each
 in name order. `GET /operator/audit.csv` answers the same selection as
-`text/csv` from its newest action, at most 10000 rows, with the columns
-`at`, `actor`, `action`, `object`, `reason` and `status`.
+`text/csv`, every action of it from the newest and never a page, with the
+columns `at`, `actor`, `action`, `object`, `reason` and `status`.
 `POST /operator/audit/sign-in` records the sign-in of the operator whose
 token it carries and answers `204`; the console sends it once an operator
 has signed in. The record lives in the state store, so a bridge without

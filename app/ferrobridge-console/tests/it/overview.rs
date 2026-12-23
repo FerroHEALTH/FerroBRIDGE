@@ -253,6 +253,7 @@ async fn a_bridge_without_a_failures_queue_draws_no_count() {
 /// Six runs, newest first, the newest writing 12 rows.
 fn runs() -> Runs {
     Runs {
+        total: 6,
         runs: (0..6_u64)
             .map(|index| RunSummary {
                 id: format!("5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e1{index}"),

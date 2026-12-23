@@ -1,0 +1,1 @@
+- The console's overview counts every OMOP ETL run that finished today or yesterday, where it read only the newest 50 runs before.

@@ -1,0 +1,1 @@
+- On `@ferrohealth/ui` 0.34.9 a card's title in the console is a heading for a screen reader, and the sidebar opens the group of the page you land on.

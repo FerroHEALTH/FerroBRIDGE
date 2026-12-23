@@ -402,9 +402,7 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
                 <Card>
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                         <CardTitle>
-                            <h2 className="text-base">
-                                <label htmlFor="test-sample">{t.input[tab]}</label>
-                            </h2>
+                            <label htmlFor="test-sample">{t.input[tab]}</label>
                         </CardTitle>
                         <StatusBadge tone="neutral">{t.synthetic}</StatusBadge>
                     </CardHeader>
@@ -427,9 +425,7 @@ function TestTab({ test }: Readonly<{ test: TestPage }>) {
                 </Card>
                 <Card>
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-                        <CardTitle>
-                            <h2 className="text-base">{t.output[tab]}</h2>
-                        </CardTitle>
+                        <CardTitle>{t.output[tab]}</CardTitle>
                         {ran ? verdictOf(ran, differing, t) : null}
                     </CardHeader>
                     <CardContent className="flex flex-col gap-4">

@@ -17,12 +17,15 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// What `GET /operator/etl/runs` answers with: the newest runs first.
+/// What `GET /operator/etl/runs` answers with: one page of the runs the query
+/// selects, newest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runs {
-    /// The newest runs the bridge schema holds, newest first.
+    /// The runs of the page, newest first.
     pub runs: Vec<RunSummary>,
+    /// How many recorded runs the query selects over every page.
+    pub total: u64,
 }
 
 /// One run as the listing names it.
@@ -101,6 +104,16 @@ pub enum RunKind {
     Compositions,
     /// `etl fhir`: FHIR resources read from a file or directory.
     Fhir,
+}
+
+/// How a run ended, as `GET /operator/etl/runs` filters by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// Every record it read was written or skipped.
+    Finished,
+    /// It refused at least one record.
+    Refusals,
 }
 
 /// The compositions one run read, and what became of them.

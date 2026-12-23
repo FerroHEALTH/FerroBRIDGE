@@ -165,9 +165,7 @@ function Hl7v2Tab({ test }: Readonly<{ test: Hl7v2Test }>) {
                 <Card>
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                         <CardTitle>
-                            <h2 className="text-base">
-                                <label htmlFor="test-message">{t.hl7v2.message}</label>
-                            </h2>
+                            <label htmlFor="test-message">{t.hl7v2.message}</label>
                         </CardTitle>
                         <StatusBadge tone="neutral">{t.synthetic}</StatusBadge>
                     </CardHeader>
@@ -185,9 +183,7 @@ function Hl7v2Tab({ test }: Readonly<{ test: Hl7v2Test }>) {
                 </Card>
                 <Card>
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-                        <CardTitle>
-                            <h2 className="text-base">{t.output['to-fhir']}</h2>
-                        </CardTitle>
+                        <CardTitle>{t.output['to-fhir']}</CardTitle>
                         {ran ? <Verdict ran={ran} /> : null}
                     </CardHeader>
                     <CardContent className="flex flex-col gap-4">
