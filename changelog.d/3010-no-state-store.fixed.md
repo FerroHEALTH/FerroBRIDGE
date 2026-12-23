@@ -1,1 +1,0 @@
-- A bridge without a state store shows its Versions page and its mapping pages in the console, where it answered a 409 error page.
