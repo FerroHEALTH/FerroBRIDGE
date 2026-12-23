@@ -235,9 +235,13 @@ impl ConceptSource for Fixture {
 
     fn operator(
         &self,
-        _operator: Operator,
+        operator: Operator,
     ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send {
-        std::future::ready(Ok(None))
+        let named = self.concepts.values().find(|concept| {
+            concept.domain_id.as_str() == "Meas Value Operator"
+                && concept.concept_name.as_str() == operator.symbol()
+        });
+        std::future::ready(Ok(named.map(|concept| ConceptId::new(concept.concept_id))))
     }
 
     fn domain_concept(

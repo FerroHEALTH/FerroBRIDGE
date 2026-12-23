@@ -199,6 +199,53 @@ mod tests {
     }
 
     #[test]
+    fn a_bounded_percentage_keeps_its_bound_both_ways() {
+        for status in ["<", "<=", ">=", ">"] {
+            let held = DvProportion {
+                magnitude_status: Some(String::from(status)),
+                ..proportion(ProportionKind::PkPercent, 5.0, 100.0)
+            };
+            let view: Quantity = PercentLens
+                .get(&held)
+                .expect("a bounded percentage travels");
+            assert_eq!(
+                view.comparator
+                    .as_ref()
+                    .and_then(|code| code.value.as_deref()),
+                Some(status)
+            );
+            let back = PercentLens.put(&view, None).expect("the view is complete");
+            assert_eq!(back.magnitude_status.as_deref(), Some(status));
+            let exact = Quantity {
+                comparator: None,
+                ..view
+            };
+            let written = PercentLens
+                .put(&exact, Some(&held))
+                .expect("the view is complete");
+            assert_eq!(
+                written.magnitude_status, None,
+                "an exact value replaces the bound {status}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_approximate_percentage_is_refused() {
+        let held = DvProportion {
+            magnitude_status: Some(String::from("~")),
+            ..proportion(ProportionKind::PkPercent, 5.0, 100.0)
+        };
+        let error = PercentLens
+            .get(&held)
+            .expect_err("no comparator states an approximation");
+        assert!(
+            matches!(error, LensError::Shape { attribute, .. } if attribute == "DV_PROPORTION.magnitude_status"),
+            "the refusal names the status: {error}"
+        );
+    }
+
+    #[test]
     fn a_ratio_has_no_faithful_quantity() {
         let error = PercentLens
             .get(&proportion(ProportionKind::PkRatio, 5.0, 24.0))

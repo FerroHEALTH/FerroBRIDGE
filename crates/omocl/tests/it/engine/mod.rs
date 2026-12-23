@@ -5,6 +5,7 @@
 //! engine fills an OMOCL silence with, in isolation, and the two corpus
 //! laboratory files end to end as a snapshot.
 
+mod bounded;
 mod columns;
 mod forms;
 mod laboratory;

@@ -23,6 +23,7 @@ use ferrobridge_validator::set::PackageSet;
 use ferrobridge_validator::validate::Validator;
 use fhir_types::codec::Value;
 
+mod bounded;
 mod database;
 mod input;
 mod load;
@@ -227,6 +228,6 @@ fn every_case_conforms_to_the_profile_it_claims() -> Result<(), Box<dyn Error>> 
             checked += 1;
         }
     }
-    assert_eq!(105, checked, "every case and every entry of a Bundle case");
+    assert_eq!(110, checked, "every case and every entry of a Bundle case");
     Ok(())
 }
