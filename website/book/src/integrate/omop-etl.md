@@ -241,10 +241,13 @@ and a test fails when the published scripts change. The drug era script reads
 ingredients of the `RxNorm` vocabulary only, as published.
 
 `VISIT_OCCURRENCE` comes from the `[etl.visits]` query, grouped by EHR and
-source, from the earliest start to the latest end. A time with an offset keeps
-its wall-clock time, because the CDM `datetime` has no zone. The same holds for
-every date and time a mapping reads from a composition: the offset is not
-normalised, and the row keeps the wall-clock time the source wrote. The visit concept
+source, from the earliest start to the latest end. The CDM `datetime` has no
+zone, so every date and time is written in the one zone `[etl] time_zone` names,
+those of the visits and those a mapping reads from a composition. A time with an
+offset is converted to it. A time with no offset, which openEHR allows, is taken
+as the clock of that zone, and a date alone stays as it is. The zone is recorded,
+and a run in another zone is refused. A database filled by an earlier release
+recorded none: make the CDM and its bridge schema again. The visit concept
 and the visit type concept are configuration with no default.
 
 ## The visits the query no longer answers
@@ -281,8 +284,8 @@ FerroBRIDGE's own design.
   or no facility is recorded, the bridge does not guess: the composition's
   rows carry no visit.
 - A composition inside no visit window carries no visit either.
-- Times are compared as wall-clock times to the second, with the offset
-  dropped, the same reading the visits get. Where one side carries a date
+- Times are compared to the second in the zone of `[etl] time_zone`, the same
+  reading the visits get. Where one side carries a date
   and no time, the two dates are compared.
 
 The run report counts the committed compositions tied to a visit, those

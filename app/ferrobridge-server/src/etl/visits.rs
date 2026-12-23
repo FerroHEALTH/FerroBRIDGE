@@ -205,9 +205,7 @@ mod tests {
         assert_eq!("2026-06-15", first.end().as_str());
         assert_eq!(
             Some("2026-06-15T08:00:00"),
-            first
-                .end_datetime()
-                .map(omop_cdm::value::CdmDatetime::as_str)
+            first.end_datetime().map(CdmDatetime::as_str)
         );
         assert_eq!(
             1,

@@ -2037,6 +2037,14 @@ Every rule here fills a silence; OMOCL states none of them.
   the mapping author could have written `code: 0`. Refusing every `Person`
   mapping at load as incomplete was rejected because no OMOCL mapping could
   then write a person.
+- **Dates and times.** A CDM `datetime` carries no zone, so the engine writes every
+  date and datetime in the one zone `[etl] time_zone` names, as the FHIR route
+  does (section 5.6). A `DV_DATE_TIME` with an offset names an instant, and its day
+  and clock are read from that instant in the zone. openEHR leaves the offset
+  optional (BASE `Iso8601_date_time.timezone`, "may be Void") and gives a time
+  without one no meaning, so it is read as the clock of the configured zone. The
+  visits and the tie of a composition to its visit are read the same way. No
+  specification governs this: our own design.
 
 ### 5.3 Concept resolution
 
@@ -2312,14 +2320,15 @@ The shape:
   before it recorded one is refused too. Our own design.
 - **One time zone.** A CDM `datetime` carries no zone, so the route writes every
   date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
-  name with no default: `etl fhir` refuses to start without it. A FHIR time
+  name with no default, which the `[etl]` section requires. A FHIR time
   states its offset, so it names an instant, and the day and the clock of both
   columns are read from that instant in the zone. The maps cut the day out of
   the text instead, which differs when a source writes another offset. A date
   alone stays the date it names, and `verbatim_end_date` keeps the day the
-  source wrote. The `resource_origin` table records the zone with each
-  resource's rows, and a run in another zone is refused before a row is
-  written. A zone with summer time repeats one hour each autumn; UTC does not.
+  source wrote. The bridge schema's `watermark` table records the zone with each
+  committed resource and composition, and a run of either route in another zone is
+  refused before a row is written. A bridge schema made before it recorded one is
+  refused too. A zone with summer time repeats one hour each autumn; UTC does not.
   Our own design.
 - **Value sets.** The gender, the encounter class, the admit source, the
   discharge disposition, the immunization route and origin, the allergy

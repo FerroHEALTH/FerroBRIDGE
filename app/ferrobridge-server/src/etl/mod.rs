@@ -553,7 +553,7 @@ async fn compositions<M: Mapper>(
         };
         let read = Read {
             source: &source,
-            context: batch.context,
+            context: batch.context.clone(),
             windows: batch.windows,
         };
         let refused = commit_one(&batch.step, templates, &read, value, writer, report).await?;
@@ -812,7 +812,7 @@ async fn map<M: Mapper>(
             composition: canonical,
             template: index,
             visit,
-            context: read.context,
+            context: read.context.clone(),
         })
         .await?;
     if graph.source() == read.source {
@@ -821,6 +821,29 @@ async fn map<M: Mapper>(
         Err(Refusal::new(
             "the mapper answered with the graph of another composition",
         ))
+    }
+}
+
+/// Returns the zone of `settings` when the database's rows are written in it
+/// or it holds none.
+///
+/// # Errors
+///
+/// Returns [`RunError::TimeZone`] when an earlier load wrote in another zone,
+/// and [`RunError::Database`] when the side table cannot be read.
+pub(crate) async fn one_zone<'a>(
+    settings: &'a EtlSettings,
+    writer: &CdmWriter,
+) -> Result<&'a jiff::tz::TimeZone, RunError> {
+    let configured = settings.time_zone.iana_name().unwrap_or_default();
+    // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
+    let held = writer.time_zones().await.map_err(RunError::Database)?;
+    match held.into_iter().find(|held| held != configured) {
+        None => Ok(&settings.time_zone),
+        Some(held) => Err(RunError::TimeZone {
+            held,
+            configured: configured.to_owned(),
+        }),
     }
 }
 
@@ -870,28 +893,5 @@ mod tests {
             source(&query, &row).is_err(),
             "the version is no version of it"
         );
-    }
-}
-
-/// Returns the zone of `settings` when the database's rows are written in it
-/// or it holds none.
-///
-/// # Errors
-///
-/// Returns [`RunError::TimeZone`] when an earlier load wrote in another zone,
-/// and [`RunError::Database`] when the side table cannot be read.
-pub(crate) async fn one_zone<'a>(
-    settings: &'a EtlSettings,
-    writer: &CdmWriter,
-) -> Result<&'a jiff::tz::TimeZone, RunError> {
-    let configured = settings.time_zone.iana_name().unwrap_or_default();
-    // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
-    let held = writer.time_zones().await.map_err(RunError::Database)?;
-    match held.into_iter().find(|held| held != configured) {
-        None => Ok(&settings.time_zone),
-        Some(held) => Err(RunError::TimeZone {
-            held,
-            configured: configured.to_owned(),
-        }),
     }
 }
