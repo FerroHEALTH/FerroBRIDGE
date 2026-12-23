@@ -14,7 +14,7 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 /// The id of the run every case reads.
 const RUN: &str = "5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11";
@@ -85,13 +85,6 @@ async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTempla
         .await;
 }
 
-fn problem(status: u16, kind: &str) -> ResponseTemplate {
-    ResponseTemplate::new(status).set_body_raw(
-        format!(r#"{{"type":"https://ferrobridge.eu/problems/{kind}","title":"Refused","status":{status}}}"#),
-        "application/problem+json",
-    )
-}
-
 #[tokio::test]
 async fn the_list_reaches_a_run_past_the_newest_fifty_with_the_true_total() {
     let console = Console::start().await.expect("the console starts");
@@ -148,7 +141,7 @@ async fn a_bridge_without_an_omop_etl_draws_the_list_without_runs() {
         &console.bridge,
         "GET",
         "/operator/etl/runs",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     let page = console
@@ -257,14 +250,14 @@ async fn a_run_in_progress_and_nothing_to_retry_are_notices() {
         &console.bridge,
         "POST",
         "/operator/etl/runs",
-        problem(409, "run-in-progress"),
+        refusal(409, "run-in-progress"),
     )
     .await;
     mount(
         &console.bridge,
         "POST",
         &format!("/operator/etl/runs/{RUN}/retry"),
-        problem(422, "nothing-to-retry"),
+        refusal(422, "nothing-to-retry"),
     )
     .await;
     console
@@ -289,7 +282,7 @@ async fn a_start_the_operator_may_not_make_answers_its_page() {
         &console.bridge,
         "POST",
         "/operator/etl/runs",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     console

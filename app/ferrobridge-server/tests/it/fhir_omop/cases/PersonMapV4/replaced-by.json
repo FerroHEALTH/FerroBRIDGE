@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/patient",
-      "value": "1006"
+      "value": "H1006X"
     }
   ],
   "name": [

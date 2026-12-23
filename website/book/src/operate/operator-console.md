@@ -283,7 +283,9 @@ loads a page ahead of a click.
   and saved with a reason, replacing the digest it was opened at
   (`POST /operator/mappings/check` and `PUT /operator/mappings/{path}`).
   The bridge refuses a draft the set does not compile with, and the editor
-  shows why.
+  shows why. When somebody else saved the file since, the editor shows the
+  newest text against your draft and saves nothing until you start from the
+  newest text or keep your draft.
 - **Templates** (`/templates`): the operational templates the running set
   compiled against, filtered by state, with where each came from, its
   archetypes, contexts and OMOCL files and its state; the picked template's
@@ -309,8 +311,8 @@ loads a page ahead of a click.
 - **Versions** (`/versions` and `/versions/{revision}`): every recorded
   version of the console files, with its origin, author and state, and the
   files it changes against the running one; Apply or Roll back with a
-  reason, and Import of a mapping set as a ZIP, kept or applied at once
-  (`GET /operator/revisions`, `/{id}` and `/{id}/diff`,
+  reason, Export as a ZIP, and Import of such a ZIP, kept or applied at once
+  (`GET /operator/revisions`, `/{id}`, `/{id}/diff` and `/{id}/export`,
   `POST /operator/revisions/{id}/apply` and `/import`). A bridge without a
   state store keeps no versions and says so.
 - **Audit trail** (`/audit`): every change an operator made through the

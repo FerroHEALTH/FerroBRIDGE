@@ -2,7 +2,7 @@
   "resourceType": "Patient",
   "id": "fo-patient-2",
   "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-patient"]},
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/patient", "value": "1002"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/patient", "value": "urn:uuid:7f3c0a52-9d1e-4b6a-8c2f-000000001002"}],
   "name": [{"text": "Bram Synthetic", "family": "Synthetic", "given": ["Bram"]}],
   "gender": "male",
   "birthDate": "1951-11-23"

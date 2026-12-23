@@ -11,8 +11,8 @@ use ferrobridge_operator_api::health::{Build, Info, Pin};
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
-use crate::mappings::{mount, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::mount;
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 /// The cookie the console keeps the operator's choices in.
 pub(crate) const PREFERENCES_COOKIE: &str = "ferrobridge_console_preferences";
@@ -158,7 +158,7 @@ async fn help_draws_without_the_bridge_when_it_does_not_answer() {
         &console.bridge,
         "GET",
         "/health/info",
-        problem(503, "unavailable"),
+        refusal(503, "about:blank"),
     )
     .await;
     let shown = console

@@ -10,8 +10,8 @@ use ferrobridge_operator_api::templates::{OperationalTemplate, TemplateSource, T
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
-use crate::mappings::{DIGEST, mount, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::{DIGEST, mount};
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 fn file(path: &str, language: Language, kind: &str, name: &str, target: &str) -> Listed {
     Listed {
@@ -131,7 +131,7 @@ async fn a_refused_read_answers_its_page_never_an_empty_list() {
         bridge,
         "GET",
         "/operator/templates",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     mount(

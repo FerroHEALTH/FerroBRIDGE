@@ -1,0 +1,10 @@
+{
+  "resourceType": "MedicationStatement",
+  "id": "fo-medication-10",
+  "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"]},
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/medication", "value": "RX-0010/A"}],
+  "status": "completed",
+  "medicationCodeableConcept": {"coding": [{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "197361", "display": "amlodipine 5 MG Oral Tablet"}]},
+  "subject": {"reference": "Patient/fo-patient-1"},
+  "effectivePeriod": {"start": "2026-03-20"}
+}

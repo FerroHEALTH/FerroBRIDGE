@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
     AppLink,
     Button,
     Card,
@@ -23,7 +26,10 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { plain } from '@/lib/diff';
+import { against, newerThan, type Version } from '@/lib/draft';
 import { DiagnosticList, fileHref, mappingName } from '@/lib/mappings';
+import { TextBlock } from '@/lib/test';
 import type { Draft, LoadReport } from '@/types/mappings';
 
 /** The verdict of the last check over this draft's path: its errors, else whether it compiles. */
@@ -47,6 +53,47 @@ function Verdict({ report, path }: Readonly<{ report: LoadReport; path: string }
     );
 }
 
+/**
+ * The newest text of a file that changed since the draft was started, against the draft, with the two
+ * ways on. Until the reader picks one, nothing is saved.
+ */
+function Newer({
+    newest,
+    draft,
+    onTake,
+    onKeep,
+}: Readonly<{ newest: Version; draft: string; onTake: () => void; onKeep: () => void }>) {
+    const t = useConsoleMessages().editor;
+    const lines = against(newest.source, draft);
+    return (
+        <Card className="min-w-0">
+            <CardHeader>
+                <CardTitle>{t.newerTitle}</CardTitle>
+                <CardDescription>{t.newerLine}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+                <p className="text-sm">{lines === null ? t.tooLong : t.newerLegend}</p>
+                <TextBlock
+                    label={lines === null ? t.newestLabel : t.againstLabel}
+                    lines={lines ?? plain(newest.source)}
+                />
+                <Alert>
+                    <AlertTitle>{t.chooseTitle}</AlertTitle>
+                    <AlertDescription>{t.chooseLine}</AlertDescription>
+                </Alert>
+                <div className="flex flex-wrap gap-2">
+                    <Button type="button" onClick={onTake}>
+                        {t.takeNewest}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={onKeep}>
+                        {t.keepDraft}
+                    </Button>
+                </div>
+            </CardContent>
+        </Card>
+    );
+}
+
 /** The editor: a draft of a console file, its check against the running set, and its save. */
 export default function MappingsEdit({ draft }: Readonly<{ draft: Draft }>) {
     const m = useConsoleMessages();
@@ -54,6 +101,13 @@ export default function MappingsEdit({ draft }: Readonly<{ draft: Draft }>) {
     const file = draft.file;
     const [path, setPath] = useState(file?.path ?? '');
     const [text, setText] = useState(draft.source);
+    // The version the draft was started from. A check and a refused save reload the props with the
+    // newest version, so this moves only when the reader chooses.
+    const now = file ? { sha256: file.sha256, source: draft.source } : null;
+    const [base, setBase] = useState<Version | null>(now);
+    const newer = newerThan(base, now);
+    // The digest the header names: the text the draft came from, which keeping the draft does not change.
+    const [openedAt, setOpenedAt] = useState(file?.sha256 ?? null);
     const [reason, setReason] = useState('');
     const [checked, setChecked] = useState<string | null>(null);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -85,7 +139,7 @@ export default function MappingsEdit({ draft }: Readonly<{ draft: Draft }>) {
         setErrors({});
         router.post(
             '/mappings/save',
-            { path, draft: text, reason: reason.trim(), ...(file ? { sha256: file.sha256 } : {}) },
+            { path, draft: text, reason: reason.trim(), ...(base ? { sha256: base.sha256 } : {}) },
             { ...options, onSuccess: () => setChecked(text) },
         );
     };
@@ -93,7 +147,20 @@ export default function MappingsEdit({ draft }: Readonly<{ draft: Draft }>) {
     return (
         <>
             <Head title={title} />
-            <PageHeader title={title} description={file ? t.openedAt(file.sha256.slice(0, 12)) : t.newLine} />
+            <PageHeader title={title} description={openedAt ? t.openedAt(openedAt.slice(0, 12)) : t.newLine} />
+            {newer ? (
+                <Newer
+                    newest={newer}
+                    draft={text}
+                    onTake={() => {
+                        setText(newer.source);
+                        setBase(newer);
+                        setOpenedAt(newer.sha256);
+                        setChecked(null);
+                    }}
+                    onKeep={() => setBase(newer)}
+                />
+            ) : null}
             <form onSubmit={save} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
                 <Card className="min-w-0">
                     <CardHeader>
@@ -166,10 +233,17 @@ export default function MappingsEdit({ draft }: Readonly<{ draft: Draft }>) {
                                 <FieldDescription>{t.reasonHint}</FieldDescription>
                                 {errors.reason ? <FieldError>{errors.reason}</FieldError> : null}
                             </Field>
+                            {newer ? <p className="text-sm text-muted-foreground">{t.chooseFirst}</p> : null}
                             <div className="flex flex-wrap gap-2">
                                 <Button
                                     type="submit"
-                                    disabled={processing || blocked || reason.trim() === '' || path.trim() === ''}
+                                    disabled={
+                                        processing ||
+                                        blocked ||
+                                        newer !== null ||
+                                        reason.trim() === '' ||
+                                        path.trim() === ''
+                                    }
                                 >
                                     {t.saveAndReload}
                                 </Button>

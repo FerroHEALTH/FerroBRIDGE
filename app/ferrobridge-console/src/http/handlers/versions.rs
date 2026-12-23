@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The revisions of the mapping set: the list with one revision beside it,
-//! its apply or roll back, and the import of a set.
+//! its apply or roll back, its export, and the import of a set.
 //!
 //! `GET /versions` and `GET /versions/{revision}` read
 //! `GET /operator/revisions` with the picked revision and its diff against
@@ -80,10 +80,7 @@ pub async fn revisions(
         .await
     {
         Ok(revisions) => Ok(Some(revisions)),
-        Err(BridgeError::Refused {
-            status,
-            problem: Some(problem),
-        }) if status == StatusCode::CONFLICT && problem.ends_with("/not-configured") => Ok(None),
+        Err(error) if error.slug() == Some("not-configured") => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -168,6 +165,32 @@ pub async fn show(
         props! { versions => versions, check => check },
     )
     .into_response())
+}
+
+/// `GET /versions/{revision}/export`: the revision's console files as the ZIP
+/// the import takes, as a download.
+///
+/// # Errors
+/// Fails with `404` for a path that is no revision number or a revision the
+/// bridge does not hold, and with the status of a refused read.
+pub async fn export(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let id = revision_id(&request)?;
+    let archive = bridge
+        .read_bytes(&token, &["operator", "revisions", &id, "export"], &[])
+        .await
+        .map_err(|error| refused(&error))?;
+    Ok(archive
+        .with_header("content-type", ZIP)
+        .with_header(
+            "content-disposition",
+            format!("attachment; filename=\"ferrobridge-mappings-{id}.zip\""),
+        )
+        .with_header("cache-control", "no-store")
+        .into_response())
 }
 
 /// The precondition of an apply over `running`: the running revision the

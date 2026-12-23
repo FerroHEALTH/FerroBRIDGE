@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/condition",
-      "value": "2008"
+      "value": "ZH 2008"
     }
   ],
   "clinicalStatus": {

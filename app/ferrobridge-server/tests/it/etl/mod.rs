@@ -319,6 +319,7 @@ fn settings(visits: bool) -> Result<EtlSettings, Box<dyn Error>> {
         page_size: ferrobridge_server::cdr::query::PageSize::new(100)?,
         type_concept_id: 32817,
         observation_period_type_concept_id: 32880,
+        source: None,
         time_zone: None,
         visits: if visits {
             Some(VisitSettings {

@@ -16,7 +16,7 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 /// Mounts `answer` for `verb` at `at`, expecting the operator's own token.
 pub(crate) async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTemplate) {
@@ -26,13 +26,6 @@ pub(crate) async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: Res
         .respond_with(answer)
         .mount(bridge)
         .await;
-}
-
-pub(crate) fn problem(status: u16) -> ResponseTemplate {
-    ResponseTemplate::new(status).set_body_raw(
-        format!(r#"{{"type":"https://ferrobridge.eu/problems/refused","title":"Refused","status":{status}}}"#),
-        "application/problem+json",
-    )
 }
 
 fn connection(id: &str, kind: Kind, section: &str) -> Connection {
@@ -158,7 +151,7 @@ async fn a_refused_list_answers_its_page_and_never_an_empty_list() {
         &console.bridge,
         "GET",
         "/operator/connections",
-        problem(403),
+        refusal(403, "not-permitted"),
     )
     .await;
     console
@@ -279,7 +272,7 @@ async fn check_all_goes_back_to_the_list_and_a_refused_check_answers_its_page() 
         &console.bridge,
         "POST",
         "/operator/connections/cdr/check",
-        problem(404),
+        refusal(404, "not-found"),
     )
     .await;
     let checked = console
@@ -363,8 +356,20 @@ async fn the_fhir_server_reduces_the_capability_statement_and_keeps_the_facade_k
 async fn a_bridge_without_a_facade_draws_the_fhir_server_with_no_facade() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
-    mount(&console.bridge, "GET", "/operator/facade", problem(404)).await;
-    mount(&console.bridge, "GET", "/fhir/metadata", problem(404)).await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/facade",
+        refusal(404, "not-found"),
+    )
+    .await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/fhir/metadata",
+        refusal(404, "not-found"),
+    )
+    .await;
     mount(
         &console.bridge,
         "GET",
@@ -452,7 +457,7 @@ async fn the_vocabulary_names_the_schema_to_load_into_and_a_bridge_without_a_cdm
         &console.bridge,
         "GET",
         "/operator/omop/tables",
-        problem(404),
+        refusal(404, "not-found"),
     )
     .await;
     let page = console
@@ -481,12 +486,18 @@ async fn the_vocabulary_names_the_schema_to_load_into_and_a_bridge_without_a_cdm
 async fn an_unreachable_cdm_answers_unavailable() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
-    mount(&console.bridge, "GET", "/operator/omop", problem(503)).await;
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/omop",
+        refusal(503, "run-history-unavailable"),
+    )
+    .await;
     mount(
         &console.bridge,
         "GET",
         "/operator/omop/tables",
-        problem(503),
+        refusal(503, "run-history-unavailable"),
     )
     .await;
     mount(

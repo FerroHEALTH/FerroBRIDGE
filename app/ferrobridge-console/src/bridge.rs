@@ -14,6 +14,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use ferrobridge_operator_api::problem::BASE;
 use ferrohealth_config::tls::TlsVersion;
 use ferrohealth_health::document::Readiness;
 use ferrohealth_secret::secret::Secret;
@@ -94,6 +95,16 @@ pub enum BridgeError {
 }
 
 impl BridgeError {
+    /// The slug of the bridge's problem type this refusal carries, `None` for
+    /// any other error or type.
+    #[must_use]
+    pub fn slug(&self) -> Option<&str> {
+        let Self::Refused { problem, .. } = self else {
+            return None;
+        };
+        problem.as_deref()?.strip_prefix(BASE)
+    }
+
     /// The status the console answers the browser with for this failure:
     /// the server's own refusal status for a 4xx, and `503` for a server
     /// that failed, could not be reached or sent what cannot be read.

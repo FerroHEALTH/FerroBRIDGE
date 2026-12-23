@@ -259,6 +259,60 @@ test('the mapping editor', async ({ page }) => {
     await capture(page, 'mapping-edit');
 });
 
+test('a file somebody else changed is never overwritten without a choice', async ({ page, context }) => {
+    const address = '/mappings/edit/omocl/lab_result.yml';
+    const save = (tab: Page) => tab.getByRole('button', { name: 'Save and reload' });
+    await signIn(page);
+    await page.goto(address);
+    const draft = page.getByLabel('The draft');
+    const opened = await draft.inputValue();
+    const title = await page.getByText(/^Your draft, opened at/).innerText();
+
+    // Saves `line` below the newest text in a tab of its own, as another person would.
+    const theirs = async (line: string) => {
+        const other = await context.newPage();
+        await other.goto(address);
+        const text = other.getByLabel('The draft');
+        await text.fill(`${await text.inputValue()}${line}\n`);
+        await other.getByLabel('Reason').fill('Their change');
+        await save(other).click();
+        await other.waitForURL('**/mappings/source/omocl/lab_result.yml');
+        await other.close();
+    };
+    await draft.fill(`${opened}# mine\n`);
+    await page.getByLabel('Reason').fill('My change');
+    await theirs('# theirs');
+
+    const newer = page.getByText('Someone saved a newer version');
+    await save(page).click();
+    await expect(newer).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+    await expect(draft).toHaveValue(`${opened}# mine\n`);
+    await expect(page.getByText(title)).toBeVisible();
+    await expect(page.getByLabel('The newest text against your draft')).toContainText('- # theirs');
+    await expect(page.getByLabel('The newest text against your draft')).toContainText('+ # mine');
+    await capture(page, 'mapping-edit-newer');
+
+    // A check reloads the page with the newest digest and opens no way round the choice.
+    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await expect(page.getByText('The set compiles with this draft')).toBeVisible();
+    await expect(save(page)).toBeDisabled();
+
+    // The choice holds for the version it was made on, and no later one.
+    await page.getByRole('button', { name: 'Keep my draft' }).click();
+    await expect(newer).toBeHidden();
+    await theirs('# once more');
+    await save(page).click();
+    await expect(page.getByLabel('The newest text against your draft')).toContainText('- # once more');
+    await expect(save(page)).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Start from the newest text' }).click();
+    await expect(draft).toHaveValue(`${opened}# theirs\n# once more\n`);
+    await draft.fill(opened);
+    await save(page).click();
+    await page.waitForURL('**/mappings/source/omocl/lab_result.yml');
+});
+
 test('the audit trail', async ({ page }) => {
     await signIn(page);
     await page.goto('/audit');
@@ -365,6 +419,14 @@ test('the versions', async ({ page }) => {
     await capture(page, 'versions');
 });
 
+test('a revision exports as a ZIP', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/versions/14');
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Export as ZIP' }).click();
+    expect((await download).suggestedFilename()).toBe('ferrobridge-mappings-14.zip');
+});
+
 test('the import sheet', async ({ page }) => {
     await signIn(page);
     await page.goto('/versions?import');
@@ -438,6 +500,16 @@ for (const path of LISTS) {
                 true,
             );
         }
+    });
+
+    test(`no phone line of ${path} joins an empty part`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(path);
+        await expect(page.getByRole('table').first()).toBeVisible();
+        const blank = await page
+            .locator('[data-slot="table-under-value"]:not(:empty)')
+            .evaluateAll((values) => values.filter((value) => value.textContent?.trim() === '').length);
+        expect(blank, 'parts that are drawn and say nothing').toBe(0);
     });
 }
 

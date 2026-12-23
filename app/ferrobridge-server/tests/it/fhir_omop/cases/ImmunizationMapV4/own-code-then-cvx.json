@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/immunization",
-      "value": "5005"
+      "value": "00005005"
     }
   ],
   "status": "completed",

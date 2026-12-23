@@ -45,8 +45,8 @@ export const nl: ConsoleMessages = {
         'event-gone': 'Het event is niet meer geparkeerd, dus er veranderde niets.',
         'mapping-saved': 'Het bestand is opgeslagen en de set herladen.',
         'mapping-refused': 'De set compileert niet met dit concept, dus er is niets opgeslagen.',
-        'mapping-moved':
-            'Het bestand is gewijzigd sinds u het opende. Open het opnieuw om de nieuwste tekst te bewerken.',
+        'mapping-moved': 'Iemand heeft het bestand gewijzigd sinds u het opende, dus er is niets bewaard.',
+        'mapping-exists': 'Op dit pad staat al een bestand, dus er is niets bewaard. Kies een ander pad.',
         'set-reloaded': 'De set is herladen.',
         'set-refused': 'De set compileert niet, dus de actieve set blijft.',
         'revision-applied': 'De versie is toegepast en de set herladen.',
@@ -976,6 +976,19 @@ export const nl: ConsoleMessages = {
         reason: 'Reden',
         reasonHint: 'Eén regel, ten hoogste 200 tekens. Het audittrail legt hem vast.',
         saveAndReload: 'Opslaan en herladen',
+        newerTitle: 'Iemand heeft een nieuwere versie bewaard',
+        newerLine: 'Uw concept begon bij een oudere tekst van dit bestand. Er wordt niets bewaard tot u kiest.',
+        newerLegend: 'Regels met - staan alleen in de nieuwste tekst. Regels met + staan alleen in uw concept.',
+        againstLabel: 'De nieuwste tekst naast uw concept',
+        newestLabel: 'De nieuwste tekst',
+        tooLong:
+            'De twee teksten zijn te lang om hier te vergelijken. Dit is de nieuwste tekst; uw concept staat eronder.',
+        chooseTitle: 'Met welke tekst gaat u verder?',
+        chooseLine:
+            'Begint u bij de nieuwste tekst, dan is uw concept weg. Houdt u uw concept, dan vervangt het de nieuwste tekst zodra u bewaart.',
+        takeNewest: 'Begin bij de nieuwste tekst',
+        keepDraft: 'Mijn concept houden',
+        chooseFirst: 'Iemand heeft het bestand gewijzigd. Kies hierboven de tekst waarmee u verdergaat en bewaar dan.',
         discard: 'Verwerpen',
     },
     versions: {
@@ -1027,6 +1040,7 @@ export const nl: ConsoleMessages = {
         applyNowLine: 'De bridge vervangt de actieve set als die compileert.',
         importReasonHint: 'Waarom u hem importeert',
         reasonHint: 'Eén regel, ten hoogste 200 tekens. Het audittrail legt hem vast.',
+        exportRevision: 'Exporteren als ZIP',
         cancel: 'Annuleren',
     },
     settings: {

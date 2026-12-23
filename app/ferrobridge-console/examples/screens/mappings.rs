@@ -6,6 +6,8 @@
 //! graph, and the revisions of the console files. Every name, code and path
 //! is invented.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use ferrobridge_operator_api::operator::{
     Counts, EngineState, Language, Listed, LoadReport, MappingState, Omocl, Owner,
 };
@@ -17,7 +19,7 @@ use ferrobridge_operator_api::revisions::{
 };
 use openehr_mapping_core::diagnostic::Diagnostic;
 use wiremock::matchers::{method, path, path_regex};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 /// The OMOCL file the file pages show.
 pub(super) const FILE: &str = "omocl/body_temperature.yml";
@@ -47,6 +49,55 @@ mappings:
     measurement_type_concept:
       code: 32817
 ";
+
+/// The console file two people change at once: each save the bridge takes is
+/// the text and the digest it serves from then on.
+const SHARED: &str = "omocl/lab_result.yml";
+
+/// The text of [`SHARED`] with how many saves it took.
+#[derive(Debug, Clone)]
+struct Shared(Arc<Mutex<(u32, String)>>);
+
+impl Shared {
+    /// The file as it was before any save.
+    fn new() -> Self {
+        let text = String::from(
+            "grammar: OMOCL/v1.0.0\ntype: model\nmetadata:\n  name: lab_result\n  version: 1.0.0\n",
+        );
+        Self(Arc::new(Mutex::new((0, text))))
+    }
+
+    /// The digest of the text after `saves` saves, as a quoted entity tag.
+    fn tag(saves: u32) -> String {
+        format!("\"{saves:08x}{}\"", "5e".repeat(28))
+    }
+}
+
+impl Respond for Shared {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if request.method != http::Method::PUT {
+            return ResponseTemplate::new(200)
+                .insert_header("etag", Self::tag(held.0))
+                .set_body_raw(held.1.clone(), "application/yaml");
+        }
+        let named = request
+            .headers
+            .get("if-match")
+            .and_then(|value| value.to_str().ok());
+        if named != Some(Self::tag(held.0).as_str()) {
+            return ResponseTemplate::new(412).set_body_raw(
+                r#"{"type":"about:blank","title":"Precondition Failed","status":412}"#,
+                "application/problem+json",
+            );
+        }
+        *held = (
+            held.0 + 1,
+            String::from_utf8_lossy(&request.body).into_owned(),
+        );
+        ResponseTemplate::new(200).set_body_json(clean())
+    }
+}
 
 /// One diagnostic in its serde form.
 #[expect(
@@ -540,6 +591,17 @@ fn clean() -> LoadReport {
 
 /// Mounts every answer of the mappings and the versions on `bridge`.
 pub(super) async fn mount(bridge: &MockServer) {
+    Mock::given(path(format!("/operator/mappings/{SHARED}")))
+        .respond_with(Shared::new())
+        .mount(bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/operator/revisions/[0-9]+/export$"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw("PK synthetic archive", "application/zip"),
+        )
+        .mount(bridge)
+        .await;
     for (verb, at, answer) in [
         (
             "GET",
@@ -554,7 +616,9 @@ pub(super) async fn mount(bridge: &MockServer) {
         (
             "GET",
             format!("/operator/mappings/{FILE}"),
-            ResponseTemplate::new(200).set_body_raw(SOURCE, "application/yaml"),
+            ResponseTemplate::new(200)
+                .insert_header("etag", format!("\"01{}ab\"", "9f2c41a07e".repeat(6)))
+                .set_body_raw(SOURCE, "application/yaml"),
         ),
         (
             "GET",
