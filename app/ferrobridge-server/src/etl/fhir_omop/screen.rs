@@ -65,6 +65,11 @@ pub fn screen(resource: &Value, kind: &str) -> Verdict {
     if kind == "Immunization" && resource.get("isSubpotent") == Some(&Value::Bool(true)) {
         return Verdict::Refused("the vaccine dose is marked as subpotent");
     }
+    // NOTE: FHIR R4 `Immunization.doseQuantity` is a SimpleQuantity, whose rule sqty-1 admits no
+    // comparator; `drug_exposure.quantity` could not say that a dose is bounded.
+    if resource.pointer("/doseQuantity/comparator").is_some() {
+        return Verdict::Refused("the vaccine dose is no exact quantity");
+    }
     if kind == "Patient" && replaced(resource) {
         return Verdict::Refused("another patient record replaces this one");
     }

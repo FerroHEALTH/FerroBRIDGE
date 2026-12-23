@@ -64,6 +64,39 @@ pub const UNITY: &str = "1";
 /// The comparators `Quantity.comparator` admits (R4 `quantity-comparator`).
 const COMPARATORS: [&str; 4] = ["<", "<=", ">=", ">"];
 
+/// Returns the comparator that states `status`, the `magnitude_status` named
+/// `attribute` of `cell`; a point value has none.
+///
+/// # Errors
+///
+/// Returns [`LensError::Shape`] for a status no comparator states.
+pub(crate) fn comparator(
+    status: Option<&str>,
+    cell: &'static str,
+    attribute: &'static str,
+) -> Result<Option<Code>, LensError> {
+    match status {
+        None | Some(POINT) => Ok(None),
+        Some(status) if COMPARATORS.contains(&status) => Ok(Some(Code::from(status))),
+        Some(other) => Err(LensError::Shape {
+            cell,
+            attribute,
+            found: String::from(other),
+            reason: "Quantity.comparator states only <, <=, >= and >",
+            direction: Direction::OpenehrToFhir,
+        }),
+    }
+}
+
+/// Returns the `magnitude_status` the comparator of `view` states; without one
+/// the value is a point value, written as `held` wrote it.
+pub(crate) fn status(view: &Quantity, held: Option<&str>) -> Option<String> {
+    match text_of(view.comparator.as_ref().map(|code| &code.value)) {
+        Some(comparator) => Some(String::from(comparator)),
+        None => held.filter(|&held| held == POINT).map(String::from),
+    }
+}
+
 /// `DV_QUANTITY` against `Quantity`, `decimal` and `integer`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct QuantityLens;
@@ -74,19 +107,11 @@ impl Lens<DvQuantity, Quantity> for QuantityLens {
     }
 
     fn get(&self, source: &DvQuantity) -> Result<Quantity, LensError> {
-        let comparator = match source.magnitude_status.as_deref() {
-            None | Some(POINT) => None,
-            Some(status) if COMPARATORS.contains(&status) => Some(Code::from(status)),
-            Some(other) => {
-                return Err(LensError::Shape {
-                    cell: CELL,
-                    attribute: "DV_QUANTITY.magnitude_status",
-                    found: String::from(other),
-                    reason: "Quantity.comparator states only <, <=, >= and >",
-                    direction: Direction::OpenehrToFhir,
-                });
-            }
-        };
+        let comparator = comparator(
+            source.magnitude_status.as_deref(),
+            CELL,
+            "DV_QUANTITY.magnitude_status",
+        )?;
         let unit = source
             .units_display_name
             .as_deref()
@@ -130,13 +155,10 @@ impl Lens<DvQuantity, Quantity> for QuantityLens {
             Some(other) => Some(String::from(other)),
             None => None,
         };
-        let magnitude_status = match text_of(view.comparator.as_ref().map(|code| &code.value)) {
-            Some(comparator) => Some(String::from(comparator)),
-            None => existing
-                .and_then(|held| held.magnitude_status.as_deref())
-                .filter(|&held| held == POINT)
-                .map(String::from),
-        };
+        let magnitude_status = status(
+            view,
+            existing.and_then(|held| held.magnitude_status.as_deref()),
+        );
         let text = decimal_text(view.value.as_ref(), CELL, "DV_QUANTITY.magnitude")?;
         let magnitude = real(text, CELL, "Quantity.value")?;
         Ok(DvQuantity {

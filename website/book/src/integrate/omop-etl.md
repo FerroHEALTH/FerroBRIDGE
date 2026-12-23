@@ -295,6 +295,24 @@ The run report counts the committed compositions tied to a visit, those
 inside no visit, and those inside several that the facility did not decide.
 A run without `[etl.visits]` ties nothing and counts nothing.
 
+## Results below or above a limit
+
+A `DV_QUANTITY` or `DV_COUNT` can be bounded: "< 5 mg/L" holds 5 with the
+`magnitude_status` `<`. It is never written as an exact 5.
+
+| Target | What is written |
+|---|---|
+| `MEASUREMENT` | the number, and its operator in `operator_concept_id`, whether or not the mapping names that key; `~` writes concept 0 |
+| `OBSERVATION`, which has no operator column | the text `<5` in `value_as_string`, and no number |
+| Any other numeric column, such as a drug quantity | nothing: the record is refused and listed in the run report |
+
+`value_source_value` holds the number with its bound. Read `operator_concept_id` before
+you average `value_as_number`.
+
+A date the record marks as approximate (`~`) is written as the date it names, since no
+CDM column can say otherwise. The run report counts it among the source fields no
+mapping wrote, by its `magnitude_status`.
+
 ## The DEATH row
 
 The OMOCL `Death` target writes DEATH, which the CDM gives no key of its own:

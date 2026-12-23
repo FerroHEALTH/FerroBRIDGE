@@ -263,6 +263,18 @@ fn a_subpotent_vaccine_dose_is_refused_and_a_potent_one_is_not() {
 }
 
 #[test]
+fn a_vaccine_dose_with_a_comparator_is_refused() {
+    let mut dose = with_status("Immunization", "completed");
+    dose["doseQuantity"] = json!({"value": 0.5, "unit": "mL"});
+    assert_eq!(Verdict::Admitted, screen(&dose, "Immunization"));
+    dose["doseQuantity"]["comparator"] = json!("<");
+    assert_eq!(
+        Verdict::Refused("the vaccine dose is no exact quantity"),
+        screen(&dose, "Immunization")
+    );
+}
+
+#[test]
 fn only_a_patient_record_that_is_replaced_is_refused() {
     let linked = |kind: &str| {
         json!({"resourceType": "Patient", "id": "p-1", "link": [

@@ -23,6 +23,7 @@
 )]
 
 mod answers;
+mod bounded;
 mod ends;
 pub mod guide;
 pub mod input;

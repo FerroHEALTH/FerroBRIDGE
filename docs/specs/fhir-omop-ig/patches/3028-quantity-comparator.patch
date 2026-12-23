@@ -1,0 +1,21 @@
+Issue: #3028
+Attribution: the maps are HL7's (hl7.fhir.uv.omop 2.0.0, CC0-1.0); this patch is FerroBRIDGE's and is not an HL7 publication.
+
+No map reads Quantity.comparator, a modifier element, so a result of "< 5" is
+written as exactly 5; the patch writes it through translate into
+operator_concept_id, which the OHDSI vocabulary answers by the operator's name.
+
+--- a/BloodPressureVitalSignsMapV4.fml
++++ b/BloodPressureVitalSignsMapV4.fml
+@@ -71,0 +72 @@
++        s.comparator as c -> tgt.operator_concept_id = translate(c, 'http://hl7.org/fhir/ValueSet/quantity-comparator', 'code');
+@@ -91,0 +93 @@
++        s.comparator as c -> tgt.operator_concept_id = translate(c, 'http://hl7.org/fhir/ValueSet/quantity-comparator', 'code');
+--- a/MeasurementV4.fml
++++ b/MeasurementV4.fml
+@@ -45,0 +46 @@
++                s.comparator as c -> tgt.operator_concept_id = translate(c, 'http://hl7.org/fhir/ValueSet/quantity-comparator', 'code');
+--- a/SimpleVitalSignsMapV4.fml
++++ b/SimpleVitalSignsMapV4.fml
+@@ -31,0 +32 @@
++                                s.comparator as c -> tgt.operator_concept_id = translate(c, 'http://hl7.org/fhir/ValueSet/quantity-comparator', 'code');

@@ -307,7 +307,9 @@ impl<'p, 'c> Walk<'p, 'c> {
     /// Returns the product of `factors`, `None` when one is absent.
     ///
     /// The product is exact decimal arithmetic and a result outside the
-    /// decimal range refuses the record. OMOCL states no arithmetic for
+    /// decimal range refuses the record. One factor may be bounded (`<5`), and
+    /// the product keeps its bound while every other factor is positive; any
+    /// other bound refuses the record. OMOCL states no arithmetic for
     /// `multiplication`, so no specification governs this: our own design.
     fn product(
         &self,
@@ -318,16 +320,17 @@ impl<'p, 'c> Walk<'p, 'c> {
     ) -> Result<Option<Number>, Refused> {
         let mut product = Decimal::ONE;
         let mut read = Vec::new();
+        let mut bound = None;
+        let mut positive = true;
         for factor in factors {
-            let value = match *factor {
-                BoundFactor::Code(code) => Decimal::from(code),
+            let (value, held) = match *factor {
+                BoundFactor::Code(code) => (Decimal::from(code), None),
                 BoundFactor::Path(ref path) => {
                     let Some((datum, at)) = self.read(anchor, path, key)? else {
                         return Ok(None);
                     };
-                    let value = match datum {
-                        Datum::Quantity { ref magnitude, .. } => magnitude.value,
-                        Datum::Number(ref number) => number.value,
+                    let number = match datum {
+                        Datum::Quantity { magnitude, .. } | Datum::Number(magnitude) => magnitude,
                         _ => {
                             return Err(Refused::new(
                                 RefusalKind::UnsupportedValue,
@@ -338,9 +341,20 @@ impl<'p, 'c> Walk<'p, 'c> {
                         }
                     };
                     read.push(at);
-                    value
+                    (number.value, number.bound)
                 }
             };
+            positive = positive && (held.is_some() || value > Decimal::ZERO);
+            let twice = held.is_some() && bound.is_some();
+            bound = bound.or(held);
+            if twice || (bound.is_some() && !positive) {
+                return Err(Refused::new(
+                    RefusalKind::UnsupportedValue,
+                    Some(key),
+                    anchor.path(),
+                    format!("the multiplication of `{key}` has no one bound"),
+                ));
+            }
             product = product.checked_mul(value).ok_or_else(|| {
                 Refused::new(
                     RefusalKind::Overflow,
@@ -354,6 +368,7 @@ impl<'p, 'c> Walk<'p, 'c> {
         Ok(Some(Number {
             value: product,
             text: product.normalize().to_string(),
+            bound,
         }))
     }
 

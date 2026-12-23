@@ -38,6 +38,7 @@ guide's own file, with an issue that quotes the sources.
 | [#2984](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2984) | Vital signs and medications name their visit. | Their maps read no encounter. |
 | [#2985](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2985) | Repeated elements write one value per column. | The last of several codings or performers replaced the others. |
 | [#3001](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3001) | No row key is read from a business identifier. | A record number with letters refused the resource, and the guide keeps identifiers out (§f2o-020). |
+| [#3028](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3028) | A result with a bound, such as "< 5 mg/L", gets its operator. | The maps read the number alone, so 5 was written as an exact result. |
 
 ## What the load adds or decides itself
 
@@ -56,6 +57,7 @@ them. [Loading FHIR into the CDM](omop-fhir-load.md) describes each.
 | Race and ethnicity | They are read from the US Core extensions. | The guide gives the rules, and no map reads them. |
 | Deaths | A date of death writes `DEATH`. | No map writes that table. |
 | Providers | A performer gets a `PROVIDER` row of its own. | The maps name a provider and write none. |
+| Results with a bound in `OBSERVATION` | "< 5" is written as text, and the number stays empty. | The table has no column for the operator, and 5 alone reads as an exact result. |
 | Long results | A text that does not fit goes whole to `NOTE`. | The CDM column is short, and a cut result is a wrong one. |
 | `RecordSetMapV4` | It does not run; the maps it names run on each resource. | It leaves out the observations of the other categories. |
 

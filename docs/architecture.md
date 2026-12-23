@@ -885,7 +885,8 @@ ours:
   offset). The specification is asked to list the pair.
 - **A `DV_PROPORTION` that is not a percentage is a refusal, not an invented
   extension.** FHIR `Quantity` cannot carry a denominator, so only a percent
-  has a faithful representation. The reference engine now emits two extension
+  has a faithful representation. Its `magnitude_status` is the comparator, as
+  `DV_QUANTITY.adoc` has it for a quantity, and `~` is refused. The reference engine now emits two extension
   URLs of its own (`proportion-denominator`, `proportion-kind`) and infers
   `|type` from the denominator on the way back. Neither URL is defined by any
   specification, so the bridge does not write them; a mapping that needs the
@@ -1982,6 +1983,16 @@ Every rule here fills a silence; OMOCL states none of them.
   library writes `procedure_start_date` where the CDM column is
   `procedure_date`; the projection maps it and the mismatch is reported
   upstream.
+- **A bounded number is never written as an exact one.** `magnitude_status` says that
+  "< 5 mg/L" is a bound (RM 1.1.0 `DV_QUANTIFIED`). `MEASUREMENT` takes it in
+  `operator_concept_id`, and the engine writes that column for a mapping that names no
+  key for it too; `~`, which the CDM has no operator for, writes concept 0.
+  `OBSERVATION` has no such column, so the value stands in `value_as_string` as `<5`
+  and `value_as_number` stays empty. Any other numeric column refuses the record. A
+  product keeps the bound of its one bounded factor. `value_source_value` holds the
+  number with its bound. A date marked `~` is written, since no CDM column can say it
+  is approximate, and the run report lists it among the fields no mapping wrote. OMOCL
+  and the CDM are silent on all but the operator column: our own design.
 - **`type` is the mapping author's declaration and the concept's domain is
   validated against it.** The CDM says the domain of the standard concept
   decides the table ("Write the data record into the table(s) corresponding to
@@ -2455,6 +2466,15 @@ The shape:
   refuses the resource, and a modifier on an element no map reads changes
   nothing. An earlier version's rows go when the version read
   writes none.
+- **A result with a bound.** `Quantity.comparator` is a modifier element, and no map of
+  the guide reads it, so "< 5 mg/L" would be written as 5. A patch (an
+  `upstream-report` issue) writes it through `translate` into
+  `measurement.operator_concept_id`, and the loaded vocabulary gives the concept by the
+  operator's name in the domain `Meas Value Operator`. `OBSERVATION` has no operator
+  column, so the value stands in `value_as_string` as `<5` and `value_as_number` stays
+  empty, on this route as on that of section 5.4. A vaccine dose with a comparator,
+  which FHIR R4 does not admit, is refused. That `OBSERVATION` takes text is our own
+  design.
 - **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
   since its row would count a dose that does not protect as a full one, and so
   is a `Patient` with a `link` of type `replaced-by`, a record that "must no

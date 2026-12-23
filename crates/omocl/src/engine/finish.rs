@@ -45,6 +45,7 @@ use crate::engine::concept::UNIT_VOCABULARY;
 use crate::engine::concept::VocabularyAliases;
 use crate::engine::datum;
 use crate::engine::datum::Datum;
+use crate::engine::datum::Number;
 use crate::engine::row;
 use crate::engine::row::Cell;
 use crate::engine::row::Cells;
@@ -116,15 +117,17 @@ fn unit_key(datum: &Datum) -> Option<SourceKey> {
     }
 }
 
-/// Returns the operator a quantity's `magnitude_status` names.
-fn operator_of(datum: &Datum) -> Option<Operator> {
+/// Returns the number a value holds.
+fn number_of(datum: &Datum) -> Option<&Number> {
     match *datum {
-        Datum::Quantity { ref quantity, .. } => quantity
-            .magnitude_status
-            .as_deref()
-            .and_then(Operator::from_status),
+        Datum::Quantity { ref magnitude, .. } | Datum::Number(ref magnitude) => Some(magnitude),
         _ => None,
     }
+}
+
+/// Returns the `magnitude_status` of a number that is not exact.
+fn bound_of(datum: &Datum) -> Option<&str> {
+    number_of(datum)?.bound.as_deref()
 }
 
 /// Whether a key projects `part`.
@@ -146,8 +149,10 @@ pub(crate) fn questions(draft: &Draft<'_>, aliases: &VocabularyAliases) -> Vec<Q
         if projects(chosen, Part::Units) {
             asked.extend(unit_key(&chosen.datum).map(Question::Concept));
         }
-        if projects(chosen, Part::Operator) {
-            asked.extend(operator_of(&chosen.datum).map(Question::Operator));
+        let measured = draft.record.target == Target::Measurement && projects(chosen, Part::Number);
+        if measured || projects(chosen, Part::Operator) {
+            let operator = bound_of(&chosen.datum).and_then(Operator::from_status);
+            asked.extend(operator.map(Question::Operator));
         }
     }
     asked
@@ -185,6 +190,9 @@ pub(crate) const fn target_domain(target: Target) -> Option<&'static str> {
         Target::Death | Target::Person => None,
     }
 }
+
+/// The column of a `MEASUREMENT` that says how its number is bounded.
+const OPERATOR: &str = "operator_concept_id";
 
 /// The keys whose concept is the record's primary concept.
 const PRIMARY_KEYS: &[&str] = &["concept_id", "visit_concept"];
@@ -338,8 +346,12 @@ impl Finisher<'_> {
     /// Projects one key into the columns it writes.
     fn column(&self, projection: &mut Projection<'_>) -> Result<(), Refused> {
         let chosen = projection.chosen;
+        // NOTE: OMOP CDM v5.4: OBSERVATION has no `operator_concept_id`, so a bounded number is
+        // written as text there. No specification governs this: our own design.
+        let as_text = projects(chosen, Part::Text) && bound_of(&chosen.datum).is_some();
         let kind = match chosen.projection.fill {
             Fill::Every => None,
+            Fill::OneByValueKind if as_text => Some(Part::Text),
             Fill::OneByValueKind => Some(match chosen.datum {
                 Datum::Quantity { .. } | Datum::Number(_) => Part::Number,
                 Datum::Coded { .. } | Datum::Mapped { .. } | Datum::Literal(_) => Part::Concept,
@@ -354,6 +366,14 @@ impl Finisher<'_> {
             if let Some(cell) = self.cell(projection, column)? {
                 projection.cells.set(column.column, cell);
             }
+        }
+        // NOTE: OMOP CDM v5.4 `measurement.operator_concept_id` "explictly refers to the value of
+        // the measurement", so it is written for a mapping that names no key for it too.
+        if projection.target == Target::Measurement
+            && projects(chosen, Part::Number)
+            && let Some(operator) = self.operator(projection)?
+        {
+            projection.cells.fill(OPERATOR, operator);
         }
         Ok(())
     }
@@ -401,6 +421,16 @@ impl Finisher<'_> {
                     .map(Cell::Int),
                 _ => return Err(unsupported()),
             },
+            Part::Number
+                if projection.target != Target::Measurement && bound_of(datum).is_some() =>
+            {
+                return Err(Refused::new(
+                    RefusalKind::UnsupportedValue,
+                    Some(chosen.projection.key),
+                    chosen.path.clone(),
+                    format!("`{}` cannot say that a number is bounded", column.column),
+                ));
+            }
             Part::Number => Some(Cell::Number(match *datum {
                 Datum::Quantity { ref magnitude, .. } | Datum::Number(ref magnitude) => {
                     magnitude.value
@@ -527,7 +557,7 @@ impl Finisher<'_> {
         }
     }
 
-    /// Returns the operator concept of a quantity's `magnitude_status`.
+    /// Returns the operator concept of a number's `magnitude_status`.
     fn operator(&self, projection: &Projection<'_>) -> Result<Option<Cell>, Refused> {
         let chosen = projection.chosen;
         let refuse = |kind: RefusalKind, message: &str| {
@@ -538,20 +568,24 @@ impl Finisher<'_> {
                 message,
             )
         };
-        let status = match chosen.datum {
-            Datum::Literal(code) => return Ok(Some(Cell::Int(code.get()))),
-            Datum::Quantity { ref quantity, .. } => quantity.magnitude_status.clone(),
-            _ => {
+        let named = projects(chosen, Part::Operator);
+        if let Datum::Literal(code) = chosen.datum {
+            return Ok(named.then(|| Cell::Int(code.get())));
+        }
+        let number = match number_of(&chosen.datum) {
+            Some(number) => number,
+            None if named => {
                 return Err(refuse(
                     RefusalKind::UnsupportedValue,
-                    "an operator is read from a quantity",
+                    "an operator is read from a number",
                 ));
             }
+            None => return Ok(None),
         };
-        let Some(status) = status.filter(|status| status != "=") else {
+        let Some(status) = number.bound.as_deref() else {
             return Ok(None);
         };
-        let concept = match (Operator::from_status(&status), projection.date.clone()) {
+        let concept = match (Operator::from_status(status), projection.date.clone()) {
             (Some(operator), Some(date)) => self
                 .answers
                 .operators
@@ -596,7 +630,7 @@ fn text_of(datum: &Datum) -> Option<String> {
         }
         Datum::Mapped { ref code, .. } => Some(code.clone()),
         Datum::Quantity { ref magnitude, .. } | Datum::Number(ref magnitude) => {
-            Some(magnitude.text.clone())
+            Some(magnitude.written())
         }
         Datum::Moment(ref moment) => Some(moment.written.clone()),
         Datum::Flag(flag) => Some(flag.to_string()),

@@ -31,6 +31,7 @@ use omop_cdm::value::{CdmDate, CdmDatetime};
 use serde_json::{Map, Value};
 
 use super::answers::{Placed, answer};
+use super::bounded;
 use super::ends;
 use super::guide::{Guide, Route};
 use super::keys::{self, System};
@@ -278,6 +279,7 @@ async fn beside<V: ValueSource>(
     clock: Clock<'_>,
     (moved, mapped): (&mut Moved, &mut Mapped),
 ) -> Result<Vec<Beside>, Stop> {
+    bounded::keep(resource, moved.table.name, &mut moved.columns);
     let stated = stated::read(resource, moved.table.name, &mut moved.columns);
     mapped.stated.extend(stated.counted);
     let mut rows = Vec::new();

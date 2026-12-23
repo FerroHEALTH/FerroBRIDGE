@@ -9,6 +9,8 @@
 //! only kind with a faithful `Quantity` is `pk_percent`, whose denominator the
 //! reference model fixes at 100
 //! (<https://specifications.openehr.org/releases/RM/Release-1.1.0/data_types.html#_dv_proportion_class>).
+//! `Quantity.comparator` is the percentage's `magnitude_status`, as
+//! `DV_QUANTITY.adoc` maps it for a quantity, so "< 5 %" stays bounded.
 //! Any other kind is a typed refusal naming the element, and the engine writes
 //! no extension URL of its own for it.
 
@@ -24,6 +26,8 @@ use crate::engine::lens::LensError;
 use crate::engine::lens::code_phrase::text_of;
 use crate::engine::lens::number::render;
 use crate::engine::lens::quantified;
+use crate::engine::lens::quantity::comparator;
+use crate::engine::lens::quantity::status;
 use crate::model::ast::keyword::Direction;
 
 /// The name this cell carries in a diagnostic.
@@ -61,11 +65,17 @@ impl Lens<DvProportion, Quantity> for PercentLens {
                 direction: Direction::OpenehrToFhir,
             });
         }
+        let comparator = comparator(
+            source.magnitude_status.as_deref(),
+            CELL,
+            "DV_PROPORTION.magnitude_status",
+        )?;
         Ok(Quantity {
             value: Some(Decimal {
                 value: Some(render(source.numerator, source.precision)),
                 ..Decimal::default()
             }),
+            comparator,
             unit: Some(primitives::String::from(PERCENT)),
             ..Quantity::default()
         })
@@ -106,14 +116,16 @@ impl Lens<DvProportion, Quantity> for PercentLens {
             reason: "a proportion's numerator is a real number",
             direction: Direction::FhirToOpenehr,
         })?;
-        Ok(quantified!(DvProportion, existing, {
+        let mut written = quantified!(DvProportion, existing, {
             accuracy: existing.and_then(|held| held.accuracy),
             accuracy_is_percent: existing.and_then(|held| held.accuracy_is_percent),
             numerator,
             denominator: PERCENT_DENOMINATOR,
             r#type: ProportionKind::PkPercent.value(),
             precision: places(text),
-        }))
+        });
+        written.magnitude_status = status(view, written.magnitude_status.as_deref());
+        Ok(written)
     }
 
     fn fallbacks(&self, _view: &Quantity) -> Vec<Fallback> {
