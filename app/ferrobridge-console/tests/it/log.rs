@@ -7,13 +7,14 @@
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use ferrobridge_testkit::problems::refusal;
 use ferrohealth_telemetry::telemetry::{Console as Terminal, Service, Telemetry};
 use http::StatusCode;
 use laravel::config::logging::Logging;
 use laravel::testing::MakesHttpRequests as _;
 use tracing_subscriber::layer::SubscriberExt as _;
+use wiremock::Mock;
 use wiremock::matchers::any;
-use wiremock::{Mock, ResponseTemplate};
 
 use crate::support::{Console, SESSION_COOKIE};
 
@@ -75,7 +76,7 @@ async fn no_line_names_a_path_a_query_or_an_id_in_either() {
         let (session, _) = console.sign_in().await.expect("the operator signs in");
         // One answer to every read, so a page of several reads has one status.
         Mock::given(any())
-            .respond_with(ResponseTemplate::new(503))
+            .respond_with(refusal(503, "audit-unavailable"))
             .mount(&console.bridge)
             .await;
         let (lines, _logging) = log(format, "trace");
