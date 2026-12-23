@@ -517,7 +517,7 @@ for (const path of LISTS) {
 test('a sign-in the bridge no longer accepts leads to signing in again', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/401');
-    await expect(page.getByText('The bridge no longer accepts your sign-in')).toBeVisible();
+    await expect(page.locator('#main').getByText('The bridge no longer accepts your sign-in')).toBeVisible();
     await expect(
         page.locator('form', { has: page.getByRole('button', { name: 'Sign out and in again' }) }),
     ).toHaveAttribute('action', '/logout');
