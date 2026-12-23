@@ -33,7 +33,7 @@ use serde_json::{Map, Value};
 use super::answers::{Placed, answer};
 use super::ends;
 use super::guide::{Guide, Route};
-use super::keys;
+use super::keys::{self, System};
 use super::note;
 use super::priority::Hierarchy;
 use super::tables::{self, Moved};
@@ -119,7 +119,8 @@ impl From<String> for Stop {
     }
 }
 
-/// Returns the rows of `resource`, of type `kind`, which `source` names.
+/// Returns the rows of `resource`, of type `kind`, which `source` names in
+/// `system`.
 ///
 /// They are every row the guide's maps write for it, with its concepts
 /// resolved through `concepts` and `values`, and beside them the codes of the
@@ -134,7 +135,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     guide: &Guide,
     (concepts, values): (&C, &V),
     (resource, kind): (&Value, &str),
-    source: &Source,
+    (system, source): (&System, &Source),
     clock: Clock<'_>,
 ) -> Result<Mapped, Stop> {
     if resource.get("medicationReference").is_some() {
@@ -216,7 +217,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                         occurrence: row.occurrence.clone(),
                         columns,
                     };
-                    let row = build(&row, key, source, (route, clock.zone))?;
+                    let row = build(&row, key, (system, source), (route, clock.zone))?;
                     mapped
                         .graph
                         .push_row(row)
@@ -364,7 +365,7 @@ fn record_date(row: &Written<'_>, zone: &TimeZone) -> Option<CdmDate> {
 fn build(
     written: &Written<'_>,
     key: RecordKey,
-    source: &Source,
+    (system, source): (&System, &Source),
     (route, zone): (&Route, &TimeZone),
 ) -> Result<Row, String> {
     let table = written.table;
@@ -389,16 +390,17 @@ fn build(
                     _ => ("Encounter", VISIT_MAP),
                 };
                 let id = text_of(value, column, route)?;
-                let row = keys::referenced(source.ehr_id(), kind, id, mapping)?;
+                let row = keys::referenced((system, source.ehr_id()), (kind, id), mapping)?;
                 builder
                     .reference(name, Reference::Row(row))
                     .map_err(refused)?
             }
-            // NOTE: no specification governs this: our own design; the guide ships no map that
-            // writes PROVIDER, so the writer makes the row from the performer's id (#2955).
+            // NOTE: no specification governs this: our own design; the guide ships no map that writes
+            // PROVIDER, so the writer makes the row from the source and the performer's id (#2955).
             Some(("provider", _)) => {
                 let text = text_of(value, column, route)?;
-                let provider = ProviderSource::new(text).map_err(|error| error.to_string())?;
+                let provider = ProviderSource::new(format!("{}/{text}", system.name()))
+                    .map_err(|error| error.to_string())?;
                 builder
                     .reference(name, Reference::Provider(provider))
                     .map_err(refused)?

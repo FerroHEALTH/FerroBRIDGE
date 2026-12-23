@@ -47,10 +47,11 @@ use omop_cdm::graph::key::Source;
 use omop_cdm::graph::report::Refusal;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::input::RunId;
-use omop_cdm::writer::origin::{LoadFact, ResourceOrigin};
+use omop_cdm::writer::origin::ResourceOrigin;
 use serde::Serialize;
 use serde_json::Value;
 
+use self::keys::System;
 use self::priority::Hierarchy;
 use self::rows::{Clock, Mapped, Stop};
 use self::screen::Verdict;
@@ -219,11 +220,11 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     run_id: &RunId,
 ) -> Result<RunReport, RunError> {
     let mut report = RunReport::new(run_id.as_str());
-    let (from, zone) = load_of(settings, writer).await?;
+    let (system, zone) = load_of(settings, writer).await?;
     let clock = Clock { zone, extracted };
     let name = zone.iana_name().unwrap_or_default();
     let mut counts = Resources {
-        source: from.to_owned(),
+        source: system.name().to_owned(),
         time_zone: name.to_owned(),
         ..Resources::default()
     };
@@ -252,7 +253,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         if let Verdict::Excluded(reason) = verdict {
             count(&mut counts.excluded, kind, reason);
         }
-        let source = match keys::source_of(resource, kind) {
+        let source = match keys::source_of(&system, resource, kind) {
             Ok(source) => source,
             Err(_unnamed) if matches!(verdict, Verdict::Excluded(_)) => continue,
             Err(reason) => {
@@ -260,7 +261,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
                 continue;
             }
         };
-        let origin = origin_of(resource, kind, from);
+        let origin = origin_of(resource, kind, system.name());
         if let Verdict::Refused(reason) = verdict {
             refused(&mut report, &mut counts, Some(&source), reason);
             count(&mut counts.refused_by_rule, kind, reason);
@@ -269,21 +270,28 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             retract(writer, &source, run_id, &origin, &mut counts).await?;
             continue;
         }
-        let mapped =
-            match rows::graph(guide, (concepts, values), (resource, kind), &source, clock).await {
-                Ok(mapped) => mapped,
-                Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
-                Err(stop @ (Stop::Several { .. } | Stop::Medicine)) => {
-                    let reason = stop.to_string();
-                    refused(&mut report, &mut counts, Some(&source), &reason);
-                    count(&mut counts.refused_by_rule, kind, &reason);
-                    continue;
-                }
-                Err(Stop::Resource(reason)) => {
-                    refused(&mut report, &mut counts, Some(&source), &reason);
-                    continue;
-                }
-            };
+        let mapped = match rows::graph(
+            guide,
+            (concepts, values),
+            (resource, kind),
+            (&system, &source),
+            clock,
+        )
+        .await
+        {
+            Ok(mapped) => mapped,
+            Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
+            Err(stop @ (Stop::Several { .. } | Stop::Medicine)) => {
+                let reason = stop.to_string();
+                refused(&mut report, &mut counts, Some(&source), &reason);
+                count(&mut counts.refused_by_rule, kind, &reason);
+                continue;
+            }
+            Err(Stop::Resource(reason)) => {
+                refused(&mut report, &mut counts, Some(&source), &reason);
+                continue;
+            }
+        };
         let graph = &mapped.graph;
         if graph.rows().is_empty() {
             unmapped(&mut counts);
@@ -311,32 +319,31 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     Ok(report)
 }
 
-/// Returns the source and the zone `settings` name, when the FHIR rows of the
-/// database are of that source and in that zone, or it holds none.
+/// Returns the system and the zone `settings` name, when the rows of the
+/// database are in that zone and its FHIR rows are keyed by their system, or it
+/// holds none.
 ///
 /// # Errors
 ///
-/// Returns [`RunError::NoSource`] when none is set, [`RunError::Source`] and
-/// [`RunError::TimeZone`] when an earlier load had another one, and [`RunError::Database`] when the side table
-/// cannot be read.
+/// Returns [`RunError::NoSource`] when no source is set,
+/// [`RunError::EarlierKeys`] when an earlier release keyed the rows,
+/// [`RunError::TimeZone`] when an earlier load wrote in another zone, and
+/// [`RunError::Database`] when the side tables cannot be read.
 async fn load_of<'a>(
     settings: &'a EtlSettings,
     writer: &CdmWriter,
-) -> Result<(&'a str, &'a TimeZone), RunError> {
-    let source = settings.source.as_deref().ok_or(RunError::NoSource)?;
-    // NOTE: no specification governs this: our own design; FHIR R4 has an id unique in one
-    // server only, and the rows are keyed by it, so two sources would share a person.
-    let held = writer
-        .recorded(LoadFact::FhirSource)
-        .await
-        .map_err(RunError::Database)?;
-    if let Some(held) = held.into_iter().find(|held| held != source) {
-        return Err(RunError::Source {
-            held,
-            configured: source.to_owned(),
-        });
+) -> Result<(System, &'a TimeZone), RunError> {
+    let system = System::new(settings.source.as_deref().ok_or(RunError::NoSource)?);
+    // NOTE: no specification governs this: our own design; one release writes every key of a
+    // database the same way, so one row shows whether they hold the system.
+    let held = writer.an_origin().await.map_err(RunError::Database)?;
+    if let Some((uid, origin)) = held {
+        let reference = format!("{}/{}", origin.resource_type, origin.id);
+        if System::new(origin.source).uuid(&reference).to_string() != uid {
+            return Err(RunError::EarlierKeys);
+        }
     }
-    Ok((source, crate::etl::one_zone(settings, writer).await?))
+    Ok((system, crate::etl::one_zone(settings, writer).await?))
 }
 
 /// Returns the origin the writer records for `resource`, of type `kind`,

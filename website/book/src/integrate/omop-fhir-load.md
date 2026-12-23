@@ -68,10 +68,11 @@ time_zone = "Europe/Amsterdam"
 ```
 
 `source` is your name for the system the resources come from. Two systems can both
-hold a `Patient/1` that names different people, so one database holds one source:
-the name is recorded with the first load, and a load under another name is refused
-before it writes a row. Keep the name the same for every load, and give each source
-a database of its own.
+hold a `Patient/1` that names different people, so the name is part of the key of every
+row. Keep it the same for every load of one system: under another name, the same
+resources are loaded a second time. To bring several systems together in one
+database, run the job once for each with its own `source`. A person two systems both
+know stays two persons, since nothing in the data says for certain that they are one.
 
 A CDM `datetime` carries no zone, so one database holds one. Every time in your
 data is converted to it, and the date beside it is the day in that zone: a visit
@@ -124,7 +125,7 @@ Choose `UTC` when that order matters more to you than the local day.
   a `visit_occurrence_id` the visit row of the `Encounter`. The job loads the
   `Patient` resources first and the `Encounter` resources next; a resource
   whose patient or encounter is not in the load is refused. A performer gets
-  a `PROVIDER` row of its own, holding only its id.
+  a `PROVIDER` row of its own, holding only its source and its id.
 - **Record numbers stay out.** The business identifiers of a resource, a medical
   record number for one, name no key and stand in no column, as the guide
   requires.
@@ -191,8 +192,8 @@ report:
 
 - **An end that is over but not stated.** A finished admission and a completed
   medication with no end are refused, since nothing says on which day they ended.
-- **Several sources in one database.** A second source is refused, so you cannot
-  bring two hospitals together in one CDM yet.
+- **One person in several sources.** A person two sources both know is loaded as two
+  persons. The run report does not say so.
 - **Two routes in one database.** `ferrobridge etl run`, the load from an
   openEHR CDR, writes in the same zone, but it knows its persons by their EHR and
   this job by their `Patient`. A person both routes load becomes two persons, and

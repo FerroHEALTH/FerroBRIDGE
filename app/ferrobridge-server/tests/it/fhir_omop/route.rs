@@ -13,6 +13,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::keys::System;
 use ferrobridge_server::etl::fhir_omop::priority::Hierarchy;
 use ferrobridge_server::etl::fhir_omop::rows::Clock;
 use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
@@ -242,6 +243,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
         zone: &zone,
         extracted: date(2026, 4, 10),
     };
+    let system = System::new("clinic-a");
     let mut outcomes = String::new();
     let mut refused = Vec::new();
     for ((group, file), case) in read_cases()? {
@@ -280,12 +282,12 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                     continue;
                 }
             }
-            let source = keys::source_of(&resource, kind)?;
+            let source = keys::source_of(&system, &resource, kind)?;
             let graph = match rows::graph(
                 &guide,
                 (&vocabulary, &values),
                 (&resource, kind),
-                &source,
+                (&system, &source),
                 clock,
             )
             .await
@@ -346,18 +348,19 @@ async fn a_map_that_writes_two_values_into_one_column_is_refused() -> Result<(),
     )?;
     let guide = Guide::load(&directory)?;
     let cases = read_cases()?;
+    let system = System::new("clinic-a");
     let case = cases
         .get(&(
             String::from("MeasurementMapV4"),
             String::from("two-practitioners.json"),
         ))
         .ok_or("the case of two practitioners")?;
-    let source = keys::source_of(case, "Observation")?;
+    let source = keys::source_of(&system, case, "Observation")?;
     let refused = rows::graph(
         &guide,
         (&Fixture::load()?, &Package::load()?),
         (case, "Observation"),
-        &source,
+        (&system, &source),
         Clock {
             zone: &TimeZone::UTC,
             extracted: date(2026, 4, 10),
@@ -410,6 +413,7 @@ async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(),
         zone: &TimeZone::UTC,
         extracted: date(2026, 4, 10),
     };
+    let system = System::new("clinic-a");
     let mut maps = BTreeSet::new();
     for ((group, file), mut case) in read_cases()? {
         let kind = case
@@ -420,7 +424,7 @@ async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(),
         if guide.routes(&kind).is_empty() || screen(&case, &kind) != Verdict::Admitted {
             continue;
         }
-        let source = keys::source_of(&case, &kind)?;
+        let source = keys::source_of(&system, &case, &kind)?;
         let resource = case.as_object_mut().ok_or("a resource")?;
         resource.remove("identifier");
         // The keys and the columns, or the reason the resource is refused.
@@ -434,7 +438,7 @@ async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(),
                 &guide,
                 (&vocabulary, &values),
                 (&case, &kind),
-                &source,
+                (&system, &source),
                 clock,
             )
             .await

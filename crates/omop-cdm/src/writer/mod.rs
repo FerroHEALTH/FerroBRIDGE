@@ -277,7 +277,7 @@ impl CdmWriter {
     /// dates and datetimes of every later commit are written in.
     ///
     /// A CDM `datetime` carries no zone, so the bridge schema says which one it
-    /// is, and [`CdmWriter::recorded`] returns it.
+    /// is, and [`CdmWriter::time_zones`] returns it.
     #[must_use]
     pub fn in_time_zone(mut self, zone: impl Into<String>) -> Self {
         self.zone = Some(zone.into());

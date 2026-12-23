@@ -444,7 +444,7 @@ MeasurementMapV4/laboratory-quantity.json: MeasurementMapV4 measurement
     measurement_source_value = "2339-0"
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_concept_id = 7302
     unit_source_value = "mg/dL"
@@ -467,7 +467,7 @@ MeasurementMapV4/observation-concept.json: MeasurementMapV4 observation
     observation_source_value = "72166-2"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_value = "mg/dL"
     value_as_number = 104
@@ -480,7 +480,7 @@ MeasurementMapV4/practitioner-and-organization.json: MeasurementMapV4 measuremen
     measurement_source_value = "2339-0"
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_concept_id = 7302
     unit_source_value = "mg/dL"
@@ -494,7 +494,7 @@ MeasurementMapV4/text-only.json: MeasurementMapV4 measurement
     measurement_source_value = "Local laboratory test"
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
-    provider_id = provider fo-practitioner-1
+    provider_id = provider clinic-a/fo-practitioner-1
     unit_concept_id = 7302
     unit_source_concept_id = 7302
     unit_source_value = "mg/dL"

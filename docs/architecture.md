@@ -2328,12 +2328,16 @@ The shape:
   into one column is refused and reported, so the order of the input never
   decides a row. A laboratory result names its provider when it has exactly one
   `Practitioner` among its performers. Our own design.
-- **One source.** A FHIR id is unique in one server only, and the rows are keyed by
-  it, so the same `Patient/1` of two systems would become one person. `[etl] source`
-  names the system, with no default: `etl fhir` refuses to start without it. The
-  `resource_origin` table records the name with each resource's rows, and a run
-  from another source is refused before a row is written. A bridge schema made
-  before it recorded one is refused too. Our own design.
+- **Several sources, kept apart.** A FHIR id is unique in one server only, so the same
+  `Patient/1` of two systems names two people. `[etl] source` names the system a load
+  reads, with no default: `etl fhir` refuses to start without it. The name is part of
+  the key of every row, of the person, the visit and the provider a row names, and
+  the `resource_origin` table records it with each resource. A run loads one source,
+  and one database takes as many as you load. A person two sources both know stays
+  two `PERSON` rows: neither the CDM nor THEMIS names a rule to join them, and
+  joining on a name or a birth date would merge strangers. A database an earlier
+  release keyed without the source is refused before a row is written, since the
+  load would write its rows a second time. Our own design.
 - **One time zone.** A CDM `datetime` carries no zone, so the route writes every
   date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
   name with no default, which the `[etl]` section requires. A FHIR time
@@ -2370,7 +2374,7 @@ The shape:
   own design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
-  by the resource's `type/id`, the map and the row's place in the map's
+  by the source, the resource's `type/id`, the map and the row's place in the map's
   target, in the bridge schema's natural-key table. A `person_id` names the
   `PERSON` row `PersonMapV4` writes for the `Patient` the resource's subject
   names, and a `visit_occurrence_id` the `VISIT_OCCURRENCE` row
@@ -2383,7 +2387,7 @@ The shape:
   a new `meta.versionId` of a resource replaces its rows. The writer assigns
   each table's own id. The guide maps a performer into `provider_id` and
   ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
-  writer makes the `PROVIDER` row from the performer's id, with only
+  writer makes the `PROVIDER` row from the source and the performer's id, with only
   `provider_id` and `provider_source_value` set. Our own design.
 - **Business identifiers.** `Resource.identifier` names nothing in the CDM: no
   key is read from it, and its value stands in no column (§f2o-020). The guide's
