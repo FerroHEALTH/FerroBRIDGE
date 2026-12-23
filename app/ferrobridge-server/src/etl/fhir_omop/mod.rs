@@ -22,9 +22,11 @@
     reason = "the resources are read as the JSON the input holds"
 )]
 
+mod answers;
 pub mod guide;
 pub mod input;
 pub mod keys;
+pub mod priority;
 pub mod rows;
 pub mod screen;
 pub mod tally;
@@ -42,6 +44,7 @@ use omop_cdm::writer::origin::ResourceOrigin;
 use serde::Serialize;
 use serde_json::Value;
 
+use self::priority::Hierarchy;
 use self::rows::Stop;
 use self::screen::Verdict;
 use self::tally::{Counts, Tally};
@@ -69,6 +72,13 @@ pub struct Resources {
     /// The resources an earlier run committed whose version read now writes no
     /// row, so none of their rows stays.
     pub retracted: u64,
+    /// The resources refused by a rule of the route, counted by type and
+    /// reason; each is also one of `refused` and listed in the run's refusals.
+    pub refused_by_rule: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The codes of a system the route reads no OHDSI vocabulary for, counted
+    /// by the system; one HL7 does not list is counted under
+    /// [`tally::OTHER_SYSTEM`].
+    pub unread_systems: BTreeMap<String, u64>,
     /// The codes that wrote concept 0 because the terminology server's map
     /// holds no equivalent concept, counted by value set and code (§f2o-063).
     pub no_equivalent: Counts,
@@ -92,6 +102,17 @@ impl std::fmt::Display for Resources {
         for (kind, reasons) in &self.excluded {
             for (reason, count) in reasons {
                 write!(f, "; {count} {kind} excluded: {reason}")?;
+            }
+        }
+        for (kind, reasons) in &self.refused_by_rule {
+            for (reason, count) in reasons {
+                write!(f, "; {count} {kind} refused: {reason}")?;
+            }
+        }
+        if !self.unread_systems.is_empty() {
+            write!(f, "\ncodes not looked up, by code system:")?;
+            for (system, count) in &self.unread_systems {
+                write!(f, " {system} ({count})")?;
             }
         }
         for (sets, why) in [
@@ -125,7 +146,7 @@ impl std::fmt::Display for Resources {
 /// Returns [`RunError::Database`] when the CDM database stops the run and
 /// [`RunError::Value`] when the terminology server does not answer a value;
 /// the resources committed before it stay committed.
-pub async fn run<C: ConceptSource, V: ValueSource>(
+pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     resources: &[Value],
     guide: &guide::Guide,
     (concepts, values): (&C, &V),
@@ -157,13 +178,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         }
         let verdict = screen::screen(resource, kind);
         if let Verdict::Excluded(reason) = verdict {
-            let count = counts
-                .excluded
-                .entry(kind.to_owned())
-                .or_default()
-                .entry(reason.to_owned())
-                .or_default();
-            *count = count.saturating_add(1);
+            count(&mut counts.excluded, kind, reason);
         }
         let source = match keys::source_of(resource, kind) {
             Ok(source) => source,
@@ -176,6 +191,7 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         let origin = origin_of(resource, kind);
         if let Verdict::Refused(reason) = verdict {
             refused(&mut report, &mut counts, Some(&source), reason);
+            count(&mut counts.refused_by_rule, kind, reason);
         }
         if verdict != Verdict::Admitted {
             retract(writer, &source, run_id, &origin, &mut counts).await?;
@@ -184,6 +200,12 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
         let mapped = match rows::graph(guide, (concepts, values), resource, kind, &source).await {
             Ok(mapped) => mapped,
             Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
+            Err(stop @ (Stop::Domain { .. } | Stop::Several { .. } | Stop::Elsewhere { .. })) => {
+                let reason = stop.to_string();
+                refused(&mut report, &mut counts, Some(&source), &reason);
+                count(&mut counts.refused_by_rule, kind, &reason);
+                continue;
+            }
             Err(Stop::Resource(reason)) => {
                 refused(&mut report, &mut counts, Some(&source), &reason);
                 continue;
@@ -200,6 +222,11 @@ pub async fn run<C: ConceptSource, V: ValueSource>(
             Ok(written) => {
                 counts.written = counts.written.saturating_add(1);
                 tally.add(mapped.untranslated);
+                for system in mapped.unread {
+                    let name = tally::system_name(&system);
+                    let count = counts.unread_systems.entry(name.to_owned()).or_default();
+                    *count = count.saturating_add(1);
+                }
                 report.committed(&source, &written);
             }
             Err(error) if writer.is_closed() => return Err(RunError::Database(error)),
@@ -259,6 +286,16 @@ async fn retract(
         .map_err(RunError::Database)?;
     counts.retracted = counts.retracted.saturating_add(1);
     Ok(())
+}
+
+/// Counts one resource of type `kind` under `reason`.
+fn count(by: &mut BTreeMap<String, BTreeMap<String, u64>>, kind: &str, reason: &str) {
+    let count = by
+        .entry(kind.to_owned())
+        .or_default()
+        .entry(reason.to_owned())
+        .or_default();
+    *count = count.saturating_add(1);
 }
 
 /// Counts the resource `source` names as refused for `reason`.

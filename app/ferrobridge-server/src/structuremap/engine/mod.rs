@@ -194,6 +194,8 @@ impl Held {
 struct System {
     uri: String,
     version: Option<String>,
+    /// Whether a user chose the coding the code was read from.
+    selected: bool,
 }
 
 /// The variables in force, innermost last.

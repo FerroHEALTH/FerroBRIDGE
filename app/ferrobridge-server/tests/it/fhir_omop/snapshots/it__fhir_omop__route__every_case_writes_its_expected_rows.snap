@@ -6,6 +6,7 @@ AllergyMapV4/allergy-food.json: AllergyMapV4 observation
     observation_concept_id = 4188027
     observation_date = 2019-04-02
     observation_datetime = 2019-04-02T09:00:00
+    observation_source_concept_id = 0
     observation_source_value = "food"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
@@ -16,6 +17,7 @@ AllergyMapV4/allergy-food.json: AllergyMapV4 observation
 AllergyMapV4/intolerance-medication-onset.json: AllergyMapV4 observation
     observation_concept_id = 4240582
     observation_date = 2015-07-21
+    observation_source_concept_id = 0
     observation_source_value = "medication"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
@@ -35,6 +37,7 @@ AllergyMapV4/substance-with-own-code.json: AllergyMapV4 observation
     observation_concept_id = 4188027
     observation_date = 2019-04-02
     observation_datetime = 2019-04-02T09:00:00
+    observation_source_concept_id = 0
     observation_source_value = "food"
     observation_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
@@ -134,6 +137,42 @@ BloodPressureVitalSignsMapV4/systolic-only-instant.json: BloodPressureVitalSigns
     unit_source_concept_id = 7301
     unit_source_value = "mm[Hg]"
     value_as_number = 141
+ConditionMapV4/icd-10-cm-and-snomed.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7102
+    condition_source_concept_id = 7102
+    condition_source_value = "38341003"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/icd-10-cm-only.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7111
+    condition_source_concept_id = 7112
+    condition_source_value = "I15.9"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/icd-10-only.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7102
+    condition_source_concept_id = 7113
+    condition_source_value = "I10"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/national-edition-only.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 0
+    condition_source_concept_id = 0
+    condition_source_value = "I10"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/no-category.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 7102
     condition_source_concept_id = 7102
@@ -144,6 +183,25 @@ ConditionMapV4/no-category.json: ConditionMapV4 condition_occurrence
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/no-date.json: no row
+ConditionMapV4/one-code-two-concepts.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7101
+    condition_source_concept_id = 7114
+    condition_source_value = "SYN-TWO-1"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/one-code-two-concepts.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7103
+    condition_source_concept_id = 7114
+    condition_source_value = "SYN-TWO-1"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/one-code-two-domains.json: refused: one code names several Standard concepts, and one of the domain Procedure does not belong in condition_occurrence
 ConditionMapV4/onset-abatement.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 7102
     condition_end_date = 2023-01-20
@@ -168,6 +226,7 @@ ConditionMapV4/onset-and-recorded.json: ConditionMapV4 condition_occurrence
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/own-code-only.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 0
+    condition_source_concept_id = 0
     condition_source_value = "HT-01"
     condition_start_date = 2016-08-09
     condition_status_concept_id = 0
@@ -175,6 +234,15 @@ ConditionMapV4/own-code-only.json: ConditionMapV4 condition_occurrence
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/own-code-then-standard.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7102
+    condition_source_concept_id = 7102
+    condition_source_value = "38341003"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/parent-and-child.json: ConditionMapV4 condition_occurrence
     condition_concept_id = 7102
     condition_source_concept_id = 7102
     condition_source_value = "38341003"
@@ -201,12 +269,22 @@ ConditionMapV4/standard-then-own-code.json: ConditionMapV4 condition_occurrence
     condition_status_source_value = "active"
     condition_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ConditionMapV4/two-standard-codes-one-selected.json: ConditionMapV4 condition_occurrence
+    condition_concept_id = 7101
+    condition_source_concept_id = 7101
+    condition_source_value = "195967001"
+    condition_start_date = 2016-08-09
+    condition_status_concept_id = 0
+    condition_status_source_value = "active"
+    condition_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
 ConditionMapV4/two-standard-codes.json: refused: the codes ConditionMapV4 reads for one column name more than one Standard concept
 EncounterVisitMapV4/ambulatory.json: EncounterVisitMapV4 visit_occurrence
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
     visit_concept_id = 9202
     visit_end_date = 2022-10-11
     visit_end_datetime = 2022-10-11T09:30:00
+    visit_source_concept_id = 0
     visit_source_value = "AMB"
     visit_start_date = 2022-10-11
     visit_start_datetime = 2022-10-11T09:00:00
@@ -220,6 +298,7 @@ EncounterVisitMapV4/inpatient.json: EncounterVisitMapV4 visit_occurrence
     visit_concept_id = 9201
     visit_end_date = 2019-04-05
     visit_end_datetime = 2019-04-05T11:00:00
+    visit_source_concept_id = 0
     visit_source_value = "IMP"
     visit_start_date = 2019-04-02
     visit_start_datetime = 2019-04-02T07:40:00
@@ -258,6 +337,7 @@ ImmunizationMapV4/reported.json: ImmunizationMapV4 drug_exposure
     drug_source_value = "208"
     drug_type_concept_id = 0
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ImmunizationMapV4/subpotent.json: refused: the vaccine dose is marked as subpotent
 MeasurementMapV4/laboratory-codeable-period.json: MeasurementMapV4 measurement
     measurement_concept_id = 7003
     measurement_date = 2022-10-11
@@ -375,6 +455,7 @@ ObservationMapV4/exam-quantity-period.json: ObservationMapV4 observation
     unit_concept_id = 7306
     unit_source_value = "cm"
     value_as_number = 56.5
+ObservationMapV4/measurement-concept.json: refused: a concept of the domain Measurement does not belong in observation
 ObservationMapV4/no-effective.json: no row
 ObservationMapV4/social-history-codeable.json: ObservationMapV4 observation
     observation_concept_id = 7009
@@ -400,6 +481,7 @@ PersonMapV4/female-born.json: PersonMapV4 person
     day_of_birth = 7
     ethnicity_concept_id = 0
     gender_concept_id = 8532
+    gender_source_concept_id = 0
     gender_source_value = "female"
     month_of_birth = 3
     race_concept_id = 0
@@ -408,6 +490,7 @@ PersonMapV4/male-born.json: PersonMapV4 person
     day_of_birth = 23
     ethnicity_concept_id = 0
     gender_concept_id = 8507
+    gender_source_concept_id = 0
     gender_source_value = "male"
     month_of_birth = 11
     race_concept_id = 0
@@ -421,6 +504,26 @@ PersonMapV4/no-gender.json: PersonMapV4 person
     month_of_birth = 6
     race_concept_id = 0
     year_of_birth = 2002
+PersonMapV4/replaced-by.json: refused: another patient record replaces this one
+PersonMapV4/see-also.json: PersonMapV4 person
+    day_of_birth = 7
+    ethnicity_concept_id = 0
+    gender_concept_id = 8532
+    gender_source_concept_id = 0
+    gender_source_value = "female"
+    month_of_birth = 3
+    race_concept_id = 0
+    year_of_birth = 1984
+ProcedureMapV4/icd-9-cm-procedure.json: ProcedureMapV4 procedure_occurrence
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    procedure_concept_id = 7105
+    procedure_date = 2019-04-03
+    procedure_datetime = 2019-04-03T13:20:00
+    procedure_source_concept_id = 7115
+    procedure_source_value = "47.09"
+    procedure_type_concept_id = 32817
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+ProcedureMapV4/measurement-concept.json: refused: a concept of the domain Measurement does not belong in procedure_occurrence
 ProcedureMapV4/not-performed.json: excluded: not-done
 ProcedureMapV4/performed-datetime.json: ProcedureMapV4 procedure_occurrence
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
@@ -445,6 +548,7 @@ RecordSetMapV4/collection.json: PersonMapV4 person
     day_of_birth = 31
     ethnicity_concept_id = 0
     gender_concept_id = 0
+    gender_source_concept_id = 0
     gender_source_value = "other"
     month_of_birth = 12
     race_concept_id = 0

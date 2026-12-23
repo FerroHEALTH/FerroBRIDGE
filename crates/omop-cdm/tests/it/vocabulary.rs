@@ -584,3 +584,22 @@ async fn only_a_valid_standard_concept_is_standard() -> Result<(), Box<dyn Error
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_concept_descends_from_its_ancestor_and_never_from_itself() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let loaded = loaded().await?;
+    for (descendant, ancestor, below) in
+        [(1010, 1011, true), (1011, 1010, false), (1010, 1010, false)]
+    {
+        assert_eq!(
+            below,
+            loaded.resolver.descends(descendant, ancestor).await?,
+            "{descendant} below {ancestor}"
+        );
+    }
+    Ok(())
+}

@@ -1,0 +1,27 @@
+{
+  "resourceType": "Procedure",
+  "id": "fo-procedure-4",
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/procedure",
+      "value": "4004"
+    }
+  ],
+  "status": "completed",
+  "code": {
+    "coding": [
+      {
+        "system": "http://snomed.info/sct",
+        "code": "364075005",
+        "display": "Heart rate"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "encounter": {
+    "reference": "Encounter/fo-encounter-1"
+  },
+  "performedDateTime": "2019-04-03T13:20:00+02:00"
+}

@@ -15,7 +15,9 @@ use std::error::Error;
 
 use ferrobridge_server::etl::RunError;
 use ferrobridge_server::etl::fhir_omop::Resources;
-use ferrobridge_server::etl::fhir_omop::tally::{NOT_A_CODE, Tally, Untranslated};
+use ferrobridge_server::etl::fhir_omop::tally::{
+    NOT_A_CODE, OTHER_SYSTEM, Tally, Untranslated, system_name,
+};
 use ferrobridge_server::etl::fhir_omop::values::{
     Answer, ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
 };
@@ -447,4 +449,13 @@ async fn an_error_that_stops_the_load_shows_no_typed_name() -> Result<(), Box<dy
         assert!(!shown.contains(TYPED_NAME), "{status}: {shown}");
     }
     Ok(())
+}
+
+#[test]
+fn the_report_names_a_code_system_only_when_hl7_lists_it() {
+    let listed = "http://hl7.org/fhir/sid/icd-10-nl";
+    assert_eq!(listed, system_name(listed));
+    for text in [TYPED_NAME, "", "https://example.org/fhir/Synthetica"] {
+        assert_eq!(OTHER_SYSTEM, system_name(text), "{text}");
+    }
 }

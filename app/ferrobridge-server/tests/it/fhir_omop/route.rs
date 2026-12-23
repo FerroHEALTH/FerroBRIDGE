@@ -8,11 +8,12 @@
 //! value, its concept id or the row it names, or the reason a case with no
 //! required date is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::Write as _;
 
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
+use ferrobridge_server::etl::fhir_omop::priority::Hierarchy;
 use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
 use ferrobridge_server::etl::fhir_omop::{keys, rows};
 use omocl::engine::concept::{ConceptSource, LookupError, Operator};
@@ -38,31 +39,54 @@ use crate::structuremap::omop_guide::patched;
 /// - `year_of_birth` is required, and a person without one is to be dropped.
 /// - Codings that name two different Standard concepts are ambiguous, which
 ///   section 5.3 refuses.
-const REFUSED: [&str; 5] = [
+/// - One code may name several Standard concepts. When one of them belongs in
+///   another table, no part of them is written (#2963).
+/// - The domain of a concept decides its table (§f2o-037), and the route moves
+///   no row to another table (#2963).
+/// - `isSubpotent` and `Patient.link` `replaced-by` are R4 modifiers that change
+///   what the row would say (#2973).
+const REFUSED: [&str; 10] = [
+    "ConditionMapV4/one-code-two-domains.json",
     "ConditionMapV4/two-standard-codes.json",
     "EncounterVisitMapV4/open-period.json",
     "ImmunizationMapV4/occurrence-string.json",
+    "ImmunizationMapV4/subpotent.json",
     "MedicationMapV4/reference-datetime.json",
+    "ObservationMapV4/measurement-concept.json",
     "PersonMapV4/no-birth-date.json",
+    "PersonMapV4/replaced-by.json",
+    "ProcedureMapV4/measurement-concept.json",
 ];
 
-/// The standard concepts of the testkit's synthetic vocabulary, by their
-/// vocabulary and code.
-struct Fixture(BTreeMap<(String, String), Concept>);
+/// The testkit's synthetic vocabulary: its valid concepts by their vocabulary
+/// and code, the `Maps to` targets of each, and the hierarchy.
+struct Fixture {
+    concepts: BTreeMap<(String, String), Concept>,
+    maps_to: BTreeMap<i32, Vec<i32>>,
+    ancestors: BTreeSet<(i32, i32)>,
+}
+
+/// Returns the fields of each row of the testkit's vocabulary file `name`.
+fn table(name: &str) -> Result<Vec<Vec<String>>, Box<dyn Error>> {
+    let path = ferrobridge_testkit::vocabulary::directory().join(name);
+    Ok(std::fs::read_to_string(path)?
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t').map(str::to_owned).collect())
+        .collect())
+}
 
 impl Fixture {
-    /// Reads the valid standard concepts of `CONCEPT.csv`.
+    /// Reads the valid concepts, their mappings and their ancestors.
     fn load() -> Result<Self, Box<dyn Error>> {
-        let path = ferrobridge_testkit::vocabulary::directory().join("CONCEPT.csv");
-        let text = std::fs::read_to_string(path)?;
         let date = |text: &str| -> Result<CdmDate, Box<dyn Error>> {
             let (year, rest) = text.split_at(4);
             let (month, day) = rest.split_at(2);
             Ok(CdmDate::new(format!("{year}-{month}-{day}"))?)
         };
         let mut concepts = BTreeMap::new();
-        for line in text.lines().skip(1) {
-            let fields: Vec<&str> = line.split('\t').collect();
+        for row in table("CONCEPT.csv")? {
+            let fields: Vec<&str> = row.iter().map(String::as_str).collect();
             let [
                 id,
                 name,
@@ -78,7 +102,7 @@ impl Fixture {
             else {
                 return Err(format!("CONCEPT.csv holds a row of {} fields", fields.len()).into());
             };
-            if standard != "S" || !invalid.is_empty() {
+            if !invalid.is_empty() {
                 continue;
             }
             let concept = Concept {
@@ -87,7 +111,9 @@ impl Fixture {
                 domain_id: Varchar::new(domain)?,
                 vocabulary_id: Varchar::new(vocabulary)?,
                 concept_class_id: Varchar::new(class)?,
-                standard_concept: Some(Varchar::new(standard)?),
+                standard_concept: (standard == "S")
+                    .then(|| Varchar::new(standard))
+                    .transpose()?,
                 concept_code: Varchar::new(code)?,
                 valid_start_date: date(start)?,
                 valid_end_date: date(end)?,
@@ -95,7 +121,39 @@ impl Fixture {
             };
             concepts.insert((vocabulary.to_owned(), code.to_owned()), concept);
         }
-        Ok(Self(concepts))
+        let mut maps_to: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+        for row in table("CONCEPT_RELATIONSHIP.csv")? {
+            let [from, to, relationship, _start, _end, invalid] = &*row else {
+                return Err("CONCEPT_RELATIONSHIP.csv holds a row of another width".into());
+            };
+            if relationship == "Maps to" && invalid.is_empty() {
+                maps_to.entry(from.parse()?).or_default().push(to.parse()?);
+            }
+        }
+        let mut ancestors = BTreeSet::new();
+        for row in table("CONCEPT_ANCESTOR.csv")? {
+            let [ancestor, descendant, ..] = &*row else {
+                return Err("CONCEPT_ANCESTOR.csv holds a row of another width".into());
+            };
+            ancestors.insert((ancestor.parse()?, descendant.parse()?));
+        }
+        Ok(Self {
+            concepts,
+            maps_to,
+            ancestors,
+        })
+    }
+}
+
+impl Hierarchy for Fixture {
+    fn descends(
+        &self,
+        descendant: i32,
+        ancestor: i32,
+    ) -> impl Future<Output = Result<bool, omop_cdm::vocabulary::LookupError>> + Send {
+        std::future::ready(Ok(
+            descendant != ancestor && self.ancestors.contains(&(ancestor, descendant))
+        ))
     }
 }
 
@@ -105,18 +163,38 @@ impl ConceptSource for Fixture {
         key: &SourceKey,
         _date: &CdmDate,
     ) -> impl Future<Output = Result<Resolution, ResolveError>> + Send {
-        let found = self.0.get(&(
+        let unmapped = |source| Resolution::Unmapped {
+            key: key.clone(),
+            source,
+        };
+        let found = self.concepts.get(&(
             key.vocabulary().as_str().to_owned(),
             key.code().as_str().to_owned(),
         ));
         std::future::ready(Ok(match found {
-            Some(concept) => Resolution::Standard {
+            Some(concept) if concept.standard_concept.is_some() => Resolution::Standard {
                 concept: concept.clone(),
             },
-            None => Resolution::Unmapped {
-                key: key.clone(),
-                source: None,
-            },
+            Some(source) => {
+                let targets = self.maps_to.get(&source.concept_id);
+                let standard: Vec<Concept> = self
+                    .concepts
+                    .values()
+                    .filter(|concept| {
+                        targets.is_some_and(|targets| targets.contains(&concept.concept_id))
+                    })
+                    .cloned()
+                    .collect();
+                if standard.is_empty() {
+                    unmapped(Some(source.clone()))
+                } else {
+                    Resolution::Mapped {
+                        source: source.clone(),
+                        standard,
+                    }
+                }
+            }
+            None => unmapped(None),
         }))
     }
 
@@ -193,7 +271,11 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                     writeln!(outcomes, "{group}/{file}: excluded: {reason}")?;
                     continue;
                 }
-                Verdict::Refused(reason) => return Err(format!("{group}/{file}: {reason}").into()),
+                Verdict::Refused(reason) => {
+                    writeln!(outcomes, "{group}/{file}: refused: {reason}")?;
+                    refused.push(format!("{group}/{file}"));
+                    continue;
+                }
             }
             let source = keys::source_of(&resource, kind)?;
             let graph =

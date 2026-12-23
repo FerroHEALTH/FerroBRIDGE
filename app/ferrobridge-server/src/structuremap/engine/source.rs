@@ -150,5 +150,6 @@ fn system_of(parent: &Held, element: &str) -> Option<System> {
     Some(System {
         uri: text("system")?.to_owned(),
         version: text("version").map(str::to_owned),
+        selected: parent.value.get("userSelected") == Some(&Value::Bool(true)),
     })
 }

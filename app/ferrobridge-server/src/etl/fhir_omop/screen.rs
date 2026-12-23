@@ -32,8 +32,8 @@ pub enum Verdict {
     Admitted,
     /// The resource writes no row, for the reason the run report counts.
     Excluded(&'static str),
-    /// The resource carries a modifier the bridge does not know, so its
-    /// meaning is not known either.
+    /// The resource carries a modifier that changes what its row would say,
+    /// or one the bridge does not know.
     Refused(&'static str),
 }
 
@@ -60,6 +60,14 @@ pub fn screen(resource: &Value, kind: &str) -> Verdict {
     {
         return Verdict::Refused("an element the map reads carries an unknown modifier extension");
     }
+    // NOTE: FHIR R4 Immunization.isSubpotent is a modifier element; "an immunization event with a
+    // subpotent vaccine doesn't protect the patient the same way as a potent dose".
+    if kind == "Immunization" && resource.get("isSubpotent") == Some(&Value::Bool(true)) {
+        return Verdict::Refused("the vaccine dose is marked as subpotent");
+    }
+    if kind == "Patient" && replaced(resource) {
+        return Verdict::Refused("another patient record replaces this one");
+    }
     let excluded = match kind {
         "Procedure" | "Immunization" => status(resource, &["completed"]),
         "MedicationStatement" => status(resource, &["active", "completed"]),
@@ -78,6 +86,20 @@ pub fn screen(resource: &Value, kind: &str) -> Verdict {
         _ => None,
     };
     excluded.map_or(Verdict::Admitted, Verdict::Excluded)
+}
+
+/// Returns `true` when `patient` links to the record that replaces it.
+///
+/// FHIR R4 `Patient.link.type` `replaced-by` says the record "must no longer
+/// be used"; `replaces`, `refer` and `seealso` leave it in use
+/// (<https://hl7.org/fhir/R4/valueset-link-type.html>).
+fn replaced(patient: &Value) -> bool {
+    patient
+        .get("link")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|link| link.get("type").and_then(Value::as_str) == Some("replaced-by"))
 }
 
 /// Returns the backbone elements the maps of `kind` read, whose modifier

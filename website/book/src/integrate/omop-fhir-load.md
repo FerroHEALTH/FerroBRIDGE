@@ -53,12 +53,17 @@ for the value sets; it needs no `[cdr]`.
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
   on the row's record date. A code of a system the bridge does not know
-  (SNOMED CT, LOINC, RxNorm, CVX and UCUM so far), or of no system, writes
-  concept 0. The guide's own ConceptMaps are examples and are never read.
+  or of no system, writes concept 0, and the run report counts it by code
+  system. It knows SNOMED CT, LOINC, RxNorm, CVX, UCUM, ICD-10 (WHO),
+  ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA
+  and MeSH. A national edition of ICD-10, the Dutch or the German one for
+  example, is not among them. The guide's own ConceptMaps are examples and are never read.
 - **Several codings.** All codings of an element count, whatever their order:
   a condition coded in SNOMED CT and in your own system gets the SNOMED CT
-  concept. Codings that name two different Standard concepts refuse the
-  resource. The source value holds the code the concept came from, and your own
+  concept. When SNOMED CT and ICD-10 name different concepts, SNOMED CT
+  decides; RxNorm decides for drugs and LOINC for measurements. After that the
+  more specific code of one system wins, then the coding marked
+  `userSelected`. Codings that still differ refuse the resource. The source value holds the code the concept came from, and your own
   code when no coding has a concept.
 - **Value sets.** The terminology server translates the gender, the encounter
   class, the admit source, the discharge disposition, the immunization route
@@ -90,6 +95,11 @@ for the value sets; it needs no `[cdr]`.
   `excluded` by type and reason, and when an earlier version of it was
   loaded, its rows are removed. A resource with a `modifierExtension` or
   `implicitRules` the bridge does not know is refused.
+- **The wrong row is never written.** A vaccine dose marked as subpotent, a
+  patient record that another one replaces, and a resource whose concept
+  belongs to another CDM table (a procedure code that is a measurement in the
+  OHDSI vocabulary, for one) are refused. The run report counts them by
+  resource type and reason, and lists each one.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or
@@ -111,3 +121,20 @@ for the value sets; it needs no `[cdr]`.
   JOIN ferrobridge.record r USING (versioned_object_uid)
   WHERE o.resource_type = 'Condition' AND o.resource_id = 'c-1';
   ```
+
+## What this route does not do yet
+
+Check these limits against your own data before you use the load for real
+work. Each one leaves data out and says so in the run report:
+
+- **Another table.** A resource whose concept belongs to another CDM table than
+  the one its map writes is refused and not moved. The count under "does not
+  belong in" shows how many of your resources wait for this.
+- **One code, several tables.** A code that maps to several Standard concepts
+  writes a row for each, as the CDM asks. When one of them belongs in another
+  table, the whole resource is refused. Many ICD-10 codes of the chapters R and
+  Z map to such concepts, and the run report counts them by this reason.
+- **No end date.** An encounter in progress and a medication statement with no
+  end are refused, since the CDM requires an end date.
+- **Uncertain diagnoses.** A provisional, differential or refuted condition is
+  excluded, since the guide publishes no map for it.

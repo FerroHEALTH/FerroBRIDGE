@@ -2230,23 +2230,52 @@ The shape:
   vocabulary, and records the defect in an `upstream-report` issue. The
   maps pass a bare `code`; the engine takes its system from the `Coding` or
   `Quantity` it was read from (R4 datatypes) and reads the system URI as an
-  OHDSI `vocabulary_id` through a table that starts with SNOMED CT, LOINC,
-  RxNorm, CVX and UCUM. A code of no system, or of a system the table does
-  not name, has no key and writes concept 0. The run records each
+  OHDSI `vocabulary_id` through a table of the code systems HL7 publishes a
+  URI for and OHDSI loads a vocabulary from: SNOMED CT, LOINC, RxNorm, CVX,
+  UCUM, ICD-10 of the WHO, ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT,
+  HCPCS, CDT, ATC, NDC, MedDRA and MeSH. A code of no system, or of a system
+  the table does not name, has no key and writes concept 0; the run report
+  counts those codes by system, and names a system only when HL7 lists it. The
+  national editions of ICD-10 have either no URI HL7 publishes or no
+  vocabulary of their own at OHDSI, so they are counted there. The run records each
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
   dates an OMOCL row. A map asks
   once for each coding of an element, so the route resolves the codes of all
-  questions that write one column together: the one Standard concept they name
-  is written whatever their order, concept 0 when they name none, and codes
-  that name several refuse the resource, as section 5.3 refuses an ambiguous
-  match. The table and the deferred answer are our own design.
+  questions that write one column together, whatever their order, and writes
+  concept 0 when they name none. The table and the deferred answer are our own
+  design.
+- **Several codings.** Codings that name different Standard concepts are
+  weighed by the guide's Code Prioritization Framework (§f2o-034 to
+  §f2o-036), in this order:
+
+  1. The vocabulary: RxNorm first for a drug, LOINC first for a measurement
+     and SNOMED CT first for every other column. ICD-10, ICD-9, CPT and HCPCS
+     count only when no other coding names a Standard concept.
+  2. Within one code system, the concept below another one in
+     `CONCEPT_ANCESTOR`, never its ancestor.
+  3. The coding with `Coding.userSelected`, R4's mark of a coding a user chose.
+
+  Codings that still differ refuse the resource, as section 5.3 refuses an
+  ambiguous match. The guide leaves two points open, and these are our own
+  design: the vocabularies it does not order (ATC, CVX, MedDRA and the others)
+  stand between the first one and the classifications, and an `OBSERVATION`
+  takes SNOMED CT before LOINC, since the guide names both for clinical
+  observations.
+- **One code, several concepts.** One code may map to several Standard
+  concepts, each of them right, and the CDM conventions have each write its own
+  record ("multiple CONDITION_OCCURRENCE records will be generated for the one
+  source value record"). The guide leaves the case to the vocabulary, so the
+  route follows the CDM: the event of the row gets one row for each concept,
+  equal in every other column, and the rows' keys tell them apart by a branch.
+  When one of the concepts belongs in another table, the resource is refused
+  whole and counted by that reason, so no part of it is written alone.
 - **Source codes.** Beside each concept the route writes the code it came from
   into the column the CDM names after it (`condition_source_value` beside
   `condition_concept_id`, §f2o-033), and the concept the vocabulary holds for
   that code itself into the `_source_concept_id` column, where the table has
-  one (§f2o-031). It is the code that names the concept, or the first code when
+  one (§f2o-031), 0 when no vocabulary holds the code. It is the code that names the concept, or the first code when
   none does. `value_source_value` keeps to the result: a row that holds a
   number takes no code of its interpretation there.
 - **One value per column.** A map may read a repeating element item by item
@@ -2320,6 +2349,21 @@ The shape:
   refuses the resource, and a modifier on an element no map reads changes
   nothing. An earlier version's rows go when the version read
   writes none.
+- **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
+  since its row would count a dose that does not protect as a full one, and so
+  is a `Patient` with a `link` of type `replaced-by`, a record that "must no
+  longer be used" (FHIR R4 link-type), which would become a second person. The
+  other link types leave the record in use. A resource of a refused patient is
+  refused too, since its person is not written.
+- **The domain decides the table.** A condition, drug, procedure,
+  measurement or device concept belongs in its own table, and `OBSERVATION`
+  takes the concepts of every other domain (§f2o-037, and the CDM's own rule
+  for `observation_concept_id`). A map picks the table by the FHIR resource,
+  so a resource whose concept belongs to another table is refused, never
+  written to the wrong one. The check reads the domain the vocabulary gives a
+  looked-up concept; a concept of a value map has the table the guide's map
+  gives it. The run report counts these refusals by resource type and reason.
+  Refusing is our own design until the row moves to its table.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,

@@ -3,3 +3,6 @@ ancestor_concept_id	descendant_concept_id	min_levels_of_separation	max_levels_of
 1010	1010	0	0
 1011	1011	0	0
 1011	1010	1	1
+7111	7111	0	0
+7102	7102	0	0
+7111	7102	1	1

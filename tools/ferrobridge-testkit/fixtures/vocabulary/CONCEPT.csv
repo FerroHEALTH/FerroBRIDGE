@@ -101,3 +101,12 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 9025	Synthetic Procedure domain	Metadata	FB-META	FB-META		DOM-PROCEDURE	19700101	20991231	
 9035	FerroBRIDGE synthetic stand-in for RxNorm	Metadata	FB-META	FB-META		VOC-RXNORM	19700101	20991231	
 9036	FerroBRIDGE synthetic stand-in for CVX	Metadata	FB-META	FB-META		VOC-CVX	19700101	20991231	
+7111	Synthetic broader condition	Condition	SNOMED	FB-CLASS	S	SYN-BROAD-1	19700101	20991231	
+7112	Synthetic FHIR to OMOP ICD-10-CM code 1	Condition	ICD10CM	FB-CLASS		I15.9	19700101	20991231	
+7113	Synthetic FHIR to OMOP ICD-10 code 1	Condition	ICD10	FB-CLASS		I10	19700101	20991231	
+7114	Synthetic FHIR to OMOP ICD-10-CM code with two targets	Condition	ICD10CM	FB-CLASS		SYN-TWO-1	19700101	20991231	
+7115	Synthetic FHIR to OMOP ICD-9-CM procedure code	Procedure	ICD9Proc	FB-CLASS		47.09	19700101	20991231	
+9041	FerroBRIDGE synthetic stand-in for ICD10	Metadata	FB-META	FB-META		VOC-ICD10	19700101	20991231	
+9042	FerroBRIDGE synthetic stand-in for ICD10CM	Metadata	FB-META	FB-META		VOC-ICD10CM	19700101	20991231	
+9043	FerroBRIDGE synthetic stand-in for ICD9Proc	Metadata	FB-META	FB-META		VOC-ICD9Proc	19700101	20991231	
+7116	Synthetic FHIR to OMOP ICD-10-CM code of two domains	Condition	ICD10CM	FB-CLASS		SYN-TWO-2	19700101	20991231	

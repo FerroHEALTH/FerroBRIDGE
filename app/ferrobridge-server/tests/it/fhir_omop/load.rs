@@ -186,6 +186,15 @@ fn allergy() -> Value {
     })
 }
 
+/// A synthetic Condition whose one ICD-10-CM code names two conditions.
+fn two_conditions_in_one_code() -> Value {
+    let mut condition = condition("1", "confirmed");
+    condition["id"] = json!("c-2");
+    condition["code"] = json!({"coding": [
+        {"system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "SYN-TWO-1"}]});
+    condition
+}
+
 /// Every row of the tables a load writes, each with its table, in order.
 async fn rows(pool: &CdmPool) -> Result<Vec<String>, Box<dyn Error>> {
     let mut all = Vec::new();
@@ -353,6 +362,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
     }
     let mut input = resources(condition("1", "confirmed"));
     input.insert(1, allergy());
+    input.insert(2, two_conditions_in_one_code());
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
     let settings = settings()?;
@@ -371,13 +381,18 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
     .await?;
     let untranslated = BTreeMap::from([(
         String::from("condition-status"),
-        BTreeMap::from([(String::from("active"), 1)]),
+        BTreeMap::from([(String::from("active"), 2)]),
     )]);
     assert_eq!(untranslated, counted(&report)?.no_equivalent, "{report}");
     let expected = rows(&clean.pool).await?;
-    for table in ["person", "visit_occurrence", "observation"] {
+    for (table, count) in [
+        ("person", 1),
+        ("visit_occurrence", 1),
+        ("observation", 1),
+        ("condition_occurrence", 3),
+    ] {
         assert_eq!(
-            1,
+            count,
             expected
                 .iter()
                 .filter(|row| row.starts_with(&format!("{table} ")))
@@ -426,7 +441,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
         &RunId::new("again")?,
     )
     .await?;
-    assert_eq!(5, counted(&again)?.written, "{again}");
+    assert_eq!(6, counted(&again)?.written, "{again}");
     assert_eq!(expected, rows(&halted.pool).await?);
     clean.pool.pool().close().await;
     halted.pool.pool().close().await;
@@ -434,7 +449,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
 }
 
 #[test]
-fn the_report_names_each_code_written_as_concept_0_by_its_value_set() {
+fn the_report_counts_refusals_by_reason_and_codes_written_as_concept_0() {
     let codes = |set: &str, code: &str, count| {
         BTreeMap::from([(set.to_owned(), BTreeMap::from([(code.to_owned(), count)]))])
     };
@@ -443,10 +458,16 @@ fn the_report_names_each_code_written_as_concept_0_by_its_value_set() {
         written: 7,
         no_equivalent: codes("patient-gender", "other", 3),
         not_standard: codes("encounter-class", "VR", 2),
+        refused_by_rule: codes("Immunization", "the vaccine dose is marked as subpotent", 4),
+        unread_systems: BTreeMap::from([
+            (String::from("http://hl7.org/fhir/sid/icd-10-nl"), 5),
+            (String::from("other code system"), 2),
+        ]),
         ..Resources::default()
     };
     assert_eq!(
-        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted\n\
+        "resources: 7 read, 7 written, 0 refused, 0 unmapped, 0 excluded, 0 retracted; 4 Immunization refused: the vaccine dose is marked as subpotent\n\
+         codes not looked up, by code system: http://hl7.org/fhir/sid/icd-10-nl (5) other code system (2)\n\
          written as concept 0, patient-gender, no equivalent concept: other (3)\n\
          written as concept 0, encounter-class, a concept the loaded vocabulary does not hold \
          as Standard: VR (2)",

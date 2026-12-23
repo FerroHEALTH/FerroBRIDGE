@@ -17,6 +17,37 @@ use super::values::{ValueMap, ValueSource};
 /// What the report counts a text under that is not known to be a code.
 pub const NOT_A_CODE: &str = "not a known code";
 
+/// What the report counts a code system under that HL7 does not list.
+pub const OTHER_SYSTEM: &str = "other code system";
+
+/// The code systems HL7 publishes a URI for (the `NamingSystem`s of
+/// `hl7.terminology`) that OHDSI loads no vocabulary from, so the report may
+/// name them.
+const LISTED: [&str; 12] = [
+    "http://hl7.org/fhir/sid/icd-10-nl",
+    "http://hl7.org/fhir/sid/icd-10-ca",
+    "http://id.who.int/icd/release/11/mms",
+    "http://hl7.org/fhir/sid/icpc-1",
+    "http://hl7.org/fhir/sid/icpc-2",
+    "http://hl7.org/fhir/sid/icf",
+    "http://hl7.org/fhir/sid/icf-nl",
+    "http://hl7.org/fhir/ndfrt",
+    "http://fdasis.nlm.nih.gov",
+    "https://www.orpha.net",
+    "http://human-phenotype-ontology.org",
+    "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+];
+
+/// Returns `system` as the report names it: itself when HL7 lists it, and
+/// never another text of the input.
+#[must_use]
+pub fn system_name(system: &str) -> &'static str {
+    LISTED
+        .into_iter()
+        .find(|listed| *listed == system)
+        .unwrap_or(OTHER_SYSTEM)
+}
+
 /// The counts of the report: by value set, then by code.
 pub type Counts = BTreeMap<String, BTreeMap<String, u64>>;
 
