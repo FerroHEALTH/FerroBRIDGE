@@ -3,7 +3,7 @@
 
 //! What a database keeps from one `etl fhir` load to the next
 //! (`docs/architecture.md` §5.6), behind the `FERROBRIDGE_E2E` gate: one time
-//! zone, one source, the row of a visit or an exposure whose end moves, and the table of
+//! zone, the sources apart, the row of a visit or an exposure whose end moves, and the table of
 //! a row whose concept changes.
 
 #![expect(
@@ -18,6 +18,7 @@ use ferrobridge_server::etl::RunError;
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::run;
 use ferrobridge_server::etl::mapper::CdmVocabulary;
+use ferrobridge_server::etl::report::RunReport;
 use ferrobridge_testkit::containers;
 use omop_cdm::vocabulary::ConceptResolver;
 use omop_cdm::writer::error::WriteError;
@@ -211,21 +212,38 @@ async fn an_open_admission_and_medication_move_their_end_until_the_source_states
     Ok(())
 }
 
-/// A load of one `Patient/p-1`, born in `year`, from `source`.
-async fn load_patient(
+/// Loads the `Patient/1` of `source`, born in `year`, with a visit and a
+/// laboratory result of the `Practitioner/1`, each with the id 1 as well.
+async fn load_source(
     database: &mut Cdm,
     guide: &Guide,
     source: Option<&str>,
     year: &str,
-) -> Result<Result<(), RunError>, Box<dyn Error>> {
+) -> Result<Result<RunReport, RunError>, Box<dyn Error>> {
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let settings = EtlSettings {
         source: source.map(str::to_owned),
         ..settings()?
     };
     let input = [
-        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
-                        "birthDate": format!("{year}-03-14")}),
+        json!({"resourceType": "Patient", "id": "1", "gender": "female",
+               "birthDate": format!("{year}-03-14")}),
+        json!({"resourceType": "Encounter", "id": "1", "status": "finished",
+               "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+                         "code": "AMB"},
+               "subject": {"reference": "Patient/1"},
+               "period": {"start": "2026-10-01T08:30:00Z", "end": "2026-10-01T09:30:00Z"}}),
+        json!({"resourceType": "Observation", "id": "1", "status": "final",
+               "category": [{"coding": [
+                   {"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                    "code": "laboratory"}]}],
+               "code": {"coding": [{"system": "http://loinc.org", "code": "2339-0"}]},
+               "subject": {"reference": "Patient/1"},
+               "encounter": {"reference": "Encounter/1"},
+               "performer": [{"reference": "Practitioner/1"}],
+               "effectiveDateTime": "2026-10-01T09:00:00Z",
+               "valueQuantity": {"value": 104, "unit": "mg/dL",
+                                 "system": "http://unitsofmeasure.org", "code": "mg/dL"}}),
     ];
     Ok(run(
         &input,
@@ -235,12 +253,11 @@ async fn load_patient(
         &mut database.writer,
         &RunId::new(format!("run-{year}"))?,
     )
-    .await
-    .map(|_report| ()))
+    .await)
 }
 
 #[tokio::test]
-async fn a_database_holds_one_source() -> Result<(), Box<dyn Error>> {
+async fn two_sources_with_equal_ids_keep_their_people_apart() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -248,28 +265,65 @@ async fn a_database_holds_one_source() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
 
-    let unnamed = load_patient(&mut database, &guide, None, "1970").await?;
+    let unnamed = load_source(&mut database, &guide, None, "1970").await?;
     assert!(matches!(unnamed, Err(RunError::NoSource)), "{unnamed:?}");
     assert_eq!(
         0,
         count(&database.pool, "SELECT count(*) FROM person").await?
     );
 
-    load_patient(&mut database, &guide, Some("clinic-a"), "1970").await??;
-    let before = rows(&database.pool).await?;
-    load_patient(&mut database, &guide, Some("clinic-a"), "1970").await??;
-    assert_eq!(before, rows(&database.pool).await?, "the same source again");
-
-    // The same id names another person in another system.
-    let other = load_patient(&mut database, &guide, Some("clinic-b"), "1941").await?;
-    assert!(
-        matches!(
-            &other,
-            Err(RunError::Source { held, configured })
-                if held == "clinic-a" && configured == "clinic-b"
-        ),
-        "{other:?}"
+    let sources = [("clinic-a", "1970"), ("clinic-b", "1941")];
+    for (source, year) in sources {
+        let report = load_source(&mut database, &guide, Some(source), year).await??;
+        assert_eq!(3, counted(&report)?.written, "{source}: {report}");
+    }
+    let people: Vec<(i32, String)> = sqlx::query_as(
+        "SELECT p.year_of_birth, d.provider_source_value::text
+         FROM measurement m
+         JOIN person p ON p.person_id = m.person_id
+         JOIN visit_occurrence v ON v.visit_occurrence_id = m.visit_occurrence_id
+          AND v.person_id = p.person_id
+         JOIN provider d ON d.provider_id = m.provider_id
+         ORDER BY p.year_of_birth",
+    )
+    .fetch_all(database.pool.pool())
+    .await?;
+    assert_eq!(
+        vec![
+            (1941, String::from("clinic-b/1")),
+            (1970, String::from("clinic-a/1")),
+        ],
+        people,
+        "each result names the person, the visit and the provider of its own source"
     );
+    let before = rows(&database.pool).await?;
+    for (source, year) in sources {
+        load_source(&mut database, &guide, Some(source), year).await??;
+    }
+    assert_eq!(before, rows(&database.pool).await?, "both sources again");
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_database_keyed_without_its_sources_is_refused() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    load_source(&mut database, &guide, Some("clinic-a"), "1970").await??;
+    // A key an earlier release wrote is another UUID than the one of the source.
+    sqlx::query(
+        "UPDATE ferrobridge.resource_origin
+         SET versioned_object_uid = '00000000-0000-5000-8000-00000000000' || length(resource_type) % 10",
+    )
+    .execute(database.pool.pool())
+    .await?;
+    let before = rows(&database.pool).await?;
+    let refused = load_source(&mut database, &guide, Some("clinic-a"), "1970").await?;
+    assert!(matches!(refused, Err(RunError::EarlierKeys)), "{refused:?}");
     assert_eq!(before, rows(&database.pool).await?, "no row is written");
     database.pool.pool().close().await;
     Ok(())
@@ -283,12 +337,12 @@ async fn a_database_that_recorded_no_source_is_refused() -> Result<(), Box<dyn E
     let mut database = cdm().await?;
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
-    load_patient(&mut database, &guide, Some("clinic-a"), "1970").await??;
+    load_source(&mut database, &guide, Some("clinic-a"), "1970").await??;
     sqlx::query("ALTER TABLE ferrobridge.resource_origin DROP COLUMN source")
         .execute(database.pool.pool())
         .await?;
     let before = rows(&database.pool).await?;
-    let refused = load_patient(&mut database, &guide, Some("clinic-a"), "1941").await?;
+    let refused = load_source(&mut database, &guide, Some("clinic-a"), "1941").await?;
     assert!(
         matches!(
             &refused,
@@ -465,6 +519,132 @@ async fn an_event_older_than_the_vocabulary_keeps_its_concept() -> Result<(), Bo
         ],
         misses
     );
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+/// A synthetic `Patient/1` of two races, and a visit of theirs when `visited`.
+fn person_of_two_races(visited: bool) -> Vec<serde_json::Value> {
+    let race = |code: &str| {
+        json!({"url": "ombCategory", "valueCoding": {
+            "system": "urn:oid:2.16.840.1.113883.6.238", "code": code}})
+    };
+    let mut input = vec![json!({
+        "resourceType": "Patient", "id": "1", "gender": "female", "birthDate": "1970-03-14",
+        "extension": [{
+            "url": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race",
+            "extension": [race("2028-9"), race("2106-3")]}]
+    })];
+    if visited {
+        input.push(json!({
+            "resourceType": "Encounter", "id": "1", "status": "finished",
+            "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
+            "subject": {"reference": "Patient/1"},
+            "period": {"start": "2026-10-01T08:30:00Z", "end": "2026-10-01T09:30:00Z"}
+        }));
+    }
+    input
+}
+
+#[tokio::test]
+async fn several_races_are_rows_dated_by_the_last_visit() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    for (visited, expected, undated) in [
+        (false, vec![], 2),
+        (
+            true,
+            vec![
+                (4_013_886, 8515, String::from("2026-10-01")),
+                (4_013_886, 8527, String::from("2026-10-01")),
+            ],
+            0,
+        ),
+    ] {
+        let report = run(
+            &person_of_two_races(visited),
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("visited-{visited}"))?,
+        )
+        .await?;
+        assert_eq!(undated, counted(&report)?.undated, "{report}");
+        let races: Vec<i32> = sqlx::query_scalar("SELECT race_concept_id FROM person")
+            .fetch_all(database.pool.pool())
+            .await?;
+        assert_eq!(vec![1_546_847], races, "more than one race");
+        let rows: Vec<(i32, i32, String)> = sqlx::query_as(
+            "SELECT o.observation_concept_id, o.value_as_concept_id, o.observation_date::text
+             FROM observation o JOIN person p ON p.person_id = o.person_id
+             ORDER BY o.value_as_concept_id",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        assert_eq!(expected, rows);
+    }
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+/// A synthetic `Patient/1` whose record at `version` states `died`, or no
+/// death.
+fn person_who_died(version: &str, died: Option<&str>) -> serde_json::Value {
+    let mut patient = json!({
+        "resourceType": "Patient", "id": "1", "meta": {"versionId": version},
+        "gender": "female", "birthDate": "1970-03-14"
+    });
+    if let Some(died) = died {
+        patient["deceasedDateTime"] = json!(died);
+    }
+    patient
+}
+
+#[tokio::test]
+async fn a_death_is_one_row_that_follows_the_patient_record() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let package = Package::load()?;
+    let settings = settings()?;
+    for (version, died, expected) in [
+        ("1", Some("2026-02"), vec![String::from("2026-02-28")]),
+        ("2", Some("2026-02-11"), vec![String::from("2026-02-11")]),
+        ("3", None, vec![]),
+    ] {
+        run(
+            &[person_who_died(version, died)],
+            &guide,
+            (&concepts, &package),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(format!("version-{version}"))?,
+        )
+        .await?;
+        let deaths: Vec<String> = sqlx::query_scalar(
+            "SELECT d.death_date::text FROM death d JOIN person p ON p.person_id = d.person_id",
+        )
+        .fetch_all(database.pool.pool())
+        .await?;
+        assert_eq!(expected, deaths, "version {version}");
+        assert_eq!(
+            1,
+            count(&database.pool, "SELECT count(*) FROM person").await?,
+            "the person stays at version {version}"
+        );
+    }
     database.pool.pool().close().await;
     Ok(())
 }

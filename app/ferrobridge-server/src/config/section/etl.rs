@@ -35,8 +35,8 @@ pub struct Etl {
     /// The `period_type_concept_id` of every observation period.
     pub observation_period_type_concept_id: Option<i32>,
     /// The name of the system whose FHIR resources `etl fhir` loads, such as
-    /// `clinic-a`; no default, because one database holds one source and the ids
-    /// of two may be equal.
+    /// `clinic-a`; no default, because it is part of the key of every row, and the
+    /// ids of two systems may be equal.
     pub source: Option<String>,
     /// The time zone every date and datetime is written in, an IANA
     /// name such as `Europe/Amsterdam` or `UTC`; no default, because one

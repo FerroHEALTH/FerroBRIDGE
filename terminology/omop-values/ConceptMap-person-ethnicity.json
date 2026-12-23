@@ -1,0 +1,40 @@
+{
+  "resourceType": "ConceptMap",
+  "id": "person-ethnicity",
+  "url": "https://ferrobridge.eu/fhir/omop/ConceptMap/person-ethnicity",
+  "version": "0.2.0",
+  "name": "EthnicityToOmop",
+  "title": "US Core ethnicity to the OMOP ethnicity concept",
+  "status": "active",
+  "experimental": false,
+  "publisher": "Cadasto B.V. (FerroBRIDGE)",
+  "description": "The two ethnicity categories of US Core and the Standard concepts of the same name the HL7 FHIR to OMOP guide 2.0.0 (hl7.fhir.uv.omop) lists on its page Populating Race and Ethnicity.",
+  "group": [
+    {
+      "source": "urn:oid:2.16.840.1.113883.6.238",
+      "target": "https://fhir-terminology.ohdsi.org",
+      "element": [
+        {
+          "code": "2135-2",
+          "target": [
+            {
+              "code": "38003563",
+              "display": "Hispanic or Latino",
+              "equivalence": "equivalent"
+            }
+          ]
+        },
+        {
+          "code": "2186-5",
+          "target": [
+            {
+              "code": "38003564",
+              "display": "Not Hispanic or Latino",
+              "equivalence": "equivalent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -33,9 +33,11 @@ use serde_json::{Map, Value};
 use super::answers::{Placed, answer};
 use super::ends;
 use super::guide::{Guide, Route};
-use super::keys;
+use super::keys::{self, System};
 use super::note;
 use super::priority::Hierarchy;
+use super::race;
+use super::stated;
 use super::tables::{self, Moved};
 use super::tally::Untranslated;
 use super::uncoded;
@@ -58,6 +60,8 @@ pub struct Clock<'a> {
     pub zone: &'a TimeZone,
     /// The day the input left its source.
     pub extracted: Date,
+    /// The day of the last visit in the input of the patient a resource is.
+    pub visited: Option<Date>,
 }
 
 /// One row a map wrote: its table, its place in the map's target and its
@@ -81,6 +85,10 @@ pub struct Mapped {
     pub uncoded: Vec<&'static str>,
     /// How many text results went to a `NOTE`.
     pub notes: u64,
+    /// How many of several races or ethnicities no visit dates.
+    pub undated: u64,
+    /// What the modifier elements of the resource are counted under.
+    pub stated: Vec<&'static str>,
     /// The rule of each end the resource does not state.
     pub derived_ends: Vec<&'static str>,
     /// The table a map wrote and the table its concept's domain decided, for
@@ -119,7 +127,8 @@ impl From<String> for Stop {
     }
 }
 
-/// Returns the rows of `resource`, of type `kind`, which `source` names.
+/// Returns the rows of `resource`, of type `kind`, which `source` names in
+/// `system`.
 ///
 /// They are every row the guide's maps write for it, with its concepts
 /// resolved through `concepts` and `values`, and beside them the codes of the
@@ -134,7 +143,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     guide: &Guide,
     (concepts, values): (&C, &V),
     (resource, kind): (&Value, &str),
-    source: &Source,
+    (system, source): (&System, &Source),
     clock: Clock<'_>,
 ) -> Result<Mapped, Stop> {
     if resource.get("medicationReference").is_some() {
@@ -152,6 +161,8 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         unread: Vec::new(),
         uncoded: Vec::new(),
         notes: 0,
+        undated: 0,
+        stated: Vec::new(),
         derived_ends: Vec::new(),
         moves: Vec::new(),
         left_out: Vec::new(),
@@ -198,25 +209,27 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                 let end = ends::derive(resource, table, columns, clock);
                 mapped.derived_ends.extend(end);
                 let text = note::split(moved.table, &mut moved.columns);
-                let mut rows = vec![(moved.table, moved.columns)];
+                let beside = beside(values, resource, clock, (&mut moved, &mut mapped)).await?;
+                let mut rows = vec![(moved.table, moved.columns, entry)];
+                rows.extend(beside);
                 // The rows of one code repeat its result, so one note holds it for all.
                 if let Some(text) = text
                     && !noted
                 {
                     noted = true;
-                    rows.push((cdm_table("note").map_err(|error| error.to_string())?, text));
+                    rows.push((table_of("note")?, text, entry));
                     mapped.notes = mapped.notes.saturating_add(1);
                 }
                 mapped.left_out.extend(moved.left_out);
-                for (table, columns) in &rows {
-                    let place = (row.occurrence.as_str(), entry, branch);
+                for (table, columns, entry) in &rows {
+                    let place = (row.occurrence.as_str(), *entry, branch);
                     let key = keys::row(source, &root, place, &mapping)?;
                     let row = Written {
                         table,
                         occurrence: row.occurrence.clone(),
                         columns,
                     };
-                    let row = build(&row, key, source, (route, clock.zone))?;
+                    let row = build(&row, key, (system, source), (route, clock.zone))?;
                     mapped
                         .graph
                         .push_row(row)
@@ -226,6 +239,47 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         }
     }
     Ok(mapped)
+}
+
+/// A row the route writes beside a map's own: its table, its columns and its
+/// entry among the rows of that table.
+type Beside = (&'static TableMeta, Map<String, Value>, usize);
+
+/// Fills the columns of a row that no map writes, and returns the rows that
+/// stand beside it: the `DEATH` of a person, and an `OBSERVATION` for each of
+/// several races or ethnicities.
+///
+/// # Errors
+///
+/// Returns [`Stop::Value`] when a value could not be translated.
+async fn beside<V: ValueSource>(
+    values: &V,
+    resource: &Value,
+    clock: Clock<'_>,
+    (moved, mapped): (&mut Moved, &mut Mapped),
+) -> Result<Vec<Beside>, Stop> {
+    let stated = stated::read(resource, moved.table.name, &mut moved.columns);
+    mapped.stated.extend(stated.counted);
+    let mut rows = Vec::new();
+    if let Some(death) = stated.death {
+        rows.push((table_of("death")?, death, 0));
+    }
+    if moved.table.name != "person" {
+        return Ok(rows);
+    }
+    let races = race::fill(values, resource, clock.visited, &mut moved.columns).await?;
+    mapped.untranslated.extend(races.untranslated);
+    mapped.undated = mapped.undated.saturating_add(races.undated);
+    let observation = table_of("observation")?;
+    for (entry, columns) in races.observations.into_iter().enumerate() {
+        rows.push((observation, columns, entry));
+    }
+    Ok(rows)
+}
+
+/// Returns the CDM table `name` the route writes beside a map's row.
+fn table_of(name: &'static str) -> Result<&'static TableMeta, String> {
+    cdm_table(name).map_err(|error| error.to_string())
 }
 
 /// Refuses an output whose map wrote two different values into one column.
@@ -364,7 +418,7 @@ fn record_date(row: &Written<'_>, zone: &TimeZone) -> Option<CdmDate> {
 fn build(
     written: &Written<'_>,
     key: RecordKey,
-    source: &Source,
+    (system, source): (&System, &Source),
     (route, zone): (&Route, &TimeZone),
 ) -> Result<Row, String> {
     let table = written.table;
@@ -389,16 +443,17 @@ fn build(
                     _ => ("Encounter", VISIT_MAP),
                 };
                 let id = text_of(value, column, route)?;
-                let row = keys::referenced(source.ehr_id(), kind, id, mapping)?;
+                let row = keys::referenced((system, source.ehr_id()), (kind, id), mapping)?;
                 builder
                     .reference(name, Reference::Row(row))
                     .map_err(refused)?
             }
-            // NOTE: no specification governs this: our own design; the guide ships no map that
-            // writes PROVIDER, so the writer makes the row from the performer's id (#2955).
+            // NOTE: no specification governs this: our own design; the guide ships no map that writes
+            // PROVIDER, so the writer makes the row from the source and the performer's id (#2955).
             Some(("provider", _)) => {
                 let text = text_of(value, column, route)?;
-                let provider = ProviderSource::new(text).map_err(|error| error.to_string())?;
+                let provider = ProviderSource::new(format!("{}/{text}", system.name()))
+                    .map_err(|error| error.to_string())?;
                 builder
                     .reference(name, Reference::Provider(provider))
                     .map_err(refused)?

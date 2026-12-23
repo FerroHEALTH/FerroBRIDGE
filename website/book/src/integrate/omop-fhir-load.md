@@ -19,7 +19,7 @@ beside HL7 Terminology (`hl7.terminology`):
 
 ```sh
 scripts/terminology/pack-values.sh omop-values /tmp/omop-values
-# /tmp/omop-values/package/ and /tmp/omop-values/eu.ferrobridge.omop.values-0.1.0.tgz
+# /tmp/omop-values/package/ and /tmp/omop-values/eu.ferrobridge.omop.values-0.2.0.tgz
 ```
 
 For FerroTERM, name the `package/` directory in `terminology.code_systems` of
@@ -68,10 +68,11 @@ time_zone = "Europe/Amsterdam"
 ```
 
 `source` is your name for the system the resources come from. Two systems can both
-hold a `Patient/1` that names different people, so one database holds one source:
-the name is recorded with the first load, and a load under another name is refused
-before it writes a row. Keep the name the same for every load, and give each source
-a database of its own.
+hold a `Patient/1` that names different people, so the name is part of the key of every
+row. Keep it the same for every load of one system: under another name, the same
+resources are loaded a second time. To bring several systems together in one
+database, run the job once for each with its own `source`. A person two systems both
+know stays two persons, since nothing in the data says for certain that they are one.
 
 A CDM `datetime` carries no zone, so one database holds one. Every time in your
 data is converted to it, and the date beside it is the day in that zone: a visit
@@ -117,6 +118,13 @@ Choose `UTC` when that order matters more to you than the local day.
   shown. When the server stops answering
   during a load, the load stops; run it again over the same input to finish
   it, and the rows are those of one load.
+- **Race and ethnicity.** The job reads the US Core extensions for race and
+  ethnicity. One value goes to the person. Several races give the person the
+  concept "More than one race" and an `OBSERVATION` row for each race, dated by the
+  patient's last visit. Load the encounters in the same command as the patients:
+  without a visit these rows are left out, and the run report counts them.
+  "Unknown" and "declined to answer" get concept 0 and keep their source value. The
+  extensions of other countries are not read.
 - **Identity.** Each row is keyed by its resource's type and id, so running
   the job again over the same input writes the same rows under the same ids,
   and a resource whose `meta.versionId` moves replaces its rows. A
@@ -124,7 +132,7 @@ Choose `UTC` when that order matters more to you than the local day.
   a `visit_occurrence_id` the visit row of the `Encounter`. The job loads the
   `Patient` resources first and the `Encounter` resources next; a resource
   whose patient or encounter is not in the load is refused. A performer gets
-  a `PROVIDER` row of its own, holding only its id.
+  a `PROVIDER` row of its own, holding only its source and its id.
 - **Record numbers stay out.** The business identifiers of a resource, a medical
   record number for one, name no key and stand in no column, as the guide
   requires.
@@ -161,6 +169,18 @@ Choose `UTC` when that order matters more to you than the local day.
 - **The wrong row is never written.** A vaccine dose marked as subpotent and a
   patient record that another one replaces are refused. The run report counts
   them by resource type and reason, and lists each one.
+- **Deaths.** A patient with a date of death gets a `DEATH` row. A death known by
+  its month or year is written on the last day of it, as THEMIS asks. A patient
+  marked as deceased with no date gets no row, since the CDM requires the date. The
+  run report counts both. When a newer version of the record states no death, the
+  row goes.
+- **Records no longer in use.** A patient record marked as not active is loaded like
+  any other and counted in the run report, so you can decide what to do with it.
+- **Conditions and allergies that are over.** A condition keeps its row and its
+  status. When it is resolved, inactive or in remission and your data states no end
+  date, the run report counts it, because an analysis reads it as ongoing. An allergy
+  keeps its status in `qualifier_source_value`: filter on it before you count active
+  allergies.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or
@@ -191,8 +211,8 @@ report:
 
 - **An end that is over but not stated.** A finished admission and a completed
   medication with no end are refused, since nothing says on which day they ended.
-- **Several sources in one database.** A second source is refused, so you cannot
-  bring two hospitals together in one CDM yet.
+- **One person in several sources.** A person two sources both know is loaded as two
+  persons. The run report does not say so.
 - **Two routes in one database.** `ferrobridge etl run`, the load from an
   openEHR CDR, writes in the same zone, but it knows its persons by their EHR and
   this job by their `Patient`. A person both routes load becomes two persons, and

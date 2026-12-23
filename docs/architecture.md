@@ -2328,12 +2328,16 @@ The shape:
   into one column is refused and reported, so the order of the input never
   decides a row. A laboratory result names its provider when it has exactly one
   `Practitioner` among its performers. Our own design.
-- **One source.** A FHIR id is unique in one server only, and the rows are keyed by
-  it, so the same `Patient/1` of two systems would become one person. `[etl] source`
-  names the system, with no default: `etl fhir` refuses to start without it. The
-  `resource_origin` table records the name with each resource's rows, and a run
-  from another source is refused before a row is written. A bridge schema made
-  before it recorded one is refused too. Our own design.
+- **Several sources, kept apart.** A FHIR id is unique in one server only, so the same
+  `Patient/1` of two systems names two people. `[etl] source` names the system a load
+  reads, with no default: `etl fhir` refuses to start without it. The name is part of
+  the key of every row, of the person, the visit and the provider a row names, and
+  the `resource_origin` table records it with each resource. A run loads one source,
+  and one database takes as many as you load. A person two sources both know stays
+  two `PERSON` rows: neither the CDM nor THEMIS names a rule to join them, and
+  joining on a name or a birth date would merge strangers. A database an earlier
+  release keyed without the source is refused before a row is written, since the
+  load would write its rows a second time. Our own design.
 - **One time zone.** A CDM `datetime` carries no zone, so the route writes every
   date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
   name with no default, which the `[etl]` section requires. A FHIR time
@@ -2368,9 +2372,22 @@ The shape:
   code system (`CodeSystem/$lookup`), and every other text is counted as "not a
   known code" and never shown. The package, the check and the count are our
   own design.
+- **Race and ethnicity.** No R4 map reads them, and the guide gives the rules on its
+  page "Populating Race and Ethnicity". The route reads the US Core extensions
+  `us-core-race` and `us-core-ethnicity`, and translates their categories through
+  the value maps `person-race` and `person-ethnicity`, whose rows are the concepts
+  that page lists by name; the OHDSI vocabulary does not hold the CDC's codes. One
+  value fills the column of `PERSON`. Several races write concept 1546847 (More
+  than one race), several ethnicities concept 0, and each value an `OBSERVATION` of
+  concept 4013886 (Race). A null flavour names no value. The source value holds
+  every code, null flavours included, or the text when there is no code. The rows
+  take the day of the patient's last visit in the input, the last of the dates the
+  page allows and the only one these extensions leave; without a visit they are left
+  out and counted. That the last visit is read from the input alone is our own
+  design.
 - **Identity.** The guide leaves the keys open: its maps note that a CDM id
   "would be a map from FHIR ID to an external key". The bridge keys each row
-  by the resource's `type/id`, the map and the row's place in the map's
+  by the source, the resource's `type/id`, the map and the row's place in the map's
   target, in the bridge schema's natural-key table. A `person_id` names the
   `PERSON` row `PersonMapV4` writes for the `Patient` the resource's subject
   names, and a `visit_occurrence_id` the `VISIT_OCCURRENCE` row
@@ -2383,7 +2400,7 @@ The shape:
   a new `meta.versionId` of a resource replaces its rows. The writer assigns
   each table's own id. The guide maps a performer into `provider_id` and
   ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
-  writer makes the `PROVIDER` row from the performer's id, with only
+  writer makes the `PROVIDER` row from the source and the performer's id, with only
   `provider_id` and `provider_source_value` set. Our own design.
 - **Business identifiers.** `Resource.identifier` names nothing in the CDM: no
   key is read from it, and its value stands in no column (§f2o-020). The guide's
@@ -2440,6 +2457,23 @@ The shape:
   longer be used" (FHIR R4 link-type), which would become a second person. The
   other link types leave the record in use. A resource of a refused patient is
   refused too, since its person is not written.
+- **Modifiers that change a row.** The guide has each modifier element evaluated
+  (§f2o-063) and gives no row for these, so the outcomes are our own design:
+
+  | Element | Outcome |
+  |---|---|
+  | `Patient.deceasedDateTime` | a `DEATH` row with the type concept 32817 (EHR) |
+  | `Patient.deceasedBoolean` true | no row, counted: THEMIS asks for no `DEATH` without a realistic date |
+  | `Patient.active` false | the person is loaded, and counted: what was recorded about them still happened |
+  | `Condition.clinicalStatus` | the condition keeps its row and its code in `condition_status_source_value`; one that is `inactive`, `remission` or `resolved` with no end date is counted |
+  | `AllergyIntolerance.clinicalStatus` | the code in `qualifier_source_value` of the `OBSERVATION`, with `qualifier_concept_id` 0 |
+
+  A death known by its month or year is written on the last day of it, as THEMIS
+  asks (<https://ohdsi.github.io/Themis/death_month_day.html>), and counted. A
+  version of the record that states no death removes the row. The guide would send
+  the status of a condition that is over to `OBSERVATION` as a qualifier and calls
+  its own mappings provisional; its R4 map writes `CONDITION_OCCURRENCE`, which the
+  route follows, since a condition that is over was one.
 - **The domain decides the table.** A map picks its table by the FHIR resource,
   and the guide has the domain of the concept decide (§f2o-037). A condition,
   drug, procedure, measurement or device concept has a table of its own, and

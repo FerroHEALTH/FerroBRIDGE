@@ -1,11 +1,11 @@
 {
   "name": "eu.ferrobridge.omop.values",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "Conformance",
   "license": "BUSL-1.1",
   "canonical": "https://ferrobridge.eu/fhir/omop",
   "title": "FerroBRIDGE FHIR to OMOP value maps",
-  "description": "The ConceptMaps etl fhir translates the small FHIR value sets through, into OMOP concept ids. Every row is one the example ConceptMaps of hl7.fhir.uv.omop 2.0.0 mark equivalent, and each target is also a target of the Maps to rows in the guide working group's reference tooling (croeder-fhir-to-omop/matchbox_scripts at 0753ad40). Neither source names the OHDSI vocabulary release its concept ids come from. Load the package into the terminology server etl fhir is configured with.",
+  "description": "The ConceptMaps etl fhir translates the small FHIR value sets through, into OMOP concept ids. Every row is one the example ConceptMaps of hl7.fhir.uv.omop 2.0.0 mark equivalent, or for race and ethnicity one its page Populating Race and Ethnicity lists by name, and each target of the first is also a target of the Maps to rows in the guide working group's reference tooling (croeder-fhir-to-omop/matchbox_scripts at 0753ad40). Neither source names the OHDSI vocabulary release its concept ids come from. Load the package into the terminology server etl fhir is configured with.",
   "fhirVersions": ["4.0.1"],
   "dependencies": {
     "hl7.fhir.r4.core": "4.0.1"
