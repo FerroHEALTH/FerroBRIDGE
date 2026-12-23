@@ -1,0 +1,3 @@
+- **Breaking:** The console writes the family's log to standard output and no longer reads Laravel's log channel or the `OTEL_*` variables. `LOG_FORMAT` and `LOG_LEVEL` or `RUST_LOG` keep their meaning. Each request has one line with its route, status, duration and id, and no line names a path or a query.
+- The console runs on Laravel for Rust 0.5.0.
+- The console is built on `@ferrohealth/ui` 0.35.0 and a page loads only the components it draws: the first visit to the sign-in page takes 308 kB of script and style instead of 485 kB (gzip).

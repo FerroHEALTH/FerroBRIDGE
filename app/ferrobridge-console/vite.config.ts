@@ -13,29 +13,19 @@ export default defineConfig({
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     // The Playwright journeys under tests/e2e run apart, with `npm run test:e2e`, in CI only.
-    test: {
-        include: ['resources/js/**/*.test.{ts,tsx}'],
-        // The bundle takes this alias from the Laravel plugin, which the unit tests run without.
-        alias: { '@': new URL('./resources/js', import.meta.url).pathname },
-    },
+    test: { include: ['resources/js/**/*.test.{ts,tsx}'] },
     fmt: {
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
         ignorePatterns: ['**/*.md', 'resources/views/**', 'public/**', 'storage/**', 'target/**', '*.toml'],
     },
-    // The unit tests run the components alone: no dev server and no bundle.
-    plugins: lazyPlugins(() => (process.env.VITEST === undefined ? app() : [react()])),
-    server: { host: 'localhost', watch: { ignored: ['**/storage/**', '**/target/**'] } },
-});
-
-/** The plugins that serve and build the console's pages. */
-function app() {
-    return [
+    plugins: lazyPlugins(() => [
         laravel({ input: 'resources/js/app.tsx', refresh: ['resources/views/**'], detectTls: false }),
         // No server-side rendering: the image carries no Node runtime (docs/architecture.md section 12.1).
         inertia({ ssr: false }),
         react(),
         tailwindcss(),
-    ];
-}
+    ]),
+    server: { host: 'localhost', watch: { ignored: ['**/storage/**', '**/target/**'] } },
+});

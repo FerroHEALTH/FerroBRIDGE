@@ -234,6 +234,7 @@ jobs:
           : > secrets/console_oidc_client_secret
           docker compose --profile console config
           docker compose --profile cdm --profile vocab --profile console config --quiet
+          docker compose -f compose.yaml -f compose.caddy.yaml --profile console config --quiet
       # Every upstream credential variable set in the shell reaches the bridge,
       # and its password is mounted as a secret.
       # compose.yaml is the whole quickstart a release attaches, so it binds
@@ -1471,6 +1472,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - uses: ./.github/actions/setup-rust
         with:
+          target: x86_64-unknown-linux-musl
           cache-shared-key: dev
           cache-save-if: "false"
       - name: Install Chromium
@@ -1487,6 +1489,30 @@ jobs:
           path: |
             app/ferrobridge-console/screens
             app/ferrobridge-console/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+      # The quickstart behind Caddy, end to end: the console of this tree in its
+      # own image, which takes a static binary, and the bundle built above.
+      - name: Install the musl toolchain
+        working-directory: .
+        run: bash scripts/ci/apt-install.sh musl-tools
+      - name: Build the static console and the test provider
+        working-directory: .
+        run: |
+          cargo build --locked --target x86_64-unknown-linux-musl -p ferrobridge-console --bin ferrobridge-console
+          cargo build --locked --target x86_64-unknown-linux-musl -p ferrobridge-testkit --example provider
+      - name: An operator signs in through the quickstart behind Caddy
+        working-directory: .
+        env:
+          LANE_DIR: ${{ runner.temp }}/caddy
+          CONSOLE_BINARY: target/x86_64-unknown-linux-musl/debug/ferrobridge-console
+          PROVIDER_BINARY: target/x86_64-unknown-linux-musl/debug/examples/provider
+        run: bash scripts/quickstart/caddy.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: quickstart-caddy
+          path: ${{ runner.temp }}/caddy/*.log
           if-no-files-found: ignore
           retention-days: 14
 

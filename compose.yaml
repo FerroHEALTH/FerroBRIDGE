@@ -76,8 +76,9 @@
 # published port is DNAT'd ahead of the host firewall's own chains, so a port
 # on 0.0.0.0 is reachable from the network even when the firewall says
 # otherwise (https://docs.docker.com/engine/network/packet-filtering-firewalls/).
-# To serve another machine, name the interface, or put a reverse proxy in
-# front:
+# To serve another machine, run compose.caddy.yaml on this file: Caddy ends
+# TLS and is then the only service with a published port. Behind a proxy of
+# your own, name the interface it reaches:
 #
 #   FERROBRIDGE_BIND_HOST=10.0.0.7 docker compose up
 #

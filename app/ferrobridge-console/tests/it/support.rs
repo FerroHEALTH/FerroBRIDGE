@@ -10,13 +10,12 @@ use std::error::Error;
 use app::bridge::Bridge;
 use app::config::Config;
 use app::sign_in::sign_in;
-use ferrobridge_operator_api::problem::{ABOUT_BLANK, BASE, MEDIA_TYPE};
 use ferrobridge_testkit::oidc::{IdTokenClaims, Provider, TokenAnswer};
 use ferrohealth_session::clock::Clock;
 use laravel::Application;
 use laravel::testing::{MakesHttpRequests as _, TestResponse};
 use url::Url;
-use wiremock::{MockServer, ResponseTemplate};
+use wiremock::MockServer;
 
 /// The form of an authorization code grant (RFC 6749 §4.1.3).
 const CODE_GRANT: &str = "grant_type=authorization_code";
@@ -46,6 +45,11 @@ pub(crate) struct Console {
 impl Console {
     /// A console whose provider and server are fresh.
     pub(crate) async fn start() -> Result<Self, Box<dyn Error>> {
+        Self::start_with("").await
+    }
+
+    /// The console of [`Console::start`], its file closing with `tail`.
+    pub(crate) async fn start_with(tail: &str) -> Result<Self, Box<dyn Error>> {
         let provider = Provider::start().await?;
         let bridge = MockServer::start().await;
         ferrobridge_testkit::served::guard(&bridge).await;
@@ -59,7 +63,7 @@ impl Console {
              end_session_endpoint = \"{end}\"\n\
              client_id = \"{CLIENT_ID}\"\n\
              redirect_uri = \"http://127.0.0.1:3000/auth/callback\"\n\
-             post_logout_redirect_uri = \"http://127.0.0.1:3000/signed-out\"\n",
+             post_logout_redirect_uri = \"http://127.0.0.1:3000/signed-out\"\n\n{tail}",
             server = bridge.uri(),
             issuer = provider.issuer(),
             authorization = provider.authorization_endpoint(),
@@ -69,8 +73,13 @@ impl Console {
         );
         let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve()?;
         let sign_in = sign_in(&settings, Clock::system()).await?;
-        let app = app::testing::configure(settings.site, sign_in, Bridge::new(&settings.bridge)?)
-            .create();
+        let app = app::testing::configure(
+            settings.server,
+            settings.site,
+            sign_in,
+            Bridge::new(&settings.bridge)?,
+        )
+        .create();
         Ok(Self {
             app,
             provider,
@@ -115,31 +124,5 @@ pub(crate) fn carried(response: &TestResponse) -> String {
         response.status(),
         headers.join("\n"),
         response.text()
-    )
-}
-
-/// The book's page of problem types, one row for each with its status.
-const PROBLEMS: &str = include_str!("../../../../website/book/src/operate/problems.md");
-
-/// The refusal the bridge answers with `status` and the problem type `slug`, or
-/// `about:blank` for a status that says all there is to say.
-///
-/// # Panics
-/// Panics for a pair the book's page does not name, so no test leans on a
-/// refusal the bridge never sends.
-pub(crate) fn refusal(status: u16, slug: &str) -> ResponseTemplate {
-    let kind = if slug == ABOUT_BLANK {
-        slug.to_owned()
-    } else {
-        let row = format!("| [`{slug}`](#{slug}) | `{status}` |");
-        assert!(
-            PROBLEMS.contains(&row),
-            "the bridge answers no {status} {slug}"
-        );
-        format!("{BASE}{slug}")
-    };
-    ResponseTemplate::new(status).set_body_raw(
-        format!(r#"{{"type":"{kind}","title":"Refused","status":{status}}}"#),
-        MEDIA_TYPE,
     )
 }

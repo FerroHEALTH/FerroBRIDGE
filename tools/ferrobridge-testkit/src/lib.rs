@@ -35,6 +35,7 @@ pub mod mllp_tls;
 pub mod net;
 pub mod oidc;
 pub mod post_quantum;
+pub mod problems;
 pub mod served;
 pub mod stubs;
 pub mod tls;

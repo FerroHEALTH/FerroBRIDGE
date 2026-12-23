@@ -17,6 +17,7 @@ mod failures;
 mod hl7v2;
 mod mappings;
 mod overview;
+mod refusals;
 mod runs;
 mod settings;
 mod templates;
@@ -30,10 +31,10 @@ use app::config::Config;
 use app::sign_in::sign_in;
 use ferrobridge_testkit::oidc::Provider;
 use ferrohealth_session::clock::Clock;
-use wiremock::matchers::{method, path, path_regex, query_param};
+use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::failures::{DISMISSED, EveryOneDone, OPEN, RESOLVED, failure, operators, tab};
+use crate::failures::operators;
 use crate::overview::{info, overview, readiness};
 use crate::runs::{RUNS, run, runs};
 
@@ -66,6 +67,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .approve(CLIENT_ID, "synthetic-operator-access-token")
         .await;
     let bridge = stub().await;
+    refusals::mount(&bridge).await;
     for (at, answer) in [
         (
             String::from("/health/info"),
@@ -84,14 +86,6 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
             ResponseTemplate::new(200).set_body_json(run()),
         ),
         (
-            String::from("/operator/failures"),
-            ResponseTemplate::new(200).set_body_json(tab(&OPEN)),
-        ),
-        (
-            format!("/operator/failures/{}", OPEN[0].0),
-            ResponseTemplate::new(200).set_body_json(failure()),
-        ),
-        (
             String::from("/operator/operators"),
             ResponseTemplate::new(200).set_body_json(operators()),
         ),
@@ -108,33 +102,13 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
     }
     audit::mount(&bridge).await;
     connections::mount(&bridge).await;
+    failures::mount(&bridge).await;
     hl7v2::mount(&bridge).await;
     change_feed::mount(&bridge).await;
     mappings::mount(&bridge).await;
     templates::mount(&bridge).await;
     settings::mount(&bridge).await;
     test_pages::mount(&bridge).await;
-    for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
-        Mock::given(method("GET"))
-            .and(path("/operator/failures"))
-            .and(query_param("state", state))
-            .respond_with(ResponseTemplate::new(200).set_body_json(tab(fixtures)))
-            .with_priority(1)
-            .mount(&bridge)
-            .await;
-    }
-    for action in ["retry", "dismiss", "assign"] {
-        Mock::given(method("POST"))
-            .and(path(format!("/operator/failures/{action}")))
-            .respond_with(EveryOneDone)
-            .mount(&bridge)
-            .await;
-    }
-    Mock::given(method("POST"))
-        .and(path_regex(r"^/operator/failures/[0-9]+/notes$"))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&bridge)
-        .await;
     let text = format!(
         "[site]\norganisation = \"Acme Hospital\"\n\
          products = [{{ id = \"ferroterm\", name = \"FerroTERM\", url = \"https://term.acme.example/\" }}]\n\n\
@@ -178,5 +152,5 @@ fn main() -> ExitCode {
         }
     };
     app::console::install_tls_provider();
-    app::console::configure(site, sign_in, bridge).run()
+    app::console::configure(app::config::Server::default(), site, sign_in, bridge).run()
 }

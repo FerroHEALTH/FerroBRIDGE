@@ -211,6 +211,8 @@ back against this row, and Dependabot (`docker`, over `/docker` and
 | Item | Pin | Repeated in |
 |---|---|---|
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:d62067879de890a1def9da0e7766b7d20810a5e5555cef8506b752437d7a3e88` | the `FROM` of `docker/Dockerfile` and of `docker/console/Dockerfile`, and each one's `org.opencontainers.image.base.name` label without the digest |
+| Caddy | 2.11.9 | the Caddy image below, read against the newest release by `scripts/checks/pin-freshness.sh` |
+| Caddy image | `caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` | `compose.caddy.yaml`, the proxy that ends TLS in the quickstart's Caddy overlay (Apache License 2.0) |
 
 The quickstart `compose.yaml` pulls `ghcr.io/ferrohealth/ferrobridge` and,
 under its `console` profile, `ghcr.io/ferrohealth/ferrobridge-console` at the
@@ -639,8 +641,8 @@ browser is the Chromium build its locked release names, installed in the
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Laravel for Rust (`laravel-rust`) | `=0.4.0` | the root `Cargo.toml` `[workspace.dependencies]` |
-| FerroUI (`@ferrohealth/ui`) | `0.34.9` | `app/ferrobridge-console/package.json` |
+| Laravel for Rust (`laravel-rust`) | `=0.5.0` | the root `Cargo.toml` `[workspace.dependencies]` |
+| FerroUI (`@ferrohealth/ui`) | `0.35.0` | `app/ferrobridge-console/package.json` |
 | Node.js | `26.15.0` | `app/ferrobridge-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrobridge-console/package.json` |
 

@@ -77,8 +77,8 @@ ahead of the host firewall's own chains, so a port published on `0.0.0.0` is
 reachable from the network even when the firewall says otherwise
 ([Docker: packet filtering and
 firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
-To serve another machine, name that interface explicitly or put a reverse proxy
-in front:
+To serve another machine, run the [Caddy overlay](proxy.md), or name the
+interface a proxy of your own reaches:
 
 ```sh
 FERROBRIDGE_BIND_HOST=10.0.0.7 docker compose up
@@ -348,7 +348,8 @@ The client secret reaches the console as a compose secret mounted at
 `/run/secrets/console_oidc_client_secret`, so the value never enters the
 environment. `FERROBRIDGE_CONSOLE__SESSION__SECURE_COOKIE=false` is for a
 console served over plain `http` on loopback, as above, and the console
-refuses it for any other redirect URI; behind an `https` reverse proxy, leave
+refuses it for any other redirect URI; behind an `https` proxy
+([Serving it over HTTPS](proxy.md)), leave
 it unset so the session cookie carries `Secure`. The quickstart passes each
 of these variables through only when you set it, because an absent issuer is
 a console without sign-in while an empty one is a boot error.

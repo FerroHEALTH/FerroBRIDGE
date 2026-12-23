@@ -10,11 +10,12 @@ use std::collections::BTreeMap;
 use ferrobridge_operator_api::etl::{
     Compositions, Deletions, Refusal, Run, RunKind, RunSummary, Runs, SweepMode,
 };
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 /// The id of the run every case reads.
 const RUN: &str = "5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11";

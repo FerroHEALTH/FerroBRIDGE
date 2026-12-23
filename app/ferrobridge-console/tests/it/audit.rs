@@ -9,13 +9,14 @@
 
 use ferrobridge_operator_api::audit::{Entry, Page};
 use ferrobridge_operator_api::operators::{Operator, Operators};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::mappings::mount;
 use crate::preferences::PREFERENCES_COOKIE;
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 fn page() -> Page {
     Page {

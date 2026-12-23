@@ -34,6 +34,7 @@
 
 - [What FerroBRIDGE runs beside](operate/deployment-shape.md)
 - [The container image](operate/container.md)
+- [Serving it over HTTPS](operate/proxy.md)
 - [Named secrets](operate/secrets.md)
 - [The state store and high availability](operate/high-availability.md)
 - [Upgrading](operate/upgrades.md)

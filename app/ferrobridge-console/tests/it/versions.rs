@@ -7,13 +7,14 @@
 //! with a notice.
 
 use ferrobridge_operator_api::revisions::{FileChange, FileDiff, Origin, RevisionDiff};
+use ferrobridge_testkit::problems::refusal;
 use laravel::http::client::Attachment;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_string, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::mappings::{CONSOLE_FILE, body, mount, mount_set, report, revision, set_calls};
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 #[tokio::test]
 async fn the_versions_show_the_newest_revision_with_its_changes() {
