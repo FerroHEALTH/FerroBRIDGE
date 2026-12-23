@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use wiremock::matchers::{body_string, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::mappings::{body, mount, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::{body, mount};
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 /// A synthetic message as an operator pastes it, one segment per line.
 const PASTED: &str = "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261219104500||ORU^R01^ORU_R01|SYN-1|P|2.5.1\nPID|1||synthetic-0001^^^&2.999.1&ISO^MR\n";
@@ -59,7 +59,7 @@ async fn the_tab_says_whether_the_bridge_runs_a_face() {
         &without.bridge,
         "GET",
         "/operator/hl7v2",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     without
@@ -158,7 +158,7 @@ async fn a_message_with_no_readable_header_is_drawn_and_another_refusal_answers_
         &console.bridge,
         "POST",
         "/operator/hl7v2/transform",
-        problem(400, "bad-sample"),
+        refusal(400, "bad-sample"),
     )
     .await;
     console
@@ -175,7 +175,7 @@ async fn a_message_with_no_readable_header_is_drawn_and_another_refusal_answers_
         &without.bridge,
         "POST",
         "/operator/hl7v2/transform",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     without

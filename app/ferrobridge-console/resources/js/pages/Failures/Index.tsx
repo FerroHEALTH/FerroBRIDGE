@@ -216,7 +216,8 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             header: t.mapping,
             enableSorting: false,
             meta: { phone: 'under' },
-            cell: ({ row }) => <span className="font-mono text-xs">{row.original.mapping ?? ''}</span>,
+            cell: ({ row }) =>
+                row.original.mapping ? <span className="font-mono text-xs">{row.original.mapping}</span> : '',
         },
         ...(tab === 'open' ? openColumns : settledColumns),
     ];

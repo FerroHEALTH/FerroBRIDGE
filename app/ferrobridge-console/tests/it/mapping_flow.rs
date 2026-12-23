@@ -9,8 +9,8 @@ use ferrobridge_operator_api::programs::{Edge, Field, Graph, Health, Node, NodeK
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
-use crate::mappings::{CONSOLE_FILE, mount, mount_set, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::{CONSOLE_FILE, mount, mount_set};
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 /// The graph of [`CONSOLE_FILE`]: its template, its mapping with one open
 /// failure, its terminology and its table.
@@ -106,7 +106,7 @@ async fn a_file_compiled_into_no_program_draws_no_flow() {
         &console.bridge,
         "GET",
         &format!("/operator/programs/{CONSOLE_FILE}/graph"),
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     console
@@ -128,7 +128,7 @@ async fn a_refused_graph_answers_its_page_never_an_empty_flow() {
         &console.bridge,
         "GET",
         &format!("/operator/programs/{CONSOLE_FILE}/graph"),
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     console

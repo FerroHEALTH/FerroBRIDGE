@@ -304,7 +304,10 @@ export default function MappingsIndex({ mappings }: Readonly<{ mappings: Mapping
         header,
         enableSorting: false,
         meta: { phone: 'under' },
-        cell: ({ row }) => <span className="font-mono text-xs">{list(row.original).join(', ')}</span>,
+        cell: ({ row }) => {
+            const listed = list(row.original).join(', ');
+            return listed ? <span className="font-mono text-xs">{listed}</span> : '';
+        },
     });
     const tabs: MappingsTab[] = ['mappings', 'omocl', 'files', 'diagnostics'];
     const reload = () => router.post('/mappings/reload', {}, { preserveScroll: true });

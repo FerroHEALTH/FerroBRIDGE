@@ -16,7 +16,7 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE};
+use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
 
 fn summary(id: u64, lane: Lane, state: State) -> FailureSummary {
     FailureSummary {
@@ -101,13 +101,6 @@ async fn mount(bridge: &MockServer, verb: &str, at: &str, answer: ResponseTempla
         .await;
 }
 
-fn problem(status: u16, kind: &str) -> ResponseTemplate {
-    ResponseTemplate::new(status).set_body_raw(
-        format!(r#"{{"type":"https://ferrobridge.eu/problems/{kind}","title":"Refused","status":{status}}}"#),
-        "application/problem+json",
-    )
-}
-
 /// How many calls reached the bridge's failures queue, leaving out the
 /// sidebar's count of open failures, which every page of the frame reads.
 async fn queue_calls(bridge: &MockServer) -> usize {
@@ -184,7 +177,7 @@ async fn a_closed_tab_reads_its_state_and_lane_from_the_address() {
         &console.bridge,
         "GET",
         "/operator/operators",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     let shown = console
@@ -249,7 +242,7 @@ async fn a_bridge_without_a_failures_queue_draws_the_page_without_a_list() {
         &console.bridge,
         "GET",
         "/operator/failures",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     mount(
@@ -279,7 +272,7 @@ async fn a_refused_listing_answers_its_page_never_an_empty_list() {
         &console.bridge,
         "GET",
         "/operator/failures",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     mount(
@@ -305,7 +298,7 @@ async fn a_failing_queue_answers_unavailable() {
         &console.bridge,
         "GET",
         "/operator/failures",
-        problem(503, "failures-unavailable"),
+        refusal(503, "failures-unavailable"),
     )
     .await;
     mount(
@@ -416,7 +409,7 @@ async fn a_failure_the_bridge_does_not_hold_is_not_found() {
         &console.bridge,
         "GET",
         "/operator/failures/99",
-        problem(404, "not-found"),
+        refusal(404, "not-found"),
     )
     .await;
     mount(
@@ -509,7 +502,7 @@ async fn a_retry_while_a_run_goes_on_is_a_notice() {
         &console.bridge,
         "POST",
         "/operator/failures/retry",
-        problem(409, "run-in-progress"),
+        refusal(409, "run-in-progress"),
     )
     .await;
     console
@@ -643,7 +636,7 @@ async fn an_action_the_operator_may_not_take_answers_its_page() {
         &console.bridge,
         "POST",
         "/operator/failures/dismiss",
-        problem(403, "forbidden"),
+        refusal(403, "not-permitted"),
     )
     .await;
     console

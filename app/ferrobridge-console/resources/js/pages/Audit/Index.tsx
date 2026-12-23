@@ -81,7 +81,8 @@ export default function AuditIndex({ trail }: Readonly<{ trail: AuditPage | null
             header: t.object,
             enableSorting: false,
             meta: { phone: 'under' },
-            cell: ({ row }) => <code className="text-xs sm:block sm:min-w-48">{row.original.object}</code>,
+            cell: ({ row }) =>
+                row.original.object ? <code className="text-xs sm:block sm:min-w-48">{row.original.object}</code> : '',
         },
         {
             id: 'reason',

@@ -19,8 +19,8 @@ use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::mappings::{mount, problem};
-use crate::support::{Console, SESSION_COOKIE};
+use crate::mappings::mount;
+use crate::support::{Console, SESSION_COOKIE, refusal};
 
 /// The register `name` at `version` holding `document`, with `file`.
 fn version<D, F>(name: &str, version: i64, document: D, file: F) -> RegisterVersion<D, F> {
@@ -89,7 +89,7 @@ async fn a_bridge_without_a_state_store_draws_no_register() {
         &console.bridge,
         "GET",
         "/operator/registers/logging",
-        problem(409, "no-state-store"),
+        refusal(409, "not-configured"),
     )
     .await;
     console
@@ -110,7 +110,7 @@ async fn a_register_the_bridge_cannot_read_is_unavailable() {
         &console.bridge,
         "GET",
         "/operator/registers/notifications",
-        problem(503, "registers-unavailable"),
+        refusal(503, "registers-unavailable"),
     )
     .await;
     console
@@ -265,7 +265,7 @@ async fn a_save_over_a_newer_version_is_a_notice() {
         &console.bridge,
         "PUT",
         "/operator/registers/logging",
-        problem(412, "precondition-failed"),
+        refusal(412, "precondition-failed"),
     )
     .await;
     let answered = console
@@ -336,8 +336,8 @@ async fn the_notification_test_tells_whether_the_message_went_out() {
                 .set_body_raw(r#"{"destinations":["webhook"]}"#, "application/json"),
             "test-sent",
         ),
-        (problem(409, "not-configured"), "test-nowhere"),
-        (problem(502, "notification-failed"), "test-failed"),
+        (refusal(409, "not-configured"), "test-nowhere"),
+        (refusal(502, "notification-failed"), "test-failed"),
     ] {
         let console = Console::start().await.expect("the console starts");
         let (session, _) = console.sign_in().await.expect("the operator signs in");
