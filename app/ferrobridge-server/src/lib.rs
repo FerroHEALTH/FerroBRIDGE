@@ -456,7 +456,7 @@ enum Job {
     /// `etl fhir`.
     EtlFhir {
         /// The FHIR input.
-        input: std::path::PathBuf,
+        input: Vec<std::path::PathBuf>,
         /// The day the input left its source.
         extracted: Option<jiff::civil::Date>,
     },

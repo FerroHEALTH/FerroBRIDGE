@@ -522,7 +522,7 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
 /// stops.
 pub async fn run_fhir(
     settings: &Settings,
-    input: &std::path::Path,
+    input: &[std::path::PathBuf],
     extracted: Option<jiff::civil::Date>,
 ) -> Result<RunReport, JobError> {
     let missing =
@@ -538,7 +538,10 @@ pub async fn run_fhir(
     };
     let extracted = extracted.unwrap_or_else(|| zone.to_datetime(jiff::Timestamp::now()).date());
     let guide = crate::etl::fhir_omop::guide::Guide::load(directory).map_err(JobError::Guide)?;
-    let resources = crate::etl::fhir_omop::input::read(input).map_err(JobError::Input)?;
+    let mut resources = Vec::new();
+    for path in input {
+        resources.extend(crate::etl::fhir_omop::input::read(path).map_err(JobError::Input)?);
+    }
     let maps = ServerMaps::connect(terminology)
         .await
         .map_err(|error| JobError::Values(Box::new(error)))?;

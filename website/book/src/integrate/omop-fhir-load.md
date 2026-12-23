@@ -28,9 +28,17 @@ each map before it reaches the database, and stops when one is not answered.
 
 ## Running a load
 
-`ferrobridge etl fhir PATH` reads a Bundle, one resource or an NDJSON file of
+`ferrobridge etl fhir PATH...` reads Bundles, single resources and NDJSON files of
 resources (the FHIR Bulk Data format) and runs each resource, a Bundle's
-entries one by one, through the guide's maps for its type:
+entries one by one, through the guide's maps for its type. Several files are one
+input. Name all files of one export together, so a medication statement finds its
+`Medication`:
+
+```sh
+ferrobridge etl fhir export/*.ndjson
+```
+
+The maps are:
 
 | FHIR R4 resource | Map | CDM table |
 |---|---|---|
@@ -88,6 +96,13 @@ Choose `UTC` when that order matters more to you than the local day.
   more specific code of one system wins, then the coding marked
   `userSelected`. Codings that still differ refuse the resource. The source value holds the code the concept came from, and your own
   code when no coding has a concept.
+- **Text with no code.** A diagnosis, procedure, test, vaccine or medicine given as
+  text alone gets concept 0, and the text is its source value, cut at 50
+  characters. The run report counts these rows. An allergy keeps the text of its
+  substance the same way.
+- **Medicines by reference.** A medication statement that points to a `Medication`
+  gets that medicine's code. When the `Medication` is not in the input, the
+  statement is refused and counted.
 - **Value sets.** The terminology server translates the gender, the encounter
   class, the admit source, the discharge disposition, the immunization route
   and origin, the allergy category and the clinical status, through the value

@@ -128,7 +128,7 @@ Usage: ferrobridge etl [OPTIONS] <COMMAND>
 
 Commands:
   run   Loads compositions from the CDR into the CDM database
-  fhir  Loads FHIR R4 resources, a Bundle or an NDJSON file, into the CDM database through the HL7 FHIR to OMOP guide's R4 maps, with no CDR
+  fhir  Loads FHIR R4 resources, Bundles or NDJSON files, into the CDM database through the HL7 FHIR to OMOP guide's R4 maps, with no CDR
   help  Print this message or the help of the given subcommand(s)
 
 Options:
@@ -169,13 +169,13 @@ Options:
 ## `ferrobridge etl fhir`
 
 ```text
-Loads FHIR R4 resources, a Bundle or an NDJSON file, into the CDM database through the HL7 FHIR to OMOP guide's R4 maps, with no CDR
+Loads FHIR R4 resources, Bundles or NDJSON files, into the CDM database through the HL7 FHIR to OMOP guide's R4 maps, with no CDR
 
-Usage: ferrobridge etl fhir [OPTIONS] <PATH>
+Usage: ferrobridge etl fhir [OPTIONS] <PATH>...
 
 Arguments:
-  <PATH>
-          The Bundle, the resource or the NDJSON file to load
+  <PATH>...
+          The Bundles, resources or NDJSON files to load, read as one input
 
 Options:
       --config <PATH>

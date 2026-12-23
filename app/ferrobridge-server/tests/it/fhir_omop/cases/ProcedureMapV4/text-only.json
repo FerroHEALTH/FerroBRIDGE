@@ -1,0 +1,21 @@
+{
+  "resourceType": "Procedure",
+  "id": "fo-procedure-31",
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/procedure",
+      "value": "004001"
+    }
+  ],
+  "status": "completed",
+  "code": {
+    "text": "Local procedure name"
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "encounter": {
+    "reference": "Encounter/fo-encounter-1"
+  },
+  "performedDateTime": "2019-04-03T13:20:00+02:00"
+}

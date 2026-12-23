@@ -37,6 +37,7 @@ use super::keys;
 use super::priority::Hierarchy;
 use super::tables::{self, Moved};
 use super::tally::Untranslated;
+use super::uncoded;
 use super::values::{ValueError, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
 use crate::structuremap::engine::vocabulary::Question;
@@ -75,6 +76,8 @@ pub struct Mapped {
     pub untranslated: Vec<Untranslated>,
     /// The code system of each code the vocabulary was not asked for.
     pub unread: Vec<String>,
+    /// What each text that stands in for a code is counted under.
+    pub uncoded: Vec<&'static str>,
     /// The rule of each end the resource does not state.
     pub derived_ends: Vec<&'static str>,
     /// The table a map wrote and the table its concept's domain decided, for
@@ -91,6 +94,10 @@ pub enum Stop {
     /// goes on.
     #[error("{0}")]
     Resource(String),
+    /// The resource is refused, since the medicine it names is in neither its
+    /// own `contained` nor the input; the run counts it by this reason.
+    #[error("the Medication it names is not in the input")]
+    Medicine,
     /// The resource is refused, since one of its codes names several Standard
     /// concepts for a column that is not the event of its row.
     #[error("one code names several Standard concepts for {column}")]
@@ -127,18 +134,24 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     source: &Source,
     clock: Clock<'_>,
 ) -> Result<Mapped, Stop> {
+    if resource.get("medicationReference").is_some() {
+        return Err(Stop::Medicine);
+    }
     let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
         .get("id")
         .and_then(Value::as_str)
         .unwrap_or_default();
     let root = format!("{kind}/{id}");
-    let mut graph = RecordGraph::new(source.clone());
-    let mut untranslated = Vec::new();
-    let mut unread = Vec::new();
-    let mut derived_ends = Vec::new();
-    let mut moves = Vec::new();
-    let mut left_out = Vec::new();
+    let mut mapped = Mapped {
+        graph: RecordGraph::new(source.clone()),
+        untranslated: Vec::new(),
+        unread: Vec::new(),
+        uncoded: Vec::new(),
+        derived_ends: Vec::new(),
+        moves: Vec::new(),
+        left_out: Vec::new(),
+    };
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -165,7 +178,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                 route.name
             )));
         }
-        unread.extend(unread_systems(&output));
+        mapped.unread.extend(unread_systems(&output));
         let mut placed = Vec::new();
         if !output.questions.is_empty() {
             let date = written
@@ -178,21 +191,21 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     )
                 })?;
             let left = answer((concepts, values), &mut output, &date, route).await?;
-            untranslated.extend(left.untranslated);
+            mapped.untranslated.extend(left.untranslated);
             placed = left.placed;
         }
         let target = serde_json::to_value(&output.target)
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
         let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
         for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
-            let branches = branches(&row, &placed, &mut moves)?;
+            let branches = branches(&row, &placed, &mut mapped.moves)?;
             for (branch, mut moved) in branches.into_iter().enumerate() {
-                derived_ends.extend(ends::derive(
-                    resource,
-                    moved.table.name,
-                    &mut moved.columns,
-                    clock,
-                ));
+                let (table, columns) = (moved.table.name, &mut moved.columns);
+                mapped
+                    .uncoded
+                    .extend(uncoded::fill(resource, table, columns));
+                let end = ends::derive(resource, table, columns, clock);
+                mapped.derived_ends.extend(end);
                 let place = (row.occurrence.as_str(), entry, branch);
                 let key = keys::row(source, &root, place, &mapping)?;
                 let row = Written {
@@ -200,20 +213,16 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     occurrence: row.occurrence.clone(),
                     columns: &moved.columns,
                 };
-                left_out.extend(moved.left_out);
+                mapped.left_out.extend(moved.left_out);
                 let row = build(&row, key, source, (route, clock.zone))?;
-                graph.push_row(row).map_err(|error| error.to_string())?;
+                mapped
+                    .graph
+                    .push_row(row)
+                    .map_err(|error| error.to_string())?;
             }
         }
     }
-    Ok(Mapped {
-        graph,
-        untranslated,
-        unread,
-        derived_ends,
-        moves,
-        left_out,
-    })
+    Ok(mapped)
 }
 
 /// Returns the rows `row` becomes: one for each concept of its event, in the

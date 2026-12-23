@@ -2277,6 +2277,20 @@ The shape:
   one (§f2o-031), 0 when no vocabulary holds the code. It is the code that names the concept, or the first code when
   none does. `value_source_value` keeps to the result: a row that holds a
   number takes no code of its interpretation there.
+- **A text with no code.** A code given as text alone writes concept 0 and the text
+  into the source value, as the guide has unmapped content written ("Free Text in
+  CodeableConcepts"); a coding with a display and no code counts as text. An
+  allergy keeps the text of its substance beside its type. A `*_source_value`
+  holds 50 characters, so a longer text is cut there, and the run report counts
+  both. The concept column beside it says 0, so no analysis reads the cut text as a
+  finding.
+- **A medicine named by reference.** `medicationV4` writes the text of a
+  `medicationReference` where the source code belongs (§f2o-033). The bridge puts
+  the code of the `Medication` into the statement before the map runs, from
+  `contained` or from the same input. A statement whose medicine is in neither is
+  refused and counted, and the rows an earlier load wrote for it stay. `etl fhir`
+  takes several files as one input for this, since a Bulk Data export holds one
+  file per type. Our own design.
 - **One value per column.** A map may read a repeating element item by item
   into a column that holds one value. The patches of the guide state which
   value is meant, and a resource whose map still writes two different values

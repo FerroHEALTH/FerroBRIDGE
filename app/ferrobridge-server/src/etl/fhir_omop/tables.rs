@@ -28,7 +28,7 @@ pub(super) struct Event {
     /// The table.
     pub(super) table: &'static str,
     /// What the names of the concept, type and source columns begin with.
-    prefix: &'static str,
+    pub(super) prefix: &'static str,
     /// What the names of the start date and datetime begin with.
     start: &'static str,
     /// What the names of the end date and datetime begin with.
@@ -100,6 +100,14 @@ impl Event {
             .iter()
             .chain([&OBSERVATION])
             .find(|event| event.prefix == prefix)
+    }
+
+    /// Returns the event table named `table`, `None` for any other.
+    pub(super) fn of_table(table: &str) -> Option<&'static Self> {
+        OWN_TABLE
+            .iter()
+            .chain([&OBSERVATION])
+            .find(|event| event.table == table)
     }
 
     /// Returns the column of `to` with the role `column` has in this table,

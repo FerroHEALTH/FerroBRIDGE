@@ -27,11 +27,13 @@ mod ends;
 pub mod guide;
 pub mod input;
 pub mod keys;
+pub mod medicine;
 pub mod priority;
 pub mod rows;
 pub mod screen;
 mod tables;
 pub mod tally;
+mod uncoded;
 pub mod values;
 
 use std::collections::BTreeMap;
@@ -99,6 +101,9 @@ pub struct Resources {
     /// The codes that wrote concept 0 because the loaded vocabulary holds
     /// their concept as no Standard one, counted by value set and code.
     pub not_standard: Counts,
+    /// The rows written as concept 0 from a text with no code, and the texts cut
+    /// to fit their column.
+    pub uncoded: BTreeMap<String, u64>,
     /// The ends the resources do not state, counted by the rule that gave each.
     pub derived_ends: BTreeMap<String, u64>,
 }
@@ -118,6 +123,9 @@ impl Resources {
                 &mut self.unread_systems,
                 tally::system_name(system).to_owned(),
             );
+        }
+        for text in &mapped.uncoded {
+            add_one(&mut self.uncoded, (*text).to_owned());
         }
         for rule in &mapped.derived_ends {
             add_one(&mut self.derived_ends, (*rule).to_owned());
@@ -152,6 +160,7 @@ impl std::fmt::Display for Resources {
             (&self.moved, "rows moved to the table of their concept"),
             (&self.left_out, "columns the new table has no place for"),
             (&self.unread_systems, "codes not looked up, by code system"),
+            (&self.uncoded, "written as concept 0 from a text"),
             (&self.derived_ends, "end dates the input does not state"),
         ] {
             if !counts.is_empty() {
@@ -214,7 +223,8 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
     let mut tally = Tally::default();
     // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
     // another resource's map writes, so Patients commit first, then Encounters.
-    let mut ordered: Vec<&Value> = resources.iter().collect();
+    let named = medicine::named(resources);
+    let mut ordered: Vec<&Value> = named.iter().map(AsRef::as_ref).collect();
     ordered.sort_by_key(|resource| match input::resource_type(resource) {
         Some("Patient") => 0,
         Some("Encounter") => 1,
@@ -256,7 +266,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             match rows::graph(guide, (concepts, values), (resource, kind), &source, clock).await {
                 Ok(mapped) => mapped,
                 Err(Stop::Value(error)) => return Err(RunError::Value(Box::new(error))),
-                Err(stop @ Stop::Several { .. }) => {
+                Err(stop @ (Stop::Several { .. } | Stop::Medicine)) => {
                     let reason = stop.to_string();
                     refused(&mut report, &mut counts, Some(&source), &reason);
                     count(&mut counts.refused_by_rule, kind, &reason);
