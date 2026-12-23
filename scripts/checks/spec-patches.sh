@@ -17,6 +17,10 @@
 #             present or no longer applies fails with "drop or rebase this
 #             patch", and every hunk applies at the line its header names,
 #             with no offset (rebase this patch to offset 0).
+#   listed    the book page of the FHIR to OMOP route lists each patch of its
+#             guide by its issue, and lists no other, since the guide has each
+#             departure from its maps documented (hl7.fhir.uv.omop 2.0.0,
+#             §f2o-092).
 #
 # The issues come from `gh issue list`, or from a JSON file of the same shape
 # with --issues FILE.
@@ -35,6 +39,8 @@ self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 apply="$(dirname "$self")/../vendor/apply-patches.sh"
 root="$(dirname "$self")/../.."
 issues_file=""
+readonly LISTED_CORPUS="docs/specs/fhir-omop-ig"
+readonly LISTED_PAGE="website/book/src/integrate/omop-fhir-departures.md"
 readonly GRAMMAR="[--root DIR] [--issues FILE] | --self-test"
 
 # Lists every finding over the checkout in the current directory, one per
@@ -67,6 +73,15 @@ scan() {
       hunk && !/^[-+\\]/ { print p ": a hunk line that is not a removal or an addition"; exit }
     ' "$patch"
   done < <(find docs/specs -path '*/patches/*' -type f 2> /dev/null | LC_ALL=C sort)
+
+  if [[ -d "$LISTED_CORPUS/patches" ]]; then
+    comm -3 \
+      <(find "$LISTED_CORPUS/patches" -name '*.patch' -type f | sed 's|.*/||; s/-.*//' | LC_ALL=C sort -u) \
+      <(sed -nE 's/^\| \[#([1-9][0-9]*)\]\(.*/\1/p' "$LISTED_PAGE" 2> /dev/null | LC_ALL=C sort -u) \
+      | awk -F'\t' -v page="$LISTED_PAGE" '
+          $1 != "" { print page ": the patch of #" $1 " is not listed" }
+          $2 != "" { print page ": lists #" $2 ", which names no patch" }'
+  fi
 
   while IFS= read -r corpus; do
     [[ -n "$corpus" ]] && corpora+=("$corpus")
@@ -176,6 +191,22 @@ zero
   printf 'Issue: #10\nAttribution: not the publisher'"'"'s.\n\n--- a/text.fml\n+++ b/text.fml\n@@ -9,0 +10 @@\n+the line after\n' \
     > "$d/docs/specs/spec/patches/10-value.patch"
   expect 1 "an insertion after a line the file does not have" "rebase this patch to offset 0"
+  # listed_dir: a passing fixture whose patches are the FHIR to OMOP guide's.
+  listed_dir() {
+    case_dir
+    mv "$d/docs/specs/spec" "$d/docs/specs/fhir-omop-ig"
+    mkdir -p "$d/website/book/src/integrate"
+    printf '| [#9](https://example.org/9) | a class |\n| [#10](https://example.org/10) | a value |\n' \
+      > "$d/website/book/src/integrate/omop-fhir-departures.md"
+  }
+  listed_dir
+  expect 0 "a page that lists every patch of the guide"
+  listed_dir
+  edit website/book/src/integrate/omop-fhir-departures.md '/#10/d'
+  expect 1 "a patch the page does not list" "the patch of #10 is not listed"
+  listed_dir
+  edit website/book/src/integrate/omop-fhir-departures.md 's/#10/#12/'
+  expect 1 "a listed departure with no patch" "lists #12, which names no patch"
   rm -rf "$work"
   [[ "$failed" -eq 0 ]] || exit 1
   echo "spec-patches: self-test OK ($n fixtures)."

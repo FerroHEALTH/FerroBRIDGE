@@ -38,6 +38,10 @@ input. Name all files of one export together, so a medication statement finds it
 ferrobridge etl fhir export/*.ndjson
 ```
 
+FerroBRIDGE corrects some of the maps and adds what they leave out.
+[Departures from the FHIR to OMOP guide](omop-fhir-departures.md) lists each change with
+its reason, and the tables a load fills.
+
 The maps are:
 
 | FHIR R4 resource | Map | CDM table |

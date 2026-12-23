@@ -2519,6 +2519,9 @@ The shape:
   A defect the strict parser cannot read past, the maps' double-quoted
   `description` values among them, is corrected by a patch of section 10,
   and the bridge reads the maps from the patched copy.
+  The guide has each departure from a published map recorded with its reason
+  (§f2o-092): the book's page "Departures from the FHIR to OMOP guide" lists every
+  patch, and `scripts/checks/spec-patches.sh` fails when one is missing.
 
 ### 5.7 Pseudonymisation
 
