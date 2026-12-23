@@ -400,7 +400,9 @@ async fn the_editor_opens_a_console_file_and_refuses_a_provisioned_one() {
             &console.bridge,
             "GET",
             &format!("/operator/mappings/{file}"),
-            ResponseTemplate::new(200).set_body_raw("grammar: x\n", "application/yaml"),
+            ResponseTemplate::new(200)
+                .insert_header("etag", format!("\"{SERVED}\""))
+                .set_body_raw("grammar: x\n", "application/yaml"),
         )
         .await;
     }
@@ -411,7 +413,7 @@ async fn the_editor_opens_a_console_file_and_refuses_a_provisioned_one() {
         .await
         .assert_inertia()
         .component("Mappings/Edit")
-        .equals("draft.file.sha256", DIGEST)
+        .equals("draft.file.sha256", SERVED)
         .equals("draft.source", "grammar: x\n")
         .equals("draft.check", serde_json::Value::Null);
     console
@@ -476,6 +478,77 @@ async fn a_save_names_its_reason_and_the_digest_it_replaces_and_shows_the_file()
     saved.assert_session_has("notice", "mapping-saved");
 }
 
+/// The digest a mapping file is served with, another than the listing's, as
+/// when the file changes between the two reads.
+const SERVED: &str = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
+
+#[tokio::test]
+async fn a_text_served_with_no_digest_opens_no_editor() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount_set(&console.bridge).await;
+    mount(
+        &console.bridge,
+        "GET",
+        &format!("/operator/mappings/{CONSOLE_FILE}"),
+        ResponseTemplate::new(200).set_body_raw("grammar: x\n", "application/yaml"),
+    )
+    .await;
+    console
+        .app
+        .get(format!("/mappings/edit/{CONSOLE_FILE}"))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(503);
+}
+
+#[tokio::test]
+async fn a_save_over_a_file_that_changed_is_refused_every_time_and_the_editor_gets_the_newest() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    mount_set(&console.bridge).await;
+    let file = format!("/operator/mappings/{CONSOLE_FILE}");
+    mount(
+        &console.bridge,
+        "GET",
+        &file,
+        ResponseTemplate::new(200)
+            .insert_header("etag", format!("\"{SERVED}\""))
+            .set_body_raw("grammar: theirs\n", "application/yaml"),
+    )
+    .await;
+    Mock::given(method("PUT"))
+        .and(path(file.as_str()))
+        .and(header("if-match", format!("\"{DIGEST}\"").as_str()))
+        .respond_with(problem(412, "precondition-failed"))
+        .expect(2)
+        .mount(&console.bridge)
+        .await;
+    for _ in 0..2 {
+        let refused = console
+            .app
+            .post("/mappings/save")
+            .json(body(&[
+                ("path", CONSOLE_FILE),
+                ("draft", "grammar: mine\n"),
+                ("reason", "why"),
+                ("sha256", DIGEST),
+            ]))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        refused.assert_status(303);
+        refused.assert_session_has("notice", "mapping-moved");
+        console
+            .app
+            .get(format!("/mappings/edit/{CONSOLE_FILE}"))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_inertia()
+            .equals("draft.file.sha256", SERVED)
+            .equals("draft.source", "grammar: theirs\n");
+    }
+}
+
 #[tokio::test]
 async fn a_new_file_is_saved_only_where_none_is() {
     let console = Console::start().await.expect("the console starts");
@@ -497,7 +570,7 @@ async fn a_new_file_is_saved_only_where_none_is() {
         ]))
         .cookie(SESSION_COOKIE, &session)
         .await
-        .assert_session_has("notice", "mapping-moved");
+        .assert_session_has("notice", "mapping-exists");
 }
 
 #[tokio::test]

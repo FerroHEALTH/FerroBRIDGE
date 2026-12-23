@@ -92,6 +92,7 @@ pub fn web(route: &mut Router) {
         route.get("/versions", versions::show);
         route.post("/versions/import", versions::import);
         route.get("/versions/{revision}", versions::show);
+        route.get("/versions/{revision}/export", versions::export);
         route.post("/versions/{revision}/apply", versions::apply);
     });
     route.fallback(errors::not_found);

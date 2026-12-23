@@ -35,11 +35,12 @@ import {
     TableHead,
     TableHeader,
     TableRow,
+    buttonVariants,
     useFormat,
     type Tone,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { CircleAlertIcon, CircleOffIcon, UploadIcon } from 'lucide-react';
+import { CircleAlertIcon, CircleOffIcon, DownloadIcon, UploadIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -351,22 +352,32 @@ export default function VersionsIndex({
                                     </ul>
                                 )}
                             </div>
-                            {pickedState === 'running' ? null : (
-                                <div>
-                                    <Button onClick={() => setApplying(true)}>
-                                        {pickedState === 'waiting' || pickedState === 'recorded'
-                                            ? t.applyRevision(picked.id)
-                                            : t.rollBackTo}
-                                    </Button>
-                                    <ApplyDialog
-                                        revision={picked}
-                                        running={running}
-                                        rollBack={pickedState === 'ran'}
-                                        open={applying}
-                                        onOpenChange={setApplying}
-                                    />
-                                </div>
-                            )}
+                            <div className="flex flex-wrap gap-2">
+                                {pickedState === 'running' ? null : (
+                                    <>
+                                        <Button onClick={() => setApplying(true)}>
+                                            {pickedState === 'waiting' || pickedState === 'recorded'
+                                                ? t.applyRevision(picked.id)
+                                                : t.rollBackTo}
+                                        </Button>
+                                        <ApplyDialog
+                                            revision={picked}
+                                            running={running}
+                                            rollBack={pickedState === 'ran'}
+                                            open={applying}
+                                            onOpenChange={setApplying}
+                                        />
+                                    </>
+                                )}
+                                <a
+                                    href={`/versions/${picked.id}/export`}
+                                    className={buttonVariants({ variant: 'outline' })}
+                                    download
+                                >
+                                    <DownloadIcon aria-hidden="true" />
+                                    {t.exportRevision}
+                                </a>
+                            </div>
                         </CardContent>
                     </Card>
                 ) : null}

@@ -114,20 +114,56 @@ async fn listed(bridge: &Bridge, token: &AccessToken, path: &str) -> laravel::Re
         .or_abort(404)
 }
 
+/// The text of `bytes`, a mapping file the bridge served.
+///
+/// # Errors
+/// Fails with `503` for a file that is no UTF-8 text.
+fn utf8(bytes: Vec<u8>) -> laravel::Result<String> {
+    String::from_utf8(bytes).map_err(|_not_text| {
+        tracing::warn!("a mapping file the bridge served is no UTF-8 text");
+        laravel::abort(StatusCode::SERVICE_UNAVAILABLE)
+    })
+}
+
 /// The text of the mapping file at `path`.
 ///
 /// # Errors
-/// Fails with the status of a refused read, and with `503` for a file that
-/// is no UTF-8 text.
+/// Fails with the status of a refused read, and as [`utf8`] does.
 async fn text(bridge: &Bridge, token: &AccessToken, path: &str) -> laravel::Result<String> {
     let bytes = bridge
         .read_bytes(token, &under(&["operator", "mappings"], path), &[])
         .await
         .map_err(|error| refused(&error))?;
-    String::from_utf8(bytes).map_err(|_not_text| {
-        tracing::warn!("a mapping file the bridge served is no UTF-8 text");
+    utf8(bytes)
+}
+
+/// The text of the mapping file at `path` with the digest of that very text,
+/// both of one answer, so a save never names a digest the draft was not
+/// started from.
+///
+/// # Errors
+/// As [`text`], and with `503` for an answer that names no digest.
+async fn opened(
+    bridge: &Bridge,
+    token: &AccessToken,
+    path: &str,
+) -> laravel::Result<(String, String)> {
+    let read = Upload {
+        method: Method::GET,
+        segments: &under(&["operator", "mappings"], path),
+        query: &[],
+        headers: &[],
+        body: None,
+    };
+    let answered = bridge
+        .upload_bytes(token, read, &[])
+        .await
+        .map_err(|error| refused(&error))?;
+    let digest = answered.etag.ok_or_else(|| {
+        tracing::warn!("a mapping file the bridge served names no digest");
         laravel::abort(StatusCode::SERVICE_UNAVAILABLE)
-    })
+    })?;
+    Ok((utf8(answered.document)?, digest))
 }
 
 /// The running revision's id, `None` on a bridge that keeps no revisions.
@@ -273,7 +309,8 @@ fn checked(request: &Request) -> Option<LoadReport> {
         .and_then(|session| session.get::<LoadReport>(CHECK))
 }
 
-/// `GET /mappings/edit/{path}`: the editor over a console file's text.
+/// `GET /mappings/edit/{path}`: the editor over a console file's text, with
+/// the digest of that text as the one a save replaces.
 ///
 /// # Errors
 /// Fails with `404` for a path that names no file of the set, with `403`
@@ -284,11 +321,14 @@ pub async fn edit(
     request: Request,
 ) -> laravel::Result<Response> {
     let path = wire_path(&request)?;
-    let (file, source) =
-        tokio::try_join!(listed(&bridge, &token, &path), text(&bridge, &token, &path),)?;
+    let (mut file, (source, digest)) = tokio::try_join!(
+        listed(&bridge, &token, &path),
+        opened(&bridge, &token, &path),
+    )?;
     if file.read_only {
         return Err(laravel::abort(403));
     }
+    file.sha256 = digest;
     let draft = Draft {
         file: Some(file),
         source,
@@ -345,7 +385,8 @@ pub async fn check(
 ///
 /// A draft the set does not
 /// compile with goes back to the editor with its report, and a file that
-/// changed since the editor opened it goes back with a notice.
+/// changed since the draft was started goes back with a notice, as does a new
+/// file at a path that holds one.
 ///
 /// # Errors
 /// Fails with `422` for a path that names no mapping file, and with the
@@ -358,9 +399,9 @@ pub async fn save(
     if !is_wire_path(&saving.path) {
         return Err(laravel::abort(422));
     }
-    let precondition = match saving.sha256 {
-        Some(digest) => ("if-match", format!("\"{digest}\"")),
-        None => ("if-none-match", String::from("*")),
+    let (precondition, moved) = match saving.sha256 {
+        Some(digest) => (("if-match", format!("\"{digest}\"")), "mapping-moved"),
+        None => (("if-none-match", String::from("*")), "mapping-exists"),
     };
     let headers = [precondition, (REASON, saving.reason.trim().to_owned())];
     let segments = under(&["operator", "mappings"], &saving.path);
@@ -387,7 +428,7 @@ pub async fn save(
         Err(BridgeError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
             Ok(Redirect::back()
                 .status(303)
-                .with(NOTICE, "mapping-moved")
+                .with(NOTICE, moved)
                 .into_response())
         }
         Err(error) => Err(refused(&error)),

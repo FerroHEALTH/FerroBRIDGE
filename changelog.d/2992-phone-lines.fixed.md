@@ -1,0 +1,1 @@
+- On a phone, a failure with no mapping and a mapping with no template or target no longer show a doubled separator in the line under their name.
