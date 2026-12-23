@@ -123,6 +123,7 @@ impl Mapped {
     }
 }
 
+/// Why a resource gets no record graph.
 #[derive(Debug, thiserror::Error)]
 pub enum Stop {
     /// The resource is refused, for the reason the run reports, and the run

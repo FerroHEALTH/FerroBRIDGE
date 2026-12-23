@@ -62,8 +62,8 @@ async fn run_value(
     let mut keys = vec![String::from(
         "    concept_id:\n      alternatives:\n        - code: 0\n",
     )];
-    let dated = dates.iter().map(|date| (*date, "../../"));
-    for (name, path) in dated.chain([(key, "/items[at0001]")]) {
+    let first = dates.iter().map(|date| (*date, "../../"));
+    for (name, path) in first.chain([(key, "/items[at0001]")]) {
         keys.push(format!(
             "    {name}:\n      alternatives:\n        - path: \"{path}\"\n"
         ));

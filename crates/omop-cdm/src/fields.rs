@@ -4,7 +4,7 @@
 //! The concepts that name a table's key column, which an
 //! `*_event_field_concept_id` column holds beside the id of the linked row.
 //!
-//! CDM v5.4 asks for "the CONCEPT_ID that identifies which table and field" the
+//! CDM v5.4 asks for "the `CONCEPT_ID` that identifies which table and field" the
 //! linked id came from. OHDSI builds those concepts from the CDM's own DDL as the
 //! vocabulary `CDM`, class `Field`, each named `table.column`
 //! (<https://github.com/OHDSI/Vocabulary-v5.0/blob/fd0ca46c1b41f0fd60972bf8427b6a9c8ad01eb3/CDM/load_stage.sql>),
