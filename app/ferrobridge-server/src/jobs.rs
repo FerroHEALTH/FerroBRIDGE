@@ -268,7 +268,7 @@ pub(crate) async fn dq_check_command(
 /// The job itself is [`etl::job::run_fhir`].
 pub(crate) async fn etl_fhir_command(
     settings: &Settings,
-    input: &std::path::Path,
+    input: &[std::path::PathBuf],
     extracted: Option<jiff::civil::Date>,
 ) -> anyhow::Result<()> {
     shown(etl::job::run_fhir(settings, input, extracted).await)

@@ -96,6 +96,7 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 7305	Synthetic FHIR to OMOP unit 5	Unit	UCUM	FB-CLASS	S	kg	19700101	20991231	
 7306	Synthetic FHIR to OMOP unit 6	Unit	UCUM	FB-CLASS	S	cm	19700101	20991231	
 32220	Synthetic still patient type	Type Concept	FB-STANDARD	FB-CLASS	S	STD-TYPE-STILL	19700101	20991231	
+32678	Synthetic UTF-8 encoding	Metadata	FB-STANDARD	FB-CLASS	S	ENC-UTF-8	19700101	20991231	
 32817	Synthetic EHR record type	Type Concept	FB-STANDARD	FB-CLASS	S	STD-TYPE-EHR	19700101	20991231	
 32818	Synthetic EHR administration record type	Type Concept	FB-STANDARD	FB-CLASS	S	STD-TYPE-ADMIN	19700101	20991231	
 9024	Synthetic Observation domain	Metadata	FB-META	FB-META		DOM-OBSERVATION	19700101	20991231	
@@ -111,3 +112,4 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 9042	FerroBRIDGE synthetic stand-in for ICD10CM	Metadata	FB-META	FB-META		VOC-ICD10CM	19700101	20991231	
 9043	FerroBRIDGE synthetic stand-in for ICD9Proc	Metadata	FB-META	FB-META		VOC-ICD9Proc	19700101	20991231	
 7116	Synthetic FHIR to OMOP ICD-10-CM code of two domains	Condition	ICD10CM	FB-CLASS		SYN-TWO-2	19700101	20991231	
+7117	Synthetic FHIR to OMOP ICD-10-CM code with no mapping	Observation	ICD10CM	FB-CLASS		SYN-NOMAP-1	19700101	20991231	

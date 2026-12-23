@@ -79,12 +79,12 @@ pub enum Etl {
         #[arg(long, value_name = "TIME")]
         since: Option<String>,
     },
-    /// Loads FHIR R4 resources, a Bundle or an NDJSON file, into the CDM
+    /// Loads FHIR R4 resources, Bundles or NDJSON files, into the CDM
     /// database through the HL7 FHIR to OMOP guide's R4 maps, with no CDR.
     Fhir {
-        /// The Bundle, the resource or the NDJSON file to load.
-        #[arg(value_name = "PATH")]
-        input: PathBuf,
+        /// The Bundles, resources or NDJSON files to load, read as one input.
+        #[arg(value_name = "PATH", required = true)]
+        input: Vec<PathBuf>,
         /// The day the resources left their source. A patient still admitted
         /// and a medication still taken are written up to it. Today when it is
         /// not given.

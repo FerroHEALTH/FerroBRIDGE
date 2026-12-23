@@ -12,7 +12,8 @@ the vendored OHDSI DDL.
 
 Every row was written by hand for the tests on 2026-09-25 and 2026-12-22. No
 concept name comes from an OHDSI vocabulary release, and no id but the type
-concepts 32220, 32817 and 32818; the only codes
+concepts 32220, 32817 and 32818 and the encoding
+concept 32678; the only codes
 taken from a terminology are the ones the synthetic resources carry, listed
 below. The vocabularies are `FB-SOURCE`, `FB-STANDARD`,
 `FB-UNIT`, `FB-GENDER` and `FB-META`, plus the stand-ins `LOINC`, `UCUM`,
@@ -65,8 +66,9 @@ default end date, for example).
 | `FB-STANDARD` `STD-TYPE-RECORD`, `STD-TYPE-PERIOD` | the record and observation period type concepts the round trip configures |
 | `FB-GENDER` `SYN-GENDER-F` | a standard `Gender` concept, the administrative gender of the synthetic KDS person, reached through a configured vocabulary alias |
 | `LOINC`, `SNOMED`, `RxNorm`, `CVX`, `UCUM`, concepts 7001 to 7306 | one standard concept per code the FHIR to OMOP conformance cases carry, in the domain of the table the code lands in, so each `translate` of the guide's maps resolves |
-| `ICD10`, `ICD10CM`, `ICD9Proc`, concepts 7112 to 7116 | the non-standard codes the FHIR to OMOP conformance cases carry beside or instead of a SNOMED CT code: `I15.9` maps to the broader `SYN-BROAD-1`, the ancestor of `38341003`, `SYN-TWO-1` maps to two standard conditions, and `SYN-TWO-2` to a condition and a procedure |
+| `ICD10`, `ICD10CM`, `ICD9Proc`, concepts 7112 to 7117 | the non-standard codes the FHIR to OMOP conformance cases carry beside or instead of a SNOMED CT code: `I15.9` maps to the broader `SYN-BROAD-1`, the ancestor of `38341003`, `SYN-TWO-1` maps to two standard conditions, `SYN-TWO-2` to a condition and a procedure, and `SYN-NOMAP-1`, of the Observation domain, to none |
 | `FB-STANDARD` `STD-TYPE-STILL`, `STD-TYPE-EHR`, `STD-TYPE-ADMIN` | the type concepts 32220, 32817 and 32818 `etl fhir` writes, under their CDM ids so a row carrying them passes the Dashboard's `isForeignKey` check |
+| `FB-STANDARD` `ENC-UTF-8` | the encoding concept 32678 of a `NOTE`, under the id the CDM documentation names |
 | `VOCABULARY` `None` | the release row whose `vocabulary_version` the loader reports, as a vocabulary build writes it |
 | `None` `NO-MATCH` | concept `0`, which every concept column the CDM tells an ETL to write `0` into references (`race_concept_id`: "If a clear race or ethnic background cannot be established, use Concept_Id 0"), so a row carrying it passes the Dashboard's `isForeignKey` check |
 

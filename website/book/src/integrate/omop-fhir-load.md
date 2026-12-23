@@ -28,9 +28,17 @@ each map before it reaches the database, and stops when one is not answered.
 
 ## Running a load
 
-`ferrobridge etl fhir PATH` reads a Bundle, one resource or an NDJSON file of
+`ferrobridge etl fhir PATH...` reads Bundles, single resources and NDJSON files of
 resources (the FHIR Bulk Data format) and runs each resource, a Bundle's
-entries one by one, through the guide's maps for its type:
+entries one by one, through the guide's maps for its type. Several files are one
+input. Name all files of one export together, so a medication statement finds its
+`Medication`:
+
+```sh
+ferrobridge etl fhir export/*.ndjson
+```
+
+The maps are:
 
 | FHIR R4 resource | Map | CDM table |
 |---|---|---|
@@ -88,6 +96,16 @@ Choose `UTC` when that order matters more to you than the local day.
   more specific code of one system wins, then the coding marked
   `userSelected`. Codings that still differ refuse the resource. The source value holds the code the concept came from, and your own
   code when no coding has a concept.
+- **Text with no code.** A diagnosis, procedure, test, vaccine or medicine given as
+  text alone gets concept 0, and the text is its source value, cut at 50
+  characters. The run report counts these rows. An allergy keeps the text of its
+  substance the same way.
+- **Long text results.** A text result that does not fit its column goes whole to a
+  `NOTE` row of the same person, visit and time, and the value column stays
+  empty. No result is ever cut. The run report counts them.
+- **Medicines by reference.** A medication statement that points to a `Medication`
+  gets that medicine's code. When the `Medication` is not in the input, the
+  statement is refused and counted.
 - **Value sets.** The terminology server translates the gender, the encounter
   class, the admit source, the discharge disposition, the immunization route
   and origin, the allergy category and the clinical status, through the value
@@ -135,11 +153,14 @@ Choose `UTC` when that order matters more to you than the local day.
   `excluded` by type and reason, and when an earlier version of it was
   loaded, its rows are removed. A resource with a `modifierExtension` or
   `implicitRules` the bridge does not know is refused.
-- **The wrong row is never written.** A vaccine dose marked as subpotent, a
-  patient record that another one replaces, and a resource whose concept
-  belongs to another CDM table (a procedure code that is a measurement in the
-  OHDSI vocabulary, for one) are refused. The run report counts them by
-  resource type and reason, and lists each one.
+- **The concept decides the table.** A procedure code that is a measurement in
+  the OHDSI vocabulary is written to `MEASUREMENT`, and an ICD-10 code for a
+  finding or a circumstance often to `OBSERVATION`. The run report counts the
+  rows that moved and every column their new table has no place for, such as the
+  status of a condition.
+- **The wrong row is never written.** A vaccine dose marked as subpotent and a
+  patient record that another one replaces are refused. The run report counts
+  them by resource type and reason, and lists each one.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or
@@ -168,13 +189,6 @@ Check these limits against your own data before you use the load for real
 work. Unless it says otherwise, each one leaves data out and says so in the run
 report:
 
-- **Another table.** A resource whose concept belongs to another CDM table than
-  the one its map writes is refused and not moved. The count under "does not
-  belong in" shows how many of your resources wait for this.
-- **One code, several tables.** A code that maps to several Standard concepts
-  writes a row for each, as the CDM asks. When one of them belongs in another
-  table, the whole resource is refused. Many ICD-10 codes of the chapters R and
-  Z map to such concepts, and the run report counts them by this reason.
 - **An end that is over but not stated.** A finished admission and a completed
   medication with no end are refused, since nothing says on which day they ended.
 - **Several sources in one database.** A second source is refused, so you cannot

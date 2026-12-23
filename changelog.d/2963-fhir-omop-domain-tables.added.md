@@ -1,0 +1,1 @@
+- `ferrobridge etl fhir` writes each row to the CDM table its concept belongs in: a procedure code that is a measurement in the OHDSI vocabulary goes to `MEASUREMENT`, and a code of a domain with no table of its own to `OBSERVATION`. These rows were refused. The run report counts the rows moved and each column their new table has no place for.

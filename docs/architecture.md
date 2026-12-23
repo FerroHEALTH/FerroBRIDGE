@@ -2269,8 +2269,7 @@ The shape:
   source value record"). The guide leaves the case to the vocabulary, so the
   route follows the CDM: the event of the row gets one row for each concept,
   equal in every other column, and the rows' keys tell them apart by a branch.
-  When one of the concepts belongs in another table, the resource is refused
-  whole and counted by that reason, so no part of it is written alone.
+  Each goes to the table of its own domain.
 - **Source codes.** Beside each concept the route writes the code it came from
   into the column the CDM names after it (`condition_source_value` beside
   `condition_concept_id`, §f2o-033), and the concept the vocabulary holds for
@@ -2278,6 +2277,27 @@ The shape:
   one (§f2o-031), 0 when no vocabulary holds the code. It is the code that names the concept, or the first code when
   none does. `value_source_value` keeps to the result: a row that holds a
   number takes no code of its interpretation there.
+- **A text with no code.** A code given as text alone writes concept 0 and the text
+  into the source value, as the guide has unmapped content written ("Free Text in
+  CodeableConcepts"); a coding with a display and no code counts as text. An
+  allergy keeps the text of its substance beside its type. A `*_source_value`
+  holds 50 characters, so a longer text is cut there, and the run report counts
+  both. The concept column beside it says 0, so no analysis reads the cut text as a
+  finding.
+- **A result longer than its column.** `value_as_string` holds 60 characters, and a
+  cut result can say the opposite of the whole one. The whole text goes to a `NOTE`
+  of the same person, visit, provider and time, with the type concept 32817 and
+  the code of the observation as its source value (§f2o-081), and the value column
+  stays empty. That the width decides is our own design. `note_event_id` stays
+  empty, since the concept it needs for the field is not confirmed; the bridge
+  schema ties both rows to one resource. The run report counts the notes.
+- **A medicine named by reference.** `medicationV4` writes the text of a
+  `medicationReference` where the source code belongs (§f2o-033). The bridge puts
+  the code of the `Medication` into the statement before the map runs, from
+  `contained` or from the same input. A statement whose medicine is in neither is
+  refused and counted, and the rows an earlier load wrote for it stay. `etl fhir`
+  takes several files as one input for this, since a Bulk Data export holds one
+  file per type. Our own design.
 - **One value per column.** A map may read a repeating element item by item
   into a column that holds one value. The patches of the guide state which
   value is meant, and a resource whose map still writes two different values
@@ -2355,6 +2375,7 @@ The shape:
   | A `MedicationStatement` whose one dosage states a duration in days or weeks | the last day of that duration | THEMIS, drug end date, step 1 |
   | One with an `effectiveDateTime` | that day | FHIR R4: a moment asserts no longer use |
   | An `active` one whose period has no end | the day of the extract | FHIR R4: the period "is ongoing" and the medication "is still being taken" |
+  | A `Procedure` at one time whose concept is a drug | that day | THEMIS, step 3: an administration |
 
   `verbatim_end_date` holds only an end the source states. `--extracted` names the
   day of the extract, and the day of the run stands in for it. A later run moves
@@ -2394,15 +2415,21 @@ The shape:
   longer be used" (FHIR R4 link-type), which would become a second person. The
   other link types leave the record in use. A resource of a refused patient is
   refused too, since its person is not written.
-- **The domain decides the table.** A condition, drug, procedure,
-  measurement or device concept belongs in its own table, and `OBSERVATION`
-  takes the concepts of every other domain (§f2o-037, and the CDM's own rule
-  for `observation_concept_id`). A map picks the table by the FHIR resource,
-  so a resource whose concept belongs to another table is refused, never
-  written to the wrong one. The check reads the domain the vocabulary gives a
-  looked-up concept; a concept of a value map has the table the guide's map
-  gives it. The run report counts these refusals by resource type and reason.
-  Refusing is our own design until the row moves to its table.
+- **The domain decides the table.** A map picks its table by the FHIR resource,
+  and the guide has the domain of the concept decide (§f2o-037). A condition,
+  drug, procedure, measurement or device concept has a table of its own, and
+  `OBSERVATION` takes the concepts of every other domain, the CDM's own rule for
+  `observation_concept_id`. A code with no Standard concept follows the domain
+  of its source concept, as the CDM conventions ask, and a code no vocabulary
+  holds stays in the map's table. The guide publishes no column mapping between
+  these tables, so the one the route uses is our own design: the concept, the
+  source value and concept, the type, the start and the end go to the column of
+  the same role, and a column of the same name and datatype in both tables is
+  carried as it is. The run report counts the rows moved, by both tables, and
+  each column the new table has no place for. A column the new table requires
+  and the row lacks, the end of a `DRUG_EXPOSURE` for one, refuses the resource.
+  A concept of a value map stays where the guide's map puts it, since no
+  vocabulary was asked for its domain.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,
@@ -3349,7 +3376,6 @@ draft upstream change.
   FHIR scopes a logical id to its resource type
   (<https://hl7.org/fhir/R4/resource.html#id>). No specification governs the
   correspondence: our own design.
-
 - **OMOP identity.** Every CDM v5.4 primary key is a 32-bit `integer`
   (`OMOP_CDMv5.4_Field_Level.csv`), so a content hash cannot be the surrogate
   key: the birthday bound puts a collision near 65,000 rows. The surrogate keys

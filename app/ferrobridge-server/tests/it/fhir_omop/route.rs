@@ -16,7 +16,7 @@ use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::priority::Hierarchy;
 use ferrobridge_server::etl::fhir_omop::rows::Clock;
 use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
-use ferrobridge_server::etl::fhir_omop::{keys, rows};
+use ferrobridge_server::etl::fhir_omop::{keys, medicine, rows};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use omocl::engine::concept::{ConceptSource, LookupError, Operator};
@@ -38,26 +38,22 @@ use crate::structuremap::omop_guide::patched;
 /// - `drug_exposure_end_date` and `visit_end_date` are required, and no rule
 ///   reaches the end of a completed medication or of a discharge the source
 ///   leaves out (#2966, #2971).
+/// - A medicine named by a reference the input does not hold has no code to
+///   write (§f2o-033).
 /// - `year_of_birth` is required, and a person without one is to be dropped.
 /// - Codings that name two different Standard concepts are ambiguous, which
 ///   section 5.3 refuses.
-/// - One code may name several Standard concepts. When one of them belongs in
-///   another table, no part of them is written (#2963).
-/// - The domain of a concept decides its table (§f2o-037), and the route moves
-///   no row to another table (#2963).
 /// - `isSubpotent` and `Patient.link` `replaced-by` are R4 modifiers that change
 ///   what the row would say (#2973).
-const REFUSED: [&str; 10] = [
-    "ConditionMapV4/one-code-two-domains.json",
+const REFUSED: [&str; 8] = [
     "ConditionMapV4/two-standard-codes.json",
     "EncounterVisitMapV4/discharged-no-end.json",
     "ImmunizationMapV4/occurrence-string.json",
     "ImmunizationMapV4/subpotent.json",
     "MedicationMapV4/completed-no-end.json",
-    "ObservationMapV4/measurement-concept.json",
+    "MedicationMapV4/reference-datetime.json",
     "PersonMapV4/no-birth-date.json",
     "PersonMapV4/replaced-by.json",
-    "ProcedureMapV4/measurement-concept.json",
 ];
 
 /// The testkit's synthetic vocabulary: its valid concepts by their vocabulary
@@ -259,7 +255,8 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                     .collect(),
                 _ => vec![case],
             };
-        for resource in entries {
+        for resource in medicine::named(&entries) {
+            let resource = resource.into_owned();
             let kind = resource
                 .get("resourceType")
                 .and_then(serde_json::Value::as_str)

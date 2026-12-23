@@ -1,0 +1,25 @@
+{
+  "resourceType": "MedicationStatement",
+  "id": "fo-medication-31",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement"
+    ]
+  },
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/medication",
+      "value": "RX-0008/A"
+    }
+  ],
+  "status": "active",
+  "medicationCodeableConcept": {
+    "text": "Local medicine name"
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "effectivePeriod": {
+    "start": "2026-03-20T12:00:00+01:00"
+  }
+}

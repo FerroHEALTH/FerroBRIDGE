@@ -20,20 +20,24 @@ use omop_cdm::vocabulary::{ConceptId, ResolveError};
 use super::guide::Route;
 use super::priority::{self, Candidate, Choice, Hierarchy};
 use super::rows::Stop;
+use super::tables::Event;
 use super::tally::Untranslated;
 use super::values::{Answer, ValueMap, ValueSource};
 use crate::structuremap::engine::Output;
 use crate::structuremap::engine::vocabulary::{Answered, Question};
 
-/// The further concepts of one row's event, each the row of its own.
+/// The concepts of one row's event, each a row of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Further {
+pub(super) struct Placed {
     /// The row's place in the map's target.
     pub(super) occurrence: String,
     /// The concept column.
     pub(super) column: String,
-    /// The concepts beside the one the row holds.
-    pub(super) concepts: Vec<i32>,
+    /// The table whose event the column is the concept of.
+    pub(super) from: &'static Event,
+    /// Each concept with the table it belongs in, `None` for a concept whose
+    /// domain nothing says, which stays in the map's table.
+    pub(super) concepts: Vec<(i32, Option<&'static Event>)>,
 }
 
 /// What answering a map's questions leaves beside the answers.
@@ -41,8 +45,8 @@ pub(super) struct Further {
 pub(super) struct Left {
     /// The codes of the value sets that wrote concept 0.
     pub(super) untranslated: Vec<Untranslated>,
-    /// The rows whose code names further concepts.
-    pub(super) further: Vec<Further>,
+    /// The concepts of each row's event.
+    pub(super) placed: Vec<Placed>,
 }
 
 /// One code a `translate` read, and what answered it.
@@ -51,8 +55,8 @@ struct Coded {
     /// The Standard concepts the code names, each with its domain where the
     /// vocabulary answered it.
     standard: Vec<(i32, Option<String>)>,
-    /// The concept the vocabulary holds for the code itself.
-    source: Option<i32>,
+    /// The concept the vocabulary holds for the code itself, with its domain.
+    source: Option<(i32, String)>,
     /// The vocabulary the code was looked up in, or the value map's name.
     vocabulary: String,
     /// Whether a user chose the coding.
@@ -114,24 +118,22 @@ pub(super) async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
                 )));
             }
         };
-        in_its_table(question, &named, &codes, route)?;
-        let mut named = named.into_iter();
-        let concept = named
-            .next()
-            .map_or(ConceptId::NO_MATCHING_CONCEPT, ConceptId::new);
-        let concepts: Vec<i32> = named.collect();
-        if !concepts.is_empty() {
-            if !is_event(element) {
-                return Err(Stop::Several {
-                    column: element.to_owned(),
-                });
-            }
-            left.further.push(Further {
-                occurrence: question.occurrence(),
+        if named.len() > 1 && Event::of_concept(element).is_none() {
+            return Err(Stop::Several {
                 column: element.to_owned(),
-                concepts,
             });
         }
+        if let Some(from) = Event::of_concept(element) {
+            left.placed.push(Placed {
+                occurrence: question.occurrence(),
+                column: element.to_owned(),
+                from,
+                concepts: homes(&named, &codes),
+            });
+        }
+        let concept = named
+            .first()
+            .map_or(ConceptId::NO_MATCHING_CONCEPT, |id| ConceptId::new(*id));
         let beside = source_columns(output, question, concept, &codes, route);
         let answered = Answered { concept, beside };
         for (other, slot) in questions.iter().zip(&mut answers) {
@@ -160,76 +162,28 @@ fn candidates(codes: &[Coded]) -> Vec<Candidate> {
         .collect()
 }
 
-/// The domains whose concepts MUST go to a table of their own, with the column
-/// of its event (OMOP CDM v5.4 Field Level CSV, `observation_concept_id`).
-const DOMAIN_COLUMNS: [(&str, &str); 5] = [
-    ("Condition", "condition_concept_id"),
-    ("Drug", "drug_concept_id"),
-    ("Procedure", "procedure_concept_id"),
-    ("Measurement", "measurement_concept_id"),
-    ("Device", "device_concept_id"),
-];
-
-/// Returns whether `element` is the concept column of a row's event.
-fn is_event(element: &str) -> bool {
-    element == "observation_concept_id"
-        || DOMAIN_COLUMNS.iter().any(|(_, column)| *column == element)
-}
-
-/// Returns whether a concept of `domain` belongs in the event column
-/// `element`: the column of a listed domain takes that domain alone, and
-/// `observation_concept_id` takes every domain that is not listed.
-fn belongs(domain: &str, element: &str) -> bool {
-    DOMAIN_COLUMNS
-        .iter()
-        .find(|(_, column)| *column == element)
-        .map_or_else(
-            || DOMAIN_COLUMNS.iter().all(|(name, _)| *name != domain),
-            |(name, _)| *name == domain,
-        )
-}
-
-/// Refuses `named`, the concepts of the row's event, when the domain of one
-/// belongs to another table, which the domain decides (§f2o-037).
+/// Returns the concepts `named`, each with the table its domain decides, or
+/// concept 0 with the table of the source concept when `named` is empty.
 ///
-/// # Errors
-///
-/// Returns [`Stop::Domain`] for one concept, and [`Stop::Elsewhere`] when
-/// `named` holds several, so no part of them is written.
-fn in_its_table(
-    question: &Question,
-    named: &BTreeSet<i32>,
-    codes: &[Coded],
-    route: &Route,
-) -> Result<(), Stop> {
-    let Some((row, element)) = question.element().filter(|(_, name)| is_event(name)) else {
-        return Ok(());
-    };
-    let Some(table) = route
-        .table
-        .as_deref()
-        .or(row)
-        .and_then(|name| cdm_table(name).ok())
-    else {
-        return Ok(());
-    };
-    let misplaced = codes
-        .iter()
-        .flat_map(|coded| &coded.standard)
-        .filter(|(id, _)| named.contains(id))
-        .filter_map(|(_, domain)| domain.as_deref())
-        .find(|domain| !belongs(domain, element));
-    match misplaced {
-        None => Ok(()),
-        Some(domain) if named.len() > 1 => Err(Stop::Elsewhere {
-            domain: domain.to_owned(),
-            table: table.name,
-        }),
-        Some(domain) => Err(Stop::Domain {
-            domain: domain.to_owned(),
-            table: table.name,
-        }),
+/// The CDM conventions ("Mapping") place a record with no Standard concept by
+/// the domain of its source concept.
+fn homes(named: &BTreeSet<i32>, codes: &[Coded]) -> Vec<(i32, Option<&'static Event>)> {
+    if named.is_empty() {
+        let source = codes.iter().find_map(|coded| coded.source.as_ref());
+        let home = source.map(|(_id, domain)| Event::of_domain(domain));
+        return vec![(ConceptId::NO_MATCHING_CONCEPT.get(), home)];
     }
+    let domain = |id: i32| {
+        codes
+            .iter()
+            .flat_map(|coded| &coded.standard)
+            .find(|(standard, _)| *standard == id)
+            .and_then(|(_, domain)| domain.as_deref())
+    };
+    named
+        .iter()
+        .map(|id| (*id, domain(*id).map(Event::of_domain)))
+        .collect()
 }
 
 /// Adds the codes of `question` with what `values` answers through `map`, and
@@ -304,9 +258,10 @@ async fn resolve<C: ConceptSource>(
                     })
                     .collect()
             }),
-            source: resolution
-                .as_ref()
-                .and_then(|found| Some(found.source_concept()?.concept_id)),
+            source: resolution.as_ref().and_then(|found| {
+                let concept = found.source_concept()?;
+                Some((concept.concept_id, concept.domain_id.as_str().to_owned()))
+            }),
             vocabulary,
             selected: asked.selected,
         });
@@ -367,7 +322,7 @@ fn source_columns(
     // NOTE: OMOP CDM conventions, "Mapping"; "If the source code is not found in a vocabulary, the
     // SOURCE_CONCEPT_ID field is set to 0".
     if table.column(&source).is_some() {
-        let id = naming.source.unwrap_or_default();
+        let id = naming.source.as_ref().map_or(0, |(id, _domain)| *id);
         beside.push((source, codec::Value::Number(codec::Number::from(id))));
     }
     beside

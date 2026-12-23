@@ -1,0 +1,48 @@
+{
+  "resourceType": "Condition",
+  "id": "fo-condition-31",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-condition"
+    ]
+  },
+  "identifier": [
+    {
+      "system": "https://example.org/fhir/omop-cases/condition",
+      "value": "C-31"
+    }
+  ],
+  "clinicalStatus": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+        "code": "active"
+      }
+    ]
+  },
+  "verificationStatus": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+        "code": "confirmed"
+      }
+    ]
+  },
+  "category": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+          "code": "problem-list-item"
+        }
+      ]
+    }
+  ],
+  "code": {
+    "text": "A narrative the source wrote in place of a code, long enough to pass the width of every source value column of the CDM"
+  },
+  "subject": {
+    "reference": "Patient/fo-patient-1"
+  },
+  "recordedDate": "2021-09-14"
+}
