@@ -286,6 +286,7 @@ test('a file somebody else changed is never overwritten without a choice', async
     const newer = page.getByText('Someone saved a newer version');
     await save(page).click();
     await expect(newer).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Someone saved a newer version' })).toBeFocused();
     await expect(save(page)).toBeDisabled();
     await expect(draft).toHaveValue(`${opened}# mine\n`);
     await expect(page.getByText(title)).toBeVisible();

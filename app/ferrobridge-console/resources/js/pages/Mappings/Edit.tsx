@@ -23,7 +23,7 @@ import {
     buttonVariants,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { plain } from '@/lib/diff';
@@ -55,7 +55,8 @@ function Verdict({ report, path }: Readonly<{ report: LoadReport; path: string }
 
 /**
  * The newest text of a file that changed since the draft was started, against the draft, with the two
- * ways on. Until the reader picks one, nothing is saved.
+ * ways on. Until the reader picks one, nothing is saved. It takes the focus when it appears, so a
+ * reader at the Save button is brought to it and a screen reader says it.
  */
 function Newer({
     newest,
@@ -64,11 +65,14 @@ function Newer({
     onKeep,
 }: Readonly<{ newest: Version; draft: string; onTake: () => void; onKeep: () => void }>) {
     const t = useConsoleMessages().editor;
+    const panel = useRef<HTMLDivElement>(null);
+    const title = useId();
+    useEffect(() => panel.current?.focus(), []);
     const lines = against(newest.source, draft);
     return (
-        <Card className="min-w-0">
+        <Card ref={panel} tabIndex={-1} role="group" aria-labelledby={title} className="min-w-0">
             <CardHeader>
-                <CardTitle>{t.newerTitle}</CardTitle>
+                <CardTitle id={title}>{t.newerTitle}</CardTitle>
                 <CardDescription>{t.newerLine}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -150,6 +154,7 @@ export default function MappingsEdit({ draft }: Readonly<{ draft: Draft }>) {
             <PageHeader title={title} description={openedAt ? t.openedAt(openedAt.slice(0, 12)) : t.newLine} />
             {newer ? (
                 <Newer
+                    key={newer.sha256}
                     newest={newer}
                     draft={text}
                     onTake={() => {
