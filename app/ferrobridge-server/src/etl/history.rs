@@ -187,6 +187,18 @@ pub async fn record(writer: &CdmWriter, run: &Run) -> Result<(), RecordError> {
         .map_err(RecordError::Write)
 }
 
+/// Returns the listing entries of `reports`, recorded run documents.
+fn summaries(reports: &[String]) -> Result<Vec<RunSummary>, ReadError> {
+    reports
+        .iter()
+        .map(|report| {
+            serde_json::from_str(report)
+                .map(|run| summary(&run))
+                .map_err(ReadError::Document)
+        })
+        .collect()
+}
+
 /// The run history `serve` reads, and the catalogue of the CDM it ran into.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -238,15 +250,27 @@ impl Store {
             )
             .await
             .map_err(ReadError::Database)?;
-        let runs = reports
-            .iter()
-            .map(|report| {
-                serde_json::from_str(report)
-                    .map(|run| summary(&run))
-                    .map_err(ReadError::Document)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Runs { runs, total })
+        Ok(Runs {
+            runs: summaries(&reports)?,
+            total,
+        })
+    }
+
+    /// Returns every run that finished at `from` or after it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::runs`].
+    pub async fn finished_since(
+        &self,
+        from: jiff::Timestamp,
+    ) -> Result<Vec<RunSummary>, ReadError> {
+        let reports = self
+            .history
+            .finished_since(&from.to_string())
+            .await
+            .map_err(ReadError::Database)?;
+        summaries(&reports)
     }
 
     /// Returns the newest run, `None` when the history holds none.

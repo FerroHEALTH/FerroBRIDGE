@@ -97,7 +97,9 @@ The FHIR facade counts each resource it writes or renders, the HL7 v2 face
 each message it acknowledges (`AA` mapped, `AE` and `AR` refused), the
 change feed each event it publishes or parks, and the incremental OMOP load
 each composition it commits or refuses; a batch ETL run counts from the run
-history, at the instant it finished. The bridge keeps its own counts in
+history, at the instant it finished, however many runs the two days hold. A
+run history that cannot be read refuses the overview with `503`
+([`run-history-unavailable`](problems.md#run-history-unavailable)). The bridge keeps its own counts in
 memory, so a restart starts them again. No count carries a clinical value
 or an identifier of a patient.
 

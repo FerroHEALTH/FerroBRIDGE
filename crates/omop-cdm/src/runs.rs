@@ -162,6 +162,24 @@ impl History {
         Ok((rows, total.cast_unsigned()))
     }
 
+    /// Returns the report of every run that finished at `from`, RFC 3339, or
+    /// after it, in no order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HistoryError`] when PostgreSQL refuses the read, as it does
+    /// for a `from` that is no instant.
+    pub async fn finished_since(&self, from: &str) -> Result<Vec<String>, HistoryError> {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT report::text FROM {}.run WHERE finished_at >= $1::text::timestamptz",
+            self.bridge
+        )))
+        .bind(from)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|source| self.refused(source))
+    }
+
     /// Returns the report of the run `run_id`, `None` when no run of that id
     /// is recorded.
     ///

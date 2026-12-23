@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
+use ferrobridge_operator_api::etl::{Run, RunSummary};
 use ferrobridge_operator_api::overview::{
     Attention, AttentionKind, AttentionState, ChangeFeed, Connections, LaneTraffic, Mappings,
     Overview, TrafficLane,
@@ -28,8 +29,14 @@ use openehr_mapping_core::diagnostic::Severity;
 use super::Operator;
 use super::refused::Refused;
 use super::save::Failure;
+use crate::etl::history::summary;
 use crate::problem::Kind;
 use crate::traffic::{Counted, Outcome, Traffic};
+
+/// How far back the overview reads finished runs: past the start of yesterday
+/// in every time zone, whatever a clock change makes of the day. The traffic
+/// record leaves out what is older than it shows.
+const COUNTED: jiff::SignedDuration = jiff::SignedDuration::from_hours(72);
 
 /// What the overview reads.
 #[derive(Debug, Clone)]
@@ -75,12 +82,11 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
         change_feed = Some(consumers(&events));
     }
     if let Some(history) = &sources.etl_history {
-        let runs = history
-            .runs(crate::etl::history::Selection::default())
-            .await
-            .map_err(|error| super::etl::history_unavailable(&error).into_response())?;
-        attention.extend(refusing_runs(&runs));
-        counted.extend(run_counts(&runs)?);
+        let (newest, finished) =
+            tokio::try_join!(history.newest(), history.finished_since(at - COUNTED))
+                .map_err(|error| super::etl::history_unavailable(&error).into_response())?;
+        attention.extend(newest.as_ref().and_then(refusing_run));
+        counted.extend(run_counts(&finished)?);
     }
     match super::revisions::routes::listing(Arc::clone(&sources.operator)).await {
         Ok(revisions) => attention.extend(waiting(&revisions)),
@@ -230,28 +236,24 @@ fn parked(events: &ferrobridge_operator_api::events::Events) -> Vec<Attention> {
         .collect()
 }
 
-/// An item for the newest run when it refused records.
-fn refusing_runs(runs: &ferrobridge_operator_api::etl::Runs) -> Vec<Attention> {
-    runs.runs
-        .first()
-        .filter(|run| run.refusals > 0)
-        .map(|run| Attention {
-            kind: AttentionKind::Run,
-            state: AttentionState::Refusals,
-            subject: run.id.clone(),
-            count: run.refusals,
-            since: Some(run.finished.clone()),
-            resource: format!("/operator/etl/runs/{}", run.id),
-        })
-        .into_iter()
-        .collect()
+/// An item for the newest run `run` when it refused records.
+fn refusing_run(run: &Run) -> Option<Attention> {
+    let refusals = summary(run).refusals;
+    (refusals > 0).then(|| Attention {
+        kind: AttentionKind::Run,
+        state: AttentionState::Refusals,
+        subject: run.id.clone(),
+        count: refusals,
+        since: Some(run.finished.clone()),
+        resource: format!("/operator/etl/runs/{}", run.id),
+    })
 }
 
-/// The records each listed run mapped and refused, at the instant it
+/// The records each run of `runs` mapped and refused, at the instant it
 /// finished; a run whose finish is no instant refuses the overview.
-fn run_counts(runs: &ferrobridge_operator_api::etl::Runs) -> Result<Vec<Counted>, Response> {
-    let mut counted = Vec::with_capacity(runs.runs.len().saturating_mul(2));
-    for run in &runs.runs {
+fn run_counts(runs: &[RunSummary]) -> Result<Vec<Counted>, Response> {
+    let mut counted = Vec::with_capacity(runs.len().saturating_mul(2));
+    for run in runs {
         let finished = run.finished.parse::<jiff::Timestamp>().map_err(|error| {
             tracing::error!(%error, "the run history holds a run whose finish is no instant");
             Refused::Problem(
