@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/observation",
-      "value": "8106"
+      "value": "H8106X"
     }
   ],
   "status": "final",

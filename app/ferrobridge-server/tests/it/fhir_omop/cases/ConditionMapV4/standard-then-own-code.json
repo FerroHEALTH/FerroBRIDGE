@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/condition",
-      "value": "2007"
+      "value": "2007-2007-2007-REGIONAL-EXCHANGE-RECORD-LOCATOR-OF-A-LONG-FORM"
     }
   ],
   "clinicalStatus": {

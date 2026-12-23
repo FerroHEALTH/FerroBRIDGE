@@ -1,7 +1,7 @@
 {
   "resourceType": "Procedure",
   "id": "fo-procedure-3",
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/procedure", "value": "4003"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/procedure", "value": "NL-4003-A"}],
   "status": "not-done",
   "code": {"coding": [{"system": "http://snomed.info/sct", "code": "73761001", "display": "Colonoscopy"}]},
   "subject": {"reference": "Patient/fo-patient-3"}

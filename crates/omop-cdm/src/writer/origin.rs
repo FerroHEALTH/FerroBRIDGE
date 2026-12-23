@@ -29,7 +29,18 @@ pub struct ResourceOrigin {
     pub id: String,
     /// The resource's `meta.versionId`, when it carries one.
     pub version: Option<String>,
+    /// The name of the system the resource was read from.
+    pub source: String,
     /// The time zone its rows' dates and datetimes are written in.
+    pub time_zone: String,
+}
+
+/// What every FHIR load of one database shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FhirLoad {
+    /// The name of the system the resources were read from.
+    pub source: String,
+    /// The time zone the dates and datetimes are written in.
     pub time_zone: String,
 }
 
@@ -52,6 +63,7 @@ pub(super) fn origin_ddl(bridge: &SchemaName) -> [String; 2] {
                 resource_type text NOT NULL,
                 resource_id text NOT NULL,
                 resource_version text,
+                source text NOT NULL,
                 time_zone text NOT NULL)"
         ),
         format!(
@@ -73,12 +85,14 @@ pub(super) async fn record(
         .execute(
             &format!(
                 "INSERT INTO {bridge}.resource_origin
-                    (versioned_object_uid, resource_type, resource_id, resource_version, time_zone)
-                 VALUES ($1, $2, $3, $4, $5)
+                    (versioned_object_uid, resource_type, resource_id, resource_version, source,
+                     time_zone)
+                 VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (versioned_object_uid) DO UPDATE SET
                     resource_type = EXCLUDED.resource_type,
                     resource_id = EXCLUDED.resource_id,
                     resource_version = EXCLUDED.resource_version,
+                    source = EXCLUDED.source,
                     time_zone = EXCLUDED.time_zone"
             ),
             &[
@@ -86,6 +100,7 @@ pub(super) async fn record(
                 &origin.resource_type,
                 &origin.id,
                 &origin.version,
+                &origin.source,
                 &origin.time_zone,
             ],
         )
@@ -111,20 +126,21 @@ pub(super) async fn forget(
 }
 
 impl CdmWriter {
-    /// Returns the time zones the rows of FHIR resources are written in, one
-    /// at most in a database whose loads agree, and none before the first.
+    /// Returns the source and the time zone of the FHIR loads, one pair at most
+    /// in a database whose loads agree, and none before the first.
     ///
     /// # Errors
     ///
     /// Returns [`WriteError::EarlierSchema`] when the table has no column for
-    /// the zone, and [`WriteError::Database`] with [`Step::Read`] when
+    /// either, and [`WriteError::Database`] with [`Step::Read`] when
     /// PostgreSQL refuses the lookup.
-    pub async fn time_zones(&self) -> Result<Vec<String>, WriteError> {
+    pub async fn fhir_loads(&self) -> Result<Vec<FhirLoad>, WriteError> {
         let rows = self
             .client
             .query(
                 &format!(
-                    "SELECT DISTINCT time_zone FROM {}.resource_origin ORDER BY time_zone",
+                    "SELECT DISTINCT source, time_zone FROM {}.resource_origin
+                     ORDER BY source, time_zone",
                     self.bridge
                 ),
                 &[],
@@ -140,7 +156,12 @@ impl CdmWriter {
                 }
             })?;
         rows.iter()
-            .map(|row| row.try_get(0).map_err(database(Step::Read)))
+            .map(|row| {
+                Ok(FhirLoad {
+                    source: row.try_get(0).map_err(database(Step::Read))?,
+                    time_zone: row.try_get(1).map_err(database(Step::Read))?,
+                })
+            })
             .collect()
     }
 
@@ -162,7 +183,7 @@ impl CdmWriter {
             .query(
                 &format!(
                     "SELECT DISTINCT o.resource_type, o.resource_id, o.resource_version,
-                            o.time_zone
+                            o.source, o.time_zone
                      FROM {bridge}.record AS r
                      JOIN {bridge}.resource_origin AS o
                        ON o.versioned_object_uid = r.versioned_object_uid
@@ -180,7 +201,8 @@ impl CdmWriter {
                     resource_type: row.try_get(0).map_err(database(Step::Read))?,
                     id: row.try_get(1).map_err(database(Step::Read))?,
                     version: row.try_get(2).map_err(database(Step::Read))?,
-                    time_zone: row.try_get(3).map_err(database(Step::Read))?,
+                    source: row.try_get(3).map_err(database(Step::Read))?,
+                    time_zone: row.try_get(4).map_err(database(Step::Read))?,
                 })
             })
             .collect()

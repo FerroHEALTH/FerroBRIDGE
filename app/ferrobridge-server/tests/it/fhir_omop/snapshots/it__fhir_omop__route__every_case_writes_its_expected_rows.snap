@@ -289,6 +289,7 @@ EncounterVisitMapV4/ambulatory.json: EncounterVisitMapV4 visit_occurrence
     visit_start_date = 2022-10-11
     visit_start_datetime = 2022-10-11T09:00:00
     visit_type_concept_id = 32817
+EncounterVisitMapV4/discharged-no-end.json: refused: EncounterVisitMapV4: `visit_occurrence.visit_end_date` is required and is not set
 EncounterVisitMapV4/inpatient.json: EncounterVisitMapV4 visit_occurrence
     admitted_from_concept_id = 8870
     admitted_from_source_value = "emd"
@@ -304,7 +305,25 @@ EncounterVisitMapV4/inpatient.json: EncounterVisitMapV4 visit_occurrence
     visit_start_datetime = 2019-04-02T07:40:00
     visit_type_concept_id = 32817
 EncounterVisitMapV4/no-period.json: excluded: planned
-EncounterVisitMapV4/open-period.json: refused: EncounterVisitMapV4: `visit_occurrence.visit_end_date` is required and is not set
+EncounterVisitMapV4/open-period.json: EncounterVisitMapV4 visit_occurrence
+    person_id = row Patient/fo-patient-3 PersonMapV4#0.0
+    visit_concept_id = 9203
+    visit_end_date = 2024-01-03
+    visit_end_datetime = 2024-01-03T22:10:00
+    visit_source_concept_id = 0
+    visit_source_value = "EMER"
+    visit_start_date = 2024-01-03
+    visit_start_datetime = 2024-01-03T22:10:00
+    visit_type_concept_id = 32817
+EncounterVisitMapV4/still-admitted.json: EncounterVisitMapV4 visit_occurrence
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_concept_id = 9201
+    visit_end_date = 2026-04-10
+    visit_source_concept_id = 0
+    visit_source_value = "IMP"
+    visit_start_date = 2026-04-02
+    visit_start_datetime = 2026-04-02T07:40:00
+    visit_type_concept_id = 32220
 ImmunizationMapV4/administered.json: ImmunizationMapV4 drug_exposure
     drug_concept_id = 7203
     drug_exposure_end_date = 2022-10-11
@@ -410,6 +429,7 @@ MedicationMapV4/codeable-period.json: MedicationMapV4 drug_exposure
     drug_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
     verbatim_end_date = 2023-01-20
+MedicationMapV4/completed-no-end.json: refused: MedicationMapV4: `drug_exposure.drug_exposure_end_date` is required and is not set
 MedicationMapV4/context-encounter.json: MedicationMapV4 drug_exposure
     drug_concept_id = 7201
     drug_exposure_end_date = 2023-01-20
@@ -443,7 +463,32 @@ MedicationMapV4/no-identifier.json: MedicationMapV4 drug_exposure
     drug_type_concept_id = 32817
     person_id = row Patient/fo-patient-3 PersonMapV4#0.0
     verbatim_end_date = 2024-01-18
-MedicationMapV4/reference-datetime.json: refused: MedicationMapV4: `drug_exposure.drug_exposure_end_date` is required and is not set
+MedicationMapV4/reference-datetime.json: MedicationMapV4 drug_exposure
+    drug_concept_id = 0
+    drug_exposure_end_date = 2022-10-11
+    drug_exposure_start_date = 2022-10-11
+    drug_exposure_start_datetime = 2022-10-11T10:00:00
+    drug_source_concept_id = 0
+    drug_source_value = "Medication/fo-medicine-1"
+    drug_type_concept_id = 32817
+    person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+MedicationMapV4/still-taken.json: MedicationMapV4 drug_exposure
+    drug_concept_id = 7201
+    drug_exposure_end_date = 2026-04-10
+    drug_exposure_start_date = 2026-03-20
+    drug_exposure_start_datetime = 2026-03-20T12:00:00
+    drug_source_concept_id = 7201
+    drug_source_value = "197361"
+    drug_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+MedicationMapV4/two-weeks.json: MedicationMapV4 drug_exposure
+    drug_concept_id = 7201
+    drug_exposure_end_date = 2026-04-02
+    drug_exposure_start_date = 2026-03-20
+    drug_source_concept_id = 7201
+    drug_source_value = "197361"
+    drug_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
 ObservationMapV4/exam-quantity-period.json: ObservationMapV4 observation
     observation_concept_id = 7011
     observation_date = 2024-01-03

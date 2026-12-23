@@ -2284,6 +2284,12 @@ The shape:
   into one column is refused and reported, so the order of the input never
   decides a row. A laboratory result names its provider when it has exactly one
   `Practitioner` among its performers. Our own design.
+- **One source.** A FHIR id is unique in one server only, and the rows are keyed by
+  it, so the same `Patient/1` of two systems would become one person. `[etl] source`
+  names the system, with no default: `etl fhir` refuses to start without it. The
+  `resource_origin` table records the name with each resource's rows, and a run
+  from another source is refused before a row is written. A bridge schema made
+  before it recorded one is refused too. Our own design.
 - **One time zone.** A CDM `datetime` carries no zone, so the route writes every
   date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
   name with no default: `etl fhir` refuses to start without it. A FHIR time
@@ -2334,6 +2340,28 @@ The shape:
   ships no map that writes `PROVIDER` (an `upstream-report` issue), so the
   writer makes the `PROVIDER` row from the performer's id, with only
   `provider_id` and `provider_source_value` set. Our own design.
+- **Business identifiers.** `Resource.identifier` names nothing in the CDM: no
+  key is read from it, and its value stands in no column (§f2o-020). The guide's
+  maps cast it to the integer row key, which refuses a record number with
+  letters, so a patch takes that rule out (an `upstream-report` issue).
+- **Ends the source leaves out.** CDM v5.4 requires the end date of a visit and of
+  a drug exposure, and the maps write only a stated one. The bridge derives the
+  others and counts each rule in the run report:
+
+  | Row | End | Ground |
+  |---|---|---|
+  | An inpatient encounter (`IMP`, `ACUTE`, `NONAC`) that is `arrived`, `triaged` or `in-progress` | the day of the extract, with the type concept 32220 "Still patient" | the guide, "Encounter to visit_occurrence"; CDM `visit_end_date` |
+  | Any other encounter | its start | CDM `visit_end_date` |
+  | A `MedicationStatement` whose one dosage states a duration in days or weeks | the last day of that duration | THEMIS, drug end date, step 1 |
+  | One with an `effectiveDateTime` | that day | FHIR R4: a moment asserts no longer use |
+  | An `active` one whose period has no end | the day of the extract | FHIR R4: the period "is ongoing" and the medication "is still being taken" |
+
+  `verbatim_end_date` holds only an end the source states. `--extracted` names the
+  day of the extract, and the day of the run stands in for it. A later run moves
+  the end of the same row, and an end the source states replaces it. An
+  admission that is over and a completed medication with no end are refused,
+  since no rule reaches their end. Reading the FHIR side this way is our own
+  design.
 - **Realized events only.** The guide's maps read no status, and the guide
   requires the transformation to do so before a row is written (§f2o-060 to
   §f2o-063, "Status and Intent Elements in FHIR Resources"). The bridge

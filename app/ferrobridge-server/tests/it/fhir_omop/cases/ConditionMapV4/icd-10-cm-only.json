@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/condition",
-      "value": "2012"
+      "value": "urn:uuid:7f3c0a52-9d1e-4b6a-8c2f-000000002012"
     }
   ],
   "clinicalStatus": {

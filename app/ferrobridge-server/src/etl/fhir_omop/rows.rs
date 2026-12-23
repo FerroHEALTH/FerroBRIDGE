@@ -20,6 +20,7 @@
     reason = "a map's rows are read as the JSON the engine writes"
 )]
 
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::RecordGraph;
@@ -30,6 +31,7 @@ use omop_cdm::value::{CdmDate, CdmDatetime};
 use serde_json::{Map, Value};
 
 use super::answers::answer;
+use super::ends;
 use super::guide::{Guide, Route};
 use super::keys;
 use super::priority::Hierarchy;
@@ -45,6 +47,15 @@ const PERSON_MAP: &str = "PersonMapV4";
 /// The guide's map that writes an `Encounter`'s visit, whose row a
 /// `visit_occurrence_id` names.
 const VISIT_MAP: &str = "EncounterVisitMapV4";
+
+/// How a run reads time.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock<'a> {
+    /// The zone every date and datetime is written in.
+    pub zone: &'a TimeZone,
+    /// The day the input left its source.
+    pub extracted: Date,
+}
 
 /// One row a map wrote: its table, its place in the map's target and its
 /// columns.
@@ -63,6 +74,8 @@ pub struct Mapped {
     pub untranslated: Vec<Untranslated>,
     /// The code system of each code the vocabulary was not asked for.
     pub unread: Vec<String>,
+    /// The rule of each end the resource does not state.
+    pub derived_ends: Vec<&'static str>,
 }
 
 /// Why a resource gets no record graph.
@@ -127,7 +140,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     (concepts, values): (&C, &V),
     (resource, kind): (&Value, &str),
     source: &Source,
-    zone: &TimeZone,
+    clock: Clock<'_>,
 ) -> Result<Mapped, Stop> {
     let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
@@ -138,6 +151,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     let mut graph = RecordGraph::new(source.clone());
     let mut untranslated = Vec::new();
     let mut unread = Vec::new();
+    let mut derived_ends = Vec::new();
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -169,7 +183,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         if !output.questions.is_empty() {
             let date = written
                 .iter()
-                .find_map(|row| record_date(row, zone))
+                .find_map(|row| record_date(row, clock.zone))
                 .ok_or_else(|| {
                     format!(
                         "{} writes {root} with no date to resolve its codes on",
@@ -184,13 +198,15 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
         let mapping = MappingName::new(route.name.as_str()).map_err(|error| error.to_string())?;
         for (entry, row) in rows_of(route, &target)?.into_iter().enumerate() {
-            let mut columns = vec![row.columns.clone()];
+            let mut first = row.columns.clone();
+            derived_ends.extend(ends::derive(resource, row.table.name, &mut first, clock));
+            let mut columns = vec![first.clone()];
             for more in further
                 .iter()
                 .filter(|more| more.occurrence == row.occurrence)
             {
                 for concept in &more.concepts {
-                    let mut copy = row.columns.clone();
+                    let mut copy = first.clone();
                     copy.insert(more.column.clone(), Value::from(*concept));
                     columns.push(copy);
                 }
@@ -203,7 +219,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                     occurrence: row.occurrence.clone(),
                     columns,
                 };
-                let row = build(&row, key, source, (route, zone))?;
+                let row = build(&row, key, source, (route, clock.zone))?;
                 graph.push_row(row).map_err(|error| error.to_string())?;
             }
         }
@@ -212,6 +228,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         graph,
         untranslated,
         unread,
+        derived_ends,
     })
 }
 
@@ -413,7 +430,7 @@ fn in_zone(text: &str, zone: &TimeZone) -> Option<CdmDatetime> {
 
 /// Returns the day `text` names: the day in `zone` for a time with an offset,
 /// and the date as written for a date alone.
-fn day(text: &str, zone: &TimeZone) -> Option<CdmDate> {
+pub(super) fn day(text: &str, zone: &TimeZone) -> Option<CdmDate> {
     if text.contains('T') {
         let clock = in_zone(text, zone)?;
         return CdmDate::new(clock.as_str().get(..10)?).ok();

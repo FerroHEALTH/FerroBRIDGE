@@ -95,6 +95,7 @@ concept_id	concept_name	domain_id	vocabulary_id	concept_class_id	standard_concep
 7304	Synthetic FHIR to OMOP unit 4	Unit	UCUM	FB-CLASS	S	mL	19700101	20991231	
 7305	Synthetic FHIR to OMOP unit 5	Unit	UCUM	FB-CLASS	S	kg	19700101	20991231	
 7306	Synthetic FHIR to OMOP unit 6	Unit	UCUM	FB-CLASS	S	cm	19700101	20991231	
+32220	Synthetic still patient type	Type Concept	FB-STANDARD	FB-CLASS	S	STD-TYPE-STILL	19700101	20991231	
 32817	Synthetic EHR record type	Type Concept	FB-STANDARD	FB-CLASS	S	STD-TYPE-EHR	19700101	20991231	
 32818	Synthetic EHR administration record type	Type Concept	FB-STANDARD	FB-CLASS	S	STD-TYPE-ADMIN	19700101	20991231	
 9024	Synthetic Observation domain	Metadata	FB-META	FB-META		DOM-OBSERVATION	19700101	20991231	

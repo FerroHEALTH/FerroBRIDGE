@@ -269,8 +269,9 @@ pub(crate) async fn dq_check_command(
 pub(crate) async fn etl_fhir_command(
     settings: &Settings,
     input: &std::path::Path,
+    extracted: Option<jiff::civil::Date>,
 ) -> anyhow::Result<()> {
-    shown(etl::job::run_fhir(settings, input).await)
+    shown(etl::job::run_fhir(settings, input, extracted).await)
 }
 
 /// Opens the one-connection pool a job reads the CDM database `schema`

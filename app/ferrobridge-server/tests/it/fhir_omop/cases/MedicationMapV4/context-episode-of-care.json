@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/medication",
-      "value": "6006"
+      "value": "H6006X"
     }
   ],
   "status": "completed",

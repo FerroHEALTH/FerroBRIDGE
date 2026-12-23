@@ -14,8 +14,10 @@ use std::fmt::Write as _;
 
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::priority::Hierarchy;
+use ferrobridge_server::etl::fhir_omop::rows::Clock;
 use ferrobridge_server::etl::fhir_omop::screen::{Verdict, screen};
 use ferrobridge_server::etl::fhir_omop::{keys, rows};
+use jiff::civil::date;
 use jiff::tz::TimeZone;
 use omocl::engine::concept::{ConceptSource, LookupError, Operator};
 use omocl::model::ast::ConceptId;
@@ -33,10 +35,9 @@ use crate::structuremap::omop_guide::patched;
 ///
 /// - `drug_exposure_start_date` is required, and a free-text occurrence is no
 ///   date.
-/// - `drug_exposure_end_date` is required, and the THEMIS convention names no
-///   end for a statement with neither supply nor quantity (#2971).
-/// - `visit_end_date` is required, and an open visit's end is the date of the
-///   extract, which the route does not derive (#2966).
+/// - `drug_exposure_end_date` and `visit_end_date` are required, and no rule
+///   reaches the end of a completed medication or of a discharge the source
+///   leaves out (#2966, #2971).
 /// - `year_of_birth` is required, and a person without one is to be dropped.
 /// - Codings that name two different Standard concepts are ambiguous, which
 ///   section 5.3 refuses.
@@ -49,10 +50,10 @@ use crate::structuremap::omop_guide::patched;
 const REFUSED: [&str; 10] = [
     "ConditionMapV4/one-code-two-domains.json",
     "ConditionMapV4/two-standard-codes.json",
-    "EncounterVisitMapV4/open-period.json",
+    "EncounterVisitMapV4/discharged-no-end.json",
     "ImmunizationMapV4/occurrence-string.json",
     "ImmunizationMapV4/subpotent.json",
-    "MedicationMapV4/reference-datetime.json",
+    "MedicationMapV4/completed-no-end.json",
     "ObservationMapV4/measurement-concept.json",
     "PersonMapV4/no-birth-date.json",
     "PersonMapV4/replaced-by.json",
@@ -242,6 +243,10 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     let vocabulary = Fixture::load()?;
     let values = Package::load()?;
     let zone = TimeZone::get("Europe/Amsterdam")?;
+    let clock = Clock {
+        zone: &zone,
+        extracted: date(2026, 4, 10),
+    };
     let mut outcomes = String::new();
     let mut refused = Vec::new();
     for ((group, file), case) in read_cases()? {
@@ -285,7 +290,7 @@ async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
                 (&vocabulary, &values),
                 (&resource, kind),
                 &source,
-                &zone,
+                clock,
             )
             .await
             {
@@ -357,7 +362,10 @@ async fn a_map_that_writes_two_values_into_one_column_is_refused() -> Result<(),
         (&Fixture::load()?, &Package::load()?),
         (case, "Observation"),
         &source,
-        &TimeZone::UTC,
+        Clock {
+            zone: &TimeZone::UTC,
+            extracted: date(2026, 4, 10),
+        },
     )
     .await
     .err()
@@ -365,6 +373,88 @@ async fn a_map_that_writes_two_values_into_one_column_is_refused() -> Result<(),
     assert_eq!(
         "MeasurementMapV4 writes two different values into provider_id",
         refused.to_string()
+    );
+    Ok(())
+}
+
+/// Business identifiers as sources write them: a record number with letters,
+/// leading zeros and the same number without them, a UUID, a text longer than
+/// any CDM column, and one value in two systems.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the identifiers are FHIR JSON written for the case"
+)]
+fn business_identifiers() -> Vec<serde_json::Value> {
+    let one =
+        |value: &str| serde_json::json!([{"system": "https://example.org/a", "value": value}]);
+    vec![
+        one("MRN-00001"),
+        one("00123"),
+        one("123"),
+        one("7f3c0a52-9d1e-4b6a-8c2f-0000000000aa"),
+        one(&"LONG-RECORD-NUMBER-".repeat(40)),
+        serde_json::json!([
+            {"system": "https://example.org/a", "value": "MRN-00001"},
+            {"system": "https://example.org/b", "value": "MRN-00001"},
+        ]),
+    ]
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cases are FHIR JSON read at the test seam"
+)]
+#[tokio::test]
+async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(), Box<dyn Error>> {
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let vocabulary = Fixture::load()?;
+    let values = Package::load()?;
+    let clock = Clock {
+        zone: &TimeZone::UTC,
+        extracted: date(2026, 4, 10),
+    };
+    let mut maps = BTreeSet::new();
+    for ((group, file), mut case) in read_cases()? {
+        let kind = case
+            .get("resourceType")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if guide.routes(&kind).is_empty() || screen(&case, &kind) != Verdict::Admitted {
+            continue;
+        }
+        let source = keys::source_of(&case, &kind)?;
+        let resource = case.as_object_mut().ok_or("a resource")?;
+        resource.remove("identifier");
+        // The keys and the columns, or the reason the resource is refused.
+        let mut without = None;
+        for identifiers in std::iter::once(None).chain(business_identifiers().into_iter().map(Some))
+        {
+            if let Some(identifiers) = identifiers.clone() {
+                case["identifier"] = identifiers;
+            }
+            let outcome = rows::graph(
+                &guide,
+                (&vocabulary, &values),
+                (&case, &kind),
+                &source,
+                clock,
+            )
+            .await
+            .map(|mapped| mapped.graph.rows().to_vec())
+            .map_err(|reason| reason.to_string());
+            if let Ok(rows) = &outcome {
+                maps.extend(rows.iter().map(|row| row.mapping().as_str().to_owned()));
+            }
+            let expected = without.get_or_insert_with(|| outcome.clone());
+            assert_eq!(*expected, outcome, "{group}/{file} with {identifiers:?}");
+        }
+    }
+    assert_eq!(
+        11,
+        maps.len(),
+        "every map of a table writes a row: {maps:?}"
     );
     Ok(())
 }

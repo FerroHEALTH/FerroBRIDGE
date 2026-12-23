@@ -7,7 +7,7 @@
 
 use ferrobridge_testkit::containers;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
-use omop_cdm::writer::origin::{ResourceOrigin, WrittenRow};
+use omop_cdm::writer::origin::{FhirLoad, ResourceOrigin, WrittenRow};
 use omop_cdm::writer::removal::Removal;
 use std::error::Error;
 
@@ -19,6 +19,7 @@ fn observation(version: &str) -> ResourceOrigin {
         resource_type: String::from("Observation"),
         id: String::from("lab-1"),
         version: Some(version.to_owned()),
+        source: String::from("clinic-a"),
         time_zone: String::from("Europe/Amsterdam"),
     }
 }
@@ -115,13 +116,25 @@ async fn a_composition_from_a_cdr_has_no_resource_and_a_removal_forgets_one()
 }
 
 #[tokio::test]
-async fn a_bridge_schema_with_no_zone_column_says_it_has_to_be_made_again()
+async fn a_bridge_schema_with_no_source_or_zone_says_it_has_to_be_made_again()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
+    for column in ["source", "time_zone"] {
+        without(column).await?;
+    }
+    Ok(())
+}
+
+/// Asserts a bridge schema whose origins have no `column` is refused.
+async fn without(column: &str) -> Result<(), Box<dyn Error>> {
     let mut database = database(PersonPolicy::CreateOnFirstSight).await?;
-    assert_eq!(Vec::<String>::new(), database.writer.time_zones().await?);
+    assert_eq!(
+        Vec::<FhirLoad>::new(),
+        database.writer.fhir_loads().await?,
+        "{column}: no load yet"
+    );
     database
         .writer
         .commit(
@@ -131,16 +144,22 @@ async fn a_bridge_schema_with_no_zone_column_says_it_has_to_be_made_again()
         )
         .await?;
     assert_eq!(
-        vec!["Europe/Amsterdam"],
-        database.writer.time_zones().await?
+        vec![FhirLoad {
+            source: String::from("clinic-a"),
+            time_zone: String::from("Europe/Amsterdam"),
+        }],
+        database.writer.fhir_loads().await?,
+        "{column}: the load recorded"
     );
     super::reader(&database.postgres)
         .await?
-        .batch_execute("ALTER TABLE ferrobridge.resource_origin DROP COLUMN time_zone")
+        .batch_execute(&format!(
+            "ALTER TABLE ferrobridge.resource_origin DROP COLUMN {column}"
+        ))
         .await?;
     let refused = database
         .writer
-        .time_zones()
+        .fhir_loads()
         .await
         .err()
         .ok_or("the schema is refused")?;
@@ -148,7 +167,7 @@ async fn a_bridge_schema_with_no_zone_column_says_it_has_to_be_made_again()
         refused
             .to_string()
             .contains("make the CDM and its bridge schema again"),
-        "{refused}"
+        "{column}: {refused}"
     );
     Ok(())
 }
