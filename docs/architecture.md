@@ -2495,6 +2495,15 @@ The shape:
   is counted by its type in the run report, never dropped silently. A
   resource a map refuses, or whose rows the writer refuses, is reported with
   the reason. Our own design.
+- **The reference suite.** The guide asks an engine to pass the reference test suite
+  it publishes and to name its version (§f2o-120). It points to one suite and gives
+  that no version, so FerroBRIDGE names the commit `docs/VERSIONS.md` pins, as the
+  badge does. The `fhir-omop-suite` corpus holds every R4 assertion against the rows
+  of the route. The suite skips its four assertions on `MedicationRequest`, for which
+  the guide has no map. Two contradict the guide and fail: they expect the display
+  text of a unit in `unit_source_value`, and the guide asks for the code
+  (§f2o-033). The suite tests a small part of the guide, so a pass is no claim of
+  conformance to the whole of it.
 - **Where the guide is wrong or silent.** Each place has an
   `upstream-report` issue. The guide publishes no example instances, which
   is one of them, so the conformance cases run each map over synthetic

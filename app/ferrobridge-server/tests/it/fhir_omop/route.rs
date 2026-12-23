@@ -59,7 +59,7 @@ const REFUSED: [&str; 8] = [
 
 /// The testkit's synthetic vocabulary: its valid concepts by their vocabulary
 /// and code, the `Maps to` targets of each, and the hierarchy.
-struct Fixture {
+pub(super) struct Fixture {
     concepts: BTreeMap<(String, String), Concept>,
     maps_to: BTreeMap<i32, Vec<i32>>,
     ancestors: BTreeSet<(i32, i32)>,
@@ -77,7 +77,7 @@ fn table(name: &str) -> Result<Vec<Vec<String>>, Box<dyn Error>> {
 
 impl Fixture {
     /// Reads the valid concepts, their mappings and their ancestors.
-    fn load() -> Result<Self, Box<dyn Error>> {
+    pub(super) fn load() -> Result<Self, Box<dyn Error>> {
         let date = |text: &str| -> Result<CdmDate, Box<dyn Error>> {
             let (year, rest) = text.split_at(4);
             let (month, day) = rest.split_at(2);
@@ -141,6 +141,42 @@ impl Fixture {
             maps_to,
             ancestors,
         })
+    }
+
+    /// Gives the concept of `code` in `vocabulary` the id `id`.
+    pub(super) fn renumber(
+        &mut self,
+        (vocabulary, code): (&str, &str),
+        id: i32,
+    ) -> Result<(), Box<dyn Error>> {
+        let key = (vocabulary.to_owned(), code.to_owned());
+        self.concepts
+            .get_mut(&key)
+            .ok_or("a concept of the vocabulary")?
+            .concept_id = id;
+        Ok(())
+    }
+
+    /// Adds the concept `id` of `code` below the concept of `broader`.
+    pub(super) fn narrower(
+        &mut self,
+        (vocabulary, broader): (&str, &str),
+        code: &str,
+        id: i32,
+    ) -> Result<(), Box<dyn Error>> {
+        let above = self
+            .concepts
+            .get(&(vocabulary.to_owned(), broader.to_owned()))
+            .ok_or("a concept of the vocabulary")?;
+        let below = Concept {
+            concept_id: id,
+            concept_code: Varchar::new(code)?,
+            ..above.clone()
+        };
+        self.ancestors.insert((above.concept_id, id));
+        self.concepts
+            .insert((vocabulary.to_owned(), code.to_owned()), below);
+        Ok(())
     }
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
-# The conformance gate (#24): runs the sixteen corpus tests, compares what they
+# The conformance gate (#24): runs the seventeen corpus tests, compares what they
 # measured with the committed pass lists under conformance/, and renders one
 # shields.io endpoint badge per corpus (https://shields.io/badges/endpoint-badge),
 # one per HL7 v2 message family and one per HL7 v2 version (#366), and the
@@ -95,6 +95,7 @@ readonly CORPUS_TESTS=(
   'fhirpath-r4-stu3 ferrobridge-fhirpath conformance_fhirpath_r4_stu3'
   'validator-agreement ferrobridge-validator conformance_the_validator_agrees_with_the_hl7_validator_on_its_corpus'
   'eehrxf-annex-x ferrobridge-server conformance_the_annex_x_groups_hold_their_pass_list'
+  'fhir-omop-suite ferrobridge-server conformance_the_fhir_to_omop_suite_holds_its_pass_list'
 )
 # The corpora measured outside this script, whose results it reads and never
 # produces: the MyHealth@EU corpora HL7's FHIR Validator measures
@@ -235,6 +236,7 @@ label_of() {
   case "$corpus" in
     fhirconnect-mapping-lib) echo "FHIRconnect mapping library" ;;
     omocl) echo "OMOCL mapping library" ;;
+    fhir-omop-suite) echo "FHIR to OMOP suite $(omop_suite_commit)" ;;
     roundtrip) echo "FHIR round-trip laws" ;;
     rest-api) echo "FHIRconnect REST API" ;;
     hl7v2) echo "message corpora" ;;
@@ -271,7 +273,7 @@ logo_of() {
   local corpus="$1"
   case "$corpus" in
     fhirconnect-mapping-lib | roundtrip) echo exchange ;;
-    omocl) echo database ;;
+    omocl | fhir-omop-suite) echo database ;;
     rest-api | fhirpath-r4 | fhirpath-r4-stu3) echo code ;;
     hl7v2 | hl7v2-smoke) echo message ;;
     fhir-stu3 | fhir-r4 | fhir-r4b | fhir-r5 | fhir-r6) echo document ;;
@@ -316,6 +318,12 @@ edition_of() {
     eehrxf-draft-*) echo "the $(draft_label)" ;;
     *) echo "-" ;;
   esac
+}
+
+# The commit docs/VERSIONS.md pins for the reference suite of the FHIR to OMOP
+# guide, which gives it no version, as its first eight digits.
+omop_suite_commit() {
+  awk -F'|' '$2 ~ /^ HL7 FHIR to OMOP reference test suite $/ && match($3, /[0-9a-f]{40}/) { print substr($3, RSTART, 8) }' docs/VERSIONS.md
 }
 
 # The draft act the crosswalk reads, as eehrxf names it (`eehrxf::draft::DRAFT`).
@@ -478,7 +486,7 @@ group_heading() {
 group_corpora() {
   local group="$1"
   case "$group" in
-    mapping) printf '%s\n' fhirconnect-mapping-lib rest-api omocl roundtrip ;;
+    mapping) printf '%s\n' fhirconnect-mapping-lib rest-api omocl roundtrip fhir-omop-suite ;;
     fhir) printf '%s\n' fhir-stu3 fhir-r4 fhir-r4b fhir-r5 fhir-r6 fhir-r4-facade fhirpath-r4 fhirpath-r4-stu3 validator-agreement ;;
     hl7v2) printf '%s\n' hl7v2 hl7v2-smoke ;;
     ehds) printf '%s\n' "${DRAFT_CORPORA[@]}" eehrxf-annex-x xtehr-crosswalk ;;

@@ -107,11 +107,14 @@ pub enum Corpus {
     /// The data groups of draft `EEHRxF` Annex X the facade serves as
     /// individual resources, one case per group.
     EehrxfAnnexX,
+    /// The reference test suite of the HL7 FHIR to OMOP guide over `etl fhir`,
+    /// one case per R4 assertion.
+    FhirOmopSuite,
 }
 
 impl Corpus {
     /// Every corpus, in the order the gate reports them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::FhirconnectMappingLib,
         Self::Omocl,
         Self::Roundtrip,
@@ -129,6 +132,7 @@ impl Corpus {
         Self::ValidatorAgreement,
         Self::XtehrCrosswalk,
         Self::EehrxfAnnexX,
+        Self::FhirOmopSuite,
     ];
 
     /// Returns the corpus identifier, which names its directory under
@@ -153,6 +157,7 @@ impl Corpus {
             Self::ValidatorAgreement => "validator-agreement",
             Self::XtehrCrosswalk => "xtehr-crosswalk",
             Self::EehrxfAnnexX => "eehrxf-annex-x",
+            Self::FhirOmopSuite => "fhir-omop-suite",
         }
     }
 

@@ -1,0 +1,6 @@
+{
+  "resourceType": "Patient",
+  "id": "4",
+  "gender": "male",
+  "birthDate": "1978-01-05"
+}

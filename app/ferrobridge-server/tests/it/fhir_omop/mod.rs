@@ -29,6 +29,7 @@ mod load;
 mod priority;
 mod route;
 mod screen;
+mod suite;
 mod values;
 
 /// The IPA package and its declared dependencies, by directory under
