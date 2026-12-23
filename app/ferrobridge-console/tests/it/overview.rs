@@ -321,3 +321,23 @@ async fn a_refused_runs_read_answers_its_status_on_the_error_page() {
     page.assert_forbidden();
     page.assert_inertia().component("Error");
 }
+
+#[tokio::test]
+async fn a_sign_in_the_bridge_refuses_is_its_own_error_and_no_unavailable_server() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .respond_with(refusal(401, "unauthenticated"))
+        .mount(&console.bridge)
+        .await;
+    let page = console
+        .app
+        .get("/failures")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_status(401);
+    page.assert_inertia()
+        .component("Error")
+        .equals("error.status", 401);
+}

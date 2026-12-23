@@ -7,6 +7,7 @@
 
 use ferrobridge_testkit::problems::refusal;
 use wiremock::http::Method;
+use wiremock::matchers::path;
 use wiremock::{Match, Mock, MockServer, Request};
 
 /// The priority every refusal has over the fixtures.
@@ -60,8 +61,16 @@ impl Match for Unconditional {
     }
 }
 
+/// The failure whose read the stub answers as it does a token that was revoked.
+const REVOKED: &str = "/operator/failures/401";
+
 /// Mounts the refusals on `bridge`, the first that matches answering.
 pub(super) async fn mount(bridge: &MockServer) {
+    Mock::given(path(REVOKED))
+        .respond_with(refusal(401, "unauthenticated"))
+        .with_priority(FIRST)
+        .mount(bridge)
+        .await;
     Mock::given(Anonymous)
         .respond_with(refusal(401, "unauthenticated"))
         .with_priority(FIRST)

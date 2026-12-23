@@ -1,0 +1,1 @@
+- A sign-in the bridge no longer accepts is said to be that in the console, with a way to sign out and in again. The page called the bridge unavailable before.

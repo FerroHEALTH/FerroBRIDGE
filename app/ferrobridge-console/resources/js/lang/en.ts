@@ -92,6 +92,9 @@ export const en = {
         unreachable: 'Bridge unreachable',
     },
     error: {
+        signInRefused: 'The bridge no longer accepts your sign-in',
+        signInRefusedLine: 'Nothing was lost. Sign out here and sign in again to go on.',
+        signInAgain: 'Sign out and in again',
         forbidden: 'You do not have access to this page',
         forbiddenLine: 'Your role does not allow it. Ask a bridge administrator for the access you need.',
         notFound: 'Page not found',

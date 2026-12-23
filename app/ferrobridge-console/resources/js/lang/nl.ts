@@ -95,6 +95,9 @@ export const nl: ConsoleMessages = {
         unreachable: 'Bridge onbereikbaar',
     },
     error: {
+        signInRefused: 'De bridge accepteert uw aanmelding niet meer',
+        signInRefusedLine: 'Er is niets verloren gegaan. Meld u hier af en opnieuw aan om verder te gaan.',
+        signInAgain: 'Afmelden en opnieuw aanmelden',
         forbidden: 'U hebt geen toegang tot deze pagina',
         forbiddenLine: 'Uw rol staat het niet toe. Vraag een bridge-beheerder om de toegang die u nodig hebt.',
         notFound: 'Pagina niet gevonden',
