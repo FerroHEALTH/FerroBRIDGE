@@ -63,5 +63,10 @@ expression: "report_json(&first, &names)"
     "rows": {}
   },
   "refusals": [],
-  "unmapped_fields": []
+  "unmapped_fields": [],
+  "vocabulary_misses": {
+    "the loaded vocabulary does not hold the code": {
+      "LOINC": 1
+    }
+  }
 }

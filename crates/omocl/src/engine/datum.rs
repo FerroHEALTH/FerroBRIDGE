@@ -22,6 +22,7 @@
 
 use core::str::FromStr;
 
+use jiff::tz::TimeZone;
 use omop_cdm::value::CdmDate;
 use omop_cdm::value::CdmDatetime;
 use openehr_base::v1_2::foundation_types::time::iso8601_date::Iso8601Date;
@@ -39,6 +40,7 @@ use openehr_rm::v1_2::paths::select_children;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::engine::clock::in_zone;
 use crate::model::ast::ConceptId;
 
 /// A decimal with the text it was read from.
@@ -111,16 +113,16 @@ fn decode<T: serde::de::DeserializeOwned>(node: &Value, rm_type: &str) -> Result
 }
 
 /// Reads the value a node carries, `None` when it carries none.
-pub(crate) fn read(node: &Value) -> Result<Option<Datum>, DatumError> {
+pub(crate) fn read(node: &Value, zone: &TimeZone) -> Result<Option<Datum>, DatumError> {
     let class = class_of(node)?;
     if model::is_a(class, "DATA_VALUE") {
-        return value(decode::<DataValue>(node, class)?, class).map(Some);
+        return value(decode::<DataValue>(node, class)?, class, zone).map(Some);
     }
     if model::is_a(class, "ELEMENT") {
         let element = decode::<Element>(node, class)?;
         return element
             .value
-            .map(|carried| value(*carried, class))
+            .map(|carried| value(*carried, class, zone))
             .transpose();
     }
     let dates: Vec<&str> = model::attributes(class)
@@ -140,14 +142,14 @@ pub(crate) fn read(node: &Value) -> Result<Option<Datum>, DatumError> {
     match select_children(node, &segment).as_slice() {
         [time] => {
             let time = decode::<DvDateTime>(time, "DV_DATE_TIME")?;
-            Ok(Some(Datum::Moment(moment(&time.value)?)))
+            Ok(Some(Datum::Moment(moment(&time.value, zone)?)))
         }
         _ => Ok(None),
     }
 }
 
 /// Reads one decoded data value.
-fn value(value: DataValue, class: &str) -> Result<Datum, DatumError> {
+fn value(value: DataValue, class: &str, zone: &TimeZone) -> Result<Datum, DatumError> {
     Ok(match value {
         DataValue::DvText(DvText::DvCodedText(coded)) => Datum::Coded {
             code: coded.defining_code,
@@ -167,7 +169,7 @@ fn value(value: DataValue, class: &str) -> Result<Datum, DatumError> {
             text: ordinal.value.to_string(),
         }),
         DataValue::DvScale(scale) => Datum::Number(number(scale.value, "DV_SCALE")?),
-        DataValue::DvDateTime(date_time) => Datum::Moment(moment(&date_time.value)?),
+        DataValue::DvDateTime(date_time) => Datum::Moment(moment(&date_time.value, zone)?),
         DataValue::DvDate(date) => Datum::Moment(date_only(&date.value)?),
         DataValue::DvBoolean(flag) => Datum::Flag(flag.value),
         DataValue::DvIdentifier(identifier) => Datum::Identifier(identifier.id),
@@ -215,20 +217,16 @@ fn cdm_date(
 /// Reads an ISO 8601 date and time into the CDM's two columns.
 ///
 /// The components come from `openehr-base`'s `Iso8601DateTime`. The CDM
-/// `datetime` is a timestamp without a time zone, so the wall-clock time the
-/// source writes is kept and its offset is not applied, and a missing minute
-/// or second is written as `00`. No specification governs this reading: our
-/// own design. A value with no time is read as a date, and a partial date has
+/// `datetime` is a timestamp without a time zone, so both columns are read in
+/// `zone` ([`in_zone`]), and a missing minute or second is written as `00`. A value with no time is read as a date, and a partial date has
 /// no CDM date and is refused.
-pub(crate) fn moment(written: &str) -> Result<Moment, DatumError> {
+pub(crate) fn moment(written: &str, zone: &TimeZone) -> Result<Moment, DatumError> {
     let parsed = Iso8601DateTime {
-        value: written.to_owned(),
+        value: in_zone(written, zone).ok_or_else(|| incomplete("DV_DATE_TIME"))?,
     };
     let Some(hour) = parsed.hour() else {
         return date_only(written);
     };
-    // NOTE: no specification governs this: our own design; the CDM `datetime`
-    // columns carry no zone, so the wall-clock time is kept and the offset dropped.
     let date = cdm_date(
         (parsed.year(), parsed.month(), parsed.day()),
         "DV_DATE_TIME",

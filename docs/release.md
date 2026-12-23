@@ -68,6 +68,9 @@ flowchart LR
 - **vulnerability-record** scans both images on both platforms and the four
   server tarballs with Trivy at every severity, unfixed findings included,
   with an empty configuration so the gate's floor and exceptions stay out.
+  `scripts/release/trivy-db.sh` downloads the vulnerability database first, from
+  the project's own registry, and refuses one made more than 24 hours ago; the
+  record names it and its date.
   `scripts/checks/vex-coverage.sh` joins every finding with the OpenVEX
   statement under `security/vex/` that judges it and refuses the release
   while one has none (CRA Annex I Part I(2)(a)). It attaches

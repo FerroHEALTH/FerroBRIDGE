@@ -390,6 +390,17 @@ ImmunizationMapV4/own-code-then-cvx.json: ImmunizationMapV4 drug_exposure
     drug_source_value = "208"
     drug_type_concept_id = 0
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ImmunizationMapV4/procedure-concept.json: ImmunizationMapV4 procedure_occurrence
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    procedure_concept_id = 7105
+    procedure_date = 2022-10-11
+    procedure_datetime = 2022-10-11T09:20:00
+    procedure_end_date = 2022-10-11
+    procedure_end_datetime = 2022-10-11T09:20:00
+    procedure_source_concept_id = 7105
+    procedure_source_value = "80146002"
+    procedure_type_concept_id = 32818
+    visit_occurrence_id = row Encounter/fo-encounter-2 EncounterVisitMapV4#0.0
 ImmunizationMapV4/reported.json: ImmunizationMapV4 drug_exposure
     drug_concept_id = 7204
     drug_exposure_end_date = 2021-05-18
@@ -556,6 +567,14 @@ MedicationMapV4/no-identifier.json: MedicationMapV4 drug_exposure
     drug_type_concept_id = 32817
     person_id = row Patient/fo-patient-3 PersonMapV4#0.0
     verbatim_end_date = 2024-01-18
+MedicationMapV4/procedure-concept.json: MedicationMapV4 procedure_occurrence
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    procedure_concept_id = 7105
+    procedure_date = 2026-03-20
+    procedure_datetime = 2026-03-20T12:00:00
+    procedure_source_concept_id = 7105
+    procedure_source_value = "80146002"
+    procedure_type_concept_id = 32817
 MedicationMapV4/reference-datetime.json: refused: the Medication it names is not in the input
 MedicationMapV4/still-taken.json: MedicationMapV4 drug_exposure
     drug_concept_id = 7201

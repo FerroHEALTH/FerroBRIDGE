@@ -6,8 +6,11 @@
 //! specification governs lineage storage: FerroBRIDGE's own design.
 
 use ferrobridge_testkit::containers;
+use omop_cdm::ddl::SchemaName;
+use omop_cdm::writer::CdmWriter;
+use omop_cdm::writer::error::WriteError;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
-use omop_cdm::writer::origin::{FhirLoad, ResourceOrigin, WrittenRow};
+use omop_cdm::writer::origin::{LoadFact, ResourceOrigin, WrittenRow};
 use omop_cdm::writer::removal::Removal;
 use std::error::Error;
 
@@ -20,7 +23,6 @@ fn observation(version: &str) -> ResourceOrigin {
         id: String::from("lab-1"),
         version: Some(version.to_owned()),
         source: String::from("clinic-a"),
-        time_zone: String::from("Europe/Amsterdam"),
     }
 }
 
@@ -121,18 +123,21 @@ async fn a_bridge_schema_with_no_source_or_zone_says_it_has_to_be_made_again()
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    for column in ["source", "time_zone"] {
-        without(column).await?;
+    for (column, table, fact) in [
+        ("source", "resource_origin", LoadFact::FhirSource),
+        ("time_zone", "watermark", LoadFact::TimeZone),
+    ] {
+        without(column, table, fact).await?;
     }
     Ok(())
 }
 
-/// Asserts a bridge schema whose origins have no `column` is refused.
-async fn without(column: &str) -> Result<(), Box<dyn Error>> {
+/// Asserts a bridge schema whose `table` has no `column` is refused.
+async fn without(column: &str, table: &str, fact: LoadFact) -> Result<(), Box<dyn Error>> {
     let mut database = database(PersonPolicy::CreateOnFirstSight).await?;
     assert_eq!(
-        Vec::<FhirLoad>::new(),
-        database.writer.fhir_loads().await?,
+        Vec::<String>::new(),
+        database.writer.recorded(fact).await?,
         "{column}: no load yet"
     );
     database
@@ -143,23 +148,25 @@ async fn without(column: &str) -> Result<(), Box<dyn Error>> {
             Some(&observation("1")),
         )
         .await?;
+    let expected = if fact == LoadFact::FhirSource {
+        "clinic-a"
+    } else {
+        super::ZONE
+    };
     assert_eq!(
-        vec![FhirLoad {
-            source: String::from("clinic-a"),
-            time_zone: String::from("Europe/Amsterdam"),
-        }],
-        database.writer.fhir_loads().await?,
+        vec![expected],
+        database.writer.recorded(fact).await?,
         "{column}: the load recorded"
     );
     super::reader(&database.postgres)
         .await?
         .batch_execute(&format!(
-            "ALTER TABLE ferrobridge.resource_origin DROP COLUMN {column}"
+            "ALTER TABLE ferrobridge.{table} DROP COLUMN {column}"
         ))
         .await?;
     let refused = database
         .writer
-        .fhir_loads()
+        .recorded(fact)
         .await
         .err()
         .ok_or("the schema is refused")?;
@@ -168,6 +175,33 @@ async fn without(column: &str) -> Result<(), Box<dyn Error>> {
             .to_string()
             .contains("make the CDM and its bridge schema again"),
         "{column}: {refused}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_writer_with_no_time_zone_commits_nothing() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let database = database(PersonPolicy::CreateOnFirstSight).await?;
+    let mut unzoned = CdmWriter::connect(
+        database.postgres.url(),
+        SchemaName::new(super::CDM)?,
+        SchemaName::new(super::BRIDGE)?,
+        PersonPolicy::CreateOnFirstSight,
+    )
+    .await?;
+    let refused = unzoned
+        .commit(&laboratory(1, 1)?, &RunId::new("run-1")?, None)
+        .await;
+    assert!(
+        matches!(refused, Err(WriteError::NoTimeZone)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        database.writer.recorded(LoadFact::TimeZone).await?
     );
     Ok(())
 }

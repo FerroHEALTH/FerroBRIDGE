@@ -172,6 +172,10 @@ pub struct RunReport {
     /// of the bridge's side table owns: rows another load wrote.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub foreign_rows: BTreeMap<String, u64>,
+    /// The codes the loaded vocabulary gave no standard concept, by why and
+    /// then by `vocabulary_id`, each counted as often as it was looked up.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub vocabulary_misses: super::mapper::Misses,
     /// The verdicts of the quality checks run after the load, when
     /// `[etl] quality_checks` is set.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -305,6 +309,13 @@ impl RunReport {
                 f,
                 "warning: {table} holds {rows} rows the bridge did not write"
             )?;
+        }
+        for (why, vocabularies) in &self.vocabulary_misses {
+            write!(f, "codes with no standard concept, {why}:")?;
+            for (vocabulary, count) in vocabularies {
+                write!(f, " {vocabulary} ({count})")?;
+            }
+            writeln!(f)?;
         }
         if let Some(ref quality) = self.quality {
             writeln!(f, "{quality}")?;

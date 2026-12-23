@@ -305,10 +305,11 @@ pub async fn execute(
     run_id: RunId,
 ) -> Result<RunReport, JobError> {
     let (mapper, pool) = mapper(etl, cdm, set).await?;
-    let (mut writer, started) = open_run(cdm).await?;
-    let report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
+    let (mut writer, started) = open_run(etl, cdm).await?;
+    let mut report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
         .await
         .map_err(JobError::Run)?;
+    report.vocabulary_misses = mapper.vocabulary().misses();
     close_run(
         &writer,
         (etl, &pool),
@@ -325,6 +326,7 @@ pub async fn execute(
 ///
 /// Returns [`JobError::Writer`] when the writer cannot connect.
 async fn open_run(
+    etl: &crate::config::EtlSettings,
     cdm: &crate::config::CdmSettings,
 ) -> Result<(CdmWriter, jiff::Timestamp), JobError> {
     let mut writer = CdmWriter::connect_with(
@@ -334,7 +336,8 @@ async fn open_run(
         cdm.person_policy,
     )
     .await
-    .map_err(JobError::Writer)?;
+    .map_err(JobError::Writer)?
+    .in_time_zone(etl.time_zone.iana_name().unwrap_or_default());
     if let Some(ref pseudonymiser) = cdm.pseudonymiser {
         writer = writer.pseudonymise(pseudonymiser.clone());
     }
@@ -481,15 +484,6 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
         Some(
             "[etl] source, the name of the system whose resources it loads, for example \"clinic-a\"",
         )
-    } else if settings
-        .etl
-        .as_ref()
-        .is_some_and(|etl| etl.time_zone.is_none())
-    {
-        Some(
-            "[etl] time_zone, the zone of every date and datetime it writes, for example \
-             \"Europe/Amsterdam\"",
-        )
     } else if settings.cdm.is_none() {
         Some("a [cdm] section")
     } else if settings.fhir_omop_directory.is_none() {
@@ -527,16 +521,16 @@ pub async fn run_fhir(
 ) -> Result<RunReport, JobError> {
     let missing =
         || JobError::MissingFhir(missing_fhir_section(settings).unwrap_or("its configuration"));
-    let (Some(etl), Some(zone), Some(cdm), Some(directory), Some(terminology)) = (
+    let (Some(etl), Some(cdm), Some(directory), Some(terminology)) = (
         settings.etl.as_ref(),
-        settings.etl.as_ref().and_then(|etl| etl.time_zone.as_ref()),
         settings.cdm.as_ref(),
         settings.fhir_omop_directory.as_deref(),
         settings.terminology.as_ref(),
     ) else {
         return Err(missing());
     };
-    let extracted = extracted.unwrap_or_else(|| zone.to_datetime(jiff::Timestamp::now()).date());
+    let extracted =
+        extracted.unwrap_or_else(|| etl.time_zone.to_datetime(jiff::Timestamp::now()).date());
     let guide = crate::etl::fhir_omop::guide::Guide::load(directory).map_err(JobError::Guide)?;
     let mut resources = Vec::new();
     for path in input {
@@ -553,8 +547,8 @@ pub async fn run_fhir(
     };
     let concepts = CdmVocabulary::new(resolver);
     let run_id = run_id()?;
-    let (mut writer, started) = open_run(cdm).await?;
-    let report = crate::etl::fhir_omop::run(
+    let (mut writer, started) = open_run(etl, cdm).await?;
+    let mut report = crate::etl::fhir_omop::run(
         &resources,
         &guide,
         (&concepts, &values),
@@ -564,5 +558,6 @@ pub async fn run_fhir(
     )
     .await
     .map_err(JobError::Run)?;
+    report.vocabulary_misses = concepts.misses();
     close_run(&writer, (etl, &pool), report, (RunKind::Fhir, started)).await
 }

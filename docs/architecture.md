@@ -1949,7 +1949,7 @@ flowchart TB
     Q["POST /query/aql<br/>paged, consumed as a stream"] --> C["One composition<br/>(canonical JSON)"]
     C --> E["omocl engine<br/>ordered first-match alternatives, Include, CustomMapping"]
     E --> G["Record graph<br/>typed CDM rows and FACT_RELATIONSHIP links, natural keys"]
-    G --> R["Concept resolver<br/>SQL over CONCEPT and CONCEPT_RELATIONSHIP<br/>invalid_reason IS NULL, validity dates, deterministic order"]
+    G --> R["Concept resolver<br/>SQL over CONCEPT and CONCEPT_RELATIONSHIP<br/>valid mapping, deterministic order"]
     R -->|"ambiguous"| X["typed error, unit refused"]
     R -->|"no match"| Z["concept 0, source value kept, counted"]
     R --> V["domain validated against type"]
@@ -2037,20 +2037,44 @@ Every rule here fills a silence; OMOCL states none of them.
   the mapping author could have written `code: 0`. Refusing every `Person`
   mapping at load as incomplete was rejected because no OMOCL mapping could
   then write a person.
+- **Dates and times.** A CDM `datetime` carries no zone, so the engine writes every
+  date and datetime in the one zone `[etl] time_zone` names, as the FHIR route
+  does (section 5.6). A `DV_DATE_TIME` with an offset names an instant, and its day
+  and clock are read from that instant in the zone. openEHR leaves the offset
+  optional (BASE `Iso8601_date_time.timezone`, "may be Void") and gives a time
+  without one no meaning, so it is read as the clock of the configured zone. The
+  visits and the tie of a composition to its visit are read the same way. No
+  specification governs this: our own design.
 
 ### 5.3 Concept resolution
 
 **OMOP concept resolution is not a FHIR terminology operation.** A source code
 becomes a `concept_id` through the locally loaded OHDSI vocabulary: `CONCEPT`
-by `(vocabulary_id, concept_code)`, `standard_concept = 'S'` or one
-`CONCEPT_RELATIONSHIP` "Maps to" hop, with `invalid_reason IS NULL` and the
-validity dates containing the record date, in a deterministic order; an
-ambiguous match is a typed error, never the first row. Unmapped codes land as
-`concept_id = 0` with the source value kept and the count reported. The
-reference engine's query has the right shape and none of the filters (no
-`invalid_reason`, no validity dates, no `ORDER BY`, `get(0)`), which is
-reported upstream. This lives in the `omop-cdm` crate as SQL over the
+by `(vocabulary_id, concept_code)`, itself when it is a valid concept with
+`standard_concept = 'S'`, and else the standard concepts one
+`CONCEPT_RELATIONSHIP` "Maps to" hop reaches, in a deterministic order. A
+relationship and the concept it reaches count when their `invalid_reason` is
+empty. Unmapped codes land as `concept_id = 0` with the source value kept, and the
+run report counts them by why the vocabulary gave none and by `vocabulary_id`. The
+reference engine's query has the right shape and no filter (no `invalid_reason`,
+no `ORDER BY`, `get(0)`), which is reported upstream. This lives in the `omop-cdm` crate as SQL over the
 vocabulary tables; the FHIR terminology client is a different component.
+
+**The date of a record never decides whether a concept counts.** CDM v5.4 gives
+`concept.valid_start_date` as "the date when the Concept was first recorded",
+with 1 January 1970 as its default, and the start of a relationship as "the date
+when the relationship is first recorded". Both date the vocabulary, not the
+event: a diagnosis of 1965 keeps its concept, and so does the gender of a person
+born in 1942. A retired source code (`invalid_reason` set) keeps a "Maps to" that
+still holds, since the vocabularies "provide even obsolete codes and maintain
+their relationships to other current Concepts" (CDM conventions, "Concepts"), and
+its own id stands in the source concept column.
+
+**One code, used twice.** A vocabulary may give a code to another concept later,
+and the CDM states no rule for it. The resolver takes the concept in force on the
+record date, then the one still valid, and refuses the match as ambiguous when
+neither leaves one, never the first row. A code with one entry is that entry on
+any date. Our own design.
 
 **The Athena download format is read from the application that writes it.**
 The CDM documentation defines the ten vocabulary tables and says only "please
@@ -2312,14 +2336,15 @@ The shape:
   before it recorded one is refused too. Our own design.
 - **One time zone.** A CDM `datetime` carries no zone, so the route writes every
   date and datetime in the one zone `[etl] time_zone` names (§f2o-072), an IANA
-  name with no default: `etl fhir` refuses to start without it. A FHIR time
+  name with no default, which the `[etl]` section requires. A FHIR time
   states its offset, so it names an instant, and the day and the clock of both
   columns are read from that instant in the zone. The maps cut the day out of
   the text instead, which differs when a source writes another offset. A date
   alone stays the date it names, and `verbatim_end_date` keeps the day the
-  source wrote. The `resource_origin` table records the zone with each
-  resource's rows, and a run in another zone is refused before a row is
-  written. A zone with summer time repeats one hour each autumn; UTC does not.
+  source wrote. The bridge schema's `watermark` table records the zone with each
+  committed resource and composition, and a run of either route in another zone is
+  refused before a row is written. A bridge schema made before it recorded one is
+  refused too. A zone with summer time repeats one hour each autumn; UTC does not.
   Our own design.
 - **Value sets.** The gender, the encounter class, the admit source, the
   discharge disposition, the immunization route and origin, the allergy
@@ -2332,8 +2357,8 @@ The shape:
   concept, or to one it names as not Standard, writes concept 0 and keeps its
   source value where a map writes one. Neither the guide nor its reference
   tooling names the vocabulary release of the concept ids, so the route writes
-  a translated concept only when the loaded vocabulary holds it as Standard on
-  the record date (§f2o-031). `etl fhir` needs a `[terminology]` server and has
+  a translated concept only when the loaded vocabulary holds it as Standard
+  (§f2o-031). `etl fhir` needs a `[terminology]` server and has
   it answer a code of each map before the database is reached. A server that
   does not answer stops the run with a typed error, and never becomes concept
   0. The run report counts each code of a value set that wrote concept 0, by
@@ -4081,7 +4106,7 @@ commit headers and contradictory error schemas, its `OperationalTemplateV2`
 schema being an empty object and its `adl2` route declaring no Web Template
 representation while `adl1.4` does; the Simplified Formats specification's
 silence on the node-id code space of an ADL 2 template; the reference OMOP
-engine's concept resolution without validity filters; and, to HL7 Europe, the
+engine's concept resolution without a validity filter; and, to HL7 Europe, the
 discharge-report snapshot unreachable through its version history.
 
 Tracked, not reported: the identity revision (specification pull request

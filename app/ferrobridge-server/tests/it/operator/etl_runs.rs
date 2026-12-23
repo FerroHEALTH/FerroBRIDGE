@@ -153,7 +153,8 @@ async fn a_recorded_run_is_listed_and_read_back_whole() -> Result<(), Box<dyn Er
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
     let older = history::document(
         &report("0b6c5a3e-1d3f-4c7e-9a43-000000000001"),

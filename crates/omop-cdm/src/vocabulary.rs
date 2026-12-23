@@ -5,12 +5,13 @@
 //! the vocabulary tables of a CDM schema.
 //!
 //! A [`SourceKey`] names a code in a vocabulary. With the `database` feature,
-//! `ConceptResolver::resolve` finds the one valid `CONCEPT` row under that key on the record date and
-//! returns it when it is standard, or the standard concepts its `Maps to`
-//! relationships reach, every one of them. Each row the query touches must be
-//! valid on the record date. A resolver reads a key's rows once, with their
-//! validity dates, and answers every later record date for that key from
-//! them. The conventions are OHDSI's
+//! `ConceptResolver::resolve` finds the `CONCEPT` row under that key and
+//! returns it when it is a valid standard one, or the standard concepts its
+//! valid `Maps to` relationships reach, every one of them. Valid means that
+//! `invalid_reason` is empty. The validity dates say when the vocabulary
+//! recorded a row, not when an event may have happened, so the record date
+//! chooses only between concepts that share one code. A resolver reads a key's
+//! rows once and answers every later record date for that key from them. The conventions are OHDSI's
 //! (<https://ohdsi.github.io/CommonDataModel/dataModelConventions.html>) and
 //! the tables the CDM's
 //! (<https://ohdsi.github.io/CommonDataModel/cdm54.html#Vocabulary_Tables>).
@@ -166,7 +167,7 @@ impl fmt::Display for SourceKey {
 /// for the caller to check against the table it writes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Resolution {
-    /// The key names a standard concept, which is its own resolution.
+    /// The key names a valid standard concept, which is its own resolution.
     Standard {
         /// The concept.
         concept: Concept,
@@ -186,7 +187,7 @@ pub enum Resolution {
     Unmapped {
         /// The key that was looked up.
         key: SourceKey,
-        /// The valid non-standard concept the key names, when there is one.
+        /// The concept the key names, when there is one, valid or retired.
         source: Option<Concept>,
     },
 }
@@ -202,7 +203,7 @@ impl Resolution {
         }
     }
 
-    /// Returns the concept the key names, when a valid one exists.
+    /// Returns the concept the key names, when the vocabulary holds one.
     #[must_use]
     pub fn source_concept(&self) -> Option<&Concept> {
         match self {
@@ -231,10 +232,10 @@ pub enum ResolveError {
         #[source]
         source: Box<sqlx::Error>,
     },
-    /// More than one valid concept carries the key, so the source concept is
+    /// More than one concept carries the key and none is singled out, so the source concept is
     /// not determined.
     #[error(
-        "{key} names {} valid concepts on {date} ({}), so the source concept is ambiguous",
+        "{key} names {} concepts for a record of {date} ({}), so the source concept is ambiguous",
         concept_ids.len(),
         join(concept_ids)
     )]
@@ -315,7 +316,7 @@ impl ConceptResolver {
     }
 
     /// Returns the standard `Meas Value Operator` concept whose name is
-    /// `symbol`, valid on `date`, `None` when the vocabulary holds none.
+    /// `symbol`, `None` when the vocabulary holds no valid one.
     ///
     /// The CDM names the operators `<`, `<=`, `=`, `>=` and `>` in that domain
     /// (`OMOP_CDMv5.4_Field_Level.csv`, `measurement.operator_concept_id`).
@@ -324,21 +325,15 @@ impl ConceptResolver {
     ///
     /// Returns [`LookupError::Query`] when the database fails the query and
     /// [`LookupError::Ambiguous`] when more than one concept carries the name.
-    pub async fn operator_concept(
-        &self,
-        symbol: &str,
-        date: &CdmDate,
-    ) -> Result<Option<ConceptId>, LookupError> {
+    pub async fn operator_concept(&self, symbol: &str) -> Result<Option<ConceptId>, LookupError> {
         // NOTE: no specification governs this: our own design; the operator is
         // found by its concept name within the domain the CDM names.
         let ids = sqlx::query_scalar!(
             r#"SELECT concept_id FROM concept
                WHERE domain_id = 'Meas Value Operator' AND concept_name = $1
                  AND standard_concept = 'S' AND invalid_reason IS NULL
-                 AND valid_start_date <= $2::text::date AND $2::text::date <= valid_end_date
                ORDER BY concept_id"#,
             symbol,
-            date.as_str(),
         )
         .fetch_all(self.pool.pool())
         .await
@@ -397,25 +392,19 @@ impl ConceptResolver {
         })
     }
 
-    /// Returns whether the vocabulary holds `concept` as a Standard concept
-    /// valid on `date`, the only kind a `*_concept_id` column takes (CDM
+    /// Returns whether the vocabulary holds `concept` as a valid Standard
+    /// concept, the only kind a `*_concept_id` column takes (CDM
     /// conventions, "Concepts").
     ///
     /// # Errors
     ///
     /// Returns [`LookupError::Query`] when the database fails the query.
-    pub async fn is_standard(
-        &self,
-        concept: ConceptId,
-        date: &CdmDate,
-    ) -> Result<bool, LookupError> {
+    pub async fn is_standard(&self, concept: ConceptId) -> Result<bool, LookupError> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM concept
-               WHERE concept_id = $1 AND standard_concept = 'S' AND invalid_reason IS NULL
-                 AND valid_start_date <= $2::text::date AND $2::text::date <= valid_end_date)",
+               WHERE concept_id = $1 AND standard_concept = 'S' AND invalid_reason IS NULL)",
         )
         .bind(concept.get())
-        .bind(date.as_str())
         .fetch_one(self.pool.pool())
         .await
         .map_err(|source| LookupError::Query {
@@ -444,18 +433,19 @@ impl ConceptResolver {
         Ok(id.map(ConceptId))
     }
 
-    /// Resolves `key` as of the record date `date`.
+    /// Resolves `key` for a record of `date`.
     ///
-    /// The concept the key names must be valid on `date`, and so must every
-    /// `Maps to` relationship and every standard concept it reaches. The
-    /// first lookup of a key reads every valid-flagged row it can resolve
-    /// through, on any date, and later lookups of that key decide from those
-    /// rows without a query.
+    /// A `Maps to` relationship and the standard concept it reaches must be
+    /// valid, and the concept the key names need not be: a retired code keeps
+    /// its mapping. When several concepts share the key, the one in force on
+    /// `date` is taken, and the one still valid when that does not decide. The
+    /// first lookup of a key reads every row it can resolve through, and later
+    /// lookups of that key decide from those rows without a query.
     ///
     /// # Errors
     ///
-    /// Returns [`ResolveError::Ambiguous`] when two or more valid concepts
-    /// carry `key`, [`ResolveError::Query`] when the database fails a query,
+    /// Returns [`ResolveError::Ambiguous`] when several concepts carry
+    /// `key` and neither the date nor their validity decides, [`ResolveError::Query`] when the database fails a query,
     /// and [`ResolveError::Row`] when a row does not fit its CDM column.
     pub async fn resolve(
         &self,
@@ -477,7 +467,7 @@ impl ConceptResolver {
         self.memo.queries.load(Ordering::Relaxed)
     }
 
-    /// Reads every valid-flagged row `key` can resolve through, on any date.
+    /// Reads every row `key` can resolve through.
     async fn candidates(
         &self,
         key: &SourceKey,
@@ -490,8 +480,8 @@ impl ConceptResolver {
         };
         let mut connection = self.pool.pool().acquire().await.map_err(query_error)?;
 
-        // NOTE: CDM v5.4 CONCEPT.invalid_reason is NULL for a valid concept, and
-        // valid_start_date and valid_end_date bound its validity.
+        // NOTE: CDM conventions, "Concepts": the vocabularies "provide even obsolete codes and
+        // maintain their relationships to other current Concepts", so a retired source is read.
         // NOTE: ordering by concept_id is our own design, for a deterministic result.
         self.memo.queries.fetch_add(1, Ordering::Relaxed);
         let sources = sqlx::query_as!(
@@ -500,11 +490,9 @@ impl ConceptResolver {
                       standard_concept, concept_code,
                       to_char(valid_start_date, 'YYYY-MM-DD') AS "valid_start_date!",
                       to_char(valid_end_date, 'YYYY-MM-DD') AS "valid_end_date!",
-                      invalid_reason, NULL::int4 AS "maps_from?",
-                      NULL::text AS "relationship_start?", NULL::text AS "relationship_end?"
+                      invalid_reason, NULL::int4 AS "maps_from?"
                FROM concept
                WHERE vocabulary_id = $1 AND concept_code = $2
-                 AND invalid_reason IS NULL
                ORDER BY concept_id"#,
             key.vocabulary().as_str(),
             key.code().as_str(),
@@ -515,7 +503,7 @@ impl ConceptResolver {
 
         let mapped: Vec<i32> = sources
             .iter()
-            .filter(|row| row.standard_concept.as_deref() != Some(STANDARD))
+            .filter(|row| !row.is_standard())
             .map(|row| row.concept_id)
             .collect();
         if mapped.is_empty() {
@@ -534,9 +522,7 @@ impl ConceptResolver {
                       c.concept_class_id, c.standard_concept, c.concept_code,
                       to_char(c.valid_start_date, 'YYYY-MM-DD') AS "valid_start_date!",
                       to_char(c.valid_end_date, 'YYYY-MM-DD') AS "valid_end_date!",
-                      c.invalid_reason, r.concept_id_1 AS "maps_from?",
-                      to_char(r.valid_start_date, 'YYYY-MM-DD') AS "relationship_start?",
-                      to_char(r.valid_end_date, 'YYYY-MM-DD') AS "relationship_end?"
+                      c.invalid_reason, r.concept_id_1 AS "maps_from?"
                FROM concept_relationship AS r
                JOIN concept AS c ON c.concept_id = r.concept_id_2
                WHERE r.concept_id_1 = ANY($1) AND r.relationship_id = 'Maps to'
@@ -589,49 +575,66 @@ impl Memo {
     }
 }
 
-/// Every valid-flagged row one key can resolve through, on any date, with
-/// each row's validity range.
+/// Every row one key can resolve through.
 #[cfg(feature = "database")]
 #[derive(Debug)]
 struct Candidates {
     /// The `CONCEPT` rows the key names, ordered by `concept_id`.
     sources: Vec<ConceptRow>,
-    /// The standard targets of every non-standard source row, ordered by the
+    /// The valid standard targets of every other source row, ordered by the
     /// source's `concept_id` and then the target's.
     targets: Vec<ConceptRow>,
 }
 
 #[cfg(feature = "database")]
 impl Candidates {
-    /// Resolves `key` on `date` from the rows alone, as the date-bound
-    /// queries of the CDM conventions would.
-    fn resolve(&self, key: &SourceKey, date: &CdmDate) -> Result<Resolution, ResolveError> {
-        let mut sources = Vec::new();
+    /// Returns the concept `key` names for a record of `date`.
+    fn source(&self, key: &SourceKey, date: &CdmDate) -> Result<Option<&ConceptRow>, ResolveError> {
+        if let [] | [_] = self.sources.as_slice() {
+            return Ok(self.sources.first());
+        }
+        // NOTE: no specification governs this: our own design; a vocabulary may use a code again, so
+        // the date takes the concept in force, and then the validity takes the current one.
+        let mut rows = Vec::new();
         for row in &self.sources {
-            if row.covers(key, date, row.validity())? {
-                sources.push(row);
+            if row.covers(key, date)? {
+                rows.push(row);
             }
         }
-        let source = match sources.as_slice() {
-            [] => {
-                return Ok(Resolution::Unmapped {
-                    key: key.clone(),
-                    source: None,
-                });
-            }
-            [row] => (*row).clone().into_concept(key, date)?,
-            rows => {
-                return Err(ResolveError::Ambiguous {
-                    key: Box::new(key.clone()),
-                    date: date.clone(),
-                    concept_ids: rows.iter().map(|row| ConceptId(row.concept_id)).collect(),
-                });
-            }
+        if rows.is_empty() {
+            rows.extend(&self.sources);
+        }
+        if rows.len() > 1 {
+            rows.retain(|row| row.invalid_reason.is_none());
+        }
+        match rows.as_slice() {
+            [only] => Ok(Some(only)),
+            _ => Err(ResolveError::Ambiguous {
+                key: Box::new(key.clone()),
+                date: date.clone(),
+                concept_ids: self
+                    .sources
+                    .iter()
+                    .map(|row| ConceptId(row.concept_id))
+                    .collect(),
+            }),
+        }
+    }
+
+    /// Resolves `key` for a record of `date` from the rows alone.
+    fn resolve(&self, key: &SourceKey, date: &CdmDate) -> Result<Resolution, ResolveError> {
+        let Some(row) = self.source(key, date)? else {
+            return Ok(Resolution::Unmapped {
+                key: key.clone(),
+                source: None,
+            });
         };
+        let valid = row.is_standard();
+        let source = row.clone().into_concept(key, date)?;
 
         // NOTE: CDM conventions, "Concepts": only a concept with standard_concept
         // 'S' may appear in a *_concept_id field.
-        if source.standard_concept.as_ref().map(Varchar::as_str) == Some(STANDARD) {
+        if valid {
             return Ok(Resolution::Standard { concept: source });
         }
 
@@ -643,20 +646,8 @@ impl Candidates {
             .iter()
             .filter(|target| target.maps_from == Some(source.concept_id))
         {
-            let row = target;
-            let relationship = Range {
-                start: row.relationship_start.as_deref(),
-                end: row.relationship_end.as_deref(),
-                columns: (
-                    "Maps to relationship valid_start_date",
-                    "Maps to relationship valid_end_date",
-                ),
-            };
-            if row.covers(key, date, relationship)?
-                && row.covers(key, date, row.validity())?
-                && standard.last().map(|last| last.concept_id) != Some(row.concept_id)
-            {
-                standard.push(row.clone().into_concept(key, date)?);
+            if standard.last().map(|last| last.concept_id) != Some(target.concept_id) {
+                standard.push(target.clone().into_concept(key, date)?);
             }
         }
         if standard.is_empty() {
@@ -691,42 +682,20 @@ struct ConceptRow {
     /// The source concept of the `Maps to` relationship the targets query
     /// read this row through, `None` on a row the concept query read.
     maps_from: Option<i32>,
-    /// That relationship's `valid_start_date`.
-    relationship_start: Option<String>,
-    /// That relationship's `valid_end_date`.
-    relationship_end: Option<String>,
-}
-
-#[cfg(feature = "database")]
-/// A validity range as text, with the columns it was read from.
-#[derive(Debug, Clone, Copy)]
-struct Range<'row> {
-    start: Option<&'row str>,
-    end: Option<&'row str>,
-    columns: (&'static str, &'static str),
 }
 
 #[cfg(feature = "database")]
 impl ConceptRow {
-    /// Returns the concept's own validity range.
-    fn validity(&self) -> Range<'_> {
-        Range {
-            start: Some(&self.valid_start_date),
-            end: Some(&self.valid_end_date),
-            columns: ("valid_start_date", "valid_end_date"),
-        }
+    /// Returns whether the row is a valid standard concept.
+    fn is_standard(&self) -> bool {
+        self.standard_concept.as_deref() == Some(STANDARD) && self.invalid_reason.is_none()
     }
 
-    /// Tells whether `range`, read with this row, holds `date`.
+    /// Returns whether the concept was in force on `date`.
     ///
     /// Two `YYYY-MM-DD` dates order as their text does, so the comparison is
     /// the database's `valid_start_date <= date <= valid_end_date`.
-    fn covers(
-        &self,
-        key: &SourceKey,
-        date: &CdmDate,
-        range: Range<'_>,
-    ) -> Result<bool, ResolveError> {
+    fn covers(&self, key: &SourceKey, date: &CdmDate) -> Result<bool, ResolveError> {
         let refused = |column| {
             move |source| ResolveError::Row {
                 key: Box::new(key.clone()),
@@ -736,11 +705,8 @@ impl ConceptRow {
                 source,
             }
         };
-        // NOTE: no specification governs this: our own design; a missing date is
-        // refused as one the CDM refuses, never read as an open range.
-        let date_of = |text: Option<&str>| text.map_or(Err(ValueError::NotADate), CdmDate::new);
-        let start = date_of(range.start).map_err(refused(range.columns.0))?;
-        let end = date_of(range.end).map_err(refused(range.columns.1))?;
+        let start = CdmDate::new(&*self.valid_start_date).map_err(refused("valid_start_date"))?;
+        let end = CdmDate::new(&*self.valid_end_date).map_err(refused("valid_end_date"))?;
         Ok(start.as_str() <= date.as_str() && date.as_str() <= end.as_str())
     }
 
@@ -801,16 +767,19 @@ mod tests {
             valid_end_date: end.to_owned(),
             invalid_reason: None,
             maps_from: None,
-            relationship_start: None,
-            relationship_end: None,
         }
     }
 
-    fn target(from: i32, start: &str, end: &str, concept: ConceptRow) -> ConceptRow {
+    fn target(from: i32, concept: ConceptRow) -> ConceptRow {
         ConceptRow {
             maps_from: Some(from),
-            relationship_start: Some(start.to_owned()),
-            relationship_end: Some(end.to_owned()),
+            ..concept
+        }
+    }
+
+    fn retired(concept: ConceptRow) -> ConceptRow {
+        ConceptRow {
+            invalid_reason: Some(String::from("D")),
             ..concept
         }
     }
@@ -838,40 +807,53 @@ mod tests {
     }
 
     #[test]
-    fn each_record_date_picks_the_rows_valid_on_it() {
+    fn the_one_concept_of_a_code_answers_a_record_of_any_date() {
+        // CDM v5.4 `concept.valid_start_date`: "The date when the Concept was first recorded".
+        let candidates = Candidates {
+            sources: vec![row(1, false, "2015-10-01", "2099-12-31")],
+            targets: vec![target(1, row(10, true, "2002-01-31", "2099-12-31"))],
+        };
+        for date in ["1942-03-14", "1998-05-01", "2026-06-15"] {
+            let resolution = on(&candidates, date).expect("resolves");
+            assert_eq!((Some(1), vec![10]), shape(&resolution), "{date}");
+        }
+    }
+
+    #[test]
+    fn a_retired_code_keeps_a_mapping_that_still_holds() {
+        let mut candidates = Candidates {
+            sources: vec![retired(row(1, true, "1970-01-01", "2019-12-31"))],
+            targets: vec![target(1, row(10, true, "1970-01-01", "2099-12-31"))],
+        };
+        for date in ["2010-01-01", "2026-06-15"] {
+            let resolution = on(&candidates, date).expect("resolves");
+            assert_eq!((Some(1), vec![10]), shape(&resolution), "{date}");
+        }
+        candidates.targets.clear();
+        let resolution = on(&candidates, "2010-01-01").expect("resolves");
+        assert_eq!(
+            (Some(1), vec![]),
+            shape(&resolution),
+            "a retired standard concept stands in no concept column"
+        );
+    }
+
+    #[test]
+    fn a_code_used_twice_names_the_concept_in_force_and_else_the_current_one() {
         let candidates = Candidates {
             sources: vec![
-                row(1, false, "1970-01-01", "2019-12-31"),
-                row(2, false, "2020-01-01", "2099-12-31"),
+                retired(row(1, true, "2000-01-01", "2009-12-31")),
+                row(2, true, "2010-01-01", "2099-12-31"),
             ],
-            targets: vec![
-                target(
-                    1,
-                    "1970-01-01",
-                    "2099-12-31",
-                    row(10, true, "1970-01-01", "2099-12-31"),
-                ),
-                target(
-                    2,
-                    "2030-01-01",
-                    "2099-12-31",
-                    row(20, true, "1970-01-01", "2099-12-31"),
-                ),
-            ],
+            targets: vec![target(1, row(10, true, "1970-01-01", "2099-12-31"))],
         };
-        let shapes: Vec<_> = ["2019-12-31", "2020-01-01", "2030-01-01", "2100-01-01"]
+        let shapes: Vec<_> = ["2009-12-31", "2010-01-01", "1998-05-01"]
             .iter()
             .map(|date| on(&candidates, date).map(|r| shape(&r)).expect("resolves"))
             .collect();
         assert_eq!(
-            vec![
-                (Some(1), vec![10]),
-                (Some(2), vec![]),
-                (Some(2), vec![20]),
-                (None, vec![]),
-            ],
-            shapes,
-            "a range bound was not applied inclusively on its date"
+            vec![(Some(1), vec![10]), (Some(2), vec![2]), (Some(2), vec![2])],
+            shapes
         );
     }
 
@@ -881,14 +863,9 @@ mod tests {
         let candidates = Candidates {
             sources: vec![row(1, false, "1970-01-01", "2099-12-31")],
             targets: vec![
-                target(1, "1970-01-01", "2099-12-31", standard.clone()),
-                target(1, "1980-01-01", "2099-12-31", standard),
-                target(
-                    1,
-                    "1970-01-01",
-                    "2099-12-31",
-                    row(11, true, "1970-01-01", "2099-12-31"),
-                ),
+                target(1, standard.clone()),
+                target(1, standard),
+                target(1, row(11, true, "1970-01-01", "2099-12-31")),
             ],
         };
         let resolution = on(&candidates, "2026-06-15").expect("resolves");

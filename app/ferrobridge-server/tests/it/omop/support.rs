@@ -457,7 +457,7 @@ pub(super) fn configuration(
         "[cdr]\nendpoint.url = \"{cdr}/\"\n\n\
          [cdm]\nurl = \"{cdm}\"\nperson_policy = \"create_on_first_sight\"\n\n\
          [etl]\naql = \"{COMPOSITIONS}\"\ntype_concept_id = {TYPE_CONCEPT}\n\
-         observation_period_type_concept_id = {PERIOD_TYPE_CONCEPT}\n\n\
+         observation_period_type_concept_id = {PERIOD_TYPE_CONCEPT}\ntime_zone = \"UTC\"\n\n\
          [etl.visits]\naql = \"{VISITS}\"\nvisit_concept_id = {VISIT_CONCEPT}\n\
          visit_type_concept_id = {TYPE_CONCEPT}\n\n\
          [mappings]\nomocl = \"{omocl}\"\n",
@@ -489,7 +489,8 @@ pub(super) async fn build_cdm(postgres: &Postgres) -> Result<(), Box<dyn Error>>
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
     Ok(())
 }

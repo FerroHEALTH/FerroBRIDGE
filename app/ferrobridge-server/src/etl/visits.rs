@@ -5,9 +5,9 @@
 //! EHR and source, each spanning the earliest start to the latest end.
 //!
 //! A start or an end is an ISO 8601 date or date and time as openEHR writes
-//! a `DV_DATE_TIME` value. The CDM `datetime` carries no zone, so a value
-//! with an offset keeps its local wall-clock time and drops the offset, and
-//! the earliest and latest are compared on that wall-clock time. A value
+//! a `DV_DATE_TIME` value. The CDM `datetime` carries no zone, so each is read
+//! as the wall clock of `[etl] time_zone` ([`in_zone`]), and the earliest and
+//! latest are compared on that clock. A value
 //! without a full calendar date refuses its row: a required date is never
 //! filled in. No specification governs the grouping or the reading: our own
 //! design (the CDM leaves visits to the ETL,
@@ -19,12 +19,13 @@
 )]
 
 use crate::aql::CheckedQuery;
+use jiff::tz::TimeZone;
+use omocl::engine::clock::in_zone;
 use omop_cdm::graph::{
     key::MappingName, key::Visit, key::VisitKey, key::VisitSource, report::Refusal,
 };
 use omop_cdm::value::{CdmDate, CdmDatetime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use std::collections::BTreeMap;
 
 /// The mapping name the report files visit refusals under.
@@ -42,36 +43,9 @@ struct Moment {
     datetime: Option<CdmDatetime>,
 }
 
-/// Returns the wall clock `text` names, in the extended form and without
-/// its `Z` or `±hh:mm` offset, and `text` itself when it names no full date.
-///
-/// The fraction of a second keeps the digits the source wrote
-/// (`Iso8601_date_time.fraction_digits`).
-fn without_offset(text: &str) -> String {
-    let value = Iso8601DateTime {
-        value: text.to_owned(),
-    };
-    let (Some(year), Some(month), Some(day)) = (value.year(), value.month(), value.day()) else {
-        return text.to_owned();
-    };
-    let date = format!("{year:04}-{month:02}-{day:02}");
-    let Some(hour) = value.hour() else {
-        return date;
-    };
-    let clock = match (value.minute(), value.second()) {
-        (Some(minute), Some(second)) => format!(":{minute:02}:{second:02}"),
-        (Some(minute), None) => format!(":{minute:02}"),
-        (None, _) => String::new(),
-    };
-    let fraction = value
-        .fraction_digits()
-        .map_or_default(|digits| format!(".{digits}"));
-    format!("{date}T{hour:02}{clock}{fraction}")
-}
-
-/// Reads `text` as a moment, or `None` when it carries no full date.
-fn moment(text: &str) -> Option<Moment> {
-    let local = without_offset(text);
+/// Reads `text` as a moment of `zone`, or `None` when it carries no full date.
+fn moment(text: &str, zone: &TimeZone) -> Option<Moment> {
+    let local = in_zone(text, zone)?;
     let date = CdmDate::new(local.get(..10)?).ok()?;
     // NOTE: no specification governs this: our own design; a value that is no
     // CDM datetime after its date is refused whole rather than cut to its date.
@@ -118,9 +92,9 @@ fn text<'r>(
         .ok_or_else(|| refused(format!("the visit row carries no text `{projection}`")))
 }
 
-/// Groups `rows` of `query` into visits.
+/// Groups `rows` of `query` into visits, each written in `zone`.
 #[must_use]
-pub fn group(query: &CheckedQuery, rows: &[Vec<serde_json::Value>]) -> Visits {
+pub fn group(query: &CheckedQuery, rows: &[Vec<serde_json::Value>], zone: &TimeZone) -> Visits {
     let mut spans: BTreeMap<VisitKey, (Moment, Moment)> = BTreeMap::new();
     let mut refusals = Vec::new();
     for row in rows {
@@ -129,11 +103,11 @@ pub fn group(query: &CheckedQuery, rows: &[Vec<serde_json::Value>]) -> Visits {
                 .map_err(|error| refused(format!("the visit row's ehr_id: {error}")))?;
             let source = VisitSource::new(text(query, row, "visit_source")?)
                 .map_err(|error| refused(format!("the visit row's visit_source: {error}")))?;
-            let start = moment(text(query, row, "visit_start")?).ok_or_else(|| {
+            let start = moment(text(query, row, "visit_start")?, zone).ok_or_else(|| {
                 refused(String::from("visit_start carries no date the CDM can hold"))
                     .with_element("visit_start")
             })?;
-            let end = moment(text(query, row, "visit_end")?).ok_or_else(|| {
+            let end = moment(text(query, row, "visit_end")?, zone).ok_or_else(|| {
                 refused(String::from("visit_end carries no date the CDM can hold"))
                     .with_element("visit_end")
             })?;
@@ -166,8 +140,11 @@ pub fn group(query: &CheckedQuery, rows: &[Vec<serde_json::Value>]) -> Visits {
 
 #[cfg(test)]
 mod tests {
-    use super::{group, moment, without_offset};
+    use super::{group, moment};
     use crate::aql::{CheckedQuery, Query};
+    use jiff::tz::Offset;
+    use jiff::tz::TimeZone;
+    use omop_cdm::value::{CdmDate, CdmDatetime};
     use serde_json::json;
 
     /// A visit query with the four projections.
@@ -177,26 +154,18 @@ mod tests {
         FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c ORDER BY c/context/start_time/value, v/uid/value";
 
     #[test]
-    fn an_offset_is_dropped_and_the_wall_clock_time_kept() {
-        assert_eq!(
-            "2026-06-14T10:00:00",
-            without_offset("2026-06-14T10:00:00+02:00")
+    fn a_moment_reads_in_the_zone_and_a_partial_date_as_nothing() {
+        let zone = TimeZone::fixed(Offset::constant(2));
+        let read = |text: &str| moment(text, &zone).map(|at| (at.date, at.datetime));
+        let expected = (
+            CdmDate::new("2026-06-15").expect("a date"),
+            Some(CdmDatetime::new("2026-06-15T00:30:00").expect("a datetime")),
         );
-        assert_eq!(
-            "2026-06-14T10:00:00.5",
-            without_offset("2026-06-14T10:00:00.5Z")
-        );
-        assert_eq!("2026-06-14", without_offset("2026-06-14"));
-        assert!(moment("2026-06").is_none(), "a partial date is no CDM date");
-    }
-
-    #[test]
-    fn a_basic_form_value_reads_as_its_extended_wall_clock() {
-        // BASE foundation_types Iso8601_date_time: the basic form names the
-        // same moment, and the fraction keeps the digits written.
-        assert_eq!(
-            "2026-06-14T10:00:00.50",
-            without_offset("20260614T100000.50+0200")
+        assert_eq!(Some(expected.clone()), read("2026-06-14T22:30:00Z"));
+        assert_eq!(Some(expected), read("2026-06-15T00:30:00+02:00"));
+        assert!(
+            moment("2026-06", &zone).is_none(),
+            "a partial date is no CDM date"
         );
     }
 
@@ -229,16 +198,14 @@ mod tests {
                 serde_json::Value::Null,
             ],
         ];
-        let visits = group(&query, &rows);
+        let visits = group(&query, &rows, &TimeZone::fixed(Offset::constant(2)));
         assert_eq!(2, visits.visits.len());
         let first = visits.visits.first().expect("one visit");
         assert_eq!("2026-06-13", first.start().as_str());
         assert_eq!("2026-06-15", first.end().as_str());
         assert_eq!(
             Some("2026-06-15T08:00:00"),
-            first
-                .end_datetime()
-                .map(omop_cdm::value::CdmDatetime::as_str)
+            first.end_datetime().map(CdmDatetime::as_str)
         );
         assert_eq!(
             1,

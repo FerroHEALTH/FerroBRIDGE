@@ -126,7 +126,7 @@ fn settings(etl: &Etl) -> Result<crate::config::EtlSettings, Error> {
             etl.observation_period_type_concept_id,
         )?,
         source: etl.source.as_deref().map(source).transpose()?,
-        time_zone: etl.time_zone.as_deref().map(time_zone).transpose()?,
+        time_zone: time_zone(etl.time_zone.as_deref())?,
         visits,
         deletions,
         aliases: resolve_aliases(&etl.vocabulary_aliases)?,
@@ -153,8 +153,12 @@ fn source(name: &str) -> Result<String, Error> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::TimeZone`] when the database holds no such zone.
-fn time_zone(name: &str) -> Result<jiff::tz::TimeZone, Error> {
+/// Returns [`Error::Missing`] when there is no name, and [`Error::TimeZone`]
+/// when the database holds no such zone.
+fn time_zone(name: Option<&str>) -> Result<jiff::tz::TimeZone, Error> {
+    let name = name.ok_or_else(|| Error::Missing {
+        key: String::from("etl.time_zone"),
+    })?;
     jiff::tz::TimeZone::get(name).map_err(|source| Error::TimeZone {
         key: String::from("etl.time_zone"),
         value: name.to_owned(),

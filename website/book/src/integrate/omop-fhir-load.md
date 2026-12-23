@@ -83,7 +83,7 @@ Choose `UTC` when that order matters more to you than the local day.
 
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
-  on the row's record date. A code of a system the bridge does not know
+  whatever the date of the row. A code of a system the bridge does not know
   or of no system, writes concept 0, and the run report counts it by code
   system. It knows SNOMED CT, LOINC, RxNorm, CVX, UCUM, ICD-10 (WHO),
   ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA
@@ -194,8 +194,8 @@ report:
 - **Several sources in one database.** A second source is refused, so you cannot
   bring two hospitals together in one CDM yet.
 - **Two routes in one database.** `ferrobridge etl run`, the load from an
-  openEHR CDR, does not follow `time_zone`: it writes each time as its
-  composition states it. This one is not in the run report. Do not fill one
-  database from both routes.
+  openEHR CDR, writes in the same zone, but it knows its persons by their EHR and
+  this job by their `Patient`. A person both routes load becomes two persons, and
+  this one is not in the run report. Do not fill one database from both routes.
 - **Uncertain diagnoses.** A provisional, differential or refuted condition is
   excluded, since the guide publishes no map for it.

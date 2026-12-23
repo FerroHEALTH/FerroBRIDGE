@@ -21,6 +21,7 @@
 //! definitions describe it), and the person and the visit as references the
 //! writer resolves. No specification governs that division: our own design.
 
+pub mod clock;
 pub mod concept;
 pub mod custom;
 mod datum;
@@ -71,6 +72,8 @@ pub struct Seams<'a, S> {
     pub type_concept: ConceptId,
     /// The reading of an openEHR terminology id as a `vocabulary_id`.
     pub aliases: &'a VocabularyAliases,
+    /// The zone every date and datetime is written in.
+    pub zone: &'a jiff::tz::TimeZone,
 }
 
 /// Why one record was refused.
@@ -255,8 +258,8 @@ pub async fn run<S: ConceptSource>(
             index: index.template_id().to_owned(),
         });
     }
-    let walk = Walk::run(program, composition.value(), index.navigator());
-    let fallback = context_date(composition);
+    let walk = Walk::run(program, composition.value(), index.navigator(), seams.zone);
+    let fallback = context_date(composition, seams.zone);
     let answers = ask(&walk, seams, fallback.as_ref()).await?;
     let finisher = Finisher {
         answers: &answers,
@@ -315,8 +318,8 @@ pub async fn run<S: ConceptSource>(
     })
 }
 
-/// Returns the date of the composition's `context/start_time`.
-fn context_date(composition: &CanonicalComposition) -> Option<CdmDate> {
+/// Returns the date of the composition's `context/start_time` in `zone`.
+fn context_date(composition: &CanonicalComposition, zone: &jiff::tz::TimeZone) -> Option<CdmDate> {
     let segment = openehr_rm::v1_2::paths::PathSegment {
         attribute: "context".to_owned(),
         predicate: openehr_rm::v1_2::paths::Predicate::default(),
@@ -326,7 +329,7 @@ fn context_date(composition: &CanonicalComposition) -> Option<CdmDate> {
     let context = found.first()?;
     // NOTE: a context with no complete start date is legitimately no fallback
     // date; a record that needs one is refused for its own lack.
-    match datum::read(context).ok().flatten() {
+    match datum::read(context, zone).ok().flatten() {
         Some(datum::Datum::Moment(moment)) => Some(moment.date),
         _ => None,
     }
@@ -361,7 +364,7 @@ async fn ask<S: ConceptSource>(
                 answers.concepts.insert((key, date), answer);
             }
             Question::Operator(operator) => {
-                let concept = seams.concepts.operator(operator, &date).await?;
+                let concept = seams.concepts.operator(operator).await?;
                 answers.operators.insert((operator, date), concept);
             }
         }

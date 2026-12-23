@@ -25,7 +25,6 @@ use ferrobridge_term::client::Client;
 use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
 use ferrobridge_term::request::Translation;
 use ferrobridge_testkit::containers;
-use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::ConceptId;
 use serde_json::{Value, json};
 use wiremock::matchers::path_regex;
@@ -74,7 +73,6 @@ impl ValueSource for Package {
         &self,
         map: &'static ValueMap,
         code: &str,
-        _date: &CdmDate,
     ) -> impl Future<Output = Result<Answer, ValueError>> + Send {
         let key = (map.url(), map.system().to_owned(), code.to_owned());
         std::future::ready(Ok(self
@@ -281,7 +279,6 @@ impl ValueSource for Unchecked<'_> {
         &self,
         _map: &'static ValueMap,
         _code: &str,
-        _date: &CdmDate,
     ) -> impl Future<Output = Result<Answer, ValueError>> + Send {
         std::future::ready(Ok(Answer::NoEquivalent))
     }

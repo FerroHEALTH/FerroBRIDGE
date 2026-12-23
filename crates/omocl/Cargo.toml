@@ -21,9 +21,10 @@ include = ["src/**", "schemas/**", "README.md", "LICENSE"]
 
 # scripts/checks/public-surface.sh: a line move of one takes the next minor.
 [package.metadata.ferrohealth]
-public-dependencies = ["jsonschema"]
+public-dependencies = ["jiff", "jsonschema"]
 
 [dependencies]
+jiff.workspace = true
 jsonschema.workspace = true
 # The CDM v5.4 column metadata the key-to-column projection names and the
 # literal-concept domain check reads (docs/architecture.md section 7).

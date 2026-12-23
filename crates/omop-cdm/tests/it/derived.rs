@@ -50,7 +50,8 @@ async fn database() -> Result<(Postgres, CdmWriter), Box<dyn Error>> {
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
     Ok((postgres, writer))
 }

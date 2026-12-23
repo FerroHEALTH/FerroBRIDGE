@@ -118,6 +118,7 @@ impl DryRun {
                 visit: None,
                 context: MappingContext {
                     type_concept_id: self.etl.type_concept_id,
+                    zone: self.etl.time_zone.clone(),
                 },
             })
             .await;

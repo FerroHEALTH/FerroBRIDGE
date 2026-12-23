@@ -27,7 +27,6 @@ use ferrobridge_server::etl::mapper::CdmVocabulary;
 use ferrobridge_testkit::containers;
 use omop_cdm::database::{self, CdmPool};
 use omop_cdm::ddl::SchemaName;
-use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::ConceptResolver;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
@@ -47,7 +46,7 @@ pub(super) fn settings() -> Result<EtlSettings, Box<dyn Error>> {
         type_concept_id: 32817,
         observation_period_type_concept_id: 32880,
         source: Some(String::from("clinic-a")),
-        time_zone: Some(jiff::tz::TimeZone::get("Europe/Amsterdam")?),
+        time_zone: jiff::tz::TimeZone::get("Europe/Amsterdam")?,
         visits: None,
         deletions: DeletionPolicy::Remove,
         aliases: omocl::engine::concept::VocabularyAliases::default(),
@@ -143,7 +142,8 @@ pub(super) async fn cdm() -> Result<Cdm, Box<dyn Error>> {
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("Europe/Amsterdam");
     writer.init().await?;
     Ok(Cdm {
         postgres,
@@ -159,12 +159,7 @@ struct Halting {
 }
 
 impl ValueSource for Halting {
-    async fn concept(
-        &self,
-        map: &'static ValueMap,
-        code: &str,
-        date: &CdmDate,
-    ) -> Result<Answer, ValueError> {
+    async fn concept(&self, map: &'static ValueMap, code: &str) -> Result<Answer, ValueError> {
         let left = self
             .answers
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
@@ -173,7 +168,7 @@ impl ValueSource for Halting {
         if left.is_err() {
             return Err(ValueError::NotLoaded { url: map.url() });
         }
-        self.package.concept(map, code, date).await
+        self.package.concept(map, code).await
     }
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {

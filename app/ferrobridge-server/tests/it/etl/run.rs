@@ -7,7 +7,7 @@
 
 use ferrobridge_operator_api::etl::SweepMode;
 use ferrobridge_server::etl::report::RunReport;
-use ferrobridge_server::etl::{Retry, RunOptions, run};
+use ferrobridge_server::etl::{Retry, RunError, RunOptions, run};
 use ferrobridge_testkit::containers::{self};
 use omop_cdm::writer::input::RunId;
 use std::collections::BTreeSet;
@@ -280,10 +280,10 @@ async fn the_visits_and_the_derived_tables_are_populated() -> Result<(), Box<dyn
             &harness.postgres,
             "SELECT count(*) FROM cdm.visit_occurrence
              WHERE visit_start_date = '2026-06-13' AND visit_end_date = '2026-06-16'
-               AND visit_start_datetime = '2026-06-13T08:00:00'"
+               AND visit_start_datetime = '2026-06-13T06:00:00'"
         )
         .await?,
-        "the visit spans the earliest start to the latest end"
+        "the visit spans the earliest start to the latest end, read in UTC"
     );
     assert_eq!(
         9,
@@ -324,5 +324,43 @@ fn the_report_warns_of_each_table_holding_rows_the_bridge_did_not_write()
             .is_none(),
         "a run with no foreign rows carries no field"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_run_in_another_zone_is_refused_and_writes_nothing() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = harness().await?;
+    run_once(&mut harness, &MAP_ALL, true, false, "utc").await?;
+    let before = dump(&harness.postgres).await?;
+    let amsterdam = ferrobridge_server::config::EtlSettings {
+        time_zone: jiff::tz::TimeZone::get("Europe/Amsterdam")?,
+        ..settings(true)?
+    };
+    let options = RunOptions {
+        resume: false,
+        since: None,
+        retry: None,
+    };
+    let refused = run(
+        &amsterdam,
+        &options,
+        &client(&harness.cdr)?,
+        &mut harness.writer,
+        &MAP_ALL,
+        &RunId::new("amsterdam")?,
+    )
+    .await;
+    assert!(
+        matches!(
+            &refused,
+            Err(RunError::TimeZone { held, configured })
+                if held == "UTC" && configured == "Europe/Amsterdam"
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(before, dump(&harness.postgres).await?);
     Ok(())
 }

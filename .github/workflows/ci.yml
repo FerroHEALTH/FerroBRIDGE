@@ -601,6 +601,7 @@ jobs:
           bash scripts/checks/queue-entries-green.sh --self-test
           bash scripts/deploy-probe.sh --self-test
           bash scripts/release/milestone.sh --self-test
+          bash scripts/release/trivy-db.sh --self-test
           bash .claude/hooks/block_dangerous.sh --self-test
           bash .claude/hooks/lib/target_test.sh
 

@@ -62,6 +62,9 @@ struct Database {
     writer: CdmWriter,
 }
 
+/// The time zone the test writer records.
+const ZONE: &str = "UTC";
+
 /// Starts PostgreSQL, builds the CDM schema and the bridge schema.
 async fn database(policy: PersonPolicy) -> Result<Database, Box<dyn Error>> {
     let postgres = containers::postgres().await?;
@@ -80,7 +83,8 @@ async fn database(policy: PersonPolicy) -> Result<Database, Box<dyn Error>> {
         SchemaName::new(BRIDGE)?,
         policy,
     )
-    .await?;
+    .await?
+    .in_time_zone(ZONE);
     writer.init().await?;
     Ok(Database { postgres, writer })
 }

@@ -79,7 +79,7 @@ async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
     let before = rows(&database.pool).await?;
 
     let utc = EtlSettings {
-        time_zone: Some(jiff::tz::TimeZone::UTC),
+        time_zone: jiff::tz::TimeZone::UTC,
         ..settings()?
     };
     let refused = run(
@@ -398,6 +398,73 @@ async fn a_long_result_stands_whole_in_a_note_until_it_fits_its_column()
         let expected: Vec<String> = (!stays).then(|| text.to_owned()).into_iter().collect();
         assert_eq!(expected, notes, "{version}");
     }
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_event_older_than_the_vocabulary_keeps_its_concept() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let condition = |id: &str, code: &str| {
+        json!({"resourceType": "Condition", "id": id,
+               "clinicalStatus": {"coding": [
+                   {"system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+                    "code": "active"}]},
+               "subject": {"reference": "Patient/p-1"},
+               "code": {"coding": [
+                   {"system": "http://hl7.org/fhir/sid/icd-10-cm", "code": code}]},
+               "onsetDateTime": "1965-05-01"})
+    };
+    // Every concept of the vocabulary starts on 1 January 1970, the CDM's default.
+    let input = [
+        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+               "birthDate": "1942-03-14"}),
+        condition("mapped", "SYN-TWO-1"),
+        condition("unmapped", "SYN-NOMAP-1"),
+        condition("unknown", "SYN-NOT-THERE"),
+    ];
+    let report = run(
+        &input,
+        &guide,
+        (&concepts, &Package::load()?),
+        (&settings()?, EXTRACTED),
+        &mut database.writer,
+        &RunId::new("old")?,
+    )
+    .await?;
+    assert_eq!(4, counted(&report)?.written, "{report}");
+    let genders: Vec<i32> = sqlx::query_scalar("SELECT gender_concept_id FROM person")
+        .fetch_all(database.pool.pool())
+        .await?;
+    assert_eq!(vec![8532], genders);
+    let held: Vec<i32> = sqlx::query_scalar(
+        "SELECT condition_concept_id FROM condition_occurrence
+         WHERE condition_start_date = '1965-05-01' ORDER BY condition_concept_id",
+    )
+    .fetch_all(database.pool.pool())
+    .await?;
+    assert_eq!(vec![0, 7101, 7103], held, "the unknown code has none");
+    let misses: Vec<(&str, u64)> = concepts
+        .misses()
+        .into_iter()
+        .map(|(why, vocabularies)| (why, vocabularies.values().sum()))
+        .collect();
+    assert_eq!(
+        vec![
+            ("the loaded vocabulary does not hold the code", 1),
+            (
+                "the loaded vocabulary maps the code to no valid standard concept",
+                1
+            ),
+        ],
+        misses
+    );
     database.pool.pool().close().await;
     Ok(())
 }

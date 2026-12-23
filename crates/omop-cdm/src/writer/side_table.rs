@@ -119,6 +119,7 @@ pub(super) fn bridge_ddl(bridge: &SchemaName) -> String {
                 ehr_id text NOT NULL,
                 version_uid text NOT NULL,
                 run_id text NOT NULL,
+                time_zone text NOT NULL,
                 committed_at timestamptz NOT NULL)"
         ),
     ];

@@ -270,7 +270,8 @@ async fn harness_with(
         SchemaName::new("ferrobridge")?,
         PersonPolicy::CreateOnFirstSight,
     )
-    .await?;
+    .await?
+    .in_time_zone("UTC");
     writer.init().await?;
 
     let cdr = MockServer::start().await;
@@ -320,7 +321,7 @@ fn settings(visits: bool) -> Result<EtlSettings, Box<dyn Error>> {
         type_concept_id: 32817,
         observation_period_type_concept_id: 32880,
         source: None,
-        time_zone: None,
+        time_zone: jiff::tz::TimeZone::UTC,
         visits: if visits {
             Some(VisitSettings {
                 query: CheckedQuery::new(Query::Visits, VISITS)?,

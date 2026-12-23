@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT concept_id, concept_name, domain_id, vocabulary_id, concept_class_id,\n                      standard_concept, concept_code,\n                      to_char(valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      invalid_reason, NULL::int4 AS \"maps_from?\",\n                      NULL::text AS \"relationship_start?\", NULL::text AS \"relationship_end?\"\n               FROM concept\n               WHERE vocabulary_id = $1 AND concept_code = $2\n                 AND invalid_reason IS NULL\n               ORDER BY concept_id",
+  "query": "SELECT concept_id, concept_name, domain_id, vocabulary_id, concept_class_id,\n                      standard_concept, concept_code,\n                      to_char(valid_start_date, 'YYYY-MM-DD') AS \"valid_start_date!\",\n                      to_char(valid_end_date, 'YYYY-MM-DD') AS \"valid_end_date!\",\n                      invalid_reason, NULL::int4 AS \"maps_from?\"\n               FROM concept\n               WHERE vocabulary_id = $1 AND concept_code = $2\n               ORDER BY concept_id",
   "describe": {
     "columns": [
       {
@@ -108,18 +108,6 @@
         "name": "maps_from?",
         "type_info": "Int4",
         "origin": "Expression"
-      },
-      {
-        "ordinal": 11,
-        "name": "relationship_start?",
-        "type_info": "Text",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 12,
-        "name": "relationship_end?",
-        "type_info": "Text",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -139,10 +127,8 @@
       null,
       null,
       true,
-      null,
-      null,
       null
     ]
   },
-  "hash": "b4f7e9343d51b9f4fc8d8872d7eb1e8baf53f913916938fae256162e8820d98c"
+  "hash": "4059969d5668694b7f1aeaab3bca27389b625d846abfd53ac8f4319cd5b94afc"
 }

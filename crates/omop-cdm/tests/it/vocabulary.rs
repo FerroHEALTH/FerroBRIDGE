@@ -165,9 +165,11 @@ async fn the_same_lookup_twice_yields_identical_rows() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-/// CDM v5.4 `concept.invalid_reason`: `D` marks a deleted concept.
+/// CDM conventions, "Concepts": the vocabularies "provide even obsolete codes and
+/// maintain their relationships to other current Concepts".
 #[tokio::test]
-async fn an_invalid_source_concept_is_excluded() -> Result<(), Box<dyn Error>> {
+async fn a_retired_source_code_follows_the_mapping_that_still_holds() -> Result<(), Box<dyn Error>>
+{
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -180,9 +182,9 @@ async fn an_invalid_source_concept_is_excluded() -> Result<(), Box<dyn Error>> {
         )
         .await?;
     assert_eq!(
-        (None, vec![]),
+        (Some(2003), vec![1002]),
         shape(&resolution),
-        "a deleted concept was used"
+        "a retired code lost its mapping"
     );
     Ok(())
 }
@@ -207,77 +209,66 @@ async fn an_invalid_relationship_or_target_is_excluded() -> Result<(), Box<dyn E
     Ok(())
 }
 
-/// CDM v5.4 `concept.valid_start_date`: a concept is not valid before it.
+/// CDM v5.4 `concept.valid_start_date` is "the date when the Concept was first
+/// recorded", and `concept_relationship.valid_start_date` "the date when the
+/// relationship is first recorded", so neither bounds the date of an event. The
+/// first date lies before 1 January 1970, the default start of every concept.
 #[tokio::test]
-async fn a_concept_not_yet_valid_is_excluded() -> Result<(), Box<dyn Error>> {
+async fn a_record_of_any_date_gets_the_concept_the_vocabulary_holds() -> Result<(), Box<dyn Error>>
+{
     if !containers::e2e_enabled() {
         return Ok(());
     }
     let loaded = loaded().await?;
-    let key = key("FB-STANDARD", "STD-FUTURE")?;
-    let before = loaded
-        .resolver
-        .resolve(&key, &CdmDate::new(RECORD_DATE)?)
-        .await?;
-    assert_eq!(
-        (None, vec![]),
-        shape(&before),
-        "a concept was used before its valid_start_date"
-    );
-    let after = loaded
-        .resolver
-        .resolve(&key, &CdmDate::new("2031-01-01")?)
-        .await?;
-    assert_eq!(
-        (Some(1008), vec![1008]),
-        shape(&after),
-        "the concept is refused inside its validity"
-    );
-    Ok(())
-}
-
-/// CDM v5.4 `concept.valid_end_date`: a concept is not valid after it.
-#[tokio::test]
-async fn a_concept_no_longer_valid_is_excluded() -> Result<(), Box<dyn Error>> {
-    if !containers::e2e_enabled() {
-        return Ok(());
+    for (vocabulary, code, source, standard, what) in [
+        (
+            "FB-STANDARD",
+            "STD-MEAS",
+            1001,
+            1001,
+            "a concept with the default dates",
+        ),
+        (
+            "FB-STANDARD",
+            "STD-FUTURE",
+            1008,
+            1008,
+            "a concept recorded in 2030",
+        ),
+        (
+            "FB-STANDARD",
+            "STD-PAST",
+            1012,
+            1012,
+            "a concept dated until 2019",
+        ),
+        (
+            "FB-SOURCE",
+            "SRC-ONE",
+            2001,
+            1002,
+            "a mapping with the default dates",
+        ),
+        (
+            "FB-SOURCE",
+            "SRC-LATER",
+            2005,
+            1009,
+            "a mapping recorded in 2030",
+        ),
+    ] {
+        for date in ["1942-03-14", "1998-05-01", RECORD_DATE, "2031-01-01"] {
+            let resolution = loaded
+                .resolver
+                .resolve(&key(vocabulary, code)?, &CdmDate::new(date)?)
+                .await?;
+            assert_eq!(
+                (Some(source), vec![standard]),
+                shape(&resolution),
+                "{what}, on {date}"
+            );
+        }
     }
-    let loaded = loaded().await?;
-    let resolution = loaded
-        .resolver
-        .resolve(
-            &key("FB-STANDARD", "STD-PAST")?,
-            &CdmDate::new(RECORD_DATE)?,
-        )
-        .await?;
-    assert_eq!(
-        (None, vec![]),
-        shape(&resolution),
-        "a concept was used after its valid_end_date"
-    );
-    Ok(())
-}
-
-/// CDM v5.4 `concept_relationship.valid_start_date`: the relationship must be
-/// valid on the record date too.
-#[tokio::test]
-async fn a_relationship_not_yet_valid_is_excluded() -> Result<(), Box<dyn Error>> {
-    if !containers::e2e_enabled() {
-        return Ok(());
-    }
-    let loaded = loaded().await?;
-    let resolution = loaded
-        .resolver
-        .resolve(&key("FB-SOURCE", "SRC-LATER")?, &CdmDate::new(RECORD_DATE)?)
-        .await?;
-    let Resolution::Unmapped { source, .. } = &resolution else {
-        panic!("a relationship valid from 2030 was followed: {resolution:?}");
-    };
-    assert_eq!(
-        Some(2005),
-        source.as_ref().map(|concept| concept.concept_id),
-        "the valid source concept is not kept"
-    );
     Ok(())
 }
 
@@ -313,7 +304,8 @@ async fn two_valid_concepts_under_one_key_are_an_error() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
-async fn the_validity_filters_run_before_the_ambiguity_check() -> Result<(), Box<dyn Error>> {
+async fn a_code_used_twice_names_the_concept_in_force_on_the_record_date()
+-> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -329,6 +321,18 @@ async fn the_validity_filters_run_before_the_ambiguity_check() -> Result<(), Box
         (Some(2009), vec![1002]),
         shape(&resolution),
         "an updated concept made its successor's key ambiguous"
+    );
+    let earlier = loaded
+        .resolver
+        .resolve(
+            &key("FB-SOURCE", "SRC-SUCCEEDED")?,
+            &CdmDate::new("2019-06-15")?,
+        )
+        .await?;
+    assert_eq!(
+        (Some(2008), vec![]),
+        shape(&earlier),
+        "the concept in force then has no mapping that still holds"
     );
     Ok(())
 }
@@ -495,50 +499,27 @@ async fn a_repeated_key_sends_no_further_query() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The rows a key's first lookup read answer every later record date, with
-/// the validity of each row checked on that date.
+/// The rows a key's first lookup read answer every later record date.
 #[tokio::test]
 async fn a_remembered_key_honours_every_record_date() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
     }
     let loaded = loaded().await?;
-    let later = key("FB-SOURCE", "SRC-LATER")?;
-    let before = loaded
-        .resolver
-        .resolve(&later, &CdmDate::new(RECORD_DATE)?)
-        .await?;
-    let after = loaded
-        .resolver
-        .resolve(&later, &CdmDate::new("2031-01-01")?)
-        .await?;
+    let twice = key("FB-SOURCE", "SRC-SUCCEEDED")?;
+    for (date, expected) in [
+        (RECORD_DATE, (Some(2009), vec![1002])),
+        ("2019-06-15", (Some(2008), vec![])),
+        (RECORD_DATE, (Some(2009), vec![1002])),
+    ] {
+        let resolution = loaded
+            .resolver
+            .resolve(&twice, &CdmDate::new(date)?)
+            .await?;
+        assert_eq!(expected, shape(&resolution), "{date}");
+    }
     assert_eq!(
-        (Some(2005), vec![]),
-        shape(&before),
-        "a relationship valid from 2030 was followed"
-    );
-    assert_eq!(
-        (Some(2005), vec![1009]),
-        shape(&after),
-        "a relationship inside its validity was not followed"
-    );
-    let past = key("FB-STANDARD", "STD-FUTURE")?;
-    let inside = loaded
-        .resolver
-        .resolve(&past, &CdmDate::new("2031-01-01")?)
-        .await?;
-    let outside = loaded
-        .resolver
-        .resolve(&past, &CdmDate::new(RECORD_DATE)?)
-        .await?;
-    assert_eq!(
-        (Some(1008), vec![1008]),
-        shape(&inside),
-        "inside its validity"
-    );
-    assert_eq!((None, vec![]), shape(&outside), "before its validity");
-    assert_eq!(
-        3,
+        2,
         loaded.resolver.resolve_queries(),
         "a second record date went back to the database"
     );
@@ -565,20 +546,16 @@ async fn only_a_valid_standard_concept_is_standard() -> Result<(), Box<dyn Error
         return Ok(());
     }
     let loaded = loaded().await?;
-    let date = CdmDate::new(RECORD_DATE)?;
     for (concept, standard, what) in [
         (1001, true, "a valid standard concept"),
         (2001, false, "a source concept"),
-        (1008, false, "a concept valid from 2030"),
-        (1012, false, "a concept valid until 2019"),
+        (1006, false, "a concept replaced by an update"),
+        (1008, true, "a concept recorded in 2030"),
         (999_999, false, "a concept the vocabulary lacks"),
     ] {
         assert_eq!(
             standard,
-            loaded
-                .resolver
-                .is_standard(ConceptId::new(concept), &date)
-                .await?,
+            loaded.resolver.is_standard(ConceptId::new(concept)).await?,
             "{what}"
         );
     }

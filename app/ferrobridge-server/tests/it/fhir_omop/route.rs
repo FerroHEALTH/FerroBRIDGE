@@ -199,7 +199,6 @@ impl ConceptSource for Fixture {
     fn operator(
         &self,
         _operator: Operator,
-        _date: &CdmDate,
     ) -> impl Future<Output = Result<Option<ConceptId>, LookupError>> + Send {
         std::future::ready(Ok(None))
     }
