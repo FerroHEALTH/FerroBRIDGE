@@ -2497,6 +2497,10 @@ The shape:
   own `ImplementationGuide` resource. A vocabulary that names no release is a
   warning. An `etl run` records the same without a guide. Where they are kept is a
   local decision by the guide, and ours is the bridge schema.
+- **The quality checks.** The conformance and plausibility checks of the Data Quality
+  Dashboard (section 11) pass on the database the route writes from every
+  conformance case. The completeness checks are left out there: they count the
+  concepts a vocabulary lacks, and the test one is synthetic.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,

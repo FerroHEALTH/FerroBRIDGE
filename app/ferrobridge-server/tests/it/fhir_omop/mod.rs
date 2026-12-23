@@ -27,6 +27,7 @@ mod database;
 mod input;
 mod load;
 mod priority;
+mod quality;
 mod route;
 mod screen;
 mod suite;
