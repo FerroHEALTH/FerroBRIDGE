@@ -10,7 +10,7 @@ use omop_cdm::ddl::SchemaName;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::error::WriteError;
 use omop_cdm::writer::input::{PersonPolicy, RunId};
-use omop_cdm::writer::origin::{ResourceOrigin, WrittenRow};
+use omop_cdm::writer::origin::{LoadFact, ResourceOrigin, WrittenRow};
 use omop_cdm::writer::removal::Removal;
 use std::error::Error;
 
@@ -123,22 +123,21 @@ async fn a_bridge_schema_with_no_source_or_zone_says_it_has_to_be_made_again()
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    for (column, table) in [("source", "resource_origin"), ("time_zone", "watermark")] {
-        without(column, table).await?;
+    for (column, table, fact) in [
+        ("source", "resource_origin", LoadFact::FhirSource),
+        ("time_zone", "watermark", LoadFact::TimeZone),
+    ] {
+        without(column, table, fact).await?;
     }
     Ok(())
 }
 
 /// Asserts a bridge schema whose `table` has no `column` is refused.
-async fn without(column: &str, table: &str) -> Result<(), Box<dyn Error>> {
+async fn without(column: &str, table: &str, fact: LoadFact) -> Result<(), Box<dyn Error>> {
     let mut database = database(PersonPolicy::CreateOnFirstSight).await?;
-    let held = async |writer: &CdmWriter| match column {
-        "source" => writer.fhir_sources().await,
-        _ => writer.time_zones().await,
-    };
     assert_eq!(
         Vec::<String>::new(),
-        held(&database.writer).await?,
+        database.writer.recorded(fact).await?,
         "{column}: no load yet"
     );
     database
@@ -149,14 +148,14 @@ async fn without(column: &str, table: &str) -> Result<(), Box<dyn Error>> {
             Some(&observation("1")),
         )
         .await?;
-    let expected = if column == "source" {
+    let expected = if fact == LoadFact::FhirSource {
         "clinic-a"
     } else {
         super::ZONE
     };
     assert_eq!(
         vec![expected],
-        held(&database.writer).await?,
+        database.writer.recorded(fact).await?,
         "{column}: the load recorded"
     );
     super::reader(&database.postgres)
@@ -165,7 +164,9 @@ async fn without(column: &str, table: &str) -> Result<(), Box<dyn Error>> {
             "ALTER TABLE ferrobridge.{table} DROP COLUMN {column}"
         ))
         .await?;
-    let refused = held(&database.writer)
+    let refused = database
+        .writer
+        .recorded(fact)
         .await
         .err()
         .ok_or("the schema is refused")?;
@@ -198,6 +199,9 @@ async fn a_writer_with_no_time_zone_commits_nothing() -> Result<(), Box<dyn Erro
         matches!(refused, Err(WriteError::NoTimeZone)),
         "{refused:?}"
     );
-    assert_eq!(Vec::<String>::new(), database.writer.time_zones().await?);
+    assert_eq!(
+        Vec::<String>::new(),
+        database.writer.recorded(LoadFact::TimeZone).await?
+    );
     Ok(())
 }

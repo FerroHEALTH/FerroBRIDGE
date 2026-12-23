@@ -33,6 +33,15 @@ pub struct ResourceOrigin {
     pub source: String,
 }
 
+/// A fact every load of one database shares, which the bridge schema records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadFact {
+    /// The name of the system the FHIR resources were read from.
+    FhirSource,
+    /// The IANA name of the zone the dates and datetimes are written in.
+    TimeZone,
+}
+
 /// A CDM row, by its table and its surrogate id.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WrittenRow {
@@ -111,31 +120,19 @@ pub(super) async fn forget(
 }
 
 impl CdmWriter {
-    /// Returns the names of the systems the FHIR resources were read from, one
-    /// at most in a database whose loads agree, and none before the first.
+    /// Returns the values of `fact` the loads of this database recorded, one at
+    /// most when they agree, and none before the first.
     ///
     /// # Errors
     ///
-    /// Returns [`WriteError::EarlierSchema`] when the table has no column for
-    /// the source, and [`WriteError::Database`] with [`Step::Read`] when
-    /// PostgreSQL refuses the lookup.
-    pub async fn fhir_sources(&self) -> Result<Vec<String>, WriteError> {
-        self.distinct("source", "resource_origin").await
-    }
-
-    /// Returns the time zones the committed compositions and resources are
-    /// written in, one at most in a database whose loads agree, and none before
-    /// the first.
-    ///
-    /// # Errors
-    ///
-    /// As [`CdmWriter::fhir_sources`], for the time zone.
-    pub async fn time_zones(&self) -> Result<Vec<String>, WriteError> {
-        self.distinct("time_zone", "watermark").await
-    }
-
-    /// Returns the values the bridge table `table` holds in `column`, in order.
-    async fn distinct(&self, column: &str, table: &str) -> Result<Vec<String>, WriteError> {
+    /// Returns [`WriteError::EarlierSchema`] when the bridge schema has no column
+    /// for it, and [`WriteError::Database`] with [`Step::Read`] when PostgreSQL
+    /// refuses the lookup.
+    pub async fn recorded(&self, fact: LoadFact) -> Result<Vec<String>, WriteError> {
+        let (column, table) = match fact {
+            LoadFact::FhirSource => ("source", "resource_origin"),
+            LoadFact::TimeZone => ("time_zone", "watermark"),
+        };
         let query = format!(
             "SELECT DISTINCT {column} FROM {}.{table} ORDER BY {column}",
             self.bridge

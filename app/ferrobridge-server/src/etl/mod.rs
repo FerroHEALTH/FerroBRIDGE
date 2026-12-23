@@ -49,6 +49,7 @@ use ferrobridge_operator_api::etl::SweepMode;
 use futures_util::StreamExt;
 use omop_cdm::derived;
 use omop_cdm::graph::{RecordGraph, key::Source, key::VisitKey, report::Refusal};
+use omop_cdm::writer::origin::LoadFact;
 use omop_cdm::writer::removal::VisitScope;
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -837,7 +838,10 @@ pub(crate) async fn one_zone<'a>(
 ) -> Result<&'a jiff::tz::TimeZone, RunError> {
     let configured = settings.time_zone.iana_name().unwrap_or_default();
     // NOTE: HL7 FHIR to OMOP 2.0.0 §f2o-072; one zone "applied consistently across the instance".
-    let held = writer.time_zones().await.map_err(RunError::Database)?;
+    let held = writer
+        .recorded(LoadFact::TimeZone)
+        .await
+        .map_err(RunError::Database)?;
     match held.into_iter().find(|held| held != configured) {
         None => Ok(&settings.time_zone),
         Some(held) => Err(RunError::TimeZone {

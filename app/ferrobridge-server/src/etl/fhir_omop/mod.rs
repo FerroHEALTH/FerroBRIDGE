@@ -47,7 +47,7 @@ use omop_cdm::graph::key::Source;
 use omop_cdm::graph::report::Refusal;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::input::RunId;
-use omop_cdm::writer::origin::ResourceOrigin;
+use omop_cdm::writer::origin::{LoadFact, ResourceOrigin};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -326,7 +326,10 @@ async fn load_of<'a>(
     let source = settings.source.as_deref().ok_or(RunError::NoSource)?;
     // NOTE: no specification governs this: our own design; FHIR R4 has an id unique in one
     // server only, and the rows are keyed by it, so two sources would share a person.
-    let held = writer.fhir_sources().await.map_err(RunError::Database)?;
+    let held = writer
+        .recorded(LoadFact::FhirSource)
+        .await
+        .map_err(RunError::Database)?;
     if let Some(held) = held.into_iter().find(|held| held != source) {
         return Err(RunError::Source {
             held,
