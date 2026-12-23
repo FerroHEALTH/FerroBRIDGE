@@ -144,14 +144,14 @@ fn person_map_writes_a_person_with_the_gender_left_to_the_vocabulary() -> Result
 {
     let written = row(
         "PersonMapV4",
-        json!({"resourceType": "Patient", "id": "p1", "identifier": [{"value": "1001"}],
+        json!({"resourceType": "Patient", "id": "p1", "identifier": [{"value": "MRN-1001"}],
                "gender": "female", "birthDate": "1970-03-14"}),
         "Person",
     )?;
     // NOTE: FerroBRIDGE #2950; the patched rule writes the parts of the birth date as integers.
     assert_eq!(
         written,
-        json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "female",
+        json!({"gender_concept_id": 0, "gender_source_value": "female",
                "birth_datetime": "1970-03-14", "year_of_birth": 1970,
                "month_of_birth": 3, "day_of_birth": 14,
                "race_concept_id": 0, "ethnicity_concept_id": 0})
@@ -167,7 +167,7 @@ fn person_map_writes_a_person_with_the_gender_left_to_the_vocabulary() -> Result
 fn condition_map_asks_the_vocabulary_for_the_snomed_code() -> Result<(), Box<dyn Error>> {
     let written = row(
         "ConditionMapV4",
-        json!({"resourceType": "Condition", "id": "c1", "identifier": [{"value": "2001"}],
+        json!({"resourceType": "Condition", "id": "c1", "identifier": [{"value": "MRN-2001"}],
                "clinicalStatus": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/condition-clinical", "code": "active"}]},
                "code": {"coding": [{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}]},
                "subject": {"reference": "Patient/p1"}, "encounter": {"reference": "Encounter/e1"},
@@ -176,7 +176,7 @@ fn condition_map_asks_the_vocabulary_for_the_snomed_code() -> Result<(), Box<dyn
     )?;
     assert_eq!(
         written,
-        json!({"condition_occurrence_id": 2001, "person_id": "p1", "visit_occurrence_id": "e1",
+        json!({"person_id": "p1", "visit_occurrence_id": "e1",
                "condition_concept_id": 9_000_001,
                "condition_start_datetime": "2020-05-01T10:00:00Z", "condition_start_date": "2020-05-01",
                "condition_status_concept_id": 0, "condition_status_source_value": "active",
@@ -193,7 +193,7 @@ fn condition_map_asks_the_vocabulary_for_the_snomed_code() -> Result<(), Box<dyn
 fn encounter_map_writes_a_visit() -> Result<(), Box<dyn Error>> {
     let written = row(
         "EncounterVisitMapV4",
-        json!({"resourceType": "Encounter", "id": "e1", "identifier": [{"value": "3001"}], "status": "finished",
+        json!({"resourceType": "Encounter", "id": "e1", "identifier": [{"value": "MRN-3001"}], "status": "finished",
                "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
                "subject": {"reference": "Patient/p1"},
                "period": {"start": "2020-05-01T09:00:00Z", "end": "2020-05-01T11:00:00Z"}}),
@@ -201,7 +201,7 @@ fn encounter_map_writes_a_visit() -> Result<(), Box<dyn Error>> {
     )?;
     assert_eq!(
         written,
-        json!({"visit_occurrence_id": 3001, "person_id": "p1", "visit_concept_id": 0, "visit_source_value": "AMB",
+        json!({"person_id": "p1", "visit_concept_id": 0, "visit_source_value": "AMB",
                "visit_start_date": "2020-05-01", "visit_start_datetime": "2020-05-01T09:00:00Z",
                "visit_end_date": "2020-05-01", "visit_end_datetime": "2020-05-01T11:00:00Z",
                "visit_type_concept_id": 32817})
@@ -217,7 +217,7 @@ fn encounter_map_writes_a_visit() -> Result<(), Box<dyn Error>> {
 fn procedure_map_writes_a_procedure() -> Result<(), Box<dyn Error>> {
     let written = row(
         "ProcedureMapV4",
-        json!({"resourceType": "Procedure", "id": "pr1", "identifier": [{"value": "4001"}], "status": "completed",
+        json!({"resourceType": "Procedure", "id": "pr1", "identifier": [{"value": "MRN-4001"}], "status": "completed",
                "code": {"coding": [{"system": "http://snomed.info/sct", "code": "80146002", "display": "Appendectomy"}]},
                "subject": {"reference": "Patient/p1"}, "encounter": {"reference": "Encounter/e1"},
                "performedDateTime": "2020-05-01T10:30:00Z"}),
@@ -225,7 +225,7 @@ fn procedure_map_writes_a_procedure() -> Result<(), Box<dyn Error>> {
     )?;
     assert_eq!(
         written,
-        json!({"procedure_occurrence_id": 4001, "person_id": "p1", "visit_occurrence_id": "e1",
+        json!({"person_id": "p1", "visit_occurrence_id": "e1",
                "procedure_concept_id": 9_000_002, "procedure_source_value": "80146002",
                "procedure_date": "2020-05-01", "procedure_datetime": "2020-05-01T10:30:00Z",
                "procedure_type_concept_id": 32817})
@@ -241,7 +241,7 @@ fn procedure_map_writes_a_procedure() -> Result<(), Box<dyn Error>> {
 fn immunization_map_writes_a_drug_exposure() -> Result<(), Box<dyn Error>> {
     let written = row(
         "ImmunizationMapV4",
-        json!({"resourceType": "Immunization", "id": "i1", "identifier": [{"value": "5001"}], "status": "completed",
+        json!({"resourceType": "Immunization", "id": "i1", "identifier": [{"value": "MRN-5001"}], "status": "completed",
                "vaccineCode": {"coding": [{"system": "http://hl7.org/fhir/sid/cvx", "code": "140"}]},
                "patient": {"reference": "Patient/p1"}, "encounter": {"reference": "Encounter/e1"},
                "occurrenceDateTime": "2020-10-01T08:00:00Z", "doseQuantity": {"value": 0.5}}),
@@ -249,7 +249,7 @@ fn immunization_map_writes_a_drug_exposure() -> Result<(), Box<dyn Error>> {
     )?;
     assert_eq!(
         written,
-        json!({"drug_exposure_id": 5001, "person_id": "p1", "visit_occurrence_id": "e1",
+        json!({"person_id": "p1", "visit_occurrence_id": "e1",
                "drug_concept_id": 9_000_003, "drug_source_value": "140", "quantity": 0.5,
                "drug_type_concept_id": 32818,
                "drug_exposure_start_date": "2020-10-01", "drug_exposure_start_datetime": "2020-10-01T08:00:00Z",
@@ -266,7 +266,7 @@ fn immunization_map_writes_a_drug_exposure() -> Result<(), Box<dyn Error>> {
 fn allergy_map_writes_an_observation() -> Result<(), Box<dyn Error>> {
     let written = row(
         "AllergyMapV4",
-        json!({"resourceType": "AllergyIntolerance", "id": "a1", "identifier": [{"value": "6001"}],
+        json!({"resourceType": "AllergyIntolerance", "id": "a1", "identifier": [{"value": "MRN-6001"}],
                "type": "allergy", "category": ["food"],
                "code": {"coding": [{"system": "http://snomed.info/sct", "code": "91935009", "display": "Allergy to peanuts"}]},
                "patient": {"reference": "Patient/p1"}, "recordedDate": "2019-02-02T12:00:00Z"}),
@@ -276,7 +276,7 @@ fn allergy_map_writes_an_observation() -> Result<(), Box<dyn Error>> {
     // vocabulary answers concept 0 (section 5.3); the patch of #2946 lets a recorded date alone run.
     assert_eq!(
         written,
-        json!({"observation_id": 6001, "person_id": "p1", "observation_concept_id": 0,
+        json!({"person_id": "p1", "observation_concept_id": 0,
                "value_as_concept_id": 9_000_006, "value_source_value": "91935009",
                "value_as_string": "Allergy to peanuts",
                "observation_date": "2019-02-02", "observation_datetime": "2019-02-02T12:00:00Z",
@@ -293,7 +293,7 @@ fn allergy_map_writes_an_observation() -> Result<(), Box<dyn Error>> {
 fn medication_map_writes_a_drug_exposure() -> Result<(), Box<dyn Error>> {
     let written = row(
         "MedicationMapV4",
-        json!({"resourceType": "MedicationStatement", "id": "m1", "identifier": [{"value": "7001"}], "status": "active",
+        json!({"resourceType": "MedicationStatement", "id": "m1", "identifier": [{"value": "MRN-7001"}], "status": "active",
                "medicationCodeableConcept": {"coding": [{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "197361"}]},
                "subject": {"reference": "Patient/p1"},
                "effectivePeriod": {"start": "2020-01-01T00:00:00Z", "end": "2020-02-01T00:00:00Z"}}),
@@ -301,7 +301,7 @@ fn medication_map_writes_a_drug_exposure() -> Result<(), Box<dyn Error>> {
     )?;
     assert_eq!(
         written,
-        json!({"drug_exposure_id": 7001, "person_id": "p1", "drug_concept_id": 9_000_007,
+        json!({"person_id": "p1", "drug_concept_id": 9_000_007,
                "drug_type_concept_id": 32817,
                "drug_exposure_start_date": "2020-01-01", "drug_exposure_start_datetime": "2020-01-01T00:00:00Z",
                "drug_exposure_end_date": "2020-02-01", "drug_exposure_end_datetime": "2020-02-01T00:00:00Z",
@@ -344,7 +344,7 @@ fn observation_map_writes_an_observation_of_one_of_its_seven_categories()
 -> Result<(), Box<dyn Error>> {
     let written = row(
         "ObservationMapV4",
-        json!({"resourceType": "Observation", "id": "o2", "identifier": [{"value": "8002"}], "status": "final",
+        json!({"resourceType": "Observation", "id": "o2", "identifier": [{"value": "MRN-8002"}], "status": "final",
                "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "social-history"}]}],
                "code": {"coding": [{"system": "http://loinc.org", "code": "72166-2"}]},
                "subject": {"reference": "Patient/p1"}, "effectiveDateTime": "2020-05-01T10:00:00Z",
@@ -354,7 +354,7 @@ fn observation_map_writes_an_observation_of_one_of_its_seven_categories()
     // NOTE: FerroBRIDGE #2939; the patched condition is `intersect(...).exists()` (FHIRPath N1 §5.4.2).
     assert_eq!(
         written,
-        json!({"observation_id": 8002, "person_id": "p1", "observation_concept_id": 9_000_009,
+        json!({"person_id": "p1", "observation_concept_id": 9_000_009,
                "observation_type_concept_id": 32817, "observation_date": "2020-05-01",
                "observation_datetime": "2020-05-01T10:00:00Z", "value_as_string": "never smoker"})
     );
@@ -465,7 +465,7 @@ fn the_target_named_by_its_alias_is_the_model_its_url_names() -> Result<(), Box<
     let scratch = tempfile::tempdir()?;
     let engine = engine(&patched(scratch.path())?)?;
     let patient = Value::from_serde_json(
-        json!({"resourceType": "Patient", "id": "p1", "identifier": [{"value": "1001"}]}),
+        json!({"resourceType": "Patient", "id": "p1", "identifier": [{"value": "MRN-1001"}]}),
     );
     let by_alias = answered(engine.transform(
         &map_url("PersonMapV4"),
@@ -477,7 +477,7 @@ fn the_target_named_by_its_alias_is_the_model_its_url_names() -> Result<(), Box<
     assert_eq!(by_url.target, by_alias.target);
     // NOTE: FerroBRIDGE #2947; a Patient with no gender writes the text the patched rule names.
     assert_eq!(
-        json!({"person_id": 1001, "gender_concept_id": 0, "gender_source_value": "unknown",
+        json!({"gender_concept_id": 0, "gender_source_value": "unknown",
                "race_concept_id": 0, "ethnicity_concept_id": 0}),
         serde_json::to_value(&by_alias.target)?
     );

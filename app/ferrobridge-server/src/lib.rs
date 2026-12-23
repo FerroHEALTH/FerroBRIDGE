@@ -293,9 +293,10 @@ impl Job {
                 schema: schema.clone(),
             },
             cli::Command::Etl {
-                command: cli::Etl::Fhir { input },
+                command: cli::Etl::Fhir { input, extracted },
             } => Job::EtlFhir {
                 input: input.clone(),
+                extracted: *extracted,
             },
             cli::Command::Mapping {
                 command: cli::Mapping::Check { format, vocabulary },
@@ -394,12 +395,12 @@ impl Job {
                     }
                 }
             }
-            Job::EtlFhir { input } => {
+            Job::EtlFhir { input, extracted } => {
                 if let Some(missing) = etl::job::missing_fhir_section(&settings) {
                     eprintln!("ferrobridge: cannot start: `etl fhir` needs {missing}");
                     return ExitCode::from(EXIT_CONFIG.get());
                 }
-                match jobs::etl_fhir_command(&settings, &input).await {
+                match jobs::etl_fhir_command(&settings, &input, extracted).await {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => {
                         tracing::error!(error = format!("{error:#}"), "etl fhir failed");
@@ -456,6 +457,8 @@ enum Job {
     EtlFhir {
         /// The FHIR input.
         input: std::path::PathBuf,
+        /// The day the input left its source.
+        extracted: Option<jiff::civil::Date>,
     },
     /// `mapping check`.
     MappingCheck {

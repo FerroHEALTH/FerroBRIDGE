@@ -4,7 +4,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/procedure",
-      "value": "4004"
+      "value": "4004.2024/07"
     }
   ],
   "status": "completed",

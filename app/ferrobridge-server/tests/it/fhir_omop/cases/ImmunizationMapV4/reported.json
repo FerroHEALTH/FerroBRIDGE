@@ -2,7 +2,7 @@
   "resourceType": "Immunization",
   "id": "fo-immunization-2",
   "meta": {"profile": ["http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-immunization"]},
-  "identifier": [{"system": "https://example.org/fhir/omop-cases/immunization", "value": "5002"}],
+  "identifier": [{"system": "https://example.org/fhir/omop-cases/immunization", "value": "urn:uuid:7f3c0a52-9d1e-4b6a-8c2f-000000005002"}],
   "status": "completed",
   "vaccineCode": {"coding": [{"system": "http://hl7.org/fhir/sid/cvx", "code": "208", "display": "SARS-COV-2 (COVID-19) vaccine, mRNA, spike protein, LNP, preservative free, 30 mcg/0.3mL dose"}]},
   "patient": {"reference": "Patient/fo-patient-2"},

@@ -665,6 +665,9 @@ pub struct EtlSettings {
     pub type_concept_id: i32,
     /// The `period_type_concept_id` of every observation period.
     pub observation_period_type_concept_id: i32,
+    /// The name of the system whose resources `etl fhir` loads, which it needs
+    /// and `etl run` does not read.
+    pub source: Option<String>,
     /// The zone `etl fhir` writes every date and datetime in, which it needs
     /// and `etl run` does not read.
     pub time_zone: Option<jiff::tz::TimeZone>,

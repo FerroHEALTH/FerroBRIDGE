@@ -85,6 +85,11 @@ pub enum Etl {
         /// The Bundle, the resource or the NDJSON file to load.
         #[arg(value_name = "PATH")]
         input: PathBuf,
+        /// The day the resources left their source. A patient still admitted
+        /// and a medication still taken are written up to it. Today when it is
+        /// not given.
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        extracted: Option<jiff::civil::Date>,
     },
 }
 

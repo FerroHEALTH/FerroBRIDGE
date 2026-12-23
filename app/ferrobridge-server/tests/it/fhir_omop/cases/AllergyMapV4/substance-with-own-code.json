@@ -9,7 +9,7 @@
   "identifier": [
     {
       "system": "https://example.org/fhir/omop-cases/allergy",
-      "value": "7005"
+      "value": "00007005"
     }
   ],
   "clinicalStatus": {
