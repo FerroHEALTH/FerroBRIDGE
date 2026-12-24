@@ -14,9 +14,10 @@
 //! sixth keys each `Resource.identifier` a committed resource carries to its
 //! logical id, which is what the conditional create's `identifier` search
 //! reads. A seventh keys each `ehr_id` back to the person it was recorded
-//! for, which is what a read writes a resource's subject from.
+//! for, which is what a read writes a resource's subject from. Beside them
+//! stand the visits HL7 v2 messages told of ([`Visits`]).
 //!
-//! Every write is record-once. "Once assigned, this value never changes"
+//! Every write but a visit's is record-once. "Once assigned, this value never changes"
 //! (<https://hl7.org/fhir/R4/resource.html>), so a `record_*` call answers with
 //! the binding that now stands: the stored one when the table already held it,
 //! the offered one otherwise. A caller cannot overwrite an identity by
@@ -39,6 +40,7 @@ use crate::identity::record::IdentifierQuery;
 use crate::identity::record::SourceVersion;
 use crate::identity::record::external_key;
 use crate::identity::record::internal_key;
+use crate::identity::visit::{Visit, VisitKey, VisitRecord, Visits};
 
 /// Why the identity store could not answer.
 ///
@@ -138,9 +140,8 @@ pub struct EntryWrite<'a> {
 }
 
 /// The identity map the facade resolves every request through.
-///
 #[async_trait::async_trait]
-pub trait Store: fmt::Debug + Send + Sync {
+pub trait Store: fmt::Debug + Send + Sync + Visits {
     /// Returns the EHR recorded for `patient`, when one is.
     ///
     /// # Errors
@@ -390,12 +391,14 @@ struct Tables {
     identifiers: BTreeMap<String, String>,
     /// Patient party uid to its person.
     parties: BTreeMap<String, PersonId>,
+    /// Visit number digest to what is known of the visit.
+    visits: BTreeMap<VisitKey, Visit>,
 }
 
 /// The identity map a test drives, held in memory and lost with the process.
 #[derive(Debug, Default)]
 pub struct MemoryStore {
-    /// The seven tables behind one lock, so a write is atomic across them.
+    /// The tables behind one lock, so a write is atomic across them.
     tables: Mutex<Tables>,
 }
 
@@ -407,6 +410,32 @@ impl MemoryStore {
             .lock()
             .map_err(|_poisoned| StoreError::Poisoned)?;
         Ok(f(&mut guard))
+    }
+}
+
+#[async_trait::async_trait]
+impl Visits for MemoryStore {
+    async fn visit_of(&self, key: &VisitKey) -> Result<Option<Visit>, StoreError> {
+        self.with(|tables| tables.visits.get(key).cloned())
+    }
+
+    async fn record_visit(
+        &self,
+        key: &VisitKey,
+        record: &VisitRecord,
+        after: Option<i64>,
+    ) -> Result<bool, StoreError> {
+        self.with(|tables| {
+            if tables.visits.get(key).map(|visit| visit.revision) != after {
+                return false;
+            }
+            let visit = Visit {
+                revision: after.unwrap_or_default().saturating_add(1),
+                record: record.clone(),
+            };
+            tables.visits.insert(key.clone(), visit);
+            true
+        })
     }
 }
 
