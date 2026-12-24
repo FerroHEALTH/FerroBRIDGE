@@ -109,10 +109,10 @@ impl Face {
             Ok(None) => return Err(Settled::Sender),
             Err(()) => return Err(Settled::Routes),
         };
-        let (_control, mapped) = self.guided(inbound).await?;
+        let (_control, mapped) = self.guided(inbound, routed.mllp()).await?;
         let Checked {
             mut bundle, lost, ..
-        } = checked(inbound, mapped, tally)?;
+        } = checked(inbound, mapped, routed.mllp(), tally)?;
         edited(
             (&mut bundle, lost),
             inbound.parsed().message(),

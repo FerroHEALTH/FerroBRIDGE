@@ -3334,6 +3334,14 @@ callers. No specification governs the split: our own design.
   `Ingested` or `Refused` (no specification governs the hand-off: our own
   design). The face and the FHIR facade are two faces over one ingest path,
   one identity map and one set of in-flight claims.
+- `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
+  states (`read`) and what the earlier ones left (`plan`), reaching neither the
+  store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
+  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  message, by EVN-2, last set each part, so a late message changes only what an
+  older one set. A stated admit time (PV1-44) stands over one read from EVN-6
+  or EVN-2, and the composition names the field a time was read from (no
+  specification governs a late message: our own design, #3086).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

@@ -80,7 +80,7 @@ ipnet.workspace = true
 # The one clock: the instant every composition default of one ingest is taken
 # from.
 # `etl fhir` reads the zone of `[etl] time_zone` from the machine's IANA database.
-jiff = { workspace = true, features = ["tzdb-zoneinfo"] }
+jiff = { workspace = true, features = ["serde", "tzdb-zoneinfo"] }
 # The SMART resource server in front of the facade and the operator API, and
 # the client credentials token of the CDR and terminology lanes.
 ferrohealth-smart = { workspace = true, features = ["axum", "server-tls"] }
