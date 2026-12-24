@@ -30,6 +30,7 @@ mod required;
 pub mod structure;
 
 use core::fmt;
+use std::borrow::Cow;
 
 use hl7v2_types::model::{Group, Node, SegmentRef, Structure};
 
@@ -362,8 +363,8 @@ impl ErrorCode {
 /// data type ERR-2 carries.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Location {
-    /// The segment id.
-    pub segment: String,
+    /// The segment id, borrowed from the generated tables for a segment they define.
+    pub segment: Cow<'static, str>,
     /// The segment's sequence among the segments with that id, from 1.
     pub sequence: usize,
     /// The field position, from 1.
@@ -381,7 +382,10 @@ impl Location {
     #[must_use]
     pub fn segment(id: &str, sequence: usize) -> Self {
         Self {
-            segment: String::from(id),
+            segment: hl7v2_types::segment::find(id).map_or_else(
+                || Cow::Owned(String::from(id)),
+                |definition| Cow::Borrowed(definition.id),
+            ),
             sequence,
             ..Self::default()
         }
@@ -404,7 +408,7 @@ impl Location {
     /// Returns the ERL components, the trailing unknown ones omitted.
     #[must_use]
     pub fn components(&self) -> Vec<String> {
-        let mut parts = vec![self.segment.clone(), self.sequence.to_string()];
+        let mut parts = vec![self.segment.to_string(), self.sequence.to_string()];
         for part in [
             self.field,
             self.repetition,

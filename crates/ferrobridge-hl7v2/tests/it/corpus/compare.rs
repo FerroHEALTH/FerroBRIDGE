@@ -48,7 +48,7 @@ impl Targets {
                     for row in &concept_map.rows {
                         let narrative = row.condition == Condition::Narrative;
                         let every = written
-                            .entry(head(&row.target_code).to_owned())
+                            .entry(head(row.target_code).to_owned())
                             .or_insert(true);
                         *every = *every && narrative;
                     }
@@ -61,7 +61,7 @@ impl Targets {
                         let narrative = row.condition == Condition::Narrative;
                         let key = (
                             resource.to_ascii_lowercase(),
-                            head(&row.target_code).to_owned(),
+                            head(row.target_code).to_owned(),
                         );
                         let every = elements.entry(key).or_insert(true);
                         *every = *every && narrative;

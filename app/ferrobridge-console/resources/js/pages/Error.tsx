@@ -1,21 +1,49 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { ForbiddenPage, NotFoundPage, UnavailablePage } from '@ferrohealth/ui';
+import { Button, EmptyState, ForbiddenPage, NotFoundPage, UnavailablePage } from '@ferrohealth/ui';
 import { Head, router, usePage } from '@inertiajs/react';
+import { KeyRoundIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { ConsoleLayout } from '@/layouts/ConsoleLayout';
 import { useConsoleMessages } from '@/lang';
+import { signOut } from '@/lib/session';
 
-/** The page every error renders: 403, 404, or the server unavailable; in the frame when signed in. */
+/** The way out of a sign-in the bridge refuses: it ends the console's own session first. */
+function SignInAgain({ label }: Readonly<{ label: string }>) {
+    const { action, fields } = signOut();
+    return (
+        <form method="post" action={action}>
+            {Object.entries(fields ?? {}).map(([name, value]) => (
+                <input key={name} type="hidden" name={name} value={value} />
+            ))}
+            <Button type="submit">{label}</Button>
+        </form>
+    );
+}
+
+/**
+ * The page every error renders: a sign-in the bridge no longer accepts, 403, 404, or the server
+ * unavailable; in the frame when signed in.
+ */
 export default function Error({ error }: Readonly<{ error: { status: number; message: string } }>) {
     const t = useConsoleMessages().error;
     const { operator, requestId } = usePage().props;
     const common = { requestId: requestId ?? undefined, at: new Date().toISOString() };
     let page: ReactNode;
     let title: string;
-    if (error.status === 403) {
+    if (error.status === 401) {
+        title = t.signInRefused;
+        page = (
+            <EmptyState
+                icon={<KeyRoundIcon aria-hidden="true" />}
+                title={t.signInRefused}
+                description={t.signInRefusedLine}
+                action={<SignInAgain label={t.signInAgain} />}
+            />
+        );
+    } else if (error.status === 403) {
         title = t.forbidden;
         page = (
             <ForbiddenPage

@@ -124,11 +124,11 @@ pub enum MappedVia {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     /// The source code as written, for example `PID-5` or `CX.1`.
-    pub source: String,
+    pub source: &'static str,
     /// The source's v2 data type from its `TypeInfo`.
     pub source_type: Option<String>,
     /// The target code as written.
-    pub target_code: String,
+    pub target_code: &'static str,
     /// The parsed target.
     pub target: Result<Target, NotationError>,
     /// The target's FHIR type from its `TypeInfo`.
@@ -167,7 +167,7 @@ pub enum Origin {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Map {
     /// The id.
-    pub id: String,
+    pub id: &'static str,
     /// The canonical url.
     pub url: String,
     /// The title, when the map carries one.
@@ -231,8 +231,8 @@ impl Map {
     /// design, since no row of the guide names its data type map.
     #[must_use]
     pub fn half_of(&self, other: &Self) -> bool {
-        let sources = |map: &Self| -> BTreeSet<String> {
-            map.rows.iter().map(|row| row.source.clone()).collect()
+        let sources = |map: &Self| -> BTreeSet<&'static str> {
+            map.rows.iter().map(|row| row.source).collect()
         };
         let (mine, theirs) = (sources(self), sources(other));
         if !mine.is_disjoint(&theirs) {
@@ -397,7 +397,7 @@ impl Maps {
     pub fn find(&self, kind: &str, source: &str, target: &str) -> Result<&Map, Vec<String>> {
         match self.qualifying(kind, source, target).as_slice() {
             [one] => Ok(one),
-            several => Err(several.iter().map(|map| map.id.clone()).collect()),
+            several => Err(several.iter().map(|map| String::from(map.id)).collect()),
         }
     }
 
@@ -452,7 +452,7 @@ impl Maps {
         for id in replaced {
             self.maps.remove(&id);
         }
-        self.maps.insert(map.id.clone(), map);
+        self.maps.insert(String::from(map.id), map);
     }
 }
 
@@ -480,9 +480,9 @@ fn table(declared: &DeclaredTable) -> Map {
 }
 
 /// A map of the guide with its id, url and title, and no rows or groups.
-fn guide(id: &str, url: &str, title: Option<&str>) -> Map {
+fn guide(id: &'static str, url: &str, title: Option<&str>) -> Map {
     Map {
-        id: String::from(id),
+        id,
         url: String::from(url),
         title: title.map(String::from),
         kind: Kind::of(id),
@@ -494,7 +494,7 @@ fn guide(id: &str, url: &str, title: Option<&str>) -> Map {
 
 /// Reads one generated row.
 fn row(declared: &DeclaredRow) -> Row {
-    let target_code = String::from(declared.target.unwrap_or_default());
+    let target_code = declared.target.unwrap_or_default();
     let assignment = declared.assignment.map(|text| {
         match text
             .strip_prefix('"')
@@ -520,9 +520,9 @@ fn row(declared: &DeclaredRow) -> Row {
             _ => MappedVia::Unresolved(String::from(text)),
         });
     Row {
-        source: String::from(declared.source),
+        source: declared.source,
         source_type: declared.source_type.map(String::from),
-        target: notation::parse(&target_code),
+        target: notation::parse(target_code),
         target_code,
         target_type: declared.target_type.map(String::from),
         assignment,

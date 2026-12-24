@@ -6,11 +6,12 @@
 //! compiled no program from, and a refusal answers its own page.
 
 use ferrobridge_operator_api::programs::{Edge, Field, Graph, Health, Node, NodeKind};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
 
 use crate::mappings::{CONSOLE_FILE, mount, mount_set};
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 /// The graph of [`CONSOLE_FILE`]: its template, its mapping with one open
 /// failure, its terminology and its table.

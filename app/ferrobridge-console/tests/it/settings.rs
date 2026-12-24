@@ -15,12 +15,13 @@ use ferrobridge_operator_api::registers::{
     Events, Format, General, GeneralFile, Lanes, Logging, LoggingFile, Notifications,
     NotificationsFile, RegisterVersion,
 };
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::mappings::mount;
-use crate::support::{Console, SESSION_COOKIE, refusal};
+use crate::support::{Console, SESSION_COOKIE};
 
 /// The register `name` at `version` holding `document`, with `file`.
 fn version<D, F>(name: &str, version: i64, document: D, file: F) -> RegisterVersion<D, F> {

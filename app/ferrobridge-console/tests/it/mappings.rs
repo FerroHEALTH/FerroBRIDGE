@@ -11,11 +11,12 @@ use ferrobridge_operator_api::operator::{
 };
 use ferrobridge_operator_api::programs::{Facts, Program};
 use ferrobridge_operator_api::revisions::{Origin, Revision, Revisions};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_string, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 pub(crate) const CONSOLE_FILE: &str = "omocl/body_temperature.yml";
 const PROVISIONED_FILE: &str = "fhirconnect/vital_signs.context.yml";

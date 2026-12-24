@@ -71,7 +71,7 @@ pub(super) fn lines<'c>(
             Some(Assignment::Literal(text)) => Some(text.as_str()),
             Some(_) => continue,
         };
-        let source = positions(&row.source);
+        let source = positions(row.source);
         let Some(&first) = source.first() else {
             continue;
         };

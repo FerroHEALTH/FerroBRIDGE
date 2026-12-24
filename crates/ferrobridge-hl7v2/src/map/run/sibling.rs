@@ -34,7 +34,7 @@ impl Run<'_> {
             Identity::Sibling { anchor, .. } => anchor,
             Identity::Envelope | Identity::Message { .. } => return None,
         };
-        let map = self.corpus.get(&reference.map)?;
+        let map = self.corpus.get(reference.map)?;
         names_siblings(map, &resource.type_name).then_some(anchor)
     }
 
@@ -103,7 +103,7 @@ impl Run<'_> {
         let pending = Pending::Sibling {
             anchor,
             label,
-            map: reference.map.clone(),
+            map: reference.map,
         };
         self.write(&leaf, pending, at, reference, false);
         true
@@ -297,7 +297,7 @@ fn references(write: &Write, url: &str) -> bool {
     write
         .slots
         .last()
-        .is_some_and(|slot| slot.name == "reference")
+        .is_some_and(|slot| &*slot.name == "reference")
         && matches!(&write.value, Pending::Ready(Value::String(written)) if written == url)
 }
 
@@ -384,7 +384,7 @@ mod tests {
     /// The text a resource's writes put at `path`.
     fn written(resource: &crate::map::run::Resource, path: &str) -> Option<String> {
         resource.writes.iter().find_map(|write| {
-            let names: Vec<&str> = write.slots.iter().map(|slot| slot.name.as_str()).collect();
+            let names: Vec<&str> = write.slots.iter().map(|slot| &*slot.name).collect();
             match &write.value {
                 Pending::Ready(Value::String(text)) if names.join(".") == path => {
                     Some(text.clone())

@@ -4,7 +4,7 @@
 name = "ferrobridge-hl7v2"
 description = "The FerroBRIDGE HL7 v2 face: MLLP framing, MSH-18 decoding, positional parsing over the generated v2 tables, the acknowledgment, and the v2-to-FHIR ConceptMap interpreter"
 # The crate line is the fhir-types line (docs/VERSIONS.md).
-version = "0.62.1"
+version = "0.63.0"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -80,6 +80,9 @@ uuid = { workspace = true, optional = true }
 [dev-dependencies]
 # The suites also drive an STU3 terminology server.
 ferrobridge-term = { workspace = true, features = ["client", "stu3", "r4"] }
+# The allocations of one mapped segment are counted on the global allocator of the
+# test binary, which the crate installs (#3033).
+allocation-counter.workspace = true
 ferrobridge-testkit.workspace = true
 # The R4 core definitions a mapped resource is validated against.
 ferrobridge-validator.workspace = true

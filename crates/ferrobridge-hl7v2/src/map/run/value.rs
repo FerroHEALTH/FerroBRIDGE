@@ -123,7 +123,7 @@ impl<'a> Run<'a> {
                     self.outcomes.push(Outcome::ReferenceRoot {
                         at: scope.at.clone(),
                         row: reference.clone(),
-                        map: map.id.clone(),
+                        map: String::from(map.id),
                     });
                     return Ok(());
                 }
@@ -397,7 +397,7 @@ impl<'a> Run<'a> {
         }
         let child = leaf.child("value", "");
         let resource_type = &self.resources.get(leaf.resource)?.type_name;
-        let names: Vec<&str> = child.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let names: Vec<&str> = child.slots.iter().map(|slot| &*slot.name).collect();
         // NOTE: no specification governs this: our own design; a type with no `value` child has
         // no place for the text, so the row stays `no-datatype-map`.
         let resolved = resolve_path(resource_type, &names).ok()?;
@@ -442,9 +442,7 @@ impl<'a> Run<'a> {
         let Some(code) = datum.text() else {
             return;
         };
-        if !self.applied.contains(&map.id) {
-            self.applied.insert(map.id.clone());
-        }
+        self.applied.insert(map.id);
         let request = self.requests.len();
         self.requests.push(Request {
             code: String::from(code),
@@ -526,9 +524,7 @@ mod tests {
             .outcomes
             .iter()
             .filter_map(|outcome| match outcome {
-                Outcome::ReferenceRoot { row, map, .. } => {
-                    Some((row.source.as_str(), map.as_str()))
-                }
+                Outcome::ReferenceRoot { row, map, .. } => Some((row.source, map.as_str())),
                 _ => None,
             })
             .collect();

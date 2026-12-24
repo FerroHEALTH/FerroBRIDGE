@@ -4,6 +4,7 @@
 //! The row loop of a segment map: the conditions, the rows that map an
 //! absence, and the data type each field row maps its value by.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::map::condition::{self, Operand, Unevaluable};
@@ -85,7 +86,7 @@ impl<'a> Run<'a> {
         self.applied(map, &scope.at);
         for row in &map.rows {
             let reference = row_ref(map, row);
-            let (id, path) = split_source(&row.source, '-');
+            let (id, path) = split_source(row.source, '-');
             if id != segment.id() {
                 self.outcomes.push(Outcome::UnsupportedShape {
                     at: scope.at.clone(),
@@ -100,14 +101,14 @@ impl<'a> Run<'a> {
                 continue;
             };
             named.insert(position);
-            let own = Operand::Field {
+            let own = || Operand::Field {
                 segment: String::from(id),
                 path: path.clone(),
             };
             let Some(field) = segment.field(position).filter(|field| field.is_valued()) else {
                 let mut empty = scope.clone();
                 empty.at = scope.at.clone().with_field(position);
-                self.absence(&empty, row, &reference, &own, base)?;
+                self.absence(&empty, row, &reference, own, base)?;
                 continue;
             };
             // NOTE: no specification governs this: our own design; a computable condition
@@ -148,9 +149,14 @@ impl<'a> Run<'a> {
                     version: self.parsed.structure().version,
                 });
             }
-            let typed = Row {
-                source_type: resolve_varies(source_type, segment),
-                ..row.clone()
+            let source_type = resolve_varies(source_type, segment);
+            let typed = if source_type == row.source_type {
+                Cow::Borrowed(row)
+            } else {
+                Cow::Owned(Row {
+                    source_type,
+                    ..row.clone()
+                })
             };
             for (repetition, value) in field.repetitions().iter().enumerate() {
                 let datum = Datum::Repetition(value).at(components);
@@ -161,7 +167,7 @@ impl<'a> Run<'a> {
                 };
                 inner.repetition = Some((position, repetition));
                 if !datum.valued() {
-                    self.absence(&inner, row, &reference, &own, base)?;
+                    self.absence(&inner, row, &reference, own, base)?;
                     continue;
                 }
                 if computable && !self.gate(&inner, row, &reference)? {
@@ -189,12 +195,12 @@ impl<'a> Run<'a> {
         scope: &Scope<'a>,
         row: &Row,
         reference: &RowRef,
-        own: &Operand,
+        own: impl Fn() -> Operand,
         base: &Base,
     ) -> Result<(), MapError> {
         let maps_absence = row.assignment.is_some()
             && matches!(&row.condition, Condition::Computable(expr)
-                if condition::requires_absent(expr, own));
+                if condition::requires_absent(expr, &own()));
         if maps_absence && self.gate(scope, row, reference)? {
             self.apply(scope, row, reference, Datum::Absent, 0, base)?;
         }
@@ -316,9 +322,9 @@ fn resolve_varies(source_type: Option<String>, segment: &Segment) -> Option<Stri
 /// The reference of a row, for an outcome.
 pub(super) fn row_ref(map: &Map, row: &Row) -> RowRef {
     RowRef {
-        map: map.id.clone(),
-        source: row.source.clone(),
-        target: row.target_code.clone(),
+        map: map.id,
+        source: row.source,
+        target: row.target_code,
     }
 }
 

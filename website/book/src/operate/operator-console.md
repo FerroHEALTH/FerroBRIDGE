@@ -18,9 +18,12 @@ The console reads its own file, the one `FERROBRIDGE_CONSOLE_CONFIG` names,
 with `FERROBRIDGE_CONSOLE__<SECTION>__<KEY>` variables over it, through the
 FerroHEALTH family's loader. A secret is set inline or through its
 `<key>_file` sibling, whose trailing line ending is removed. The file holds
-four sections:
+five sections:
 
 ```toml
+[server]
+trusted_proxies = ["10.0.0.5"]
+
 [site]
 organisation = "Acme Hospital"
 profile_url = "https://smart.example.org/profile"
@@ -41,7 +44,10 @@ redirect_uri = "https://console.example.org/auth/callback"
 idle_timeout = "30min"
 ```
 
-`[site]` names what the frame shows: the organisation under the product, the
+`[server] trusted_proxies` names the proxies that end TLS in front of the
+console, each an address or a CIDR block ([Serving it over HTTPS](proxy.md)).
+It is empty by default, and a forwarded header from any other address is
+ignored. `[site]` names what the frame shows: the organisation under the product, the
 operator's profile page at FerroSMART, and the other FerroHEALTH consoles
 the site runs, for the product switcher. `[bridge]` names the bridge the
 console calls: `base_url`, `timeout` and `min_version`. A call to an `https`
@@ -52,9 +58,18 @@ behind a proxy that cannot speak TLS 1.3 (RFC 9325 §3.1.1).
 Laravel for Rust reads the rest from its own variables: `APP_KEY` (the key
 that seals the session cookie, `base64:` and 32 random bytes in base64),
 `APP_URL` (the address operators open), `SERVER_HOST` and `SERVER_PORT`
-(where the console listens), and `LOG_LEVEL`. `ferrobridge-console config
-check` reads the file and checks every section without contacting the
-provider, and exits 1 naming the key it refuses.
+(where the console listens), and the log's `LOG_LEVEL` and `LOG_FORMAT`.
+
+The console logs to standard output, at the level `LOG_LEVEL` or `RUST_LOG`
+sets (`info` by default). `LOG_FORMAT` is `json` in the image and `text`
+elsewhere. It writes one line for each request, with the method, the route's
+template, the status, the duration and the request's id, and no line names a
+path or a query. An error line of the framework carries no request id, so
+match it to its request by time. The console exports no traces and no
+metrics.
+
+`ferrobridge-console config check` reads the file and checks every section
+without contacting the provider, and exits 1 naming the key it refuses.
 `ferrobridge-console healthcheck` asks the console on loopback for `GET /up`
 and exits 0 only on `200`; the image's `HEALTHCHECK` runs it.
 

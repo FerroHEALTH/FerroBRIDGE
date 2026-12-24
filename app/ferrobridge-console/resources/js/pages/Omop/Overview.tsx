@@ -26,6 +26,7 @@ import {
 import { useConsoleMessages } from '@/lang';
 import { ConfigFacts } from '@/lib/connections';
 import { share } from '@/lib/omop';
+import { named } from '@/lib/phone';
 import { OmopFrame } from '@/lib/targets';
 import type { ConnectionDetail, Facts } from '@/types/connections';
 import type { Omop, Tables } from '@/types/omop';
@@ -126,10 +127,7 @@ export default function OmopOverview({
                                             return (
                                                 <TableRow key={table.name}>
                                                     <TableCell
-                                                        under={[
-                                                            { label: t.conceptZero, value: zero },
-                                                            { label: t.lastRun, value: lastRun },
-                                                        ]}
+                                                        under={[named(t.conceptZero, zero), named(t.lastRun, lastRun)]}
                                                     >
                                                         <span className="font-mono [overflow-wrap:anywhere]">
                                                             {table.name}

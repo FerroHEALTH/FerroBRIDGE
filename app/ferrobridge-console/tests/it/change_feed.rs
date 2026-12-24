@@ -6,12 +6,13 @@
 //! reason and goes back with a notice, and a refusal answers its own page.
 
 use ferrobridge_operator_api::events::{Consumer, Events, Source, State};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::connections::mount;
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 fn events() -> Events {
     Events {

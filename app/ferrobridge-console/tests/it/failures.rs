@@ -12,11 +12,12 @@ use ferrobridge_operator_api::failures::{
 };
 use ferrobridge_operator_api::operator::{Language, Listed, MappingState, Owner};
 use ferrobridge_operator_api::operators::{Operator, Operators};
+use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::support::{ACCESS, Console, SESSION_COOKIE, refusal};
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
 
 fn summary(id: u64, lane: Lane, state: State) -> FailureSummary {
     FailureSummary {
