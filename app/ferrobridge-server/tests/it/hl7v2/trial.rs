@@ -196,7 +196,10 @@ async fn a_known_patient_without_a_pseudonym_leaves_the_cdr_unasked() -> Result<
         (Some(Patient::Known), Some(Record::NotAsked)),
         (found.patient, found.record)
     );
-    assert!(running.requests("GET", "/ehr").await.is_empty());
+    assert!(
+        running.requests("GET", "/ehr").await.is_empty(),
+        "the CDR is not asked"
+    );
     untouched(&running).await;
     running.stop().await
 }
