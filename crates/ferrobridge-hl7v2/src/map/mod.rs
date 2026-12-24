@@ -60,11 +60,11 @@ use crate::parse::{Location, Parsed, Unplaced};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowRef {
     /// The `ConceptMap` id.
-    pub map: String,
+    pub map: &'static str,
     /// The source code as written.
-    pub source: String,
+    pub source: &'static str,
     /// The target code as written.
-    pub target: String,
+    pub target: &'static str,
 }
 
 /// Something the run did not carry, typed and counted.
@@ -701,7 +701,7 @@ pub struct Mapped {
     bundle: Value,
     outcomes: Vec<Outcome>,
     translations: usize,
-    applied: BTreeSet<String>,
+    applied: BTreeSet<&'static str>,
 }
 
 impl Mapped {
@@ -748,7 +748,7 @@ impl Mapped {
     /// map, each segment and data type map it ran rows of, and each table
     /// map it asked a translation through.
     #[must_use]
-    pub const fn applied(&self) -> &BTreeSet<String> {
+    pub const fn applied(&self) -> &BTreeSet<&'static str> {
         &self.applied
     }
 }

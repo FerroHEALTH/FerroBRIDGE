@@ -89,7 +89,7 @@ async fn an_unregistered_assigning_authority_leaves_the_system_unwritten_and_cou
         .iter()
         .filter_map(|outcome| match outcome {
             Outcome::Unregistered { at, authority, .. } => {
-                assert_eq!(("PID", Some(3)), (at.segment.as_str(), at.field));
+                assert_eq!(("PID", Some(3)), (at.segment.as_ref(), at.field));
                 Some(authority.as_str())
             }
             _ => None,

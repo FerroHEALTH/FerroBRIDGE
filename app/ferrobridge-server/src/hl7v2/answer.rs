@@ -485,7 +485,7 @@ mod tests {
             .expect("the field is named");
         assert_eq!(
             ("MSH", Some(10)),
-            (location.segment.as_str(), location.field)
+            (location.segment.as_ref(), location.field)
         );
     }
 }

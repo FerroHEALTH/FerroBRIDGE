@@ -34,7 +34,7 @@ impl Run<'_> {
             Identity::Sibling { anchor, .. } => anchor,
             Identity::Envelope | Identity::Message { .. } => return None,
         };
-        let map = self.corpus.get(&reference.map)?;
+        let map = self.corpus.get(reference.map)?;
         names_siblings(map, &resource.type_name).then_some(anchor)
     }
 
@@ -103,7 +103,7 @@ impl Run<'_> {
         let pending = Pending::Sibling {
             anchor,
             label,
-            map: reference.map.clone(),
+            map: reference.map,
         };
         self.write(&leaf, pending, at, reference, false);
         true

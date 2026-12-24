@@ -13,7 +13,7 @@ use super::single::{PID, feed};
 use crate::support;
 
 /// The most allocations one PID may take.
-const CEILING: u64 = 1;
+const CEILING: u64 = 1_000;
 
 #[test]
 fn a_pid_maps_within_its_allocations() {

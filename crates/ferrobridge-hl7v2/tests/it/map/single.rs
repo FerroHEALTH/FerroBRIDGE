@@ -99,7 +99,7 @@ async fn a_pid_maps_to_one_patient_through_the_guide_s_maps() {
         .outcomes()
         .iter()
         .filter_map(|outcome| match outcome {
-            Outcome::Untranslated { row, .. } => Some(row.source.as_str()),
+            Outcome::Untranslated { row, .. } => Some(row.source),
             Outcome::NoTerminology { .. } => Some("no-terminology"),
             _ => None,
         })

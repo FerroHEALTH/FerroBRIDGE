@@ -123,7 +123,7 @@ impl<'a> Run<'a> {
                     self.outcomes.push(Outcome::ReferenceRoot {
                         at: scope.at.clone(),
                         row: reference.clone(),
-                        map: map.id.clone(),
+                        map: String::from(map.id),
                     });
                     return Ok(());
                 }
@@ -442,9 +442,7 @@ impl<'a> Run<'a> {
         let Some(code) = datum.text() else {
             return;
         };
-        if !self.applied.contains(&map.id) {
-            self.applied.insert(map.id.clone());
-        }
+        self.applied.insert(map.id);
         let request = self.requests.len();
         self.requests.push(Request {
             code: String::from(code),
@@ -526,9 +524,7 @@ mod tests {
             .outcomes
             .iter()
             .filter_map(|outcome| match outcome {
-                Outcome::ReferenceRoot { row, map, .. } => {
-                    Some((row.source.as_str(), map.as_str()))
-                }
+                Outcome::ReferenceRoot { row, map, .. } => Some((row.source, map.as_str())),
                 _ => None,
             })
             .collect();

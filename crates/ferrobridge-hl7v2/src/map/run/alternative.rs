@@ -41,7 +41,7 @@ impl<'a> Run<'a> {
                 kept.extend(set);
                 continue;
             }
-            set.sort_by_key(|map| (map.components().first().copied(), map.id.clone()));
+            set.sort_by_key(|map| (map.components().first().copied(), map.id));
             let read: BTreeSet<usize> = set.iter().flat_map(|map| map.components()).collect();
             let chosen = place
                 .filter(|(_, count)| *count == set.len())
@@ -57,8 +57,8 @@ impl<'a> Run<'a> {
             self.outcomes.push(Outcome::DatatypeHalf {
                 at: scope.at.clone(),
                 row: reference.clone(),
-                map: chosen.id.clone(),
-                halves: set.iter().map(|map| map.id.clone()).collect(),
+                map: String::from(chosen.id),
+                halves: set.iter().map(|map| String::from(map.id)).collect(),
             });
             kept.push(chosen);
         }
@@ -70,8 +70,8 @@ impl<'a> Run<'a> {
     /// whose targets differ from its own only in their labels, with their
     /// count.
     fn place(&self, row: &Row, reference: &RowRef) -> Option<(usize, usize)> {
-        let map = self.corpus.get(&reference.map)?;
-        let shape = unlabelled(&row.target_code);
+        let map = self.corpus.get(reference.map)?;
+        let shape = unlabelled(row.target_code);
         let siblings: Vec<&Row> = map
             .rows
             .iter()
@@ -79,7 +79,7 @@ impl<'a> Run<'a> {
                 other.source == row.source
                     && other.assignment.is_none()
                     && other.mapped_via.is_none()
-                    && unlabelled(&other.target_code) == shape
+                    && unlabelled(other.target_code) == shape
             })
             .collect();
         let index = siblings
@@ -159,7 +159,10 @@ impl<'a> Run<'a> {
         self.outcomes.push(Outcome::DatatypeAmbiguous {
             at: scope.at.clone(),
             row: reference.clone(),
-            candidates: trials.iter().map(|(map, _, _)| map.id.clone()).collect(),
+            candidates: trials
+                .iter()
+                .map(|(map, _, _)| String::from(map.id))
+                .collect(),
         });
         Ok(None)
     }
@@ -394,7 +397,7 @@ mod tests {
             .filter_map(|outcome| match outcome {
                 Outcome::DatatypeAmbiguous {
                     row, candidates, ..
-                } => Some((row.source.as_str(), candidates.as_slice())),
+                } => Some((row.source, candidates.as_slice())),
                 _ => None,
             })
             .collect();
@@ -459,9 +462,11 @@ mod tests {
         run.outcomes
             .iter()
             .filter_map(|outcome| match outcome {
-                Outcome::DatatypeHalf { row, map, .. } => {
-                    Some((row.source.clone(), row.target.clone(), map.clone()))
-                }
+                Outcome::DatatypeHalf { row, map, .. } => Some((
+                    String::from(row.source),
+                    String::from(row.target),
+                    map.clone(),
+                )),
                 _ => None,
             })
             .collect()

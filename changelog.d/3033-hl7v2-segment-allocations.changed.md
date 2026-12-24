@@ -1,0 +1,1 @@
+- Mapping an HL7 v2 segment copies less: the row names, the segment id and the rows of a map are read from the loaded maps instead of copied for each value. In `ferrobridge-hl7v2` 0.63.0 `RowRef`, `Map::id`, `Row::source`, `Row::target_code` and the ids of `Mapped::applied` are `&'static str`, and `Location::segment` is a `Cow<'static, str>`.

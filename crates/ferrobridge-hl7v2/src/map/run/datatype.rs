@@ -31,7 +31,7 @@ impl<'a> Run<'a> {
         let mut covered =
             self.datatype_rows(scope, map, datatype, datum, base, &BTreeSet::new())?;
         covered.named.extend(also);
-        self.unmapped_components(scope, &map.id, datum, &covered.named);
+        self.unmapped_components(scope, map.id, datum, &covered.named);
         Ok(())
     }
 
@@ -87,7 +87,7 @@ impl<'a> Run<'a> {
                     continue;
                 };
                 let entry = children.entry(child).or_insert_with(|| Written {
-                    map: map.id.clone(),
+                    map: map.id,
                     indices: Vec::new(),
                     values: Vec::new(),
                 });
@@ -138,13 +138,16 @@ impl<'a> Run<'a> {
                     }
                 }
             }
-            let ids: Vec<&str> = maps.iter().map(|map| map.id.as_str()).collect();
+            let ids: Vec<&str> = maps.iter().map(|map| map.id).collect();
             self.unmapped_components(scope, &ids.join(" "), datum, &named);
             return Ok(());
         }
         self.rollback(&mark);
         for (element, written) in by_child {
-            let maps = written.into_iter().map(|written| written.map).collect();
+            let maps = written
+                .into_iter()
+                .map(|written| String::from(written.map))
+                .collect();
             self.outcomes.push(Outcome::DatatypeConflict {
                 at: scope.at.clone(),
                 row: reference.clone(),
@@ -192,10 +195,10 @@ impl<'a> Run<'a> {
         let Ok(Target::Path { steps: own, .. }) = &row.target else {
             return BTreeSet::new();
         };
-        let Some(map) = self.corpus.get(&reference.map) else {
+        let Some(map) = self.corpus.get(reference.map) else {
             return BTreeSet::new();
         };
-        let operand = source_operand(&row.source);
+        let operand = source_operand(row.source);
         map.rows
             .iter()
             .filter(|other| other.source == row.source && other.target_code != row.target_code)
@@ -277,7 +280,7 @@ impl<'a> Run<'a> {
         for row in &map.rows {
             covered.settle(started.take(), self.pushed);
             let reference = row_ref(map, row);
-            let (id, path) = split_source(&row.source, '.');
+            let (id, path) = split_source(row.source, '.');
             if id != datatype {
                 self.outcomes.push(Outcome::UnsupportedShape {
                     at: scope.at.clone(),
@@ -300,11 +303,11 @@ impl<'a> Run<'a> {
             }
             let part = datum.at(&path);
             if !part.valued() {
-                let own = Operand::Component {
+                let own = || Operand::Component {
                     datatype: String::from(id),
-                    path,
+                    path: path.clone(),
                 };
-                self.absence(&inner, row, &reference, &own, base)?;
+                self.absence(&inner, row, &reference, own, base)?;
                 continue;
             }
             if let Condition::Registry { .. } = &row.condition {

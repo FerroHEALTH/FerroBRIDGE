@@ -22,7 +22,7 @@ pub struct Directory {
     /// The maps, with no counts.
     listing: document::ConceptMaps,
     /// The messages each map served, by id.
-    served: Mutex<BTreeMap<String, u64>>,
+    served: Mutex<BTreeMap<&'static str, u64>>,
 }
 
 impl Directory {
@@ -39,10 +39,10 @@ impl Directory {
     }
 
     /// Counts one message whose mapping applied the maps `applied`.
-    pub fn served(&self, applied: &BTreeSet<String>) {
+    pub fn served(&self, applied: &BTreeSet<&'static str>) {
         let mut served = self.lock();
-        for id in applied {
-            let count = served.entry(id.clone()).or_insert(0);
+        for &id in applied {
+            let count = served.entry(id).or_insert(0);
             *count = count.saturating_add(1);
         }
     }
@@ -53,13 +53,13 @@ impl Directory {
         let served = self.lock();
         let mut document = self.listing.clone();
         for map in &mut document.maps {
-            map.messages = served.get(&map.id).copied().unwrap_or(0);
+            map.messages = served.get(map.id.as_str()).copied().unwrap_or(0);
         }
         document
     }
 
     /// The counts, held only for an increment or a copy.
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u64>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<&'static str, u64>> {
         // NOTE: no specification governs this: our own design; the lock only guards
         // whole increments, so a poisoned lock still holds a consistent count.
         self.served
@@ -71,7 +71,7 @@ impl Directory {
 /// The listing of one map, with no messages counted.
 fn listed(map: &Map) -> document::ConceptMap {
     document::ConceptMap {
-        id: map.id.clone(),
+        id: String::from(map.id),
         url: map.url.clone(),
         title: map.title.clone(),
         kind: match map.kind {

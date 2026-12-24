@@ -257,16 +257,11 @@ mod tests {
         let parsed = parsed("NORTHLAB|NORTHHOSP|EHR|SOUTHCLINIC");
         let mut run = Run::new(&corpus, &parsed);
         let before = run.outcomes.len();
-        let at = parse::Location {
-            segment: String::from("OBX"),
-            sequence: 1,
-            field: Some(5),
-            ..parse::Location::default()
-        };
+        let at = parse::Location::segment("OBX", 1).with_field(5);
         let reference = crate::map::RowRef {
-            map: String::from("segment-obx-to-observation"),
-            source: String::from("OBX-5"),
-            target: String::from("value"),
+            map: "segment-obx-to-observation",
+            source: "OBX-5",
+            target: "value",
         };
         let chosen = resolve_path("Observation", &["valueString"]).expect("valueString resolves");
         assert_eq!(

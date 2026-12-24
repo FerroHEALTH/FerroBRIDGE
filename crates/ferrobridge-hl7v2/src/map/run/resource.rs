@@ -198,7 +198,7 @@ mod tests {
             .outcomes
             .iter()
             .filter_map(|outcome| match outcome {
-                Outcome::NoDatatypeMap { row, .. } => Some(row.source.as_str()),
+                Outcome::NoDatatypeMap { row, .. } => Some(row.source),
                 _ => None,
             })
             .filter(|source| ["PID-3", "SCH-26", "SCH-27"].contains(source))

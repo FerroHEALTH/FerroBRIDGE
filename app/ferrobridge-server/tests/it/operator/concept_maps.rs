@@ -79,12 +79,9 @@ async fn the_directory_lists_every_map_with_what_it_maps_and_where_it_came_from(
 #[tokio::test]
 async fn each_map_counts_the_messages_it_served() -> Result<(), Box<dyn Error>> {
     let directory = Arc::new(directory()?);
-    let first = BTreeSet::from([
-        String::from("message-oru-r01-to-bundle"),
-        String::from("segment-pid-to-patient"),
-    ]);
+    let first = BTreeSet::from(["message-oru-r01-to-bundle", "segment-pid-to-patient"]);
     directory.served(&first);
-    directory.served(&BTreeSet::from([String::from("segment-pid-to-patient")]));
+    directory.served(&BTreeSet::from(["segment-pid-to-patient"]));
     let case = Case::listing(Arc::clone(&directory)).await?;
     let document = document(&case).await?;
     let messages = |id: &str| {

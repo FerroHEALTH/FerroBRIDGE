@@ -26,7 +26,7 @@ impl<'a> Run<'a> {
         let rows: Vec<&Row> = map
             .rows
             .iter()
-            .filter(|row| visit.matches(&row.source))
+            .filter(|row| visit.matches(row.source))
             .collect();
         if !rows.is_empty() {
             return Some(rows);
@@ -211,7 +211,7 @@ fn regrouped<'m>(
     let sources: BTreeSet<&str> = map
         .rows
         .iter()
-        .map(|row| row.source.as_str())
+        .map(|row| row.source)
         .filter(|source| !source.contains(":follow:") && !tree.contains(*source))
         .collect();
     let (source, found) = cheapest(
@@ -253,7 +253,7 @@ fn unwrapped<'m>(
     let sources: BTreeSet<&str> = map
         .rows
         .iter()
-        .map(|row| row.source.as_str())
+        .map(|row| row.source)
         .filter(|source| !source.contains(":follow:") && !tree.contains(*source))
         .filter(|source| {
             source
@@ -305,7 +305,7 @@ fn wrapped<'m>(
     let source = map
         .rows
         .iter()
-        .map(|row| row.source.as_str())
+        .map(|row| row.source)
         .find(|source| *source == wanted && !tree.contains(*source))?;
     let rivals = tree.iter().any(|other| {
         other != path
