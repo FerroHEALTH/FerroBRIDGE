@@ -39,6 +39,7 @@ public-dependencies = [
 # acknowledgment turns it off.
 default = ["map"]
 map = [
+    "dep:base64",
     "dep:chumsky",
     "dep:fhirconnect",
     "dep:fhir-types",
@@ -51,6 +52,8 @@ map = [
 ]
 
 [dependencies]
+# The files an ED carries, in Base64 or written in it for a FHIR Attachment.
+base64 = { workspace = true, optional = true }
 bytes.workspace = true
 # The parser of the condition and target grammars, over the logos tokens.
 chumsky = { workspace = true, optional = true }

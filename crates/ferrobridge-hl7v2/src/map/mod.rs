@@ -37,6 +37,7 @@
 pub mod condition;
 mod constraint;
 pub mod convert;
+pub mod encapsulated;
 mod generated;
 pub mod inverse;
 pub mod maps;
