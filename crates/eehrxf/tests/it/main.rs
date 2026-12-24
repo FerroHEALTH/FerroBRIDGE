@@ -72,6 +72,9 @@ mod eps_sections;
 ))]
 mod euvac;
 #[cfg(test)]
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
+mod gathered;
+#[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "laboratory"))]
 mod hl7v2;
 #[cfg(test)]
