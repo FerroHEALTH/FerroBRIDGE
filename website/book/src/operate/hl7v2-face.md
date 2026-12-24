@@ -322,7 +322,17 @@ accepts again; it never stops the bridge.
    `Patient`. The guide leaves the relationships between the resources of one
    message to the implementer, and the facade selects a program by
    `meta.profile`, so these two steps are what let a message reach a mapping.
-5. The Bundle's entries go through the ingest service as one transaction. The
+5. Every reference of the message is read from the message itself. One that names an entry
+   which is not there refuses the message.
+6. Before anything is stored, each result (an `Observation`), each vaccination (an
+   `Immunization`) and each document (a `DocumentReference`) is held against what the
+   compositions hold. When one left nothing in them, or a value of it is missing that
+   the mapping stores, the whole message is answered `AE`, and the `ERR` names it by its
+   number in the message. The values are those of a result, the vaccine, time, dose and
+   lot of a vaccination, and the content of each part of a document. This holds whatever
+   the cause, and no setting turns it off. A value that no line of the mapping names is
+   left out by its author's choice, and FerroBRIDGE does not refuse for it.
+7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's
    `FEEDER_AUDIT` names where it came from: the sending application (MSH-3)
@@ -359,7 +369,7 @@ accepts again; it never stops the bridge.
    `device_identifier_issuer`, and the device is the originating system. The
    device's identifier is a composer identifier issued by
    `device_identifier_issuer`.
-6. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
+8. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
    holds the message's compositions.
 
 ## Corrections to the guide

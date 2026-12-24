@@ -21,6 +21,7 @@ use crate::tree::read::Match;
 use crate::tree::read::read;
 use crate::tree::write::write;
 use fhir_types::codec::Value;
+use openehr_mapping_core::composition::RmPosition;
 use std::collections::BTreeMap;
 
 impl<T: Table + ?Sized> Run<'_, T> {
@@ -32,6 +33,28 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// rule locates the element the loss concerns in both directions.
     pub(super) fn locate(&self, mapping: &Mapping, occurrence: &Occurrence) -> Location {
         self.locate_targets(mapping.fhir(), occurrence, mapping.openehr())
+    }
+
+    /// Says that what is stored next, until the arrivals end, comes from the
+    /// element of `fhir` at the occurrence of `at`, written by `writer` into the
+    /// list element `at` names beside it.
+    pub(super) fn arrives(
+        &mut self,
+        writer: &str,
+        fhir: Option<&FhirTarget>,
+        (occurrence, elements): (&Occurrence, &[RmPosition]),
+    ) {
+        let location = self.locate_targets(fhir, occurrence, None);
+        let level = fhir.map_or(self.references.len(), FhirTarget::level);
+        let reference = level
+            .checked_sub(1)
+            .and_then(|outer| self.references.get(outer))
+            .cloned();
+        self.arrivals.begin(
+            (String::from(writer), elements.to_vec()),
+            reference,
+            location,
+        );
     }
 
     /// Warns of each one-way row a cell took for `mapping` at `occurrence`.

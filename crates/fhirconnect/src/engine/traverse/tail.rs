@@ -107,6 +107,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
                 self.families
                     .extend(family::provider(node, &binding.openehr, &under, party));
+                self.arrivals.keep();
             }
             RmValue::DateTime(ref date_time) => {
                 self.families.push(family::text(
@@ -115,6 +116,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     &under,
                     &date_time.value,
                 ));
+                self.arrivals.keep();
             }
             _ => {
                 return Err(EngineError::rm(mapping, node)(RmError::UnknownClass {
@@ -251,6 +253,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             flat_id: node.flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Partial(object),
+            from: self.arrivals.now(),
         });
         Ok(())
     }
@@ -329,6 +332,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     index: None,
                 }]),
         );
+        self.arrivals.keep();
         Ok(())
     }
 
