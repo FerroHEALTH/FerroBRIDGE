@@ -205,11 +205,19 @@ impl World {
         let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
         let compiled = programs::compile_set(&set, &templates)?;
         let store = Arc::new(MemoryStore::default());
-        let facade = Arc::new(Facade::new(
+        let facade = Facade::new(
             compiled,
             handle(&store),
             CdrClient::new(&config)?,
             settings(),
+        );
+        let searches = ferrobridge_server::facade::search::load(
+            std::path::Path::new(FIXTURES),
+            &facade.programs(),
+        )?;
+        let facade = Arc::new(facade.with_search(
+            searches,
+            ferrobridge_server::facade::search::Limits::default(),
         ));
         let cdr_config = config.clone();
         Ok(Self {

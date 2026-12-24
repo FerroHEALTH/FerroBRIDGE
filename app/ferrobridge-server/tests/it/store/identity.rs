@@ -63,6 +63,32 @@ async fn two_replicas_recording_one_binding_agree_on_one_winner() -> Result<(), 
     Ok(())
 }
 
+/// After a merge in the patient index two Patient parties are one person. The
+/// map keeps the person recorded for the party it knew first.
+#[tokio::test]
+async fn a_person_recorded_for_one_party_is_refused_for_another() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let map = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    let survivor = PersonId::new("http://example.org/fhir", "pseudonym-a")?;
+    let merged = PersonId::new("http://example.org/fhir", "pseudonym-b")?;
+    map.record_party("party-a", &survivor).await?;
+    map.record_party("party-b", &merged).await?;
+    let refused = map.record_party("party-b", &survivor).await;
+    assert!(
+        matches!(&refused, Err(StoreError::Taken { key }) if key == "party-b"),
+        "{refused:?}"
+    );
+    assert_eq!(Some(merged), map.person_of_party("party-b").await?);
+    assert_eq!(
+        Some(String::from("party-a")),
+        map.party_of(&survivor).await?
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn no_identifier_value_is_stored_in_clear() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

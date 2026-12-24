@@ -342,7 +342,20 @@ impl Store for StateStore {
         .bind(key_id.as_str())
         .bind(&sealed)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(|error| {
+            let taken = error
+                .as_database_error()
+                .and_then(|database| database.constraint())
+                == Some("party_person_person");
+            if taken {
+                StoreError::Taken {
+                    key: party.to_owned(),
+                }
+            } else {
+                StoreError::from(error)
+            }
+        })?;
         Ok(())
     }
 
