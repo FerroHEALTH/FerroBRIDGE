@@ -36,6 +36,8 @@ pub mod database;
 pub mod ddl;
 #[cfg(feature = "database")]
 pub mod derived;
+#[cfg(feature = "database")]
+pub mod fields;
 pub mod generated;
 pub mod graph;
 pub mod meta;

@@ -17,10 +17,12 @@ use ferrobridge_server::config::EtlSettings;
 use ferrobridge_server::etl::RunError;
 use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::run;
+use ferrobridge_server::etl::fhir_omop::values::{Answer, ValueError, ValueMap, ValueSource};
 use ferrobridge_server::etl::mapper::CdmVocabulary;
 use ferrobridge_server::etl::report::RunReport;
 use ferrobridge_testkit::containers;
-use omop_cdm::vocabulary::ConceptResolver;
+use omop_cdm::fields::KeyFields;
+use omop_cdm::vocabulary::{ConceptId, ConceptResolver};
 use omop_cdm::writer::error::WriteError;
 use omop_cdm::writer::input::RunId;
 use serde_json::json;
@@ -395,6 +397,104 @@ async fn a_row_stands_in_the_table_of_the_concept_its_resource_has_now()
             count(&database.pool, "SELECT count(*) FROM procedure_occurrence").await?,
         );
         assert_eq!(expected, held, "version {version}");
+    }
+    database.pool.pool().close().await;
+    Ok(())
+}
+
+/// The value package beside the concepts the vocabulary names key columns by.
+struct Named {
+    package: Package,
+    fields: KeyFields,
+}
+
+impl ValueSource for Named {
+    async fn concept(&self, map: &'static ValueMap, code: &str) -> Result<Answer, ValueError> {
+        self.package.concept(map, code).await
+    }
+
+    async fn is_standard(&self, concept: ConceptId) -> Result<bool, ValueError> {
+        self.package.is_standard(concept).await
+    }
+
+    fn key_field(&self, table: &str) -> Option<ConceptId> {
+        self.fields.of(table)
+    }
+
+    async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
+        self.package.is_code(map, text).await
+    }
+}
+
+/// A synthetic survey answer of `Patient/p-1` too long for its column.
+fn long_answer() -> [serde_json::Value; 2] {
+    [
+        json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
+               "birthDate": "1970-03-14"}),
+        json!({"resourceType": "Observation", "id": "o-1", "status": "final",
+               "subject": {"reference": "Patient/p-1"},
+               "category": [{"coding": [
+                   {"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                    "code": "survey"}]}],
+               "code": {"coding": [{"system": "http://loinc.org", "code": "11341-5"}]},
+               "effectiveDateTime": "2026-10-01T09:00:00Z",
+               "valueString": "No sign of a fracture. ".repeat(5).trim_end()}),
+    ]
+}
+
+#[tokio::test]
+async fn a_note_names_its_observation_when_the_vocabulary_names_the_column()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut database = cdm().await?;
+    let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let settings = settings()?;
+    for (run_id, unlinked, linked) in [("without", 1, 0), ("with", 0, 1)] {
+        if linked == 1 {
+            // The row as OHDSI's own load script of the vocabulary CDM writes it, with an invented id.
+            sqlx::query(
+                "INSERT INTO concept (concept_id, concept_name, domain_id, vocabulary_id,
+                    concept_class_id, standard_concept, concept_code, valid_start_date,
+                    valid_end_date)
+                 VALUES (1990101, 'observation.observation_id', 'Metadata', 'CDM', 'Field', 'S',
+                    'CDM1', '2021-01-01', '2099-12-31')",
+            )
+            .execute(database.pool.pool())
+            .await?;
+        }
+        let values = Named {
+            package: Package::load()?,
+            fields: KeyFields::read(&database.pool).await?,
+        };
+        let report = run(
+            &long_answer(),
+            &guide,
+            (&concepts, &values),
+            (&settings, EXTRACTED),
+            &mut database.writer,
+            &RunId::new(run_id)?,
+        )
+        .await?;
+        let resources = counted(&report)?;
+        assert_eq!(
+            (1, unlinked),
+            (resources.notes, resources.unlinked_notes),
+            "{report}"
+        );
+        assert_eq!(
+            linked,
+            count(
+                &database.pool,
+                "SELECT count(*) FROM note n JOIN observation o ON o.observation_id = n.note_event_id
+                 WHERE n.note_event_field_concept_id = 1990101",
+            )
+            .await?,
+            "{run_id} the concept"
+        );
     }
     database.pool.pool().close().await;
     Ok(())

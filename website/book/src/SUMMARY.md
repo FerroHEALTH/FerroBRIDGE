@@ -22,6 +22,7 @@
 - [The FHIRconnect operations](integrate/operations.md)
 - [The OMOP ETL](integrate/omop-etl.md)
   - [Loading FHIR into the CDM with no CDR](integrate/omop-fhir-load.md)
+    - [Departures from the FHIR to OMOP guide](integrate/omop-fhir-departures.md)
   - [Checking the CDM](integrate/omop-quality.md)
 - [The inbound intake](integrate/inbound.md)
   - [Inbound sources](integrate/inbound-sources.md)

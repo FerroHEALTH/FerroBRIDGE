@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, Runs, Stop,
-    SweepMode,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, RunVersions,
+    Runs, Stop, SweepMode,
 };
 
 /// The runs of the list, newest first: id, kind, start, finish, read,
@@ -219,6 +219,12 @@ pub(super) fn run() -> Run {
                 ("person", 0),
             ]),
         },
+        versions: Some(RunVersions {
+            software: String::from("0.0.44"),
+            cdm: String::from("5.4"),
+            vocabulary: Some(String::from("v5.0 31-AUG-26")),
+            guide: None,
+        }),
         retries: None,
     }
 }

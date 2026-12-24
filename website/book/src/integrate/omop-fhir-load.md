@@ -38,6 +38,10 @@ input. Name all files of one export together, so a medication statement finds it
 ferrobridge etl fhir export/*.ndjson
 ```
 
+FerroBRIDGE corrects some of the maps and adds what they leave out.
+[Departures from the FHIR to OMOP guide](omop-fhir-departures.md) lists each change with
+its reason, and the tables a load fills.
+
 The maps are:
 
 | FHIR R4 resource | Map | CDM table |
@@ -101,9 +105,17 @@ Choose `UTC` when that order matters more to you than the local day.
   text alone gets concept 0, and the text is its source value, cut at 50
   characters. The run report counts these rows. An allergy keeps the text of its
   substance the same way.
+- **Results below or above a limit.** "< 5 mg/L" is never written as 5. In
+  `MEASUREMENT` the number stands beside its operator in `operator_concept_id`, so read
+  that column before you average. The run report counts an operator your vocabulary
+  lacks. `OBSERVATION` has no operator column: there the value is the text `<5` in
+  `value_as_string`, and `value_as_number` is empty.
 - **Long text results.** A text result that does not fit its column goes whole to a
   `NOTE` row of the same person, visit and time, and the value column stays
-  empty. No result is ever cut. The run report counts them.
+  empty. No result is ever cut. The note names its row in
+  `note_event_id` when the vocabulary you loaded holds the vocabulary `CDM`, which
+  Athena offers among the others. The run report counts the notes, and those that
+  could not name their row.
 - **Medicines by reference.** A medication statement that points to a `Medication`
   gets that medicine's code. When the `Medication` is not in the input, the
   statement is refused and counted.
@@ -181,6 +193,10 @@ Choose `UTC` when that order matters more to you than the local day.
   date, the run report counts it, because an analysis reads it as ongoing. An allergy
   keeps its status in `qualifier_source_value`: filter on it before you count active
   allergies.
+- **What the load was made with.** The run report names the FerroBRIDGE version, the
+  CDM version, the release of the OHDSI vocabulary and the guide's version, with the
+  time the run started. The run history keeps them, so you can tell later why two
+  loads of one export gave different concepts.
 - **Nothing disappears.** A resource no map of the guide reads
   (`MedicationRequest` and `DiagnosticReport` among them), one for which no
   map writes a row, one a map or the writer refuses, and one with no id or

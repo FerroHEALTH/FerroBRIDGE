@@ -150,6 +150,7 @@ pub fn document(
             unknown: deletions.unknown.clone(),
             rows: deletions.rows.clone(),
         },
+        versions: report.versions.clone(),
         retries: report.retries.clone(),
     }
 }

@@ -682,3 +682,7 @@ is never looked up.
 It does not materialise a FHIR store, it does not implement Subscriptions, and
 it does not send demographics to an external endpoint. Each of those is
 recorded as outside the current design, with its reasoning, on the tracker.
+
+It does not say that a date is approximate. openEHR can mark a date with `~`, and a
+FHIR date has no place for it, so the date is served as it stands. A quantity marked
+`~` is refused, since FHIR would read it as exact.

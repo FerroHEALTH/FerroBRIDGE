@@ -646,6 +646,7 @@ readonly WATCHED_COMMITS="\
 FHIRconnect specification source	SevKohler/FHIRconnect-spec	main
 FHIRconnect mapping library (corpus, never an oracle)	SevKohler/FHIRconnect-mapping-lib	main
 OMOCL corpus	SevKohler/OMOCL	main
+HL7 FHIR to OMOP reference test suite	croeder-fhir-to-omop/matchbox_scripts	main
 HL7 v2 definitions (v2ig source of truth, never committed)	HL7/v2ig	main
 FHIRPath test suite (R4)	FHIR/fhir-test-cases	master
 HL7 v2+ licence page	HL7/v2plus	master

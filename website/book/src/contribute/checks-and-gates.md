@@ -69,12 +69,13 @@ messages count twice: the vendored sets are the `hl7v2` corpus and the sets
 fetched at build time the `hl7v2-smoke` corpus. HL7's examples package of each
 FHIR version is fetched at build time too, and six corpora read it: one per
 version through the `fhir-types` model (`fhir-stu3`, `fhir-r4`, `fhir-r4b`,
-`fhir-r5`, `fhir-r6`) and the R4 package through the facade (`fhir-r4-facade`). HL7's FHIRPath test suite for R4 counts twice: the tests that call a function FHIRPath 3.0.0 adds as STU are the `fhirpath-r4-stu3` corpus, run with the evaluator's opt-in, and every other test is the `fhirpath-r4` corpus, run as N1 2.0.0. The R4 profile validator is held to the HL7 FHIR Validator 7.0.8 on a synthetic corpus as `validator-agreement`.
+`fhir-r5`, `fhir-r6`) and the R4 package through the facade (`fhir-r4-facade`). HL7's FHIRPath test suite for R4 counts twice: the tests that call a function FHIRPath 3.0.0 adds as STU are the `fhirpath-r4-stu3` corpus, run with the evaluator's opt-in, and every other test is the `fhirpath-r4` corpus, run as N1 2.0.0. The R4 profile validator is held to the HL7 FHIR Validator 7.0.8 on a synthetic corpus as `validator-agreement`. The FHIR to OMOP route is held to the reference test suite its guide points to as `fhir-omop-suite`, at the commit the badge names.
 
 | Corpus | A case passes when |
 |---|---|
 | FHIRconnect mapping library | the file parses; it validates against the published schemas (`modules/ROOT/attachments/`, `schema/schema.adoc`) or is in the pinned rejection set; it validates against FerroBRIDGE's strict schemas; it loads into the library set with no refusal naming it; and a program the suites compile against a template carrying its archetype reaches it (`types-of-mapping-files/context-mappings.adoc`) |
 | OMOCL mapping library | the file parses, validates against the authored schema, passes the rules of one file, and loads into the library set with every `Include` resolved |
+| FHIR to OMOP reference suite | the assertion of the suite holds on the row `etl fhir` makes of the suite's own R4 input, with the testkit's synthetic vocabulary. The four assertions on `MedicationRequest`, for which the guide has no map, are left out; one that contradicts the guide is held by an `upstream-report` issue |
 | FHIR round-trip laws | `PutGet` and `GetPut` both run on the chain and each declares exactly the set its reviewed snapshot pins |
 | FHIRconnect REST API | the wire contract reads every `in` parameter and part the FSH operation definition declares, and the operation answers only the `out` parameters it declares, each `min = 1` one present (`rest-api.adoc`) |
 | HL7 v2 message corpora, HL7 v2 smoke corpora | the message is framed, decoded and parsed with no refusal, and the Bundle the map writes decodes as R4 and opens with its `MessageHeader` (`bdl-12`); an acknowledgment passes when it parses |

@@ -175,6 +175,10 @@ impl ValueSource for Halting {
         self.package.is_standard(concept).await
     }
 
+    fn key_field(&self, table: &str) -> Option<ConceptId> {
+        self.package.key_field(table)
+    }
+
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.package.is_code(map, text).await
     }

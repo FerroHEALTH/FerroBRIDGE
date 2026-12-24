@@ -90,6 +90,10 @@ impl ValueSource for Package {
         std::future::ready(Ok(true))
     }
 
+    fn key_field(&self, _table: &str) -> Option<ConceptId> {
+        None
+    }
+
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send {
         let known = [("condition-status", "active"), ("patient-gender", "other")];
         std::future::ready(known.contains(&(map.name(), text)))
@@ -310,6 +314,10 @@ impl ValueSource for Unchecked<'_> {
         std::future::ready(Ok(false))
     }
 
+    fn key_field(&self, _table: &str) -> Option<ConceptId> {
+        None
+    }
+
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.0.is_code(map, text).await
     }
@@ -380,6 +388,7 @@ async fn a_name_typed_into_a_code_element_is_counted_and_never_shown() -> Result
     let untold = format!("{codes:?}");
     let mut tally = Tally::default();
     tally.add(codes);
+    tally.add_operators(&["<", "<", NOT_A_CODE]);
     let untold = format!("{untold}{tally:?}");
     let (no_equivalent, not_standard) = tally.counts(&values).await;
     client
@@ -420,6 +429,10 @@ async fn a_name_typed_into_a_code_element_is_counted_and_never_shown() -> Result
             (
                 String::from("patient-gender"),
                 counted(&[("other", 1), (NOT_A_CODE, 1)])
+            ),
+            (
+                String::from("quantity-comparator"),
+                counted(&[("<", 2), (NOT_A_CODE, 1)])
             ),
         ]),
         no_equivalent

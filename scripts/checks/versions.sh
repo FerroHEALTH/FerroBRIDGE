@@ -915,6 +915,7 @@ docs/specs/fhirconnect-mapping-lib|FHIRconnect mapping library (corpus, never an
 docs/specs/omocl|OMOCL corpus
 docs/specs/omop-cdm|OMOP CDM definitions and PostgreSQL DDL
 docs/specs/dqd|OHDSI Data Quality Dashboard
+docs/specs/fhir-to-omop-suite|HL7 FHIR to OMOP reference test suite
 docs/specs/its-rest|openEHR ITS-REST OpenAPI
 docs/specs/openehr-rm/release-1.1.0|openEHR Reference Model class definitions (Release 1.1.0)
 docs/specs/openehr-rm/development|openEHR Reference Model class definitions (development)

@@ -885,7 +885,8 @@ ours:
   offset). The specification is asked to list the pair.
 - **A `DV_PROPORTION` that is not a percentage is a refusal, not an invented
   extension.** FHIR `Quantity` cannot carry a denominator, so only a percent
-  has a faithful representation. The reference engine now emits two extension
+  has a faithful representation. Its `magnitude_status` is the comparator, as
+  `DV_QUANTITY.adoc` has it for a quantity, and `~` is refused. The reference engine now emits two extension
   URLs of its own (`proportion-denominator`, `proportion-kind`) and infers
   `|type` from the denominator on the way back. Neither URL is defined by any
   specification, so the bridge does not write them; a mapping that needs the
@@ -1982,6 +1983,16 @@ Every rule here fills a silence; OMOCL states none of them.
   library writes `procedure_start_date` where the CDM column is
   `procedure_date`; the projection maps it and the mismatch is reported
   upstream.
+- **A bounded number is never written as an exact one.** `magnitude_status` says that
+  "< 5 mg/L" is a bound (RM 1.1.0 `DV_QUANTIFIED`). `MEASUREMENT` takes it in
+  `operator_concept_id`, and the engine writes that column for a mapping that names no
+  key for it too; `~`, which the CDM has no operator for, writes concept 0.
+  `OBSERVATION` has no such column, so the value stands in `value_as_string` as `<5`
+  and `value_as_number` stays empty. Any other numeric column refuses the record. A
+  product keeps the bound of its one bounded factor. `value_source_value` holds the
+  number with its bound. A date marked `~` is written, since no CDM column can say it
+  is approximate, and the run report lists it among the fields no mapping wrote. OMOCL
+  and the CDM are silent on all but the operator column: our own design.
 - **`type` is the mapping author's declaration and the concept's domain is
   validated against it.** The CDM says the domain of the standard concept
   decides the table ("Write the data record into the table(s) corresponding to
@@ -2312,9 +2323,13 @@ The shape:
   cut result can say the opposite of the whole one. The whole text goes to a `NOTE`
   of the same person, visit, provider and time, with the type concept 32817 and
   the code of the observation as its source value (§f2o-081), and the value column
-  stays empty. That the width decides is our own design. `note_event_id` stays
-  empty, since the concept it needs for the field is not confirmed; the bridge
-  schema ties both rows to one resource. The run report counts the notes.
+  stays empty. That the width decides is our own design. The note names
+  its observation in `note_event_id`, and `note_event_field_concept_id` says that the
+  id is one of that table: the concept `observation.observation_id` or
+  `measurement.measurement_id` of the vocabulary `CDM`, class `Field`, as OHDSI's
+  load script names it. The loaded vocabulary gives the concept, read once a run. A
+  vocabulary without `CDM` leaves both columns empty, since the id alone names no
+  table. The run report counts the notes, and those that name no row.
 - **A medicine named by reference.** `medicationV4` writes the text of a
   `medicationReference` where the source code belongs (§f2o-033). The bridge puts
   the code of the `Medication` into the statement before the map runs, from
@@ -2451,6 +2466,17 @@ The shape:
   refuses the resource, and a modifier on an element no map reads changes
   nothing. An earlier version's rows go when the version read
   writes none.
+- **A result with a bound.** `Quantity.comparator` is a modifier element, and no map of
+  the guide reads it, so "< 5 mg/L" would be written as 5. A patch (an
+  `upstream-report` issue) writes it through `translate` into
+  `measurement.operator_concept_id`. The route then writes the operator of every row
+  whose table is `MEASUREMENT`, also of one the domain of its concept moved there, and
+  the loaded vocabulary gives the concept by the operator's name in the domain
+  `Meas Value Operator`. An operator the vocabulary lacks writes concept 0 and is
+  counted under `quantity-comparator`. `OBSERVATION` has no operator column, so the
+  value stands in `value_as_string` as `<5` and `value_as_number` stays empty, on this
+  route as on that of section 5.4. A vaccine dose with a comparator, which FHIR R4 does
+  not admit, is refused. That `OBSERVATION` takes text is our own design.
 - **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
   since its row would count a dose that does not protect as a full one, and so
   is a `Patient` with a `link` of type `replaced-by`, a record that "must no
@@ -2489,12 +2515,34 @@ The shape:
   and the row lacks, the end of a `DRUG_EXPOSURE` for one, refuses the resource.
   A concept of a value map stays where the guide's map puts it, since no
   vocabulary was asked for its domain.
+- **What a run was made with.** The guide has each run name the CDM version, the
+  vocabulary release, the guide version, the software version and the time it ran
+  (§f2o-040 and "Run Metadata and Reproducibility"). The run report and the run
+  history hold them. The release is the `vocabulary_version` of the vocabulary
+  `None`, read before the first resource, and the guide's version comes from its
+  own `ImplementationGuide` resource. A vocabulary that names no release is a
+  warning. An `etl run` records the same without a guide. Where they are kept is a
+  local decision by the guide, and ours is the bridge schema.
+- **The quality checks.** The conformance and plausibility checks of the Data Quality
+  Dashboard (section 11) pass on the database the route writes from every
+  conformance case. The completeness checks are left out there: they count the
+  concepts a vocabulary lacks, and the test one is synthetic.
 - **Every resource accounted for.** A resource whose type no map of the
   guide reads (`MedicationRequest`, `DiagnosticReport`,
   `MedicationAdministration` among them), or for which no map writes a row,
   is counted by its type in the run report, never dropped silently. A
   resource a map refuses, or whose rows the writer refuses, is reported with
   the reason. Our own design.
+- **The reference suite.** The guide asks an engine to pass the reference test suite
+  it publishes and to name its version (§f2o-120). It points to one suite and gives
+  that no version, so FerroBRIDGE names the commit `docs/VERSIONS.md` pins, as the
+  badge does. The `fhir-omop-suite` corpus holds every R4 assertion against the rows
+  of the route. The suite skips its four assertions on `MedicationRequest`, for which
+  the guide has no map. Ten fail and stay in the count. Two contradict the guide:
+  they expect the display text of a unit in `unit_source_value`, and the guide asks for
+  the code (§f2o-033). Eight read an allergy whose `type` is a CodeableConcept, where
+  R4 has a `code`, and the route refuses it. The suite tests a small part of the guide, so a pass is no claim of
+  conformance to the whole of it.
 - **Where the guide is wrong or silent.** Each place has an
   `upstream-report` issue. The guide publishes no example instances, which
   is one of them, so the conformance cases run each map over synthetic
@@ -2502,6 +2550,9 @@ The shape:
   A defect the strict parser cannot read past, the maps' double-quoted
   `description` values among them, is corrected by a patch of section 10,
   and the bridge reads the maps from the patched copy.
+  The guide has each departure from a published map recorded with its reason
+  (§f2o-092): the book's page "Departures from the FHIR to OMOP guide" lists every
+  patch, and `scripts/checks/spec-patches.sh` fails when one is missing.
 
 ### 5.7 Pseudonymisation
 

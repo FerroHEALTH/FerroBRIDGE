@@ -27,6 +27,7 @@ certification.
 | FHIRconnect REST API | 2 of 2 cases passing | - | - | - | [pass list](rest-api/pass-list.txt) |
 | OMOCL mapping library | 200 of 208 cases passing | 8 ([#631](https://github.com/FerroHEALTH/FerroBRIDGE/issues/631)) | - | - | [pass list](omocl/pass-list.txt) |
 | FHIR round-trip laws | 5 of 5 cases passing | - | - | - | [pass list](roundtrip/pass-list.txt) |
+| FHIR to OMOP suite 0753ad40 | 58 of 68 cases passing | 10 ([#3023](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3023), [#3044](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3044)) | - | - | [pass list](fhir-omop-suite/pass-list.txt) |
 
 ## FHIR
 

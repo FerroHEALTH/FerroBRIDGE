@@ -8,8 +8,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, Runs, Stop,
-    SweepMode,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, RunVersions,
+    Runs, Stop, SweepMode,
 };
 use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
@@ -74,6 +74,12 @@ fn run() -> Run {
             unknown: Vec::new(),
             rows: BTreeMap::new(),
         },
+        versions: Some(RunVersions {
+            software: String::from("0.0.44"),
+            cdm: String::from("5.4"),
+            vocabulary: Some(String::from("v5.0 synthetic-1")),
+            guide: None,
+        }),
         retries: None,
     }
 }

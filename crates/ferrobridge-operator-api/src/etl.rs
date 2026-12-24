@@ -79,6 +79,10 @@ pub struct Run {
     pub refusals: Vec<Refusal>,
     /// What the deletion check found.
     pub deletions: Deletions,
+    /// The versions it ran with, absent for a run that did not finish and for
+    /// one an earlier release recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<RunVersions>,
     /// The run whose refused compositions this run retried, when it is a
     /// retry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +99,27 @@ pub struct Started {
     /// The run whose refused compositions it retries, when it is a retry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retries: Option<String>,
+}
+
+/// The versions a run was made with, so a later reader knows what gave a row
+/// its concept.
+///
+/// The HL7 FHIR to OMOP guide 2.0.0 lists them for a run of its maps, beside
+/// the time it ran ("Run Metadata and Reproducibility", §f2o-040).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunVersions {
+    /// The FerroBRIDGE version.
+    pub software: String,
+    /// The OMOP CDM version of the target.
+    pub cdm: String,
+    /// The release of the OHDSI vocabulary the concepts were resolved with,
+    /// absent when the loaded vocabulary names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vocabulary: Option<String>,
+    /// The FHIR to OMOP guide whose maps ran, absent from an `etl run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<String>,
 }
 
 /// Which job a run was.
@@ -261,7 +286,7 @@ pub enum SweepMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Compositions, Course, Deletions, Refusal, Run, RunKind, SweepMode};
+    use super::{Compositions, Course, Deletions, Refusal, Run, RunKind, RunVersions, SweepMode};
 
     #[test]
     fn a_run_round_trips_through_its_json() {
@@ -292,6 +317,12 @@ mod tests {
                 extant_unqueried: vec![String::from("9949182c-82ad-4088-a07f-48ead4180515")],
                 ..Deletions::default()
             },
+            versions: Some(RunVersions {
+                software: String::from("0.0.44"),
+                cdm: String::from("5.4"),
+                vocabulary: Some(String::from("v5.0 synthetic-1")),
+                guide: None,
+            }),
             retries: None,
         };
         let json = serde_json::to_value(&run).expect("the run serializes");

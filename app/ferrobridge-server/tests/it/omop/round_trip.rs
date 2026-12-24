@@ -150,6 +150,14 @@ fn report_json(
     let mut text = serde_json::to_string_pretty(report)?;
     let run_id = format!("\"run_id\": {}", serde_json::to_string(&report.run_id)?);
     text = text.replacen(&run_id, "\"run_id\": \"[run_id]\"", 1);
+    if let (Some(started), Some(versions)) = (&report.started, &report.versions) {
+        text = text.replacen(started.as_str(), "[started]", 1);
+        let software = format!(
+            "\"software\": {}",
+            serde_json::to_string(&versions.software)?
+        );
+        text = text.replacen(&software, "\"software\": \"[software]\"", 1);
+    }
     for (id, name) in names {
         text = text.replace(id.as_str(), name);
     }
@@ -167,17 +175,24 @@ async fn dump(postgres: &Postgres) -> Result<String, Box<dyn Error>> {
 async fn assert_runs_kept(postgres: &Postgres, runs: &[&RunReport]) -> Result<(), Box<dyn Error>> {
     let expected: Vec<Vec<String>> = runs
         .iter()
-        .map(|run| vec![run.run_id.clone(), run.compositions.committed.to_string()])
+        .map(|run| {
+            vec![
+                run.run_id.clone(),
+                run.compositions.committed.to_string(),
+                String::from("v5.0 synthetic-1"),
+            ]
+        })
         .collect();
     assert_eq!(
         expected,
         rows(
             postgres,
-            "SELECT run_id, report->'compositions'->>'committed' FROM ferrobridge.run \
+            "SELECT run_id, report->'compositions'->>'committed', \
+             report->'versions'->>'vocabulary' FROM ferrobridge.run \
              ORDER BY started_at DESC"
         )
         .await?,
-        "each run keeps its report in the run history"
+        "each run keeps its report and its vocabulary release in the run history"
     );
     Ok(())
 }

@@ -4,6 +4,12 @@ expression: "report_json(&first, &names)"
 ---
 {
   "run_id": "[run_id]",
+  "started": "[started]",
+  "versions": {
+    "software": "[software]",
+    "cdm": "5.4",
+    "vocabulary": "v5.0 synthetic-1"
+  },
   "compositions": {
     "read": 3,
     "committed": 3,

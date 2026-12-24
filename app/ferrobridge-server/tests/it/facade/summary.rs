@@ -195,27 +195,13 @@ async fn mount_person_template(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The facade suite's server settings with a request limit of two minutes.
-///
-/// Serving a summary validates it over the profile packages, and
-/// `ferrobridge_validator::set::PackageSet` decodes each resource on first
-/// use, so the first validation of a run decodes what the profiles reach;
-/// on a loaded machine that outlasts the suite's 5 s limit, which these
-/// tests do not test. No specification governs this: our own design.
-pub(crate) fn summary_settings() -> ferrohealth_server::section::ServerSection {
-    ferrohealth_server::section::ServerSection {
-        request_timeout: ferrohealth_config::units::Duration::from_millis(120_000),
-        ..super::server_settings()
-    }
-}
-
-/// The router over `facade` with [`summary_settings`].
+/// The router over `facade`.
 fn summary_app(facade: &Arc<Facade>) -> axum::Router {
     let state = ferrobridge_server::state::AppState::with_health(
         ferrohealth_health::registry::Registry::default(),
     )
     .with_facade(Arc::clone(facade));
-    ferrobridge_server::router(Arc::new(state), &summary_settings())
+    ferrobridge_server::router(Arc::new(state), &super::server_settings())
 }
 
 /// Returns a facade over `client`, the stub CDR's, serving the patient
@@ -869,7 +855,7 @@ async fn guarded(
         Some(log) => state.with_access_log(log),
         None => state,
     };
-    ferrobridge_server::router(Arc::new(state), &summary_settings())
+    ferrobridge_server::router(Arc::new(state), &super::server_settings())
 }
 
 /// The claims of a patient's token launched for `patient`.

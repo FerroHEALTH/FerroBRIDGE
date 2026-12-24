@@ -72,6 +72,11 @@ pub(crate) struct Cells {
 }
 
 impl Cells {
+    /// Sets one column no key has written.
+    pub(crate) fn fill(&mut self, column: &'static str, cell: Cell) {
+        self.map.entry(column).or_insert(cell);
+    }
+
     /// Sets one column.
     pub(crate) fn set(&mut self, column: &'static str, cell: Cell) {
         self.map.insert(column, cell);

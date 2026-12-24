@@ -80,6 +80,96 @@ AllergyMapV4/substance-with-own-code.json: AllergyMapV4 observation
     value_as_string = "Peanut"
     value_source_value = "762952008"
     visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7006
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7006
+    measurement_source_value = "85354-9"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7004
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7004
+    measurement_source_value = "8480-6"
+    measurement_type_concept_id = 32817
+    operator_concept_id = 4205
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7301
+    unit_source_concept_id = 7301
+    unit_source_value = "mm[Hg]"
+    value_as_number = 128
+    value_source_value = ">128"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7005
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7005
+    measurement_source_value = "8462-4"
+    measurement_type_concept_id = 32817
+    operator_concept_id = 4201
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7301
+    unit_source_concept_id = 7301
+    unit_source_value = "mm[Hg]"
+    value_as_number = 84
+    value_source_value = "<84"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-repeated-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7006
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7006
+    measurement_source_value = "85354-9"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-repeated-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7004
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7004
+    measurement_source_value = "8480-6"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7301
+    unit_source_concept_id = 7301
+    unit_source_value = "mm[Hg]"
+    value_as_number = 128
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-repeated-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7005
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7005
+    measurement_source_value = "8462-4"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7301
+    unit_source_concept_id = 7301
+    unit_source_value = "mm[Hg]"
+    value_as_number = 84
+    value_source_value = "84"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-repeated-bounded.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7005
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7005
+    measurement_source_value = "8462-4"
+    measurement_type_concept_id = 32817
+    operator_concept_id = 4201
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7301
+    unit_source_concept_id = 7301
+    unit_source_value = "mm[Hg]"
+    value_as_number = 60
+    value_source_value = "<60"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 BloodPressureVitalSignsMapV4/panel-with-own-code.json: BloodPressureVitalSignsMapV4 measurement
     measurement_concept_id = 7006
     measurement_date = 2019-04-02
@@ -460,6 +550,22 @@ ImmunizationMapV4/text-only.json: ImmunizationMapV4 drug_exposure
     route_concept_id = 4302612
     route_source_value = "IM"
     visit_occurrence_id = row Encounter/fo-encounter-2 EncounterVisitMapV4#0.0
+MeasurementMapV4/laboratory-bounded.json: MeasurementMapV4 measurement
+    measurement_concept_id = 7001
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:30:00
+    measurement_source_concept_id = 7001
+    measurement_source_value = "2339-0"
+    measurement_type_concept_id = 32817
+    operator_concept_id = 4201
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    provider_id = provider clinic-a/fo-practitioner-1
+    unit_concept_id = 7302
+    unit_source_concept_id = 7302
+    unit_source_value = "mg/dL"
+    value_as_number = 5
+    value_source_value = "<5"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 MeasurementMapV4/laboratory-codeable-period.json: MeasurementMapV4 measurement
     measurement_concept_id = 7003
     measurement_date = 2022-10-11
@@ -494,6 +600,19 @@ MeasurementMapV4/laboratory-string-instant.json: MeasurementMapV4 measurement
     measurement_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
     value_source_value = "clear"
+MeasurementMapV4/observation-concept-bounded.json: MeasurementMapV4 observation
+    observation_concept_id = 7009
+    observation_date = 2019-04-02
+    observation_datetime = 2019-04-02T08:30:00
+    observation_source_concept_id = 7009
+    observation_source_value = "72166-2"
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    provider_id = provider clinic-a/fo-practitioner-1
+    unit_concept_id = 7302
+    unit_source_value = "mg/dL"
+    value_as_string = "<5"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 MeasurementMapV4/observation-concept.json: MeasurementMapV4 observation
     observation_concept_id = 7009
     observation_date = 2019-04-02
@@ -637,6 +756,17 @@ MedicationMapV4/two-weeks.json: MedicationMapV4 drug_exposure
     drug_source_value = "197361"
     drug_type_concept_id = 32817
     person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+ObservationMapV4/exam-quantity-bounded.json: ObservationMapV4 observation
+    observation_concept_id = 7011
+    observation_date = 2024-01-03
+    observation_datetime = 2024-01-03T22:30:00
+    observation_source_concept_id = 7011
+    observation_source_value = "9843-4"
+    observation_type_concept_id = 32817
+    person_id = row Patient/fo-patient-3 PersonMapV4#0.0
+    unit_concept_id = 7306
+    unit_source_value = "cm"
+    value_as_string = "<=56.5"
 ObservationMapV4/exam-quantity-period.json: ObservationMapV4 observation
     observation_concept_id = 7011
     observation_date = 2024-01-03
@@ -666,6 +796,19 @@ ObservationMapV4/long-text.json: ObservationMapV4 note
     note_text = "No sign of a fracture in either wrist on the images of today, and none of the soft tissue swelling the last visit described"
     note_type_concept_id = 32817
     person_id = row Patient/fo-patient-2 PersonMapV4#0.0
+ObservationMapV4/measurement-concept-bounded.json: ObservationMapV4 measurement
+    measurement_concept_id = 7001
+    measurement_date = 2024-01-03
+    measurement_datetime = 2024-01-03T22:30:00
+    measurement_source_concept_id = 7001
+    measurement_source_value = "2339-0"
+    measurement_type_concept_id = 32817
+    operator_concept_id = 4201
+    person_id = row Patient/fo-patient-3 PersonMapV4#0.0
+    unit_concept_id = 7306
+    unit_source_value = "cm"
+    value_as_number = 56.5
+    value_source_value = "<56.5"
 ObservationMapV4/measurement-concept-text.json: ObservationMapV4 measurement
     measurement_concept_id = 7002
     measurement_date = 2022-10-11
@@ -981,6 +1124,22 @@ SimpleVitalSignsMapV4/body-weight-period.json: SimpleVitalSignsMapV4 measurement
     unit_source_concept_id = 7305
     unit_source_value = "kg"
     value_as_number = 81.4
+SimpleVitalSignsMapV4/heart-rate-bounded.json: SimpleVitalSignsMapV4 measurement
+    measurement_concept_id = 7007
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:00:00
+    measurement_source_concept_id = 7007
+    measurement_source_value = "8867-4"
+    measurement_type_concept_id = 32817
+    operator_concept_id = 4204
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7303
+    unit_source_concept_id = 7303
+    unit_source_value = "/min"
+    value_as_concept_id = 0
+    value_as_number = 72
+    value_source_value = ">=72"
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 SimpleVitalSignsMapV4/heart-rate.json: SimpleVitalSignsMapV4 measurement
     measurement_concept_id = 7007
     measurement_date = 2019-04-02

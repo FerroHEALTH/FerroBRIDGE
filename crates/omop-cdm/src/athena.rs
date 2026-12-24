@@ -314,17 +314,28 @@ pub async fn load(pool: &CdmPool, export: &Export) -> Result<Loaded, LoadError> 
     for file in &export.files {
         tables.push((file.table.name, load_file(pool, file).await?));
     }
-    let vocabulary_version = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT vocabulary_version FROM vocabulary WHERE vocabulary_id = 'None'",
-    )
-    .fetch_optional(pool.pool())
-    .await
-    .map_err(|source| LoadError::Version { source })?
-    .flatten();
+    let vocabulary_version = release(pool)
+        .await
+        .map_err(|source| LoadError::Version { source })?;
     Ok(Loaded {
         tables,
         vocabulary_version,
     })
+}
+
+/// Returns the release of the vocabulary loaded in the schema `pool` binds, the
+/// `vocabulary_version` of the vocabulary `None`, or `None` when it names none.
+///
+/// # Errors
+///
+/// Returns the error PostgreSQL refuses the read with.
+pub async fn release(pool: &CdmPool) -> Result<Option<String>, sqlx::Error> {
+    let version = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT vocabulary_version FROM vocabulary WHERE vocabulary_id = 'None'",
+    )
+    .fetch_optional(pool.pool())
+    .await?;
+    Ok(version.flatten())
 }
 
 /// Replaces the rows of the table `file` fills, and returns the rows written.

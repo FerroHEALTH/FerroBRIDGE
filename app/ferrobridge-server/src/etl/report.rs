@@ -12,7 +12,7 @@
 //! own design.
 
 use crate::etl::tie::Tie;
-use ferrobridge_operator_api::etl::SweepMode;
+use ferrobridge_operator_api::etl::{RunVersions, SweepMode};
 use omop_cdm::graph::{key::Source, report::Refusal, report::Report};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,6 +152,12 @@ pub struct Deletions {
 pub struct RunReport {
     /// The run's identifier, recorded with every watermark it wrote.
     pub run_id: String,
+    /// When the run started, RFC 3339 UTC, set once the run is closed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    /// The versions the run was made with, set by the job that runs it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub versions: Option<RunVersions>,
     /// The compositions read.
     pub compositions: Compositions,
     /// Rows written, by table, over every mapping.
@@ -346,6 +352,29 @@ fn add(total: &mut u64, count: u64) {
 }
 
 impl RunReport {
+    /// Writes when the run started and the versions it was made with.
+    fn write_origin(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(ref started) = self.started {
+            writeln!(f, "started: {started}")?;
+        }
+        let Some(ref versions) = self.versions else {
+            return Ok(());
+        };
+        let vocabulary = versions
+            .vocabulary
+            .as_deref()
+            .unwrap_or("of no named release");
+        write!(
+            f,
+            "versions: FerroBRIDGE {}, OMOP CDM {}, OHDSI vocabulary {vocabulary}",
+            versions.software, versions.cdm
+        )?;
+        if let Some(ref guide) = versions.guide {
+            write!(f, ", guide {guide}")?;
+        }
+        writeln!(f)
+    }
+
     /// Writes the lines a run adds only when it has them: the rows the bridge
     /// does not own, the quality verdicts and the FHIR resources read.
     fn write_notices(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -376,6 +405,7 @@ impl fmt::Display for RunReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let compositions = &self.compositions;
         writeln!(f, "run {}", self.run_id)?;
+        self.write_origin(f)?;
         self.write_notices(f)?;
         writeln!(
             f,

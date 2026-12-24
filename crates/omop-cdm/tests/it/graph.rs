@@ -205,6 +205,10 @@ fn a_reference_must_fit_the_columns_foreign_key() -> Result<(), Box<dyn Error>> 
         ("measurement_concept_id", Reference::Row(key("/")?)),
         ("measurement_source_value", visit.clone()),
         ("measurement_source_value", Reference::Row(key("/")?)),
+        (
+            "visit_occurrence_id",
+            Reference::Event("observation", key("/")?),
+        ),
     ];
     let builder = Row::builder("measurement", key("/")?)?;
     for (column, reference) in refused {
@@ -242,6 +246,26 @@ fn a_row_reference_fits_every_foreign_key_to_a_mapped_table() -> Result<(), Box<
         Some(&Cell::Reference(Reference::Row(key("/encounter")?))),
         row.cell("visit_occurrence_id")
     );
+    Ok(())
+}
+
+// NOTE: OMOP CDM v5.4 Field Level CSV, `note.note_event_id`: the key of a linked record of any
+// table, and no foreign key.
+#[test]
+fn an_event_id_names_a_row_of_a_table_with_an_integer_key() -> Result<(), Box<dyn Error>> {
+    let note = Row::builder("note", key("/")?)?;
+    note.clone()
+        .reference("note_event_id", Reference::Event("observation", key("/")?))?;
+    for table in ["fact_relationship", "concept", "no_such_table"] {
+        let error = note
+            .clone()
+            .reference("note_event_id", Reference::Event(table, key("/")?))
+            .expect_err("a table with no mapped row");
+        assert!(
+            matches!(error, GraphError::Reference { .. }),
+            "{table}: {error:?}"
+        );
+    }
     Ok(())
 }
 

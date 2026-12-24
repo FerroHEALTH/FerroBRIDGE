@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
 
-use ferrobridge_operator_api::etl::{Progress, Run, RunKind, Runs, Stop, SweepMode};
+use ferrobridge_operator_api::etl::{Progress, Run, RunKind, RunVersions, Runs, Stop, SweepMode};
 use ferrobridge_server::config::Process;
 use ferrobridge_server::etl::history::{self, Store};
 use ferrobridge_server::etl::report::{RefusalEntry, RunReport};
@@ -73,6 +73,34 @@ fn a_report_becomes_its_run_document_and_summary() -> Result<(), Box<dyn Error>>
     );
     let summary = history::summary(&run);
     assert_eq!((4, 1, 1), (summary.rows, summary.refusals, summary.removed));
+    Ok(())
+}
+
+#[test]
+fn a_run_names_what_it_was_made_with() -> Result<(), Box<dyn Error>> {
+    let versions = RunVersions {
+        software: String::from("0.0.44"),
+        cdm: String::from("5.4"),
+        vocabulary: Some(String::from("v5.0 synthetic-1")),
+        guide: Some(String::from("hl7.fhir.uv.omop 2.0.0")),
+    };
+    let mut report = report("0b6c5a3e-1d3f-4c7e-9a43-000000000003");
+    report.started = Some(String::from("2026-11-03T09:00:00Z"));
+    report.versions = Some(versions.clone());
+    let printed = report.to_string();
+    for line in [
+        "started: 2026-11-03T09:00:00Z\n",
+        "versions: FerroBRIDGE 0.0.44, OMOP CDM 5.4, OHDSI vocabulary v5.0 synthetic-1, guide hl7.fhir.uv.omop 2.0.0\n",
+    ] {
+        assert!(printed.contains(line), "{printed}");
+    }
+    let run = history::document(
+        &report,
+        RunKind::Fhir,
+        "2026-11-03T09:00:00Z".parse()?,
+        "2026-11-03T09:01:30Z".parse()?,
+    );
+    assert_eq!(Some(versions), run.versions);
     Ok(())
 }
 

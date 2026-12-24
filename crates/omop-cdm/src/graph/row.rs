@@ -33,6 +33,10 @@ pub enum Reference {
     /// with an integer key, `person`, `visit_occurrence`, `visit_detail` and
     /// `provider` included.
     Row(RecordKey),
+    /// A row of the CDM table named beside its key, for an `*_event_id` column,
+    /// whose table no foreign key names: the `*_event_field_concept_id` column
+    /// beside it does.
+    Event(&'static str, RecordKey),
     /// A `PROVIDER` by its source, for a column that references `provider`.
     Provider(ProviderSource),
     /// A `VISIT_DETAIL` of a derived visit, for a column that references
@@ -431,7 +435,8 @@ impl RowBuilder {
     /// [`Reference::VisitDetail`] one whose foreign key is
     /// `visit_detail.visit_detail_id`, and a [`Reference::Row`] one whose
     /// foreign key names any CDM table with an integer key, those four
-    /// included.
+    /// included. A [`Reference::Event`] fits an integer column with no foreign
+    /// key whose name ends in `_event_id`.
     ///
     /// # Errors
     ///
@@ -453,6 +458,13 @@ impl RowBuilder {
                 .filter(|target| target.cdm_schema == CdmSchema::Cdm)
                 .and_then(primary_key)
                 .is_some(),
+            // NOTE: OMOP CDM v5.4, `note.note_event_id`: "the primary key of the linked record",
+            // of any table, so the reference names the table itself.
+            (Reference::Event(table, _), None) => {
+                meta.name.ends_with("_event_id")
+                    && meta.cdm_datatype == "integer"
+                    && cdm_table(table).is_ok_and(|table| primary_key(table).is_some())
+            }
             _ => false,
         };
         if !fits {
@@ -463,6 +475,7 @@ impl RowBuilder {
                     Reference::Person(_) => "person",
                     Reference::Visit(_) => "visit",
                     Reference::Row(_) => "row",
+                    Reference::Event(..) => "event",
                     Reference::Provider(_) => "provider",
                     Reference::VisitDetail(_) => "visit detail",
                 },

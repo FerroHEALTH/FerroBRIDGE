@@ -33,6 +33,7 @@
 [![FHIRconnect REST API](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroBRIDGE%2Fmain%2Fconformance%2Fbadges%2Frest-api.json)](conformance/README.md)
 [![OMOCL mapping library](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroBRIDGE%2Fmain%2Fconformance%2Fbadges%2Fomocl.json)](conformance/README.md)
 [![FHIR round-trip laws](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroBRIDGE%2Fmain%2Fconformance%2Fbadges%2Froundtrip.json)](conformance/README.md)
+[![FHIR to OMOP suite 0753ad40](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroBRIDGE%2Fmain%2Fconformance%2Fbadges%2Ffhir-omop-suite.json)](conformance/README.md)
 
 **FHIR**<br>
 [![STU3](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroBRIDGE%2Fmain%2Fconformance%2Fbadges%2Ffhir-stu3.json)](conformance/README.md)
@@ -120,15 +121,17 @@ into an OMOP CDM database, so studies run over them. HL7 v2 messages, the
 format many hospital systems send, come in through it as well. It stores no
 clinical data of its own: the record stays in the CDR.
 
-Every translation is a mapping file, written in one of two published
-languages: FHIRconnect for FHIR and OMOCL for OMOP. A clinical informatician
-reads and changes a mapping without a programmer, and FerroBRIDGE checks each
-file against the published schema when it loads it. Nothing is hand-coded per
-FHIR resource or per OMOP table.
+Every translation of an openEHR record is a mapping file, written in one of two
+published languages: FHIRconnect for FHIR and OMOCL for OMOP. A clinical
+informatician reads and changes a mapping without a programmer, and FerroBRIDGE
+checks each file against the published schema when it loads it. Nothing there is
+hand-coded per FHIR resource or per OMOP table. FHIR goes to OMOP through HL7's own
+maps, and a page lists
+[every place FerroBRIDGE departs from them](https://ferrobridge.eu/docs/integrate/omop-fhir-departures.html).
 
 It is for hospitals and regions that keep records in openEHR and share them
 with FHIR apps, national exchanges or partners; for research groups and data
-offices that want openEHR data in an OMOP database; and for vendors and
+offices that want openEHR or FHIR data in an OMOP database; and for vendors and
 integrators that build FHIR applications over an openEHR back end or use its
 FHIR and HL7 v2 libraries on their own.
 

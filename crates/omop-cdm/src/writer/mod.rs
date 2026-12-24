@@ -782,44 +782,51 @@ impl Resolver<'_, '_> {
                 )
                 .await
             }
+            Reference::Event(table, key) => self.mapped_row(table, key).await,
             Reference::Row(key) => {
                 // NOTE: OMOP CDM v5.4, <https://ohdsi.github.io/CommonDataModel/cdm54.html#visit_occurrence>:
                 // `visit_occurrence_id`, like `person_id`, `visit_detail_id` and `provider_id`, names
                 // the row's id, so a mapped row resolves by its natural key or the commit is refused.
-                let table = graph::row::cdm_table(target)?;
-                if let Some(id) = self.ids.get(&(table.name, key)) {
-                    return Ok(*id);
-                }
-                let found = self
-                    .transaction
-                    .query_opt(
-                        &format!(
-                            "SELECT surrogate_id FROM {}.record
-                             WHERE versioned_object_uid = $1 AND archetype_root_path = $2
-                               AND occurrence_path = $3 AND cdm_table = $4
-                               AND mapping = $5 AND entry = $6 AND branch = $7",
-                            self.bridge
-                        ),
-                        &[
-                            &key.versioned_object_uid().value(),
-                            &key.archetype_root_path().as_str(),
-                            &key.occurrence_path().as_str(),
-                            &table.name,
-                            &key.discriminator().mapping().as_str(),
-                            &i32::from(key.discriminator().entry()),
-                            &i32::from(key.discriminator().branch()),
-                        ],
-                    )
-                    .await
-                    .map_err(database(Step::Read))?;
-                match found {
-                    Some(row) => row.try_get(0).map_err(database(Step::Read)),
-                    None => Err(WriteError::UnknownRow {
-                        table: table.name,
-                        key: Box::new(key.clone()),
-                    }),
-                }
+                self.mapped_row(target, key).await
             }
+        }
+    }
+
+    /// Returns the id of the mapped row `key` names in `target`: a row of this
+    /// commit, or one an earlier commit recorded.
+    async fn mapped_row(&self, target: &str, key: &RecordKey) -> Result<i32, WriteError> {
+        let table = graph::row::cdm_table(target)?;
+        if let Some(id) = self.ids.get(&(table.name, key)) {
+            return Ok(*id);
+        }
+        let found = self
+            .transaction
+            .query_opt(
+                &format!(
+                    "SELECT surrogate_id FROM {}.record
+                     WHERE versioned_object_uid = $1 AND archetype_root_path = $2
+                       AND occurrence_path = $3 AND cdm_table = $4
+                       AND mapping = $5 AND entry = $6 AND branch = $7",
+                    self.bridge
+                ),
+                &[
+                    &key.versioned_object_uid().value(),
+                    &key.archetype_root_path().as_str(),
+                    &key.occurrence_path().as_str(),
+                    &table.name,
+                    &key.discriminator().mapping().as_str(),
+                    &i32::from(key.discriminator().entry()),
+                    &i32::from(key.discriminator().branch()),
+                ],
+            )
+            .await
+            .map_err(database(Step::Read))?;
+        match found {
+            Some(row) => row.try_get(0).map_err(database(Step::Read)),
+            None => Err(WriteError::UnknownRow {
+                table: table.name,
+                key: Box::new(key.clone()),
+            }),
         }
     }
 }

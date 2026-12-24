@@ -5,6 +5,7 @@
 //! engine fills an OMOCL silence with, in isolation, and the two corpus
 //! laboratory files end to end as a snapshot.
 
+mod bounded;
 mod columns;
 mod forms;
 mod laboratory;
@@ -133,6 +134,7 @@ fn cell(cell: &Cell) -> String {
         Cell::Reference(Reference::Person(ehr)) => format!("person {}", ehr.value()),
         Cell::Reference(Reference::Visit(visit)) => format!("visit {}", visit.source()),
         Cell::Reference(Reference::Row(key)) => format!("row {key}"),
+        Cell::Reference(Reference::Event(table, key)) => format!("{table} {key}"),
         Cell::Reference(Reference::Provider(source)) => format!("provider {source}"),
         Cell::Reference(Reference::VisitDetail(detail)) => {
             format!(

@@ -425,8 +425,9 @@ async fn links<S: ConceptSource>(
 ///
 /// An element is reported under the mapping of the deepest scope instance
 /// that holds it; an element outside every mapped archetype has no mapping
-/// the report can name it under. No specification governs this: our own
-/// design.
+/// the report can name it under. A date written as exact that
+/// the source marks as inexact is reported by its `magnitude_status`, since no
+/// CDM date says so. No specification governs this: our own design.
 fn unmapped(
     walk: &Walk<'_, '_>,
     composition: &CanonicalComposition,
@@ -447,6 +448,20 @@ fn unmapped(
                 element,
             ));
         }
+    }
+    let mut inexact: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for draft in &walk.drafts {
+        for chosen in &draft.columns {
+            if matches!(chosen.datum, datum::Datum::Moment(ref moment) if moment.inexact) {
+                inexact.insert((draft.mapping.as_str(), chosen.path.as_str()));
+            }
+        }
+    }
+    for (mapping, path) in inexact {
+        fields.push(UnmappedField::new(
+            MappingName::new(mapping)?,
+            format!("{path}/magnitude_status"),
+        ));
     }
     Ok(fields)
 }

@@ -255,6 +255,11 @@ and `unknown` compositions by versioned object id, and the `rows` removed by
 table). A run the history does not hold answers `404`. A run names
 compositions by their versioned object id and never carries a clinical
 value.
+`versions` holds what the run was made with: the FerroBRIDGE version (`software`),
+the OMOP CDM version (`cdm`), the release of the OHDSI `vocabulary` that gave the
+concepts, and for `etl fhir` the `guide` and its version. It is absent from a run
+that goes on or broke off, and from one an earlier release recorded, and `vocabulary` when the loaded vocabulary names no
+release.
 A retry names the run it `retries`, and its `deletions` carry the mode
 `skipped_retry`.
 

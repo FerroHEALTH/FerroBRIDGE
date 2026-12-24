@@ -48,6 +48,22 @@ use crate::model::ast::ConceptId;
 pub(crate) struct Number {
     pub(crate) value: Decimal,
     pub(crate) text: String,
+    /// The `magnitude_status` of a number that is not exact, such as `<`.
+    pub(crate) bound: Option<String>,
+}
+
+impl Number {
+    /// Returns the number as text, with its bound: `<5`.
+    pub(crate) fn written(&self) -> String {
+        format!("{}{}", self.bound.as_deref().unwrap_or_default(), self.text)
+    }
+}
+
+/// Returns the `magnitude_status` of a value that is not exact.
+fn inexact(status: Option<&str>) -> Option<String> {
+    // NOTE: openEHR RM 1.1.0 `DV_QUANTIFIED.magnitude_status`: `=` is a point value, and so is
+    // no status at all.
+    status.filter(|status| *status != "=").map(str::to_owned)
 }
 
 /// A date, with its time when the source carries one.
@@ -56,6 +72,8 @@ pub(crate) struct Moment {
     pub(crate) date: CdmDate,
     pub(crate) datetime: Option<CdmDatetime>,
     pub(crate) written: String,
+    /// Whether its `magnitude_status` says the date is not exact.
+    pub(crate) inexact: bool,
 }
 
 /// One value an alternative produced.
@@ -142,7 +160,10 @@ pub(crate) fn read(node: &Value, zone: &TimeZone) -> Result<Option<Datum>, Datum
     match select_children(node, &segment).as_slice() {
         [time] => {
             let time = decode::<DvDateTime>(time, "DV_DATE_TIME")?;
-            Ok(Some(Datum::Moment(moment(&time.value, zone)?)))
+            Ok(Some(Datum::Moment(dated(
+                moment(&time.value, zone)?,
+                time.magnitude_status.as_deref(),
+            ))))
         }
         _ => Ok(None),
     }
@@ -157,20 +178,31 @@ fn value(value: DataValue, class: &str, zone: &TimeZone) -> Result<Datum, DatumE
         },
         DataValue::DvText(DvText::DvText(text)) => Datum::Text(text.value),
         DataValue::DvQuantity(quantity) => Datum::Quantity {
-            magnitude: number(quantity.magnitude, "DV_QUANTITY")?,
+            magnitude: Number {
+                bound: inexact(quantity.magnitude_status.as_deref()),
+                ..number(quantity.magnitude, "DV_QUANTITY")?
+            },
             quantity: Box::new(quantity),
         },
         DataValue::DvCount(count) => Datum::Number(Number {
             value: Decimal::from(count.magnitude),
             text: count.magnitude.to_string(),
+            bound: inexact(count.magnitude_status.as_deref()),
         }),
         DataValue::DvOrdinal(ordinal) => Datum::Number(Number {
             value: Decimal::from(ordinal.value),
             text: ordinal.value.to_string(),
+            bound: None,
         }),
         DataValue::DvScale(scale) => Datum::Number(number(scale.value, "DV_SCALE")?),
-        DataValue::DvDateTime(date_time) => Datum::Moment(moment(&date_time.value, zone)?),
-        DataValue::DvDate(date) => Datum::Moment(date_only(&date.value)?),
+        DataValue::DvDateTime(date_time) => Datum::Moment(dated(
+            moment(&date_time.value, zone)?,
+            date_time.magnitude_status.as_deref(),
+        )),
+        DataValue::DvDate(date) => Datum::Moment(dated(
+            date_only(&date.value)?,
+            date.magnitude_status.as_deref(),
+        )),
         DataValue::DvBoolean(flag) => Datum::Flag(flag.value),
         DataValue::DvIdentifier(identifier) => Datum::Identifier(identifier.id),
         _ => {
@@ -179,6 +211,14 @@ fn value(value: DataValue, class: &str, zone: &TimeZone) -> Result<Datum, DatumE
             });
         }
     })
+}
+
+/// Returns `moment` with what `status`, its `magnitude_status`, says of it.
+fn dated(moment: Moment, status: Option<&str>) -> Moment {
+    Moment {
+        inexact: inexact(status).is_some(),
+        ..moment
+    }
 }
 
 /// Returns a magnitude as an exact decimal.
@@ -192,7 +232,11 @@ pub(crate) fn number(magnitude: f64, rm_type: &str) -> Result<Number, DatumError
         rm_type: rm_type.to_owned(),
         reason: error.to_string(),
     })?;
-    Ok(Number { value, text })
+    Ok(Number {
+        value,
+        text,
+        bound: None,
+    })
 }
 
 /// Returns the refusal of a date that is not complete.
@@ -239,6 +283,7 @@ pub(crate) fn moment(written: &str, zone: &TimeZone) -> Result<Moment, DatumErro
         date,
         datetime: Some(datetime),
         written: written.to_owned(),
+        inexact: false,
     })
 }
 
@@ -251,5 +296,6 @@ fn date_only(written: &str) -> Result<Moment, DatumError> {
         date: cdm_date((parsed.year(), parsed.month(), parsed.day()), "DV_DATE")?,
         datetime: None,
         written: written.to_owned(),
+        inexact: false,
     })
 }

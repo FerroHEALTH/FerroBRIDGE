@@ -16,8 +16,9 @@ use crate::etl::report::RunReport;
 use crate::etl::{RunError, RunOptions};
 use crate::mappings::files::{Language, Root};
 use crate::mappings::revisions::{Console, Revisions};
-use ferrobridge_operator_api::etl::{Run, RunKind, Stop};
+use ferrobridge_operator_api::etl::{Run, RunKind, RunVersions, Stop};
 use omop_cdm::database::{CdmPool, ConnectError};
+use omop_cdm::fields::KeyFields;
 use omop_cdm::graph::key::EmptyIdentifier;
 use omop_cdm::vocabulary::ConceptResolver;
 use omop_cdm::writer::{CdmWriter, error::WriteError, input::RunId};
@@ -52,6 +53,12 @@ pub enum JobError {
     /// The CDM database does not hold the concept resolver's session settings.
     #[error("the CDM database does not hold the concept resolver's session settings")]
     Session(#[source] omop_cdm::connection::session::SessionError),
+    /// The concepts of the CDM's key columns could not be read.
+    #[error("reading the concepts of the CDM's key columns")]
+    Fields(#[source] omop_cdm::vocabulary::LookupError),
+    /// The release of the loaded vocabulary could not be read.
+    #[error("reading the release of the OHDSI vocabulary")]
+    Release(#[source] sqlx::Error),
     /// The writer could not connect to the CDM database.
     #[error("connecting the CDM writer")]
     Writer(#[source] WriteError),
@@ -121,6 +128,8 @@ impl JobError {
             | Self::Session(_)
             | Self::Writer(_)
             | Self::Begin(_)
+            | Self::Fields(_)
+            | Self::Release(_)
             | Self::Record { .. }
             | Self::Failures { .. } => Stop::Cdm,
             Self::Values(_) => Stop::Terminology,
@@ -367,10 +376,12 @@ pub async fn execute(
     let (mut writer, run) = begin((etl, cdm), (kind, retries), &mut start).await?;
     let outcome = Box::pin(async {
         let (mapper, pool) = mapper(etl, cdm, set).await?;
+        let versions = versions(&pool, None).await?;
         let mut report = crate::etl::run(etl, options, client, &mut writer, &mapper, &start.run_id)
             .await
             .map_err(JobError::Run)?;
         report.vocabulary_misses = mapper.vocabulary().misses();
+        report.versions = Some(versions);
         close_run(&writer, (etl, &pool), report, (kind, start.started)).await
     })
     .await;
@@ -487,6 +498,27 @@ async fn ended(
     outcome
 }
 
+/// Returns the versions a run is made with: the release of the vocabulary
+/// `pool` reads, as it is before the run, and `guide` for a run of its maps.
+///
+/// # Errors
+///
+/// Returns [`JobError::Release`] when the release cannot be read.
+async fn versions(pool: &CdmPool, guide: Option<&str>) -> Result<RunVersions, JobError> {
+    let vocabulary = omop_cdm::athena::release(pool)
+        .await
+        .map_err(JobError::Release)?;
+    if vocabulary.is_none() {
+        tracing::warn!("the loaded OHDSI vocabulary names no release, so the run records none");
+    }
+    Ok(RunVersions {
+        software: crate::build_info::VERSION.to_owned(),
+        cdm: omop_cdm::CDM_VERSION.to_owned(),
+        vocabulary,
+        guide: guide.map(str::to_owned),
+    })
+}
+
 /// Opens the CDM writer a run writes through, pseudonymising when `[cdm]`
 /// names a pseudonymiser.
 ///
@@ -525,6 +557,7 @@ async fn close_run(
     mut report: RunReport,
     (kind, started): (RunKind, jiff::Timestamp),
 ) -> Result<RunReport, JobError> {
+    report.started = Some(started.to_string());
     foreign_step(writer, &mut report).await?;
     quality_step(etl, pool, &mut report).await?;
     keep(writer, report, kind, started).await
@@ -707,10 +740,12 @@ pub async fn run_fhir(
         .await
         .map_err(|error| JobError::Values(Box::new(error)))?;
     let pool = vocabulary(cdm).await?;
+    let versions = versions(&pool, Some(guide.version())).await?;
     let resolver = ConceptResolver::new(pool.clone());
     let values = ServerValues {
         maps,
         vocabulary: resolver.clone(),
+        fields: KeyFields::read(&pool).await.map_err(JobError::Fields)?,
     };
     let concepts = CdmVocabulary::new(resolver);
     let store = opened(settings).await?;
@@ -729,6 +764,7 @@ pub async fn run_fhir(
         .await
         .map_err(JobError::Run)?;
         report.vocabulary_misses = concepts.misses();
+        report.versions = Some(versions);
         close_run(&writer, (etl, &pool), report, (kind, start.started)).await
     })
     .await;

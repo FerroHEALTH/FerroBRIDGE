@@ -17,6 +17,7 @@ use omop_cdm::graph::row::cdm_table;
 use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::{ConceptId, ResolveError};
 
+use super::bounded::{Bounds, COMPARATOR};
 use super::guide::Route;
 use super::priority::{self, Candidate, Choice, Hierarchy};
 use super::rows::Stop;
@@ -47,6 +48,8 @@ pub(super) struct Left {
     pub(super) untranslated: Vec<Untranslated>,
     /// The concepts of each row's event.
     pub(super) placed: Vec<Placed>,
+    /// The comparator of each row whose map read one.
+    pub(super) bounds: Bounds,
 }
 
 /// One code a `translate` read, and what answered it.
@@ -87,6 +90,17 @@ pub(super) async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
     let mut answers: Vec<Option<Answered>> = vec![None; questions.len()];
     for (index, question) in questions.iter().enumerate() {
         if answers.get(index).is_some_and(Option::is_some) {
+            continue;
+        }
+        if question.map() == COMPARATOR {
+            // The operator is written once the row is in its table (`bounded::keep`).
+            if let Some(asked) = question.codes().first() {
+                left.bounds
+                    .insert(question.occurrence(), asked.code.clone());
+            }
+            if let Some(slot) = answers.get_mut(index) {
+                *slot = Some(ConceptId::NO_MATCHING_CONCEPT.into());
+            }
             continue;
         }
         let mut codes = Vec::new();

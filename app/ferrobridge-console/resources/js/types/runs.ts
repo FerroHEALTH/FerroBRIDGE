@@ -72,5 +72,6 @@ export type Run = {
         unknown: string[];
         rows: Record<string, number>;
     };
+    versions?: { software: string; cdm: string; vocabulary?: string | null; guide?: string | null } | null;
     retries?: string | null;
 };
