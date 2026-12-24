@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, Placeholder, SegmentRef, Structure};
 
 /// The top-level nodes of [`QBP_Q13`], one `static` so a structure with the same tree links to it.
-pub static QBP_Q13_NODES: [Node; 3] = [
+pub static QBP_Q13_NODES: [Node; 6] = [
     Node::Segment(SegmentRef {
         id: "QBP_Q13.1-MSH",
         position: 1,
@@ -37,46 +37,44 @@ pub static QBP_Q13_NODES: [Node; 3] = [
             max: Max::Bounded(1),
         },
         kind: GroupKind::Sequence,
-        children: &[
-            Node::Placeholder(Placeholder {
-                id: "QBP_Q13.3-QBP.1-Zxx",
-                position: 1,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-            }),
-            Node::Segment(SegmentRef {
-                id: "QBP_Q13.3-QBP.2-RDF",
-                position: 2,
-                segment: &crate::segment::rdf::RDF,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "QBP_Q13.3-QBP.3-RCP",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::rcp::RCP,
-                cardinality: Cardinality {
-                    min: 1,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "QBP_Q13.3-QBP.4-DSC",
-                position: 4,
-                segment: &crate::segment::dsc::DSC,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
-        ],
+        children: &[Node::Placeholder(Placeholder {
+            id: "QBP_Q13.3-QBP.1-Zxx",
+            position: 1,
+            cardinality: Cardinality {
+                min: 0,
+                max: Max::Bounded(1),
+            },
+        })],
+    }),
+    Node::Segment(SegmentRef {
+        id: "QBP_Q13.4-RDF",
+        position: 4,
+        segment: &crate::segment::rdf::RDF,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "QBP_Q13.5-RCP",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::rcp::RCP,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "QBP_Q13.6-DSC",
+        position: 6,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

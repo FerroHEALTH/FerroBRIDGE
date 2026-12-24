@@ -56,6 +56,17 @@ pub enum Error {
         /// The key that carries no value.
         key: String,
     },
+    /// `[mappings] shipped` names a set the server does not ship, or one
+    /// twice.
+    #[error("mappings.shipped names `{name}`, {reason}; the sets are {known}")]
+    ShippedSet {
+        /// The name it holds.
+        name: String,
+        /// What is wrong with it.
+        reason: &'static str,
+        /// Every set the server ships.
+        known: String,
+    },
     /// `[server.caller_rate]` is set, and the bridge limits no caller's rate.
     #[error(
         "server.caller_rate: FerroBRIDGE applies no per-caller rate limit; remove the table, or bound the server with server.max_concurrent_requests"

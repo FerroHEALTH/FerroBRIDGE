@@ -200,8 +200,9 @@ async fn a_required_subject_refuses_a_search_that_names_none() -> Result<(), Box
         )],
     )?;
     let set = programs::read_set(Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client(&base.cdr)).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates =
+        programs::fetch_templates(std::slice::from_ref(&set), &client(&base.cdr), None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store = Arc::new(MemoryStore::default());
     let facade = Facade::new(compiled, handle(&store), client(&base.cdr), settings())
         .with_search(catalog, Limits::default());
@@ -240,8 +241,9 @@ async fn two_programs_over_one_template_answer_one_entry_per_composition()
         ),
     ])?;
     let set = programs::read_set(directory.path())?;
-    let templates = programs::fetch_templates(&set, &client(&base.cdr)).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates =
+        programs::fetch_templates(std::slice::from_ref(&set), &client(&base.cdr), None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     assert_eq!(
         2,
         compiled.len(),

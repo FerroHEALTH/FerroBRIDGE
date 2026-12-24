@@ -222,7 +222,11 @@ impl Face {
         peer: Option<SocketAddr>,
         routed: &Routed,
     ) -> Option<Answered> {
-        let (settled, tally) = self.ingest(inbound, stamped, peer, routed).await;
+        let (settled, tally) = if routed.source.undomained() {
+            (Settled::Undomained, Tally::default())
+        } else {
+            self.ingest(inbound, stamped, peer, routed).await
+        };
         Self::acknowledge(
             inbound,
             &settled,
@@ -424,6 +428,7 @@ impl Face {
         if let Some(policy) = mllp.policy() {
             settings.ehr_policy = policy;
         }
+        settings.subject = settings.subject.accepting(mllp.domains());
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
@@ -493,8 +498,8 @@ impl Face {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(Registration::NoIntake);
         };
-        let mut events =
-            intake::events(message, bundle, trigger, key).map_err(Settled::Unidentified)?;
+        let mut events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
+            .map_err(Settled::Unidentified)?;
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         let recorded = times::recorded(message, &zones).map(|at| at.to_string());

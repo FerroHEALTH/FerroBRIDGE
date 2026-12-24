@@ -65,6 +65,10 @@ pub struct Lane {
     /// one is configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plain: Option<PlainListener>,
+    /// The HL7 v2 sources that name no `patient_domains`, by name: their
+    /// messages are rejected until a change of the source names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources_without_domains: Vec<String>,
 }
 
 /// A plain listener of a face: MLLP with no TLS.

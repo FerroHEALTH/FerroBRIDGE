@@ -165,6 +165,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<(), EngineError> {
         let mut elements: Vec<(&OpenehrTarget, serde_json::Map<String, serde_json::Value>)> =
             Vec::new();
+        // A fixed number is one attribute of a value other mappings fill, never a value of its own.
+        let mut part = false;
         for path in entry.openehr() {
             let Target::Openehr(ref target) = *path.target() else {
                 continue;
@@ -176,24 +178,29 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 .iter()
                 .map(|segment| segment.attribute.as_str())
                 .collect();
-            // NOTE: no specification governs this: our own design, a manual value is
-            // written as text, so a tail ending on no string attribute refuses (an empty
-            // tail writes the node's `value`).
+            // NOTE: DV_PROPORTION.adoc leaves `type`, an integer, to a manual; no specification
+            // governs the rest: our own design, a tail that ends on neither a string nor an
+            // integer refuses, and an empty one writes the node's `value`.
             let written: &[&str] = if segments.is_empty() {
                 &["value"]
             } else {
                 &segments
             };
-            if rm::carried::carried(target.value_class(), written)
-                .is_none_or(|(_, held)| held != Carried::Text)
-            {
-                return Err(EngineError::UnsupportedTail {
-                    mapping: format!("{}.{}", mapping.name(), entry.name()),
-                    node: String::from(target.node().aql_path().as_str()),
-                    tail: target.tail().to_string(),
-                });
-            }
+            let unsupported = || EngineError::UnsupportedTail {
+                mapping: format!("{}.{}", mapping.name(), entry.name()),
+                node: String::from(target.node().aql_path().as_str()),
+                tail: target.tail().to_string(),
+            };
             let text = self.manual_text(mapping, entry, path.value())?;
+            let value = match rm::carried::carried(target.value_class(), written) {
+                Some((_, Carried::Text)) => serde_json::Value::String(String::from(text)),
+                Some((_, Carried::Integer)) => {
+                    part = true;
+                    let number = text.parse::<i64>().map_err(|_refused| unsupported())?;
+                    serde_json::Value::Number(number.into())
+                }
+                _ => return Err(unsupported()),
+            };
             let flat_id = target.node().flat_id();
             let merged = if let Some(at) = elements
                 .iter()
@@ -205,7 +212,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 elements.last_mut().map(|(_, merged)| merged)
             };
             if let Some(merged) = merged {
-                merge(merged, target.value_class(), written, text).map_err(|source| {
+                merge(merged, target.value_class(), written, value).map_err(|source| {
                     EngineError::TailWrite {
                         mapping: format!("{}.{}", mapping.name(), entry.name()),
                         node: String::from(target.node().aql_path().as_str()),
@@ -214,15 +221,22 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 })?;
             }
         }
-        for (target, mut merged) in elements {
+        for (target, written) in elements {
             let rm_type = target.value_class();
+            let mut merged = if part {
+                self.held_object(&binding.openehr, target.node().flat_id())
+                    .map_err(EngineError::rm(mapping, target.node()))?
+            } else {
+                serde_json::Map::new()
+            };
+            merged.extend(written);
             merged.insert(
                 String::from("_type"),
                 serde_json::Value::String(String::from(rm_type)),
             );
             // NOTE: a structural node such as an ADDRESS is no data value, so what a manual
             // writes below it (its `name`) is held as its members (`family::name`).
-            if openehr_rm::v1_2::model::is_a(rm_type, crate::resolve::derive::STRUCTURAL) {
+            if part || openehr_rm::v1_2::model::is_a(rm_type, crate::resolve::derive::STRUCTURAL) {
                 self.store(Written {
                     flat_id: target.node().flat_id().clone(),
                     positions: binding.openehr.clone(),

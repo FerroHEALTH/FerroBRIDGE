@@ -66,6 +66,9 @@ pub(super) enum Mapping {
     Mapped(Box<Mapped>, crate::identity::subject::Subject),
     /// No program ran: the skip, and the issue that refuses the Bundle.
     Unmapped(Skipped, Issue),
+    /// The program the entry needs waits for its template, so the whole
+    /// Bundle is refused and may be sent again.
+    Held(Refused),
 }
 
 /// Where one entry of a Bundle stands before the commit.
