@@ -245,26 +245,15 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
         // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver is switched off; send the message again later"),
-        ),
+        Settled::SwitchedOff => {
+            rejected("the receiver is switched off; send the message again later")
+        }
         // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
         // unrelated to its content, so AR, and the sender resends it once they are there.
-        Settled::TableMaps => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver cannot translate codes yet; send the message again later"),
-        ),
-        Settled::Unrecorded => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the message could not be recorded in the audit trail"),
-        ),
+        Settled::TableMaps => {
+            rejected("the receiver cannot translate codes yet; send the message again later")
+        }
+        Settled::Unrecorded => rejected("the message could not be recorded in the audit trail"),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -423,6 +412,12 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
             ),
         }],
     )
+}
+
+/// Returns the `AR` of a message refused for the reason `text`, which is
+/// unrelated to its content.
+fn rejected(text: &str) -> (Code, Vec<Error>) {
+    one(Code::Reject, None, ErrorCode::Application, text.to_owned())
 }
 
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at
