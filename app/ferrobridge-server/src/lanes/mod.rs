@@ -20,6 +20,7 @@ mod subjects;
 
 use crate::config::{self, Settings};
 use crate::mappings::shipped::Library;
+use crate::mappings::shipped::messages;
 use crate::mappings::shipped::provision::Keeper;
 use crate::serve_until;
 use crate::state::AppState;
@@ -192,7 +193,7 @@ async fn start_hl7v2(
         .context("the HL7 v2 face writes through the facade, and the facade is off")?;
     tracing::info!(
         lane = "hl7v2",
-        profiles = shipped::messages::profiles(&facade.programs())
+        profiles = messages::profiles(&facade.programs())
             .into_values()
             .collect::<Vec<String>>()
             .join(","),
