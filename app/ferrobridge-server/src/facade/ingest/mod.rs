@@ -27,6 +27,7 @@ mod reconcile;
 pub(crate) mod refusal;
 pub(crate) mod single;
 mod transaction;
+pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};
 
@@ -525,6 +526,8 @@ pub struct Ingest<'a> {
     /// The Bundle entries that update a resource the identity map binds, by
     /// position; every other mapped entry creates.
     updates: BTreeMap<usize, Update>,
+    /// The compositions the Bundle's CONTRIBUTION withdraws.
+    withdrawals: Vec<HierObjectId>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -567,6 +570,7 @@ impl<'a> Ingest<'a> {
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
+            withdrawals: Vec::new(),
         }
     }
 

@@ -137,7 +137,7 @@ pub(crate) const ENTRY: &str = r#""language": { "_type": "CODE_PHRASE", "termino
   "subject": { "_type": "PARTY_SELF" }"#;
 
 /// A medication order of the medicine `code`.
-fn order(code: &str) -> String {
+pub(crate) fn order(code: &str) -> String {
     format!(
         r#"{{
   "_type": "INSTRUCTION",
@@ -172,7 +172,7 @@ fn order(code: &str) -> String {
 }
 
 /// A medication action recording a dose of the vaccine `code` administered.
-fn administered(code: &str) -> String {
+pub(crate) fn administered(code: &str) -> String {
     format!(
         r#"{{
   "_type": "ACTION",

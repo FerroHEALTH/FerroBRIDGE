@@ -4,6 +4,7 @@
 # Summary
 
 [Introduction](introduction.md)
+[What works today](evaluate/what-works-today.md)
 
 # Tutorials
 
@@ -41,6 +42,7 @@
 - [Upgrading](operate/upgrades.md)
   - [Upgrading to the state store](operate/upgrade-state-store.md)
 - [Running behind FerroSMART](operate/behind-ferrosmart.md)
+- [The rights FerroBRIDGE needs in the CDR](operate/cdr-rights.md)
 - [The HL7 v2 face](operate/hl7v2-face.md)
 - [The access record](operate/access-record.md)
 - [The operator console](operate/operator-console.md)

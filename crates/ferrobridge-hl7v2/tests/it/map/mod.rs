@@ -158,7 +158,9 @@ pub(super) fn line(outcome: &Outcome) -> String {
     let kind = outcome.kind();
     match outcome {
         Outcome::Parse(unplaced) => format!("{kind}: {unplaced:?}"),
-        Outcome::UnmappedSegment { at } | Outcome::UnmappedField { at } => format!("{kind}: {at}"),
+        Outcome::UnmappedSegment { at }
+        | Outcome::UnmappedField { at }
+        | Outcome::ValueLost { at } => format!("{kind}: {at}"),
         Outcome::UnmappedComponent { at, map, component } => {
             format!("{kind}: {at} {map} component {component}")
         }
