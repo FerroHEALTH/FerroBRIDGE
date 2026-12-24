@@ -360,7 +360,10 @@ fn the_face_runs_its_shipped_sets_until_the_site_names_a_mapping()
     for (mappings, sets) in [
         ("", &["hl7v2-laboratory"][..]),
         ("\n[mappings]\nshipped = [\"annex-x\"]\n", &["annex-x"][..]),
-        ("\n[mappings]\ndirectory = \"/srv/mappings\"\n", &[][..]),
+        (
+            "\n[mappings]\ndirectory = \"/srv/mappings\"\ntemplates = \"/srv/templates\"\n",
+            &[][..],
+        ),
     ] {
         let text = format!("{}{mappings}", with_face(""));
         let settings =

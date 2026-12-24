@@ -322,7 +322,8 @@ const XCN: &str = "XCN";
 
 /// Returns the clinician `message` names, from the first of EVN-5, OBX-16,
 /// ORC-12 and OBR-16 that names one: XCN.3 and XCN.2 the name, XCN.1 the id,
-/// and the assigning authority (XCN.9) its namespace.
+/// and the assigning authority (XCN.9) its namespace, by HD.1 or, when that is
+/// empty, by its universal id.
 ///
 /// With an assigning authority the id is also the composer's identifier:
 /// XCN.9 is the authority that issued it (`DV_IDENTIFIER.issuer`, "Authority
@@ -357,12 +358,12 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
     } else {
         name
     };
-    let authority = part(9, 1);
+    let authority = authority(|sub| part(9, sub));
     Some(Composer {
         name,
         id: id.map(|id| ComposerId {
             id: id.to_owned(),
-            namespace: authority.unwrap_or(NO_AUTHORITY).to_owned(),
+            namespace: authority.clone().unwrap_or_else(|| NO_AUTHORITY.to_owned()),
             scheme: String::from(XCN),
         }),
         identifiers: id
@@ -370,10 +371,27 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
             .map(|(id, authority)| ItemId {
                 id: id.to_owned(),
                 kind: part(13, 1).unwrap_or(XCN).to_owned(),
-                issuer: Some(authority.to_owned()),
+                issuer: Some(authority),
             })
             .into_iter()
             .collect(),
+    })
+}
+
+/// Returns the authority the `HD` whose parts `part` reads names: its namespace
+/// id (HD.1), or, when it names none, its universal id (HD.2) in the form its type
+/// (HD.3) gives it, `urn:oid:` for `ISO` and `urn:uuid:` for `UUID`.
+// NOTE: HL7 v2.5.1 chapter 2, `HD` data type: an HD holds HD.1, or HD.2 with HD.3, or all three; the v2-to-FHIR
+// guide writes the same two forms for a patient number (`datatype-hd-to-uri`).
+fn authority<'a>(part: impl Fn(usize) -> Option<&'a str>) -> Option<String> {
+    if let Some(namespace) = part(1) {
+        return Some(namespace.to_owned());
+    }
+    let (id, kind) = part(2).zip(part(3))?;
+    Some(match kind {
+        "ISO" => format!("urn:oid:{id}"),
+        "UUID" => format!("urn:uuid:{}", id.to_lowercase()),
+        _ => id.to_owned(),
     })
 }
 

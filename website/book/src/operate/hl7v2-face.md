@@ -356,7 +356,8 @@ accepts again; it never stops the bridge.
    never the facility or the composer.
    The composer is the clinician the message names, from the first of EVN-5,
    OBX-16, ORC-12 and OBR-16 (`XCN`: the given and family name, XCN.1 as
-   the identifier in the namespace XCN.9), never the committer. With an
+   the identifier in the namespace XCN.9: its namespace id, or its universal id such as
+   `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
    for the professional finds one. A message

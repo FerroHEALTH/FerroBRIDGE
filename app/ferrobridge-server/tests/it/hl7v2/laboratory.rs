@@ -25,6 +25,18 @@ const TEMPLATE: &str = concat!(
     "/../../crates/eehrxf/templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt"
 );
 
+/// An ORU^R01 whose report is final and whose ordering provider is numbered under
+/// an OID.
+fn report() -> Result<Vec<u8>, Box<dyn Error>> {
+    let message = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let numbered = message.replace(
+        "DR-1^Doctor^Dana^^^^^^NORTHLAB",
+        "DR-1^Doctor^Dana^^^^^^&2.999.8&ISO|||||||||F",
+    );
+    assert_ne!(message, numbered, "the message is edited");
+    Ok(numbered.into_bytes())
+}
+
 /// Starts the face over the shipped laboratory set, for a sender that claims
 /// `profiles`.
 #[expect(
@@ -56,7 +68,7 @@ async fn start(profiles: serde_json::Value) -> Result<Running, Box<dyn Error>> {
 )]
 async fn a_result_of_a_sender_that_names_no_mapping_is_stored() -> Result<(), Box<dyn Error>> {
     let running = start(serde_json::json!({})).await?;
-    let ack = running.send(&oru_r01(CONTROL_ID)).await?;
+    let ack = running.send(&report()?).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],
         segments(&ack, "MSA"),
@@ -75,6 +87,7 @@ async fn a_result_of_a_sender_that_names_no_mapping_is_stored() -> Result<(), Bo
         "\"magnitude\":5.4",
         "\"mmol/L\"",
         "2026-09-25T12:00:00+02:00",
+        "urn:oid:2.999.8",
     ] {
         assert!(stored.contains(wanted), "{wanted}: {stored}");
     }
@@ -89,7 +102,7 @@ async fn a_result_of_a_sender_that_names_no_mapping_is_stored() -> Result<(), Bo
 async fn a_sender_that_names_its_own_mapping_does_not_go_to_the_shipped_set()
 -> Result<(), Box<dyn Error>> {
     let running = start(serde_json::json!({ "Observation": PROFILE })).await?;
-    let ack = running.send(&oru_r01(CONTROL_ID)).await?;
+    let ack = running.send(&report()?).await?;
     assert_eq!(
         vec![format!("MSA|AE|{CONTROL_ID}")],
         segments(&ack, "MSA"),
