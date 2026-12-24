@@ -5,6 +5,7 @@
 //! bound or answered from what the CDR holds, committing nothing.
 
 use http::StatusCode;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -116,26 +117,18 @@ pub(super) fn one_contribution(committed: &[Option<CommittedSource>]) -> Option<
 /// (`ehr-codegen.openapi.yaml`, `components.schemas.Contribution`). A version
 /// list shorter than the entries, or under [`Scope::Whole`] of any other
 /// length, cannot bind the entries, and the refusal names the contribution so it can be reconciled. The list states no
-/// order, so [`pair`] matches each version to its entry.
+/// order, so [`pair`] matches each version to its entry. A version of a
+/// composition in `withdrawn` is its deletion, holds no data and binds no
+/// entry, so it is left out.
 fn listed_versions(
     contribution: &ContributionUid,
     stored: &Contribution,
-    expected: usize,
+    (expected, withdrawn): (usize, &[HierObjectId]),
     scope: Scope,
 ) -> Result<Vec<ObjectVersionId>, Refused> {
     let unreadable = |why: String| unbound(contribution, &why);
     let references: &[ObjectRef] = stored.versions.as_ref();
-    let fits = match scope {
-        Scope::Whole => references.len() == expected,
-        Scope::Part => references.len() >= expected,
-    };
-    if !fits {
-        return Err(unreadable(format!(
-            "names {} versions for {expected} entries",
-            references.len()
-        )));
-    }
-    references
+    let named: Vec<ObjectVersionId> = references
         .iter()
         .map(|reference| {
             let ObjectRef::ObjectRef(data) = reference else {
@@ -150,7 +143,22 @@ fn listed_versions(
             };
             Ok(named.clone())
         })
-        .collect()
+        .filter(|named| {
+            !matches!(named, Ok(version) if withdrawn.contains(&version.versioned_object_id()))
+        })
+        .collect::<Result<_, _>>()?;
+    let fits = match scope {
+        Scope::Whole => named.len() == expected,
+        Scope::Part => named.len() >= expected,
+    };
+    if fits {
+        Ok(named)
+    } else {
+        Err(unreadable(format!(
+            "names {} versions for {expected} entries",
+            named.len()
+        )))
+    }
 }
 
 impl Ingest<'_> {
@@ -379,7 +387,12 @@ impl Ingest<'_> {
                 self.read_contribution(ehr_id, contribution).await?
             }
         };
-        let versions = listed_versions(contribution, &stored, mapped.len(), scope)?;
+        let versions = listed_versions(
+            contribution,
+            &stored,
+            (mapped.len(), &self.withdrawals),
+            scope,
+        )?;
         let mut read = Vec::with_capacity(versions.len());
         for version in versions {
             let composition = self.version_of(ehr_id, &version).await?;

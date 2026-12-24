@@ -15,6 +15,9 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::cdr::ids::{EhrId, SubjectId, SubjectNamespace, template_id};
 use ferrobridge_server::cdr::template::TemplateOutcome;
 use ferrobridge_server::cdr::{CdrClient, Prefer, Returned};
+use ferrobridge_server::facade::Facade;
+use ferrobridge_server::facade::programs::Programs;
+use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_testkit::containers;
 use ferrobridge_testkit::fixtures;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -30,6 +33,7 @@ use openehr_mapping_core::template::TemplateSource;
 use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_rm::v1_2::ehr::ehr_status::EhrStatus;
 use std::error::Error;
+use std::sync::Arc;
 
 /// The namespace of the synthetic subject.
 const SUBJECT_NAMESPACE: &str = "ferrobridge-test";
@@ -103,6 +107,7 @@ async fn the_client_commits_reads_updates_queries_and_deletes_against_a_real_cdr
     refuse_a_stale_if_match(&client, &ehr_id, &version_id, &template_id).await?;
     query_finds_the_composition(&client, &second).await?;
     delete_and_read_the_deleted_outcome(&client, &ehr_id, &second).await?;
+    withdraw_in_a_contribution(&client, &ehr_id, &template_id).await?;
     Ok(())
 }
 
@@ -411,6 +416,54 @@ async fn delete_and_read_the_deleted_outcome(
         CompositionGetOutcome::NoContent => Ok(()),
         other => Err(format!("expected the deleted outcome, got {other:?}").into()),
     }
+}
+
+/// Withdraws a composition in a CONTRIBUTION, which a real CDR takes as its
+/// logical deletion: the latest version reads as deleted, the version before
+/// it stays readable, and withdrawing it again commits nothing.
+async fn withdraw_in_a_contribution(
+    client: &CdrClient,
+    ehr_id: &EhrId,
+    template_id: &TemplateId,
+) -> Result<(), Box<dyn Error>> {
+    let committed = commit(client, ehr_id, template_id).await?;
+    let container = committed.versioned_object_id();
+    let facade = Facade::new(
+        Programs::default(),
+        Arc::new(MemoryStore::default()),
+        client.clone(),
+        crate::facade::settings(),
+    );
+    let ingest = facade.ingest(client.clone());
+    let withdrawn = ingest
+        .withdraw(ehr_id, std::slice::from_ref(&container))
+        .await
+        .map_err(|refused| format!("the CDR refused the withdrawal: {refused:?}"))?;
+    assert!(withdrawn.contribution.is_some());
+    assert_eq!(vec![committed.clone()], withdrawn.versions);
+
+    let latest = client
+        .composition(ehr_id, &UidBasedId::HierObjectId(container.clone()), None)
+        .await?;
+    assert!(
+        matches!(latest.outcome, CompositionGetOutcome::NoContent),
+        "the composition reads as deleted, got {:?}",
+        latest.outcome
+    );
+    let earlier = client
+        .composition(ehr_id, &UidBasedId::ObjectVersionId(committed), None)
+        .await?;
+    assert!(
+        matches!(earlier.outcome, CompositionGetOutcome::Ok { .. }),
+        "the version before the deletion stays readable, got {:?}",
+        earlier.outcome
+    );
+    let again = ingest
+        .withdraw(ehr_id, &[container])
+        .await
+        .map_err(|refused| format!("the CDR refused the repeat: {refused:?}"))?;
+    assert_eq!(None, again.contribution);
+    Ok(())
 }
 
 /// Returns the commit metadata of one commit, with `change_type`.
