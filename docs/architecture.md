@@ -3021,6 +3021,16 @@ waits on is stored as superseded, with no body, and moves no item. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
+A laboratory report of an HL7 v2 sender is mapped by the project
+`hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
+for each report. `tools/laboratory-template` writes the template from six
+published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
+and it requires nothing a device beside the patient leaves out. The mapping
+holds no list of codes: a code is stored as sent, with its published system, and
+a translation is the terminology server's. The status alone becomes an at-code,
+since the archetypes fix it, by the definitions of FHIR R4 `observation-status`
+and `diagnostic-report-status`. The device stands with its result, as OBX-18
+names it there. No specification governs the set: our own design (#3079).
 Recovery is the receiver's job for a webhook source that retries nothing on
 its own: a source declares a `redeliver` call, made when a replica first
 leads the source and after a run of `503` answers, and `reconcile` polls
