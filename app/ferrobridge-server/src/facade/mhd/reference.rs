@@ -171,8 +171,8 @@ pub(super) async fn read(
         .ehr(&internal)
         .map_err(|error| handlers::read::stored_identifier(&error))?;
     crate::facade::compartment::admit_ehr(
-        facade,
-        access,
+        (facade, access),
+        &facade.patients(client, access),
         Permission::Read,
         DOCUMENT_REFERENCE,
         &ehr,
