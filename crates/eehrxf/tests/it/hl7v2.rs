@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use eehrxf::mapping::Mapping;
 use eehrxf::mappings::Project;
-use eehrxf::mappings::hl7v2::LABORATORY;
+use eehrxf::mappings::hl7v2::{DOCUMENT, LABORATORY};
 use openehr_mapping_core::template::TemplateSource;
 
 /// Asserts that `project` compiles against `template`, a file of its
@@ -28,6 +28,11 @@ fn compiles(project: &Project, template: &str) -> Result<(), Box<dyn Error>> {
     let mapping = Mapping::compile_project(&source, project)?;
     assert_eq!(mapping.len(), project.contexts().len());
     Ok(())
+}
+
+#[test]
+fn the_document_project_compiles_against_its_template() -> Result<(), Box<dyn Error>> {
+    compiles(&DOCUMENT, "ferrobridge_document.opt")
 }
 
 #[test]
