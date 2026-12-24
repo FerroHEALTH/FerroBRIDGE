@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use fhir_types::codec::Value;
+use fhir_types::r4::patient::Patient;
 use fhirconnect::engine::demographics::Demographics;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
@@ -24,6 +25,7 @@ use crate::identity::PersonId;
 use crate::identity::store::Store;
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::PseudonymError;
+use crate::identity_source::demographics::DemographicsError;
 use crate::terminology::Translator;
 
 /// What resolving a subject to its person reaches: the identity source, the
@@ -150,6 +152,36 @@ impl Patients<'_> {
             .await
             .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error))?;
         Ok(Some(person))
+    }
+
+    /// Asks the identity source for the demographics of the patient `source`
+    /// names, with the identifiers of the accepted domains alone.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `422` when the identity source answers no single active
+    /// patient, a `503` when a repeat may succeed, and a `502` for any other
+    /// failed query.
+    pub async fn demographics(&self, source: &SourceIdentifier) -> Result<Patient, Refused> {
+        self.link
+            .identity()
+            .demographics(source, &self.on_behalf)
+            .await
+            .map_err(|error| {
+                let (status, kind) = match &error {
+                    DemographicsError::Upstream(_) if error.transient() => {
+                        (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+                    }
+                    DemographicsError::Upstream(_) => {
+                        (StatusCode::BAD_GATEWAY, IssueType::Exception)
+                    }
+                    _ => (StatusCode::UNPROCESSABLE_ENTITY, IssueType::Processing),
+                };
+                Refused::new(
+                    status,
+                    Issue::error(kind).diagnosing(ferrohealth_server::run::chain(&error)),
+                )
+            })
     }
 
     /// Asks the identity source for the pseudonym of `source`.

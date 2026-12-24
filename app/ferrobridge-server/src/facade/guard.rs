@@ -63,7 +63,7 @@ pub enum Interaction {
     /// `POST [base]/{type}/$validate`.
     Validate,
     /// `GET [base]/Composition/[id]/$document` and its type-level form, and
-    /// `GET [base]/Patient/[id]/$summary`.
+    /// `GET [base]/Patient/[id]/$summary` and its type-level form.
     Document,
     /// `GET [base]/{type}` and `POST [base]/{type}/_search`.
     Search,
@@ -205,6 +205,11 @@ pub const CLASSIFIED: [(Method, &str, Interaction); 24] = [
     (
         Method::GET,
         "/{resource_type}/$document",
+        Interaction::Document,
+    ),
+    (
+        Method::GET,
+        "/{resource_type}/$summary",
         Interaction::Document,
     ),
     (

@@ -734,7 +734,7 @@ impl Facade {
 /// which the conformance statement declares only then, and `operator` is the
 /// operator scope `$validate` admits. With App State on, `Basic` is mounted as its endpoint
 /// ([`app_state`]) ahead of the generic routes, and with launch `Task`s on,
-/// `Task` ([`launch_task`]). `Patient/[id]/$summary` answers only with the
+/// `Task` ([`launch_task`]). `$summary` answers only with the
 /// patient summary on ([`summary`]).
 pub fn routes(
     facade: Arc<Facade>,
@@ -772,6 +772,10 @@ pub fn routes(
         .route(
             &format!("{BASE_PATH}/{{resource_type}}/$document"),
             get(handlers::document_type_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$summary"),
+            get(summary::type_route),
         )
         .route(
             &format!("{BASE_PATH}/{{resource_type}}/$bppc"),
