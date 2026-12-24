@@ -17,6 +17,8 @@ pub enum TemplateSource {
     Cdr,
     /// Read from the configured template directory.
     Directory,
+    /// Shipped with the server, for a mapping set it ships.
+    Shipped,
 }
 
 /// How the load took a template.

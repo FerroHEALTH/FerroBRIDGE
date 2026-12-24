@@ -245,7 +245,8 @@ impl Config {
     fn guards_a_surface(&self) -> bool {
         self.facade.enabled
             || self.operator.enabled
-            || (self.operations.enabled && self.mappings.directory.is_some())
+            || (self.operations.enabled
+                && (self.mappings.directory.is_some() || !self.mappings.shipped.is_empty()))
     }
 
     /// Refuses `[identity_source.cache]` without `[auth]` or `[state]`: its
@@ -411,6 +412,7 @@ impl Config {
             secrets: self.secrets.clone(),
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
+            shipped: resolve::mappings::shipped(self)?,
             omocl_directory: self.mappings.omocl.clone(),
             fhir_omop_directory: self.mappings.fhir_omop.clone(),
             mappings: resolve::mappings::resolve(self)?,
@@ -545,6 +547,8 @@ pub struct Settings {
     pub etl: Option<EtlSettings>,
     /// The directory the mapping files are read from, when one is configured.
     pub mapping_directory: Option<PathBuf>,
+    /// The mapping sets of the server itself this deployment runs.
+    pub shipped: Vec<crate::mappings::shipped::Shipped>,
     /// The directory the OMOCL mapping files are read from, when one is
     /// configured.
     pub omocl_directory: Option<PathBuf>,

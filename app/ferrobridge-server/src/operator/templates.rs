@@ -79,8 +79,8 @@ pub async fn list(State(operator): State<Arc<Operator>>) -> Response {
         .map(|template| template.id().to_owned())
         .collect();
     let contexts: Vec<(String, String, &std::path::Path)> = report
-        .fhirconnect_set()
-        .into_iter()
+        .fhirconnect_sets()
+        .iter()
         .flat_map(crate::mappings::compile::roots)
         .filter_map(|context| {
             crate::mappings::compile::template_of(context).map(|template| {
@@ -112,6 +112,7 @@ pub async fn list(State(operator): State<Arc<Operator>>) -> Response {
             };
             let (source, file) = match loaded.map(crate::mappings::compile::TemplateEntry::origin) {
                 Some(TemplateOrigin::Cdr) => (Some(TemplateSource::Cdr), None),
+                Some(TemplateOrigin::Shipped) => (Some(TemplateSource::Shipped), None),
                 Some(TemplateOrigin::File(path)) => (
                     Some(TemplateSource::Directory),
                     Some(super::snapshot::shown(operator.roots(), path)),

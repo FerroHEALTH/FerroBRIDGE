@@ -106,8 +106,8 @@ async fn linking(base: &str, committing: Committing) -> Result<Harness, Box<dyn 
         .mount(&cdr)
         .await;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr)).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store = Arc::new(MemoryStore::default());
     let policy = Policy::new(
         vec![base.parse()?],

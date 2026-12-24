@@ -33,6 +33,8 @@ use openehr_mapping_core::index::WebTemplateIndex;
 use crate::config::Settings;
 use crate::mappings::compile;
 use crate::mappings::compile::TemplateEntry;
+use crate::mappings::shipped::Library;
+use crate::mappings::shipped::Shipped;
 use crate::mappings::tree::Tree;
 
 /// The extensions an OMOCL file carries.
@@ -45,8 +47,8 @@ pub enum Error {
     /// `--vocabulary` is asked for without `[cdm]` or `[mappings] omocl`.
     #[error("checking against the vocabulary needs a [cdm] section and [mappings] omocl")]
     NoVocabulary,
-    /// Neither `[mappings] directory` nor `[mappings] omocl` is set.
-    #[error("there is nothing to check: set [mappings] directory, [mappings] omocl, or both")]
+    /// None of `[mappings] directory`, `shipped` and `omocl` is set.
+    #[error("there is nothing to check: set [mappings] directory, shipped or omocl")]
     NothingConfigured,
     /// The FHIRconnect tree is set with nowhere to take its templates from.
     #[error(
@@ -56,6 +58,13 @@ pub enum Error {
     NoTemplateSource {
         /// The FHIRconnect directory that was configured.
         directory: PathBuf,
+    },
+    /// A mapping set the server ships did not load.
+    #[error("a shipped mapping set did not load")]
+    Shipped {
+        /// What its load reported.
+        #[source]
+        source: Box<crate::mappings::Error>,
     },
     /// A configured directory or a file in it could not be read.
     #[error("cannot read {}", path.display())]
@@ -91,6 +100,8 @@ pub enum Templates<'a> {
 pub struct Inputs<'a> {
     /// The FHIRconnect tree, when one is checked.
     pub fhirconnect: Option<&'a Path>,
+    /// The sets the server ships that this deployment runs.
+    pub shipped: &'a [Shipped],
     /// Where the FHIRconnect contexts take their templates from.
     pub templates: Option<Templates<'a>>,
     /// The OMOCL directory, when one is checked.
@@ -104,8 +115,8 @@ pub struct Report {
     diagnostics: Vec<Diagnostic>,
     /// What was read.
     counts: Counts,
-    /// The FHIRconnect set, when it loaded.
-    set: Option<MappingSet>,
+    /// The FHIRconnect sets, each on its own, when they loaded.
+    sets: Vec<MappingSet>,
     /// The programs the contexts compiled into, in context-name order.
     programs: Vec<Arc<Program>>,
     /// The templates the contexts compiled against.
@@ -135,10 +146,11 @@ impl Report {
         self.counts
     }
 
-    /// Returns the FHIRconnect set, when it loaded.
+    /// Returns the FHIRconnect sets, the shipped ones first, or none when one
+    /// did not load.
     #[must_use]
-    pub const fn fhirconnect_set(&self) -> Option<&MappingSet> {
-        self.set.as_ref()
+    pub fn fhirconnect_sets(&self) -> &[MappingSet] {
+        &self.sets
     }
 
     /// Returns the programs the contexts compiled into.
@@ -295,7 +307,7 @@ pub fn inputs<'a>(
 ) -> Result<Inputs<'a>, Error> {
     let fhirconnect = settings.mapping_directory.as_deref();
     let omocl = settings.omocl_directory.as_deref();
-    if fhirconnect.is_none() && omocl.is_none() {
+    if !settings.maps_fhir() && omocl.is_none() {
         return Err(Error::NothingConfigured);
     }
     // NOTE: no specification governs this: our own design; a template
@@ -312,6 +324,7 @@ pub fn inputs<'a>(
     }
     Ok(Inputs {
         fhirconnect,
+        shipped: &settings.shipped,
         templates,
         omocl,
     })
@@ -344,7 +357,13 @@ pub async fn check(inputs: Inputs<'_>) -> Result<Report, Error> {
         Some(directory) => Some(Tree::read(omocl_files(directory)?).map_err(read_error)?),
         None => None,
     };
-    check_files(fhirconnect.as_ref(), inputs.templates, omocl.as_ref(), None).await
+    check_files(
+        (fhirconnect.as_ref(), inputs.shipped),
+        inputs.templates,
+        omocl.as_ref(),
+        None,
+    )
+    .await
 }
 
 /// Returns the OMOCL files under `directory`, sorted.
@@ -359,7 +378,7 @@ pub fn omocl_files(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     .map_err(read_error)
 }
 
-/// Checks the FHIRconnect files of `fhirconnect`, the OMOCL files of
+/// Checks the FHIRconnect files of `own` with the `shipped` sets, the OMOCL files of
 /// `omocl` and the FHIR Mapping Language maps of `structuremap`, each when
 /// given, and returns every diagnostic.
 ///
@@ -371,21 +390,14 @@ pub fn omocl_files(directory: &Path) -> Result<Vec<PathBuf>, Error> {
 ///
 /// Returns what [`check`] returns.
 pub async fn check_files(
-    fhirconnect: Option<&Tree>,
+    (own, shipped): (Option<&Tree>, &[Shipped]),
     templates: Option<Templates<'_>>,
     omocl: Option<&Tree>,
     structuremap: Option<&Tree>,
 ) -> Result<Report, Error> {
     let mut report = Report::default();
-    if let Some(tree) = fhirconnect {
-        let templates = templates.ok_or_else(|| Error::NoTemplateSource {
-            directory: tree
-                .paths()
-                .next()
-                .and_then(Path::parent)
-                .map_or_default(Path::to_path_buf),
-        })?;
-        check_fhirconnect(tree, templates, &mut report).await?;
+    if own.is_some() || !shipped.is_empty() {
+        check_fhirconnect(own, shipped, templates, &mut report).await?;
     }
     if let Some(tree) = omocl {
         report.counts.omocl_files = tree.len();
@@ -405,53 +417,103 @@ pub async fn check_files(
     Ok(report)
 }
 
-/// Loads, resolves and compiles the FHIRconnect files of `tree` through the
-/// one load path.
+/// Loads, resolves and compiles the FHIRconnect files of `own` and the
+/// `shipped` sets through the one load path.
 async fn check_fhirconnect(
-    tree: &Tree,
-    templates: Templates<'_>,
+    own: Option<&Tree>,
+    shipped: &[Shipped],
+    templates: Option<Templates<'_>>,
     report: &mut Report,
 ) -> Result<(), Error> {
-    report.counts.fhirconnect_files = tree.len();
-    let set = match crate::mappings::tree::fhirconnect_set(tree) {
+    report.counts.fhirconnect_files = own.map_or(0, Tree::len);
+    for set in shipped {
+        report.counts.fhirconnect_files += set.mappings().len();
+    }
+    let refused = |source| Error::Shipped {
+        source: Box::new(source),
+    };
+    let mut sets = crate::mappings::shipped::load(shipped).map_err(refused)?;
+    let own_set = match own.map(crate::mappings::tree::fhirconnect_set).transpose() {
         Ok(set) => set,
         Err(mut diagnostics) => {
             report.diagnostics.append(&mut diagnostics);
             return Ok(());
         }
     };
-    report.counts.contexts = set.contexts().count();
-    let mut resolved = match templates {
-        Templates::Directory(directory) => {
-            compile::directory_templates(directory).map_err(|error| match error {
-                crate::mappings::Error::Read { path, source } => Error::Read { path, source },
-                other => Error::Template {
-                    template: String::new(),
-                    source: Box::new(other),
-                },
-            })?
-        }
-        Templates::Cdr(client) => compile::cdr_templates(&set, client)
-            .await
-            .map_err(|source| Error::Template {
-                template: match &source {
-                    crate::mappings::Error::TemplateFetch { template, .. }
-                    | crate::mappings::Error::TemplateRefused { template, .. } => template.clone(),
-                    _ => String::new(),
-                },
-                source: Box::new(source),
-            })?,
+    let library = |sets: &[MappingSet]| {
+        Library::of(sets).map_err(|source| refused(crate::mappings::Error::Shipped(source)))
     };
+    let mut resolved = match (templates, own) {
+        (Some(Templates::Directory(directory)), _) => {
+            let mut found =
+                compile::directory_templates(directory).map_err(|error| match error {
+                    crate::mappings::Error::Read { path, source } => Error::Read { path, source },
+                    other => Error::Template {
+                        template: String::new(),
+                        source: Box::new(other),
+                    },
+                })?;
+            found.complete(&library(&sets)?);
+            sets.extend(own_set);
+            found
+        }
+        (Some(Templates::Cdr(client)), _) => {
+            let shipped_sets = sets.len();
+            sets.extend(own_set);
+            let mut found = cdr_templates(&sets, client, None).await?;
+            // NOTE: no specification governs this: our own design; a start stores a shipped
+            // template the CDR lacks, so a check before the first start compiles against it.
+            if shipped_sets > 0 && !found.refusals.is_empty() {
+                let shipped = library(sets.get(..shipped_sets).unwrap_or_default())?;
+                found = cdr_templates(&sets, client, Some(&shipped)).await?;
+            }
+            found
+        }
+        (None, None) => {
+            let mut found = compile::Templates::default();
+            found.complete(&library(&sets)?);
+            found
+        }
+        (None, Some(tree)) => {
+            return Err(Error::NoTemplateSource {
+                directory: tree
+                    .paths()
+                    .next()
+                    .and_then(Path::parent)
+                    .map_or_default(Path::to_path_buf),
+            });
+        }
+    };
+    report.counts.contexts = sets.iter().map(|set| set.contexts().count()).sum();
     report.counts.templates = resolved.indexes.len();
     report.diagnostics.append(&mut resolved.diagnostics);
-    let mut compiled = compile::compile(&set, &resolved.indexes, &resolved.refusals);
+    let mut compiled = compile::compile(&sets, &resolved.indexes, &resolved.refusals);
     report.counts.programs = compiled.programs.len();
     report.diagnostics.append(&mut compiled.diagnostics);
     report.programs = compiled.programs;
     report.templates = resolved.entries;
     report.indexes = resolved.indexes;
-    report.set = Some(set);
+    report.sets = sets;
     Ok(())
+}
+
+/// Returns the templates of `sets` the CDR `client` serves, `library`
+/// standing in for the ones it lacks.
+async fn cdr_templates(
+    sets: &[MappingSet],
+    client: &crate::cdr::CdrClient,
+    library: Option<&Library>,
+) -> Result<compile::Templates, Error> {
+    compile::cdr_templates(sets, client, library)
+        .await
+        .map_err(|source| Error::Template {
+            template: match &source {
+                crate::mappings::Error::TemplateFetch { template, .. }
+                | crate::mappings::Error::TemplateRefused { template, .. } => template.clone(),
+                _ => String::new(),
+            },
+            source: Box::new(source),
+        })
 }
 
 /// Returns the check error a refused walk describes.

@@ -911,7 +911,7 @@ export const nl: ConsoleMessages = {
         contexts: 'Contexten',
         omocl: 'OMOCL-bestanden',
         state: 'Status',
-        sources: { cdr: 'Het CDR', directory: 'Templatemap' },
+        sources: { cdr: 'Het CDR', directory: 'Templatemap', shipped: 'FerroBRIDGE' },
         states: {
             compiled: 'Gecompileerd',
             warnings: 'Gecompileerd met waarschuwingen',
@@ -925,6 +925,7 @@ export const nl: ConsoleMessages = {
             'Een template verschijnt hier zodra een FHIRconnect-context ernaar verwijst of de templatemap hem bevat.',
         operationalTemplate: 'Operationele template',
         fromCdr: 'Opgehaald uit het CDR',
+        fromShipped: 'Meegeleverd met FerroBRIDGE',
         fromDirectory: (file: string) => `Gelezen uit de templatemap, ${file}`,
         notRead: 'Een context verwijst ernaar, en het laden kon hem niet lezen.',
         noArchetypes: 'Het laden las geen archetype ervan.',

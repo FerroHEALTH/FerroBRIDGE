@@ -1,0 +1,418 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `[mappings] shipped`: the mapping sets of the server itself, each with the
+//! templates it maps over, which the start puts into the CDR on the published
+//! routes (openEHR ITS-REST 1.1.0 `definition-codegen.openapi.yaml`,
+//! `definition_template_adl1.4_upload` and `definition_template_adl2_upload`).
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::path::Path;
+
+use ferrobridge_server::cdr::CdrClient;
+use ferrobridge_server::cdr::config::CdrConfig;
+use ferrobridge_server::cdr::template::TemplateForm;
+use ferrobridge_server::check;
+use ferrobridge_server::config::Config;
+use ferrobridge_server::config::Process;
+use ferrobridge_server::facade::programs;
+use ferrobridge_server::facade::search;
+use ferrobridge_server::mappings;
+use ferrobridge_server::mappings::Selection;
+use ferrobridge_server::mappings::compile::TemplateOrigin;
+use ferrobridge_server::mappings::compile::directory_templates;
+use ferrobridge_server::mappings::shipped;
+use ferrobridge_server::mappings::shipped::Library;
+use ferrobridge_server::mappings::shipped::Shipped;
+use ferrobridge_server::mappings::shipped::provision::provision;
+use ferrobridge_server::mappings::tree::Tree;
+use ferrobridge_testkit::containers;
+use http::StatusCode;
+use openehr_adl::assemble::parse_artefact;
+use openehr_adl::parse::Dialect;
+use openehr_adl::validate::catalogue::Severity;
+use openehr_adl::validate::validate_source_integrity;
+use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
+use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
+use openehr_mapping_core::index::WebTemplateIndex;
+use wiremock::Mock;
+use wiremock::MockServer;
+use wiremock::ResponseTemplate;
+use wiremock::matchers;
+
+/// The mapping set of a site, over a template of its own.
+const SITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures");
+
+/// The template the `mpd` set maps over.
+const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0";
+
+/// The template of the `laboratory` set, an OPT 1.4.
+const LABORATORY: &str = "ferrobridge_laborbericht.v1.0.0";
+
+/// Returns the shipped sets called `names`.
+fn named(names: &[&str]) -> Result<Vec<Shipped>, Box<dyn Error>> {
+    names
+        .iter()
+        .map(|name| Shipped::named(name).ok_or_else(|| format!("{name} is shipped").into()))
+        .collect()
+}
+
+/// Returns the templates the shipped sets called `names` map over.
+fn library(names: &[&str]) -> Result<Library, Box<dyn Error>> {
+    Ok(Library::of(&shipped::load(&named(names)?)?)?)
+}
+
+/// Returns a client of the CDR at `base`.
+fn client(base: &str) -> Result<CdrClient, Box<dyn Error>> {
+    Ok(CdrClient::new(&CdrConfig::new(base.parse()?))?)
+}
+
+/// Returns the Web Template tree of `index`.
+fn tree(index: &WebTemplateIndex) -> Result<String, Box<dyn Error>> {
+    Ok(serde_json::to_string(&index.web_template().tree)?)
+}
+
+/// Returns what the `adl2` route serves for the operational template `text`.
+fn served(text: &str) -> Result<String, Box<dyn Error>> {
+    let artefact = parse_artefact(text, Dialect::Adl2).map_err(|errors| format!("{errors:?}"))?;
+    let Archetype::AuthoredArchetype(authored) = artefact else {
+        return Err("the upload is an overlay".into());
+    };
+    let AuthoredArchetype::OperationalTemplate(template) = *authored else {
+        return Err("the upload is no operational template".into());
+    };
+    Ok(openehr_its::json::to_canonical_json(&*template))
+}
+
+/// Mounts `status` on the template `id` of both read routes of `cdr`, `times`
+/// times.
+async fn mount_missing(cdr: &MockServer, id: &str, times: u64) {
+    for route in ["adl1.4", "adl2"] {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(format!("/definition/template/{route}/{id}")))
+            .respond_with(ResponseTemplate::new(404))
+            .up_to_n_times(times)
+            .mount(cdr)
+            .await;
+    }
+}
+
+/// Mounts the operational template `text` on the read routes of `cdr`.
+async fn mount_adl2(cdr: &MockServer, id: &str, text: &str) -> Result<(), Box<dyn Error>> {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!("/definition/template/adl1.4/{id}")))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(cdr)
+        .await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!("/definition/template/adl2/{id}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Type", "application/json")
+                .set_body_string(served(text)?),
+        )
+        .mount(cdr)
+        .await;
+    Ok(())
+}
+
+#[test]
+fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(), Box<dyn Error>> {
+    let names: Vec<&str> = Shipped::all().map(|set| set.name()).collect();
+    let library = library(&names)?;
+    let built = directory_templates(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates"),
+    )?;
+    let mut compared = 0_usize;
+    for template in library.iter() {
+        let TemplateForm::Adl2(text) = template.form() else {
+            continue;
+        };
+        let issues = validate_source_integrity(text, Dialect::Adl2, None)
+            .map_err(|errors| format!("{}: {errors:?}", template.id()))?;
+        let refused: Vec<String> = issues
+            .iter()
+            .filter(|issue| issue.severity == Severity::Error)
+            .map(|issue| format!("{issue:?}"))
+            .collect();
+        assert!(refused.is_empty(), "{}: {refused:?}", template.id());
+        // openEHR AM Release-2.4.0 OPT2: the operational template written out
+        // is the one a CDR builds from the template and its archetypes.
+        let source = built
+            .indexes
+            .get(template.id())
+            .ok_or_else(|| format!("{} is in the template directory", template.id()))?;
+        assert!(
+            tree(source)? == tree(template.index())?,
+            "{} reads back as another template",
+            template.id()
+        );
+        compared += 1;
+    }
+    assert_eq!(
+        10, compared,
+        "seven templates and three definitions are ADL 2"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_shipped_sets_compile_together_beside_the_files_of_the_site()
+-> Result<(), Box<dyn Error>> {
+    let sets: Vec<Shipped> = Shipped::all().collect();
+    let templates = tempfile::tempdir()?;
+    std::fs::write(
+        templates.path().join("diagnose.opt"),
+        ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+    )?;
+    let own = Tree::read(ferrobridge_server::walk::mapping_files(Path::new(SITE))?)?;
+    let programs = mappings::load_selection(Selection {
+        own: Some((Path::new(SITE), &own)),
+        shipped: &sets,
+        templates: Some(templates.path()),
+        cdr: None,
+    })
+    .await?;
+    let contexts: Vec<&str> = programs
+        .programs()
+        .iter()
+        .map(|program| program.context().as_str())
+        .collect();
+    for context in [
+        "ferrobridge_ehds_condition.context",
+        "ferrobridge_eu_eps.context",
+        "ferrobridge_eu_hdr.context",
+        "ferrobridge_eu_laboratory.context",
+    ] {
+        assert!(contexts.contains(&context), "{context}: {contexts:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_set_named_twice_over_is_a_context_name_the_check_reports() -> Result<(), Box<dyn Error>>
+{
+    let set = named(&["mpd"])?;
+    let copy = tempfile::tempdir()?;
+    for (path, bytes) in set.first().ok_or("the set is shipped")?.mappings().iter() {
+        std::fs::write(
+            copy.path().join(path.file_name().ok_or("a file name")?),
+            bytes,
+        )?;
+    }
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, MEDICATION, 100).await;
+    let client = client(&format!("{}/", cdr.uri()))?;
+    let report = check::check(check::Inputs {
+        fhirconnect: Some(copy.path()),
+        shipped: &set,
+        templates: Some(check::Templates::Cdr(&client)),
+        omocl: None,
+    })
+    .await?;
+    let codes: Vec<&str> = report
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| {
+            diagnostic.severity() == openehr_mapping_core::diagnostic::Severity::Error
+        })
+        .map(|diagnostic| diagnostic.code().as_str())
+        .collect();
+    assert_eq!(
+        vec!["fb-context-name", "fb-context-name"],
+        codes,
+        "one per context of the copy"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_check_before_the_first_start_compiles_against_the_shipped_template()
+-> Result<(), Box<dyn Error>> {
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, MEDICATION, 100).await;
+    let client = client(&format!("{}/", cdr.uri()))?;
+    let set = named(&["mpd"])?;
+    let report = check::check(check::Inputs {
+        fhirconnect: None,
+        shipped: &set,
+        templates: Some(check::Templates::Cdr(&client)),
+        omocl: None,
+    })
+    .await?;
+    assert!(report.is_clean(), "{report}");
+    let templates = report.templates();
+    assert_eq!(1, templates.len());
+    assert_eq!(
+        Some(&TemplateOrigin::Shipped),
+        templates.first().map(|template| template.origin())
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_template_the_cdr_lacks_is_stored_on_the_adl2_route() -> Result<(), Box<dyn Error>> {
+    let library = library(&["mpd"])?;
+    let template = library.get(MEDICATION).ok_or("the template is shipped")?;
+    let TemplateForm::Adl2(text) = template.form() else {
+        return Err("the template is an ADL 2 one".into());
+    };
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, MEDICATION, 1).await;
+    mount_adl2(&cdr, MEDICATION, text).await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/definition/template/adl2"))
+        .and(matchers::header("Content-Type", "text/plain"))
+        .and(matchers::body_string(text))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(1)
+        .mount(&cdr)
+        .await;
+    provision(&library, &client(&format!("{}/", cdr.uri()))?).await?;
+    cdr.verify().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_opt_the_cdr_lacks_is_stored_on_the_adl14_route() -> Result<(), Box<dyn Error>> {
+    let library = library(&["laboratory"])?;
+    let template = library.get(LABORATORY).ok_or("the template is shipped")?;
+    let TemplateForm::Opt14(xml) = template.form() else {
+        return Err("the template is an OPT 1.4".into());
+    };
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, LABORATORY, 1).await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/definition/template/adl1.4/{LABORATORY}"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Type", "application/xml")
+                .set_body_string(xml),
+        )
+        .mount(&cdr)
+        .await;
+    // 409: another replica stored it between the read and the upload.
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/definition/template/adl1.4"))
+        .and(matchers::header("Content-Type", "application/xml"))
+        .respond_with(ResponseTemplate::new(409))
+        .expect(1)
+        .mount(&cdr)
+        .await;
+    provision(&library, &client(&format!("{}/", cdr.uri()))?).await?;
+    cdr.verify().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_template_under_the_same_id_is_never_replaced() -> Result<(), Box<dyn Error>> {
+    let library = library(&["laboratory"])?;
+    let cdr = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/definition/template/adl1.4/{LABORATORY}"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Type", "application/xml")
+                .set_body_string(ferrobridge_testkit::fixtures::DIAGNOSE_OPT),
+        )
+        .mount(&cdr)
+        .await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(0)
+        .mount(&cdr)
+        .await;
+    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?)
+        .await
+        .err()
+        .ok_or("another template under the id refuses the start")?;
+    assert!(
+        matches!(&error, mappings::Error::TemplateDiffers { template } if template == LABORATORY),
+        "{error:?}"
+    );
+    cdr.verify().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cdr_that_refuses_a_template_is_named_with_its_answer() -> Result<(), Box<dyn Error>> {
+    let library = library(&["laboratory"])?;
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, LABORATORY, 1).await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/definition/template/adl1.4"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&cdr)
+        .await;
+    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?)
+        .await
+        .err()
+        .ok_or("a refused upload refuses the start")?;
+    let mappings::Error::TemplateNotStored { template, upstream } = &error else {
+        return Err(format!("the refusal carries the CDR's answer: {error:?}").into());
+    };
+    assert_eq!(LABORATORY, template);
+    assert_eq!(StatusCode::BAD_REQUEST, upstream.status());
+    Ok(())
+}
+
+#[test]
+fn a_set_the_server_does_not_ship_and_a_set_named_twice_refuse_the_configuration()
+-> Result<(), Box<dyn Error>> {
+    for shipped in ["[\"annex-y\"]", "[\"mpd\", \"mpd\"]"] {
+        let text = format!("[auth]\nenabled = false\n\n[mappings]\nshipped = {shipped}\n");
+        let error = Config::from_sources(Some(&text), &BTreeMap::new())?
+            .resolve(Process::Server)
+            .err()
+            .ok_or("the configuration is refused")?;
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("mappings.shipped") && rendered.contains("annex-x, eps, euvac"),
+            "{rendered}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x_set()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let client = client(cdr.base_url())?;
+    let names: Vec<&str> = Shipped::all().map(|set| set.name()).collect();
+    let library = library(&names)?;
+    provision(&library, &client)
+        .await
+        .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    // A second start finds each template in the CDR and stores none.
+    provision(&library, &client)
+        .await
+        .map_err(|error| ferrohealth_server::run::chain(&error))?;
+
+    let annex_x = named(&["annex-x"])?;
+    let sets = programs::read_sets(&annex_x, None)?;
+    let templates = programs::fetch_templates(&sets, &client).await?;
+    let compiled = programs::compile_sets(&sets, &templates)?;
+    let searches = search::load_sets(&annex_x, None, &compiled)?;
+    for resource_type in [
+        "AllergyIntolerance",
+        "Condition",
+        "MedicationStatement",
+        "Observation",
+    ] {
+        assert!(compiled.supports(resource_type), "{resource_type}");
+        assert!(
+            !searches.of_type(resource_type).is_empty(),
+            "{resource_type} is searched"
+        );
+    }
+    Ok(())
+}

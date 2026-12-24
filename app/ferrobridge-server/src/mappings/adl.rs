@@ -13,14 +13,18 @@
 //! No specification governs which files of a directory are roots: our own
 //! design.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
+use openehr_adl::meta::summarize;
+use openehr_adl::opt::RawOpt;
 use openehr_adl::opt::create_opt;
 use openehr_adl::parse::Dialect;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
+use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
 use openehr_mapping_core::template::TemplateSource;
 
 /// The extension of an archetype in ADL 1.4.
@@ -32,7 +36,7 @@ pub(super) const ADL2_EXTENSIONS: [&str; 2] = ["adls", "adlt"];
 
 /// Why one ADL file of a template directory did not build.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum AdlError {
+pub enum AdlError {
     /// The file does not parse in its dialect.
     #[error("the {dialect} artefact does not parse: {errors}")]
     Parse {
@@ -92,15 +96,31 @@ impl AdlTree {
         self.roots
             .iter()
             .map(|(path, root)| {
-                let built = create_opt(root, &self.repository)
-                    .map(|raw| TemplateSource::Opt2 {
-                        resolved_id: raw.template.archetype_id.physical_id(),
-                        template: Box::new(raw.template),
-                        prohibited_attributes: raw.prohibited_attributes,
-                    })
-                    .map_err(|source| AdlError::Opt { source });
+                let built = self.operational(root).map(|raw| TemplateSource::Opt2 {
+                    resolved_id: raw.template.archetype_id.physical_id(),
+                    template: Box::new(raw.template),
+                    prohibited_attributes: raw.prohibited_attributes,
+                });
                 (path.clone(), built)
             })
             .collect()
+    }
+
+    /// Returns the operational template of every root whose identifier is in
+    /// `ids`, each with its file.
+    pub(super) fn build_only(
+        &self,
+        ids: &BTreeSet<String>,
+    ) -> Vec<(PathBuf, Result<OperationalTemplate, AdlError>)> {
+        self.roots
+            .iter()
+            .filter(|(_, root)| ids.contains(&summarize(root).archetype_id))
+            .map(|(path, root)| (path.clone(), self.operational(root).map(|raw| raw.template)))
+            .collect()
+    }
+
+    /// Builds `root` against the archetypes of the directory.
+    fn operational(&self, root: &Archetype) -> Result<RawOpt, AdlError> {
+        create_opt(root, &self.repository).map_err(|source| AdlError::Opt { source })
     }
 }

@@ -1299,6 +1299,7 @@ Where the mapping files are read from.
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `fhir_omop` | string, optional | none | `FERROBRIDGE__MAPPINGS__FHIR_OMOP` | The directory holding the patched copy of the HL7 FHIR to OMOP guide 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
+| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and `test-report`. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 
 ## `[notifications]`

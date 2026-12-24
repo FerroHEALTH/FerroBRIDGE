@@ -905,7 +905,7 @@ export const en = {
         contexts: 'Contexts',
         omocl: 'OMOCL files',
         state: 'State',
-        sources: { cdr: 'The CDR', directory: 'Template directory' },
+        sources: { cdr: 'The CDR', directory: 'Template directory', shipped: 'FerroBRIDGE' },
         states: {
             compiled: 'Compiled',
             warnings: 'Compiled with warnings',
@@ -918,6 +918,7 @@ export const en = {
         emptyLine: 'A template shows here once a FHIRconnect context names it or the template directory holds it.',
         operationalTemplate: 'Operational template',
         fromCdr: 'Fetched from the CDR',
+        fromShipped: 'Shipped with FerroBRIDGE',
         fromDirectory: (file: string) => `Read from the template directory, ${file}`,
         notRead: 'A context names it, and the load could not read it.',
         noArchetypes: 'The load read no archetype of it.',

@@ -88,7 +88,7 @@ impl AppState {
     /// The operations lane compiles its mapping set here, against the
     /// templates [`crate::mappings::load_configured`] takes from the template
     /// directory or the CDR, so a template the CDR does not serve refuses the
-    /// start.
+    /// start. The templates of the shipped sets are put into the CDR first.
     ///
     /// # Errors
     /// Returns [`BuildError::Config`] over [`crate::config::error::Error::Client`]
@@ -115,6 +115,13 @@ impl AppState {
         }
         let store = state_store(settings, &mut indicators, &checks).await?;
         let (registers, notifier) = settings_lanes(settings, store.as_ref(), &checks)?;
+        if let Some(client) = cdr.as_ref() {
+            crate::mappings::shipped::provision::provision_configured(settings, client)
+                .await
+                .map_err(|source| BuildError::Mappings {
+                    source: Box::new(source),
+                })?;
+        }
         let programs = crate::mappings::load_configured(settings, cdr.as_ref())
             .await
             .map_err(|source| BuildError::Mappings {

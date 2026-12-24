@@ -90,8 +90,8 @@ async fn a_facade_write_and_a_transaction_commit_under_the_committer_the_cdr_wri
             .with_committer_issuer(Some(String::from(COMMITTER_ISSUER))),
     )?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let programs = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client).await?;
+    let programs = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(Facade::new(
         programs,

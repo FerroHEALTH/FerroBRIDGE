@@ -72,7 +72,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let open = guarded_surfaces(
             settings.facade.is_some(),
             settings.operator.is_some(),
-            settings.operations.enabled && settings.mapping_directory.is_some(),
+            settings.operations.enabled && settings.maps_fhir(),
         );
         if !open.is_empty() {
             tracing::warn!(
@@ -390,8 +390,7 @@ async fn build_operator(
 ) -> anyhow::Result<operator::Operator> {
     use anyhow::Context;
 
-    let needs_cdr =
-        settings.mappings.is_none() && (settings.mapping_directory.is_some() || store.is_some());
+    let needs_cdr = settings.mappings.is_none() && (settings.maps_fhir() || store.is_some());
     let cdr = cdr.filter(|_| needs_cdr).cloned();
     let mut roots = Vec::new();
     if let Some(directory) = settings.mapping_directory.as_ref() {
@@ -413,6 +412,7 @@ async fn build_operator(
     let built = if let Some(store) = store {
         let reloader = operator::reload::Reloader {
             fhirconnect: settings.mapping_directory.clone(),
+            shipped: settings.shipped.clone(),
             templates: settings
                 .mappings
                 .as_ref()
@@ -485,16 +485,17 @@ async fn build_facade(
         .cdr()
         .cloned()
         .context("the facade needs a [cdr] section: it maps every request onto CDR operations")?;
-    let directory = settings
-        .mapping_directory
-        .as_ref()
-        .context("the facade needs [mappings] directory: it runs the mappings it finds there")?;
-    let set = facade::programs::read_set(directory).context("reading the mapping set")?;
-    let templates = facade::programs::fetch_templates(&set, &client)
+    if !settings.maps_fhir() {
+        anyhow::bail!("the facade needs [mappings] shipped or directory: it runs those mappings");
+    }
+    let directory = settings.mapping_directory.as_deref();
+    let sets = facade::programs::read_sets(&settings.shipped, directory)
+        .context("reading the mapping sets")?;
+    let templates = facade::programs::fetch_templates(&sets, &client)
         .await
         .context("fetching the templates the mappings name")?;
     let programs =
-        facade::programs::compile_set(&set, &templates).context("compiling the mapping set")?;
+        facade::programs::compile_sets(&sets, &templates).context("compiling the mapping set")?;
     facade::programs::check_parties(&programs, client.demographic().is_some())
         .context("checking the party contexts against [cdr] demographic")?;
     facade::programs::check_party_search(&programs, lane.party_search.as_ref())
@@ -522,11 +523,12 @@ async fn build_facade(
         "the FHIR facade serves these resource types"
     );
     let counts = startup::MappingCounts {
-        contexts: set.contexts().count(),
+        contexts: sets.iter().map(|set| set.contexts().count()).sum(),
         programs: programs.len(),
         templates: templates.len(),
     };
-    let search = facade::search::load(directory, &programs).context("reading the searches")?;
+    let search = facade::search::load_sets(&settings.shipped, directory, &programs)
+        .context("reading the searches")?;
     let state = app.store().context(
         "the facade needs a [state] section: every replica resolves its identities in the state store",
     )?;

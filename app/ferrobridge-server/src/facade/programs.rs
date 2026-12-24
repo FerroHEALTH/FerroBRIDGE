@@ -35,6 +35,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::mappings::compile::Refusal;
 use crate::mappings::compile::TemplateCause;
+use crate::mappings::shipped::Shipped;
 
 /// Why the mapping set did not load.
 #[derive(Debug, thiserror::Error)]
@@ -56,6 +57,13 @@ pub enum LoadError {
         count: usize,
         /// The first diagnostic, rendered.
         first: String,
+    },
+    /// A mapping set the server ships did not load.
+    #[error("a shipped mapping set did not load")]
+    Shipped {
+        /// What its load reported.
+        #[source]
+        source: Box<crate::mappings::Error>,
     },
     /// A context names a template with no identifier.
     #[error("the context {context} names no template id")]
@@ -551,7 +559,26 @@ pub fn read_set(directory: &Path) -> Result<MappingSet, LoadError> {
         .map_err(|diagnostics| mappings_error(&diagnostics))
 }
 
-/// Compiles every context of `set` against the templates in `indexes`.
+/// Reads the sets a facade runs: each of `shipped`, then the site's own set
+/// under `directory`.
+///
+/// # Errors
+///
+/// Returns [`LoadError::Shipped`] for a shipped set that does not load, and
+/// the errors of [`read_set`].
+pub fn read_sets(
+    shipped: &[Shipped],
+    directory: Option<&Path>,
+) -> Result<Vec<MappingSet>, LoadError> {
+    let mut sets =
+        crate::mappings::shipped::load(shipped).map_err(|source| LoadError::Shipped {
+            source: Box::new(source),
+        })?;
+    sets.extend(directory.map(read_set).transpose()?);
+    Ok(sets)
+}
+
+/// Compiles every context of `sets` against the templates in `indexes`.
 ///
 /// `indexes` is keyed by template identifier; a context whose template is
 /// absent is a refusal, because a mapping cannot name a template the CDR has
@@ -562,11 +589,11 @@ pub fn read_set(directory: &Path) -> Result<MappingSet, LoadError> {
 /// Returns [`LoadError::NoTemplateId`] for a context naming no template,
 /// [`LoadError::MissingTemplate`] for one whose template is absent, and
 /// [`LoadError::Mappings`] for a context that does not compile.
-pub fn compile_set(
-    set: &MappingSet,
+pub fn compile_sets(
+    sets: &[MappingSet],
     indexes: &BTreeMap<String, Arc<WebTemplateIndex>>,
 ) -> Result<Programs, LoadError> {
-    let compiled = crate::mappings::compile::compile(set, indexes, &[]);
+    let compiled = crate::mappings::compile::compile(sets, indexes, &[]);
     if let Some(refusal) = compiled.refusals.into_iter().next() {
         return Err(match refusal {
             Refusal::NoTemplateId { file, .. } => LoadError::NoTemplateId {
@@ -610,7 +637,7 @@ pub fn from_compiled(
     Programs::new(loaded)
 }
 
-/// Returns the templates every context of `set` names, fetched from the CDR.
+/// Returns the templates every context of `sets` names, fetched from the CDR.
 ///
 /// Each template is fetched once, through [`crate::mappings::template_index`],
 /// and a refusal names the first context, in name order, that maps it.
@@ -622,17 +649,19 @@ pub fn from_compiled(
 /// no such template, and [`LoadError::Fetch`] for every other fetch that does
 /// not yield a Web Template.
 pub async fn fetch_templates(
-    set: &MappingSet,
+    sets: &[MappingSet],
     client: &crate::cdr::CdrClient,
 ) -> Result<BTreeMap<String, Arc<WebTemplateIndex>>, LoadError> {
-    if let Some(context) = crate::mappings::compile::roots(set)
+    if let Some(context) = sets
+        .iter()
+        .flat_map(crate::mappings::compile::roots)
         .find(|context| crate::mappings::compile::template_of(context).is_none())
     {
         return Err(LoadError::NoTemplateId {
             context: context.file().display().to_string(),
         });
     }
-    let templates = match crate::mappings::compile::cdr_templates(set, client).await {
+    let templates = match crate::mappings::compile::cdr_templates(sets, client, None).await {
         Ok(templates) => templates,
         Err(source) => {
             let template = match &source {
@@ -640,7 +669,9 @@ pub async fn fetch_templates(
                 | crate::mappings::Error::TemplateRefused { template, .. } => template.clone(),
                 _ => String::new(),
             };
-            let context = crate::mappings::compile::roots(set)
+            let context = sets
+                .iter()
+                .flat_map(crate::mappings::compile::roots)
                 .find(|context| {
                     crate::mappings::compile::template_of(context).as_deref()
                         == Some(template.as_str())

@@ -80,7 +80,9 @@ function TemplatePanel({ template }: Readonly<{ template: Template }>) {
             ? t.fromCdr
             : template.source === 'directory'
               ? t.fromDirectory(template.file ?? '')
-              : t.notRead;
+              : template.source === 'shipped'
+                ? t.fromShipped
+                : t.notRead;
     return (
         <Card className="self-start">
             <CardHeader>

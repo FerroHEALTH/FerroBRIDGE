@@ -348,7 +348,7 @@ pub(crate) async fn mapping_check_command(
 ) -> Result<bool, CheckFailure> {
     use anyhow::Context;
 
-    let needs_cdr = settings.mapping_directory.is_some() && settings.mappings.is_none();
+    let needs_cdr = settings.maps_fhir() && settings.mappings.is_none();
     let cdr = match settings.cdr.as_ref() {
         Some(config) if needs_cdr => Some(
             crate::cdr::CdrClient::new(config)

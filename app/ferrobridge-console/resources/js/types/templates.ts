@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 /** Where a template of the running set came from (`templates::TemplateSource`). */
-export type TemplateSource = 'cdr' | 'directory';
+export type TemplateSource = 'cdr' | 'directory' | 'shipped';
 
 /** How the load took a template (`templates::TemplateState`). */
 export type TemplateState = 'compiled' | 'warnings' | 'errors' | 'unavailable';

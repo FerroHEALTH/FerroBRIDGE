@@ -8,7 +8,8 @@
 //! rather than the request that first touches it. The templates come from
 //! `[mappings] templates` when it names a directory, and otherwise from the
 //! CDR, which serves each one at `GET /definition/template/adl1.4/{id}`
-//! (openEHR ITS-REST 1.1.0 §Definition). [`compile`] is the one load path
+//! (openEHR ITS-REST 1.1.0 §Definition). A set the server ships comes with
+//! its templates, which the start puts into the CDR ([`shipped`]). [`compile`] is the one load path
 //! the operations lane, the facade, the checker and the operator reload
 //! share. No specification governs where the files live: our own design.
 
@@ -16,6 +17,7 @@ mod adl;
 pub mod compile;
 pub mod files;
 pub mod revisions;
+pub mod shipped;
 pub mod test_cases;
 pub mod tree;
 
@@ -23,6 +25,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use fhirconnect::model::load::MappingSet;
 use fhirconnect::operations::programs::ProgramSet;
 use http::StatusCode;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -32,6 +35,9 @@ use crate::config::MappingSettings;
 use crate::config::Settings;
 use crate::mappings::compile::Refusal;
 use crate::mappings::compile::TemplateCause;
+use crate::mappings::compile::Templates;
+use crate::mappings::shipped::Library;
+use crate::mappings::shipped::Shipped;
 use crate::mappings::tree::Tree;
 
 /// Why a mapping set did not load.
@@ -101,6 +107,34 @@ pub enum Error {
         /// The upstream status and body.
         upstream: Box<crate::cdr::error::Upstream>,
     },
+    /// The templates of the shipped sets are not usable.
+    #[error("the templates of the shipped mapping sets did not load")]
+    Shipped(#[from] shipped::LibraryError),
+    /// The CDR holds another template under the identifier of a shipped one.
+    #[error(
+        "the CDR holds another template under the id `{template}` than the one this server ships, and a template is never replaced: take the set that maps it out of [mappings] shipped, or give the CDR the shipped template"
+    )]
+    TemplateDiffers {
+        /// The template identifier both carry.
+        template: String,
+    },
+    /// The CDR refused to store a shipped template.
+    #[error("the CDR did not take the shipped template `{template}`: it answered {upstream}")]
+    TemplateNotStored {
+        /// The template identifier.
+        template: String,
+        /// The upstream status and body.
+        upstream: Box<crate::cdr::error::Upstream>,
+    },
+    /// The upload of a shipped template reached no documented answer.
+    #[error("the shipped template `{template}` could not be stored in the CDR")]
+    TemplateStore {
+        /// The template identifier.
+        template: String,
+        /// What the client reported, the upstream status included.
+        #[source]
+        source: Box<crate::cdr::error::CdrError>,
+    },
     /// The mapping files did not pass the validation layers.
     #[error("the mapping set under {} is not valid: {report}", path.display())]
     Mappings {
@@ -148,39 +182,101 @@ pub enum Error {
     },
 }
 
+/// What the operations lane loads: the site's own files, the shipped sets,
+/// and where the templates come from.
+#[derive(Debug, Clone, Copy)]
+pub struct Selection<'a> {
+    /// The site's own mapping files with the directory a refusal names.
+    pub own: Option<(&'a Path, &'a Tree)>,
+    /// The sets the server ships that this deployment runs.
+    pub shipped: &'a [Shipped],
+    /// The template directory, which wins over the CDR.
+    pub templates: Option<&'a Path>,
+    /// The CDR the templates are fetched from otherwise.
+    pub cdr: Option<&'a crate::cdr::CdrClient>,
+}
+
 /// Loads the mapping set the operations lane of `settings` runs, if any.
 ///
-/// The lane is off when `[operations] enabled` is false or no
-/// `[mappings] directory` is set. Otherwise the templates come from
-/// `[mappings] templates` when it is set, and from the CDR `cdr` reaches when
-/// it is not.
+/// The lane is off when `[operations] enabled` is false or neither
+/// `[mappings] directory` nor `[mappings] shipped` names a set. Otherwise the
+/// templates come from `[mappings] templates` when it is set, and from the
+/// CDR `cdr` reaches when it is not.
 ///
 /// # Errors
 ///
-/// Returns [`Error::NoTemplateSource`] when a mapping directory is set with
-/// neither a template directory nor a CDR, and the errors of [`load`] and
-/// [`load_from_cdr`] otherwise.
+/// Returns the errors of [`load_selection`].
 pub async fn load_configured(
     settings: &Settings,
     cdr: Option<&crate::cdr::CdrClient>,
 ) -> Result<Option<ProgramSet>, Error> {
-    if !settings.operations.enabled {
+    if !settings.operations.enabled || !settings.maps_fhir() {
         return Ok(None);
     }
+    let directory = settings.mapping_directory.as_deref();
+    let tree = directory.map(mapping_tree).transpose()?;
     // NOTE: no specification governs this: our own design; a template
     // directory is the operator's explicit choice, so it wins over the CDR.
-    if let Some(ref mappings) = settings.mappings {
-        return load(mappings).map(Some);
-    }
-    match (settings.mapping_directory.as_deref(), cdr) {
-        (Some(directory), Some(client)) => load_from_cdr(directory, client).await.map(Some),
-        (Some(directory), None) => Err(Error::NoTemplateSource(
-            crate::config::error::NoTemplateSource {
-                directory: directory.to_path_buf(),
-            },
-        )),
-        (None, _) => Ok(None),
-    }
+    load_selection(Selection {
+        own: directory.zip(tree.as_ref()),
+        shipped: &settings.shipped,
+        templates: settings
+            .mappings
+            .as_ref()
+            .map(|mappings| mappings.templates.as_path()),
+        cdr,
+    })
+    .await
+    .map(Some)
+}
+
+/// Loads every set `selection` names, compiled against the templates of its
+/// directory with the shipped templates beside them, or against the templates
+/// the CDR serves. The shipped sets alone need neither: their templates are
+/// shipped too.
+///
+/// The context files are read first, and every template identifier they name
+/// is fetched once, in order, before any context compiles. A template the CDR
+/// does not serve refuses the whole load, so the lane never starts half
+/// loaded.
+///
+/// # Errors
+///
+/// Returns [`Error::NoTemplateSource`] for files of the site's own with
+/// neither a template directory nor a CDR, [`Error::Read`], [`Error::Empty`] and [`Error::Mappings`] for the
+/// files, [`Error::NoTemplateId`] for a context naming no template,
+/// [`Error::Shipped`], [`Error::TemplateName`], [`Error::TemplateFetch`],
+/// [`Error::TemplateNotHeld`], [`Error::TemplateRefused`] and
+/// [`Error::CdrTemplate`] for a template no source serves, and the compile
+/// errors of [`load`].
+pub async fn load_selection(selection: Selection<'_>) -> Result<ProgramSet, Error> {
+    let mut sets = shipped::load(selection.shipped)?;
+    let own = selection
+        .own
+        .map(|(directory, tree)| read(directory, tree))
+        .transpose()?;
+    let mut templates = match (selection.templates, selection.cdr, selection.own) {
+        (Some(directory), _, _) => template_directory(directory)?,
+        (None, Some(client), _) => {
+            sets.extend(own);
+            let mut templates = compile::cdr_templates(&sets, client, None).await?;
+            if !templates.refusals.is_empty() {
+                return Err(refused(templates.refusals.swap_remove(0), ""));
+            }
+            return program_set(&sets, templates);
+        }
+        (None, None, None) => Templates::default(),
+        (None, None, Some((directory, _))) => {
+            return Err(Error::NoTemplateSource(
+                crate::config::error::NoTemplateSource {
+                    directory: directory.to_path_buf(),
+                },
+            ));
+        }
+    };
+    templates.complete(&Library::of(&sets)?);
+    sets.extend(own);
+    program_set(&sets, templates)
 }
 
 /// Loads the mapping set `settings` names, compiled and ready to run.
@@ -195,74 +291,30 @@ pub async fn load_configured(
 /// context does not compile against its template.
 pub fn load(settings: &MappingSettings) -> Result<ProgramSet, Error> {
     let tree = mapping_tree(&settings.directory)?;
-    load_tree(&settings.directory, &tree, &settings.templates)
+    let set = read(&settings.directory, &tree)?;
+    program_set(
+        std::slice::from_ref(&set),
+        template_directory(&settings.templates)?,
+    )
 }
 
-/// Loads the mapping files of `tree`, named after `directory` in a refusal,
-/// compiled against every `.opt` file under `templates`.
-///
-/// # Errors
-///
-/// Returns what [`load`] returns, apart from an empty mapping tree.
-pub fn load_tree(directory: &Path, tree: &Tree, templates: &Path) -> Result<ProgramSet, Error> {
-    let set = read(directory, tree)?;
-    let resolved = compile::directory_templates(templates)?;
-    if !resolved.diagnostics.is_empty() {
+/// Returns the templates under `directory`, refusing one that does not build
+/// and a directory that holds none.
+fn template_directory(directory: &Path) -> Result<Templates, Error> {
+    let templates = compile::directory_templates(directory)?;
+    if !templates.diagnostics.is_empty() {
         return Err(Error::Mappings {
-            path: templates.to_path_buf(),
-            report: compile::render(&resolved.diagnostics),
+            path: directory.to_path_buf(),
+            report: compile::render(&templates.diagnostics),
         });
     }
-    if resolved.indexes.is_empty() {
+    if templates.indexes.is_empty() {
         return Err(Error::Empty {
-            path: templates.to_path_buf(),
+            path: directory.to_path_buf(),
             what: "operational template",
         });
     }
-    program_set(&set, resolved.indexes, &resolved.refusals)
-}
-
-/// Loads the mapping set under `directory`, compiled against the templates
-/// the CDR `client` reaches serves.
-///
-/// The context files are read first, and every template identifier they name
-/// is fetched once, in order, before any context compiles. A template the CDR
-/// does not serve refuses the whole set, so the lane never starts half
-/// loaded.
-///
-/// # Errors
-///
-/// Returns [`Error::Read`], [`Error::Empty`] and [`Error::Mappings`] for the
-/// mapping files, [`Error::NoTemplateId`] for a context naming no template,
-/// [`Error::TemplateName`], [`Error::TemplateFetch`],
-/// [`Error::TemplateNotHeld`], [`Error::TemplateRefused`] and
-/// [`Error::CdrTemplate`] for a template the CDR
-/// does not serve as a Web Template, and the compile errors of [`load`].
-pub async fn load_from_cdr(
-    directory: &Path,
-    client: &crate::cdr::CdrClient,
-) -> Result<ProgramSet, Error> {
-    let tree = mapping_tree(directory)?;
-    load_tree_from_cdr(directory, &tree, client).await
-}
-
-/// Loads the mapping files of `tree`, named after `directory` in a refusal,
-/// compiled against the templates the CDR `client` reaches serves.
-///
-/// # Errors
-///
-/// Returns what [`load_from_cdr`] returns, apart from an empty mapping tree.
-pub async fn load_tree_from_cdr(
-    directory: &Path,
-    tree: &Tree,
-    client: &crate::cdr::CdrClient,
-) -> Result<ProgramSet, Error> {
-    let set = read(directory, tree)?;
-    let templates = compile::cdr_templates(&set, client).await?;
-    if let Some(refusal) = templates.refusals.into_iter().next() {
-        return Err(refused(refusal, ""));
-    }
-    program_set(&set, templates.indexes, &[])
+    Ok(templates)
 }
 
 /// Reads the FHIRconnect files under `directory`, refusing an empty tree.
@@ -281,26 +333,23 @@ fn mapping_tree(directory: &Path) -> Result<Tree, Error> {
 
 /// Validates the mapping files of `tree`, named after `directory` in a
 /// refusal.
-fn read(directory: &Path, tree: &Tree) -> Result<fhirconnect::model::load::MappingSet, Error> {
+fn read(directory: &Path, tree: &Tree) -> Result<MappingSet, Error> {
     tree::fhirconnect_set(tree).map_err(|diagnostics| Error::Mappings {
         path: directory.to_path_buf(),
         report: compile::render(&diagnostics),
     })
 }
 
-/// Compiles every context of `set` into the operations lane's program set.
-fn program_set(
-    set: &fhirconnect::model::load::MappingSet,
-    indexes: std::collections::BTreeMap<String, Arc<WebTemplateIndex>>,
-    resolved: &[Refusal],
-) -> Result<ProgramSet, Error> {
-    let compiled = compile::compile(set, &indexes, resolved);
+/// Compiles every context of `sets` against `templates` into the operations
+/// lane's program set.
+fn program_set(sets: &[MappingSet], templates: Templates) -> Result<ProgramSet, Error> {
+    let compiled = compile::compile(sets, &templates.indexes, &templates.refusals);
     let report = compile::render(&compiled.diagnostics);
     if let Some(refusal) = compiled.refusals.into_iter().next() {
         return Err(refused(refusal, &report));
     }
     let mut programs = ProgramSet::new();
-    for (template, index) in indexes {
+    for (template, index) in templates.indexes {
         // NOTE: no specification governs this: our own design; a program
         // holds no index, so the load path's handle is the only one left.
         let index = Arc::try_unwrap(index).map_err(|_shared| Error::SharedTemplate {

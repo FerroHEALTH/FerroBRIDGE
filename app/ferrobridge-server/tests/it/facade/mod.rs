@@ -392,10 +392,11 @@ async fn facade_over(
             .await;
     }
     let set = programs::read_set(std::path::Path::new(fixtures)).expect("the mapping set loads");
-    let templates = programs::fetch_templates(&set, &client(&cdr))
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr))
         .await
         .expect("the template fetch answers");
-    let compiled = programs::compile_set(&set, &templates).expect("the mapping set compiles");
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)
+        .expect("the mapping set compiles");
     let mut built =
         Facade::new(compiled, store, client(&cdr), facade_settings).with_translator(translator);
     if let Some(limits) = search {

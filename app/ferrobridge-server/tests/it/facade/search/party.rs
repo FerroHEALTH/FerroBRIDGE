@@ -217,8 +217,8 @@ async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>
     let base = format!("{}/", cdr.uri()).parse()?;
     let client = CdrClient::new(&CdrConfig::new(base).with_demographic(true))?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     programs::check_parties(&compiled, true)?;
     programs::check_party_search(&compiled, search.as_ref())?;
     let store = Arc::new(MemoryStore::default());

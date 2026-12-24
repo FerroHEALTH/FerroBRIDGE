@@ -626,13 +626,53 @@ by EHR and source, each visit spanning the earliest start to the latest end.
 ### `[mappings]`
 
 The mapping sets this deployment runs. The facade, the two FHIRconnect
-operations and the mapping subcommands read the FHIRconnect set in
-`directory`; `etl run` reads the OMOCL set in `omocl`. The FHIRconnect set
+operations and the mapping subcommands run the sets `shipped` names and the
+FHIRconnect set in `directory`; `etl run` reads the OMOCL set in `omocl`. The FHIRconnect set
 and its templates are read once at boot, and a mapping that does not compile
 refuses the start rather than the first request that touches it. The OMOCL
 set is read once when `etl run` starts and compiled against each template
 the first time a composition of it arrives, because an OMOCL file names an
 archetype and no template.
+
+`shipped` names mapping sets that come with FerroBRIDGE. The server holds
+their files and their templates itself, so a set needs no path:
+
+| Set | What it maps |
+|---|---|
+| `annex-x` | single FHIR resources, with their searches: conditions, allergies, medication, procedures, laboratory results, vaccinations, patients and the other groups of draft `EEHRxF` Annex X |
+| `eps` | the HL7 Europe Patient Summary |
+| `euvac` | the MyHealth@EU vaccination history |
+| `hdr` | the HL7 Europe Hospital Discharge Report |
+| `imaging` | the HL7 Europe Imaging Report |
+| `laboratory` | the HL7 Europe Laboratory Report |
+| `mpd` | the HL7 Europe Medication Prescription and Dispense |
+| `test-report` | spirometry and electrocardiogram reports |
+
+```toml
+[mappings]
+shipped = ["annex-x", "laboratory"]
+directory = "/etc/ferrobridge/mappings"
+```
+
+Each set loads on its own, beside the files of `directory`, so a file of your
+own may carry the name of a shipped one. A context name is one program over
+all of them: two contexts of one name refuse the start.
+
+When the facade runs, or the operations with no `templates`, the server puts
+the templates of the named sets into the CDR before it reads any:
+
+- A template the CDR lacks is stored with `POST /definition/template/adl1.4`
+  or `/definition/template/adl2` (openEHR ITS-REST 1.1.0 §Definition). An
+  ADL 2 template goes in as an operational template, so the CDR needs none of
+  its archetypes. The credentials of `[cdr]` must be allowed to do this.
+- A template the CDR holds is compared with the shipped one and never
+  replaced. When its structure differs, the start stops and names the
+  template.
+- A CDR that refuses a template stops the start, with the status and the
+  answer of the CDR in the error.
+
+`annex-x` maps patients, practitioners and organisations as well, so it needs
+`[cdr] demographic`.
 
 The three directories are walked the same way. Every real subdirectory is
 read, a symlink to a file is followed, and a symlink to a directory is not.
@@ -641,8 +681,8 @@ mounted as a whole directory is read once: its files sit in a hidden
 `..<timestamp>` directory behind a `..data` symlink, and each key appears at
 the top level as a file symlink.
 
-The facade always takes its templates from the CDR and needs `directory`
-alone. The two FHIRconnect operations take theirs from one of two sources:
+The facade always takes its templates from the CDR and needs `shipped` or
+`directory`. The two FHIRconnect operations take theirs from one of two sources:
 
 - With `templates` set, the templates of that directory are read. An `.opt`
   file is an operational template in OPT 1.4 XML. An `.adl` file is an
@@ -752,7 +792,7 @@ feed_clients = ["ferropix"]
 
 The FHIR R4 facade. It is off until `enabled` is true, and a disabled facade
 mounts no route, so a request to `/fhir` answers `404` rather than `403`. An
-enabled facade needs `[cdr]`, `[mappings] directory` and
+enabled facade needs `[cdr]`, `[mappings] shipped` or `directory`, and
 [`[identity_source]`](#identity_source): it compiles the
 mapping set at boot against the templates the CDR holds, so a mapping that does
 not compile refuses the start rather than the first request that touches it.

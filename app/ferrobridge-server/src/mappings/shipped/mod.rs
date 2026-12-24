@@ -1,0 +1,347 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The mapping sets the server ships, and the templates they map over.
+//!
+//! `[mappings] shipped` names the sets a deployment runs. Each set is one
+//! FHIRconnect project of the `eehrxf` crate and loads on its own, so two
+//! sets, or a set and the site's own files, may each hold a mapping of the
+//! same name. [`Library`] holds the templates the sets map over, each in the
+//! form a published route of the CDR takes it in, and [`provision`] puts them
+//! into the CDR. No specification governs which mappings a server ships: our
+//! own design.
+
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use eehrxf::mappings::Project;
+use fhirconnect::model::load::MappingSet;
+use openehr_adl::assemble::parse_artefact;
+use openehr_adl::parse::Dialect;
+use openehr_adl::print::PrintError;
+use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
+use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
+use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
+use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::template::PathError;
+use openehr_mapping_core::template::TemplateSource;
+
+use crate::cdr::template::TemplateForm;
+use crate::mappings::Error;
+use crate::mappings::adl::AdlError;
+use crate::mappings::adl::AdlTree;
+use crate::mappings::compile;
+use crate::mappings::tree::Tree;
+use crate::mappings::tree::fhirconnect_set;
+
+pub mod provision;
+mod sources;
+
+/// Every set the server ships, in name order.
+static SETS: [Project; 8] = [
+    eehrxf::mappings::ANNEX_X,
+    eehrxf::mappings::EPS,
+    eehrxf::mappings::EUVAC,
+    eehrxf::mappings::HDR,
+    eehrxf::mappings::IMAGING,
+    eehrxf::mappings::LABORATORY,
+    eehrxf::mappings::MPD,
+    eehrxf::mappings::TEST_REPORT,
+];
+
+/// One mapping set the server ships.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Shipped {
+    /// The project of the set.
+    project: &'static Project,
+}
+
+impl fmt::Debug for Shipped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Shipped").field(&self.name()).finish()
+    }
+}
+
+impl Shipped {
+    /// Returns every set the server ships, in name order.
+    pub fn all() -> impl Iterator<Item = Self> {
+        SETS.iter().map(|project| Self { project })
+    }
+
+    /// Returns the set called `name`, when the server ships it.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::all().find(|set| set.name() == name)
+    }
+
+    /// Returns the name `[mappings] shipped` takes.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        self.project.directory()
+    }
+
+    /// Returns the mapping files of the set.
+    #[must_use]
+    pub fn mappings(&self) -> Tree {
+        self.tree(self.project.files())
+    }
+
+    /// Returns the search declarations of the set.
+    #[must_use]
+    pub fn searches(&self) -> Tree {
+        self.tree(self.project.searches())
+    }
+
+    /// Returns `files` as a tree, each under `shipped/<set>/`.
+    fn tree(&self, files: &[eehrxf::mappings::File]) -> Tree {
+        let root = PathBuf::from("shipped").join(self.name());
+        let mut tree = Tree::default();
+        for file in files {
+            tree.insert(root.join(file.name), Arc::from(file.text.as_bytes()));
+        }
+        tree
+    }
+}
+
+/// Loads each of `shipped` as a mapping set of its own, in the order given.
+///
+/// # Errors
+///
+/// Returns [`Error::Mappings`] naming the set when its files do not validate.
+pub fn load(shipped: &[Shipped]) -> Result<Vec<MappingSet>, Error> {
+    shipped
+        .iter()
+        .map(|set| {
+            fhirconnect_set(&set.mappings()).map_err(|diagnostics| Error::Mappings {
+                path: PathBuf::from("shipped").join(set.name()),
+                report: compile::render(&diagnostics),
+            })
+        })
+        .collect()
+}
+
+/// Why the templates of the shipped sets are not usable.
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    /// A shipped ADL file does not parse or build.
+    #[error("the shipped file {file} does not build")]
+    Adl {
+        /// The file, below the `eehrxf` crate.
+        file: String,
+        /// Why.
+        #[source]
+        source: AdlError,
+    },
+    /// A shipped template does not build a Web Template.
+    #[error("the shipped template {template} does not build a Web Template")]
+    Index {
+        /// The template or its file.
+        template: String,
+        /// Why.
+        #[source]
+        source: Box<PathError>,
+    },
+    /// An operational template has no ADL 2 text.
+    #[error("the shipped template {template} cannot be written as ADL 2")]
+    Print {
+        /// The template.
+        template: String,
+        /// Why.
+        #[source]
+        source: PrintError,
+    },
+    /// The written ADL 2 text does not read back as an operational template.
+    #[error("the ADL 2 text of the shipped template {template} does not read back: {report}")]
+    ReadBack {
+        /// The template.
+        template: String,
+        /// What the reader found.
+        report: String,
+    },
+    /// A shipped set maps over a template the server does not ship.
+    #[error("a shipped set maps {template}, which the server does not ship")]
+    NotShipped {
+        /// The template.
+        template: String,
+    },
+}
+
+/// The text of one shipped template.
+#[derive(Debug, Clone)]
+enum Text {
+    /// An OPT 1.4 in canonical XML.
+    Opt14(&'static str),
+    /// An operational template in ADL 2.
+    Adl2(String),
+}
+
+/// One shipped template, in the form the CDR's upload route takes.
+#[derive(Debug)]
+pub struct Template {
+    /// The template identifier.
+    id: String,
+    /// The text the CDR stores.
+    text: Text,
+    /// The index of the template as the CDR serves it once stored.
+    index: Arc<WebTemplateIndex>,
+}
+
+impl Template {
+    /// Returns the template identifier.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Returns the form the CDR's upload route takes.
+    #[must_use]
+    pub fn form(&self) -> TemplateForm<'_> {
+        match &self.text {
+            Text::Opt14(xml) => TemplateForm::Opt14(xml),
+            Text::Adl2(adl) => TemplateForm::Adl2(adl),
+        }
+    }
+
+    /// Returns the index of the template as the CDR serves it once stored.
+    #[must_use]
+    pub const fn index(&self) -> &Arc<WebTemplateIndex> {
+        &self.index
+    }
+}
+
+/// The templates the contexts of the shipped sets name, by identifier.
+#[derive(Debug, Default)]
+pub struct Library {
+    /// The templates.
+    templates: BTreeMap<String, Template>,
+}
+
+impl Library {
+    /// Builds every template a root context of `sets` names.
+    ///
+    /// An ADL 2 template is built into its operational template against the
+    /// archetypes shipped beside it and written as ADL 2 text, the
+    /// `operational_template` artefact the `adl2` route takes, so the CDR
+    /// needs none of those archetypes (openEHR AM Release-2.4.0 OPT2
+    /// `master03`; ITS-REST 1.1.0 `definition_template_adl2_upload`).
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LibraryError`] of the first template that is not
+    /// shipped or does not build.
+    pub fn of(sets: &[MappingSet]) -> Result<Self, LibraryError> {
+        let mut wanted: BTreeSet<String> = sets
+            .iter()
+            .flat_map(compile::roots)
+            .filter_map(compile::template_of)
+            .collect();
+        let mut templates = BTreeMap::new();
+        if wanted.is_empty() {
+            return Ok(Self { templates });
+        }
+        for &(file, xml) in sources::OPT14 {
+            let index = TemplateSource::opt14(xml)
+                .and_then(|source| WebTemplateIndex::build(&source))
+                .map_err(|source| LibraryError::Index {
+                    template: file.to_owned(),
+                    source: Box::new(source),
+                })?;
+            if wanted.remove(index.template_id()) {
+                let id = index.template_id().to_owned();
+                templates.insert(
+                    id.clone(),
+                    Template {
+                        id,
+                        text: Text::Opt14(xml),
+                        index: Arc::new(index),
+                    },
+                );
+            }
+        }
+        if !wanted.is_empty() {
+            let mut tree = AdlTree::default();
+            for &(file, text) in sources::ADL {
+                tree.insert(file.as_ref(), text)
+                    .map_err(|source| LibraryError::Adl {
+                        file: file.to_owned(),
+                        source,
+                    })?;
+            }
+            for (path, built) in tree.build_only(&wanted) {
+                let built = built.map_err(|source| LibraryError::Adl {
+                    file: path.display().to_string(),
+                    source,
+                })?;
+                let template = adl2(built)?;
+                wanted.remove(template.id());
+                templates.insert(template.id.clone(), template);
+            }
+        }
+        match wanted.pop_first() {
+            Some(template) => Err(LibraryError::NotShipped { template }),
+            None => Ok(Self { templates }),
+        }
+    }
+
+    /// Returns the template called `id`, when a shipped set names it.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<&Template> {
+        self.templates.get(id)
+    }
+
+    /// Returns every template, in identifier order.
+    pub fn iter(&self) -> impl Iterator<Item = &Template> {
+        self.templates.values()
+    }
+}
+
+/// Returns `built` as the ADL 2 text the CDR stores, with the index of what
+/// the CDR serves for that text.
+fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
+    let id = built.archetype_id.physical_id();
+    let artefact = Archetype::AuthoredArchetype(Box::new(AuthoredArchetype::OperationalTemplate(
+        Box::new(built),
+    )));
+    let text = openehr_adl::print::print(&artefact).map_err(|source| LibraryError::Print {
+        template: id.clone(),
+        source,
+    })?;
+    let served = served(&text).map_err(|report| LibraryError::ReadBack {
+        template: id.clone(),
+        report,
+    })?;
+    let index = WebTemplateIndex::build(&served).map_err(|source| LibraryError::Index {
+        template: id.clone(),
+        source: Box::new(source),
+    })?;
+    Ok(Template {
+        id,
+        text: Text::Adl2(text),
+        index: Arc::new(index),
+    })
+}
+
+/// Returns the operational template `text` holds, as the `adl2` route serves
+/// it: with no word on the attributes its build removed.
+fn served(text: &str) -> Result<TemplateSource, String> {
+    let artefact = parse_artefact(text, Dialect::Adl2).map_err(|errors| {
+        errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+    })?;
+    if let Archetype::AuthoredArchetype(authored) = artefact
+        && let AuthoredArchetype::OperationalTemplate(template) = *authored
+    {
+        return Ok(TemplateSource::Opt2 {
+            resolved_id: template.archetype_id.physical_id(),
+            template,
+            prohibited_attributes: Vec::new(),
+        });
+    }
+    Err(String::from("it is no operational template"))
+}
