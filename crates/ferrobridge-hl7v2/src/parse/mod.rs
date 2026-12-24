@@ -326,6 +326,8 @@ pub enum ErrorCode {
     DataType,
     /// `200`, unsupported message type.
     UnsupportedMessageType,
+    /// `201`, unsupported event code.
+    UnsupportedEventCode,
     /// `202`, unsupported processing id.
     UnsupportedProcessingId,
     /// `203`, unsupported version id.
@@ -348,6 +350,7 @@ impl ErrorCode {
             Self::RequiredFieldMissing => "101",
             Self::DataType => "102",
             Self::UnsupportedMessageType => "200",
+            Self::UnsupportedEventCode => "201",
             Self::UnsupportedProcessingId => "202",
             Self::UnsupportedVersion => "203",
             Self::UnknownKeyIdentifier => "204",
@@ -364,6 +367,7 @@ impl ErrorCode {
             Self::RequiredFieldMissing => "Required field missing",
             Self::DataType => "Data type error",
             Self::UnsupportedMessageType => "Unsupported message type",
+            Self::UnsupportedEventCode => "Unsupported event code",
             Self::UnsupportedProcessingId => "Unsupported processing id",
             Self::UnsupportedVersion => "Unsupported version id",
             Self::UnknownKeyIdentifier => "Unknown key identifier",
