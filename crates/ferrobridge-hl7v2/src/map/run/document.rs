@@ -14,6 +14,10 @@
 //! prefers one OBX for each headed block, and many senders write one for each
 //! line, so the texts that follow one another under one OBX-3 and OBX-4 are one
 //! attachment, a line each.
+//!
+//! A note (NTE) on a block is a text of its own after it, under the block's name. The
+//! segments are read in the order of the message, so a part that the definition of
+//! its version gives no place (#3140) keeps its own.
 
 use std::sync::Arc;
 
@@ -30,8 +34,11 @@ const STRUCTURE: &str = "MDM_T02";
 /// The resource a document becomes.
 const DOCUMENT: &str = "DocumentReference";
 
-/// The guide's map whose rows this module stands in for.
-const GUIDE_ROWS: &str = "segment-obx-to-documentreference";
+/// The guide's maps whose rows this module stands in for.
+const GUIDE_ROWS: [&str; 2] = [
+    "segment-obx-to-documentreference",
+    "segment-nte-to-documentreference",
+];
 
 /// The rows the content is written under.
 const CONTENT: RowRef = RowRef {
@@ -92,10 +99,12 @@ impl Run<'_> {
             return;
         };
         if let Some(document) = self.resources.get_mut(resource) {
-            document.writes.retain(|write| write.row.map != GUIDE_ROWS);
+            document
+                .writes
+                .retain(|write| !GUIDE_ROWS.contains(&write.row.map));
         }
         self.outcomes.retain(
-            |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if row.map == GUIDE_ROWS),
+            |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if GUIDE_ROWS.contains(&row.map)),
         );
         self.current(resource);
         for (index, part) in self.parts(resource).into_iter().enumerate() {
@@ -169,9 +178,15 @@ impl Run<'_> {
             .encoding_characters()
             .chars()
             .collect();
-        let escape = delimiters.get(2).copied();
         let mut parts: Vec<Part> = Vec::new();
         for (index, segment) in self.parsed.message().segments().iter().enumerate() {
+            if segment.id() == "NTE" {
+                let at = self.parsed.location(index).with_field(3);
+                if let Some(note) = note(segment, at, &parts, &delimiters) {
+                    parts.push(note);
+                }
+                continue;
+            }
             let Some(field) = segment.field(5).filter(|_| segment.id() == "OBX") else {
                 continue;
             };
@@ -207,7 +222,7 @@ impl Run<'_> {
                 let Some(line) = line(segment, value, &delimiters) else {
                     continue;
                 };
-                let line = escape.map_or_else(|| line.clone(), |escape| plain(&line, escape));
+                let line = read(&line, &delimiters);
                 if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
                     lines.push(line);
                     self.joined
@@ -226,6 +241,27 @@ impl Run<'_> {
         }
         parts
     }
+}
+
+/// The note `segment` writes on the last of `parts`, `None` for one on no block of
+/// the document or with no text.
+fn note(segment: &Segment, at: Location, parts: &[Part], delimiters: &[char]) -> Option<Part> {
+    let on = parts.last()?;
+    let lines: Vec<String> = segment
+        .field(3)
+        .filter(|text| text.is_valued())?
+        .repetitions()
+        .iter()
+        .map(|line| read(&whole(line, delimiters), delimiters))
+        .collect();
+    Some(Part {
+        title: on.title.clone(),
+        body: Body::Text {
+            under: (String::from("NTE"), at.sequence.to_string()),
+            lines,
+        },
+        at,
+    })
 }
 
 /// The name OBX-3 gives a block: its text, else its code.
@@ -259,6 +295,13 @@ fn line(segment: &Segment, value: &Repetition, delimiters: &[char]) -> Option<St
         }
         _ => None,
     }
+}
+
+/// The plain text of `line`, its formatting commands read.
+fn read(line: &str, delimiters: &[char]) -> String {
+    delimiters
+        .get(2)
+        .map_or_else(|| String::from(line), |escape| plain(line, *escape))
 }
 
 /// The text of a value whose type has no components, put together again where the
