@@ -20,6 +20,7 @@ mod overview;
 mod refusals;
 mod runs;
 mod settings;
+mod site;
 mod templates;
 mod test_pages;
 
@@ -44,6 +45,10 @@ const CLIENT_ID: &str = "ferrobridge-console";
 /// Where the console listens: CI sets `APP_URL`, `SERVER_HOST` and `SERVER_PORT` to match.
 const ORIGIN: &str = "http://127.0.0.1:8000";
 
+/// The argument that asks for the website's fixtures ahead of the reviewer's
+/// (`playwright.site.config.ts` gives it).
+const SITE: &str = "site";
+
 type Started = (
     Provider,
     MockServer,
@@ -67,6 +72,9 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .approve(CLIENT_ID, "synthetic-operator-access-token")
         .await;
     let bridge = stub().await;
+    if std::env::args().skip(1).any(|argument| argument == SITE) {
+        site::mount(&bridge).await;
+    }
     refusals::mount(&bridge).await;
     for (at, answer) in [
         (
