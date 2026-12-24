@@ -75,7 +75,7 @@ socket2 = "0.6.5"
 # Published from this workspace, so the requirement carries both a path and a
 # version: cargo resolves the path locally and the version on crates.io.
 fhir-types = { path = "crates/fhir-types", version = "=0.10.0", default-features = false }
-hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.130" }
+hl7v2-types = { path = "crates/hl7v2-types", version = "=0.1.131" }
 openehr-mapping-core = { path = "crates/openehr-mapping-core", version = "=0.16.0" }
 # The health and operator documents the server writes and the console reads.
 ferrobridge-operator-api = { path = "crates/ferrobridge-operator-api", version = "=0.0.0" }
