@@ -321,9 +321,10 @@ const CLINICIANS: [(&str, usize); 4] = [("EVN", 5), ("OBX", 16), ("ORC", 12), ("
 const XCN: &str = "XCN";
 
 /// Returns the clinician `message` names, from the first of EVN-5, OBX-16,
-/// ORC-12 and OBR-16 that names one: XCN.3 and XCN.2 the name, XCN.1 the id,
-/// and the assigning authority (XCN.9) its namespace, by HD.1 or, when that is
-/// empty, by its universal id.
+/// ORC-12 and OBR-16 that names one.
+///
+/// XCN.3 and XCN.2 are the name, XCN.1 the id, and the assigning authority (XCN.9)
+/// its namespace, by HD.1 or, when that is empty, by its universal id.
 ///
 /// With an assigning authority the id is also the composer's identifier:
 /// XCN.9 is the authority that issued it (`DV_IDENTIFIER.issuer`, "Authority
@@ -378,8 +379,9 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
     })
 }
 
-/// Returns the authority the `HD` whose parts `part` reads names: its namespace
-/// id (HD.1), or, when it names none, its universal id (HD.2) in the form its type
+/// Returns the authority the `HD` whose parts `part` reads names.
+///
+/// It is the namespace id (HD.1), or, with none, the universal id (HD.2) in the form its type
 /// (HD.3) gives it, `urn:oid:` for `ISO` and `urn:uuid:` for `UUID`.
 // NOTE: HL7 v2.5.1 chapter 2, `HD` data type: an HD holds HD.1, or HD.2 with HD.3, or all three; the v2-to-FHIR
 // guide writes the same two forms for a patient number (`datatype-hd-to-uri`).
