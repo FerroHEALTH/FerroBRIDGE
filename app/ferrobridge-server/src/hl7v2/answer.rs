@@ -191,12 +191,7 @@ pub struct Tally {
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
         Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
-        Settled::NoIntake => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from(NO_INTAKE),
-        ),
+        Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::Refused(refused) => of_refusal(refused),
         Settled::Unmapped(error) => of_map_error(error),
         Settled::Facility(facility) => one(
@@ -403,6 +398,17 @@ fn of_times(fault: &times::Fault) -> (Code, Vec<Error>) {
 
 /// What a person has to do about a patient event nothing takes.
 const NO_INTAKE: &str = "the message registers a patient, and this receiver registers none: turn its inbound intake on ([inbound])";
+
+/// Returns the answer to a message that needs the inbound intake a face lacks,
+/// `at` naming the field it is about.
+fn without_intake(at: Option<(&str, usize)>, text: &str) -> (Code, Vec<Error>) {
+    one(
+        Code::Error,
+        at,
+        ErrorCode::Application,
+        String::from(text),
+    )
+}
 
 /// What a person has to do about a patient nobody knows.
 const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
