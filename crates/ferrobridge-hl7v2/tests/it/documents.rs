@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The content of a document an MDM message carries: files as they were sent,
+//! texts line by line, and what cannot be kept named as lost (#3087, #3072).
+//!
+//! Every message, person, number and document here is invented.
+
+use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
+use fhir_types::codec::Value;
+
+use crate::fixtures;
+use crate::map::{resources, tables};
+use crate::support;
+
+/// `%PDF-1.7`, a line feed and `%%EOF`, in base64.
+const PDF: &str = "JVBERi0xLjcKJSVFT0Y=";
+
+/// Maps an MDM^T02 whose TXA is `header` and whose OBX segments are `content`.
+async fn run(header: &str, content: &[&str]) -> Mapped {
+    let mut segments = vec![
+        "MSH|^~\\&|DOCS|NORTHHOSP|EHR|SOUTHCLINIC|20260925100000+0200||MDM^T02^MDM_T02|MSG00087|P|2.5.1",
+        "EVN||20260925095900+0200",
+        "PID|1||PAT-0087^^^NORTHHOSP^MR||Doe^Sam^^^^^L||19751111|U",
+        "PV1|1|O",
+        header,
+    ];
+    segments.extend_from_slice(content);
+    let bytes: Vec<&[u8]> = segments.iter().map(|segment| segment.as_bytes()).collect();
+    let (_server, client) = tables().serve().await;
+    map(
+        &support::parsed(&fixtures::message(&bytes)),
+        support::shipped(),
+        Some(&client),
+    )
+    .await
+    .expect("the message maps")
+}
+
+/// A document header that names no availability.
+const TXA: &str = "TXA|1|DS|TX|20260925095000+0200||||||||DOC-0087|||||LA";
+
+/// The title, the media type and the data of each attachment, in order.
+fn attachments(mapped: &Mapped) -> Vec<(&str, &str, &str)> {
+    resources(mapped.bundle(), "DocumentReference")
+        .into_iter()
+        .filter_map(|document| document.get("content").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|content| content.get("attachment"))
+        .map(|attachment| {
+            let text = |name: &str| {
+                attachment
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+            };
+            (text("title"), text("contentType"), text("data"))
+        })
+        .collect()
+}
+
+/// Where each value is that the run lost.
+fn lost(mapped: &Mapped) -> Vec<String> {
+    mapped
+        .outcomes()
+        .iter()
+        .filter_map(|outcome| match outcome {
+            Outcome::ValueLost { at } => Some(at.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_file_keeps_its_bytes_in_either_encoding() {
+    // HL7 v2.5.1 §2.A.24, table 0299.
+    let base64 = format!("OBX|1|ED|1^Letter^L||^application^pdf^Base64^{PDF}||||||F");
+    let hex = "OBX|1|ED|1^Letter^L||^application^pdf^Hex^255044462D312E370A2525454F46||||||F";
+    for content in [base64.as_str(), hex] {
+        let mapped = run(TXA, &[content]).await;
+        assert_eq!(
+            attachments(&mapped),
+            [("Letter", "application/pdf", PDF)],
+            "{content}"
+        );
+        assert_eq!(lost(&mapped), Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_kept_is_named_as_lost() {
+    for content in [
+        // No media type: `PDF` alone, or beside a type of HL7 table 0191.
+        format!("OBX|1|ED|1^Letter^L||^AP^PDF^Base64^{PDF}||||||F"),
+        // No encoding of table 0299, and data that do not decode.
+        format!("OBX|1|ED|1^Letter^L||^application^pdf^Zip^{PDF}||||||F"),
+        String::from("OBX|1|ED|1^Letter^L||^application^pdf^Base64^not base64!||||||F"),
+        // A pointer the bridge does not fetch.
+        String::from("OBX|1|RP|1^Letter^L||letter-0087^DOCS||||||F"),
+    ] {
+        let mapped = run(TXA, &[&content]).await;
+        assert_eq!(attachments(&mapped), [], "{content}");
+        assert_eq!(lost(&mapped), ["OBX[1]-5(1)"], "{content}");
+    }
+}
+
+#[tokio::test]
+async fn the_lines_of_one_block_are_one_text_and_another_block_another() {
+    let mapped = run(
+        TXA,
+        &[
+            "OBX|1|TX|1^Findings^L||Seen today.||||||F",
+            "OBX|2|TX|1^Findings^L||||||||F",
+            "OBX|3|TX|1^Findings^L||No fever.~No cough.||||||F",
+            "OBX|4|FT|2^Plan^L||Rest.\\.br\\Come back.||||||F",
+            "OBX|5|CWE|2^Plan^L||R1^Return in a week^L||||||F",
+        ],
+    )
+    .await;
+    // The base64 of the two texts, a line each.
+    assert_eq!(
+        attachments(&mapped),
+        [
+            (
+                "Findings",
+                "text/plain",
+                "U2VlbiB0b2RheS4KCk5vIGZldmVyLgpObyBjb3VnaC4="
+            ),
+            (
+                "Plan",
+                "text/plain",
+                "UmVzdC4KQ29tZSBiYWNrLgpSZXR1cm4gaW4gYSB3ZWVr"
+            ),
+        ]
+    );
+    assert_eq!(lost(&mapped), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_document_without_an_availability_is_the_current_one() {
+    let mapped = run(TXA, &["OBX|1|TX|1^Note^L||Seen today.||||||F"]).await;
+    let status: Vec<Option<&str>> = resources(mapped.bundle(), "DocumentReference")
+        .into_iter()
+        .map(|document| document.get("status").and_then(Value::as_str))
+        .collect();
+    assert_eq!(status, [Some("current")]);
+}

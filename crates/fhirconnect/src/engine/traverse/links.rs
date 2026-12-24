@@ -233,7 +233,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// endpoint gives the reference as its `external_ref`, the one party
     /// reference the master05 `PARTICIPATION` table inlines
     /// ([`crate::engine::demographics`]), and the reference's `display` as
-    /// its name; the allocation is our own design.
+    /// its name; the allocation is our own design. A reference that names its
+    /// participant by an `identifier` or a `display` alone (R4 references.html
+    /// §2.3.0.3) has nothing to resolve, so the performer takes the two as
+    /// the party table writes them.
     pub(super) fn participation(
         &mut self,
         mapping: &Mapping,
@@ -267,6 +270,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         .and_then(|value| value.get("display"))
                         .and_then(Value::as_str);
                     let Some(literal) = literal else {
+                        if let Some(party) = Self::logical_party(mapping, value.as_ref())? {
+                            let positions = self.bound_positions(openehr, &binding);
+                            let index = self.next_family(openehr, &positions, list.family);
+                            self.families.extend(family::participation_of(
+                                openehr.node(),
+                                list,
+                                (&positions, index),
+                                function,
+                                party,
+                            ));
+                            bindings.push(binding);
+                            continue;
+                        }
                         let location = self.locate(mapping, input);
                         self.warnings.push(Warning::new(
                             Loss::Skipped {
@@ -300,10 +316,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             Direction::OpenehrToFhir => {
                 let (bindings, found) = self.family_bindings(mapping, openehr, parent, |node| {
-                    family::participations(node, list, function)
+                    let found = family::participations(node, list, function)?;
+                    let performers = family::performers(node, list, function)?;
+                    Ok(found.into_iter().zip(performers).collect())
                 })?;
-                for (binding, participant) in bindings.iter().zip(found.iter()) {
+                for (binding, (participant, performer)) in bindings.iter().zip(found.iter()) {
                     let Some(literal) = self.participant_reference(participant) else {
+                        if let Some(party) = performer {
+                            self.write_logical_party(mapping, binding, party)?;
+                        }
                         continue;
                     };
                     self.write_reference(mapping, binding, &literal, participant.name.as_deref())?;

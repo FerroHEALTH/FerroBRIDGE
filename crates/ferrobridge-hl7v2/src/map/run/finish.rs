@@ -103,7 +103,7 @@ impl Run<'_> {
     fn documents(&mut self) -> (Option<Value>, Vec<(String, String, Value)>) {
         self.siblings();
         let mut documents = Vec::new();
-        let mut values = BTreeSet::new();
+        let mut values = BTreeSet::from_iter(core::mem::take(&mut self.joined));
         let resources = core::mem::take(&mut self.resources);
         for resource in resources.iter().filter(|resource| !resource.omitted) {
             let document = self.build(resource, &mut values);

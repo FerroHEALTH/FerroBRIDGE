@@ -192,6 +192,7 @@ mappings:
       openehr: "$archetype/description[at0017]/items[at0024]"
 
   - name: "note"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/description[at0017]/items[at0024]"
