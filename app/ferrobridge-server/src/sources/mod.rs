@@ -432,7 +432,7 @@ impl Sources {
     ///
     /// # Errors
     /// Returns [`Invalid`] for a document of another shape, one that breaks
-    /// a rule of its kind, one naming a secret the directory does not hold,
+    /// a rule of its kind, an MLLP source without patient domains, one naming a secret the directory does not hold,
     /// or one whose resolution names a map the revision does not run.
     pub fn validate(&self, kind: Kind, value: &serde_json::Value) -> Result<Document, Invalid> {
         let document = Document::read(kind, value)?;
@@ -440,6 +440,13 @@ impl Sources {
             && let Some(resolution) = webhook.resolve.as_ref()
         {
             resolution.runs_on(&self.structuremaps.current())?;
+        }
+        if let Document::Mllp(mllp) = &document
+            && mllp.domains().accepted().is_empty()
+        {
+            return Err(Invalid(String::from(
+                "patient_domains names no identifier system, so no patient of the source would be taken",
+            )));
         }
         for name in document.secrets() {
             let held = self

@@ -711,6 +711,16 @@ repeated domain is a boot error naming the key. The order of
 `source_domains` decides because ITI-83 takes one source identifier and the
 order of `Patient.identifier` means nothing.
 
+`source_domains` holds for the callers of the FHIR facade alone. An inbound
+source names the domains of its own patients in its document, which an
+operator changes without a restart, and it reads nothing from this list:
+
+| Who names the patient | Where its accepted domains stand |
+|---|---|
+| A caller of the FHIR facade | `source_domains` |
+| An MLLP source | [`patient_domains`](hl7v2-face.md#the-senders) of the source |
+| A tenant of a webhook or a FHIR Subscription source | `identifier_system` of the tenant |
+
 ```toml
 [identity_source]
 endpoint.url = "https://pix.example.org/fhir"
@@ -794,8 +804,8 @@ A subject named by `identifier`, and a `Patient` resource, is asked for by
 its identifier in the first domain of `source_domains` it carries. One with no
 identifier in an accepted domain, or an identifier with no `system`, answers
 `422` naming the list. A failed question is never an EHR under another
-subject: `422` when the identity source knows no such patient or holds no
-single pseudonym for it, `503` when it timed out, could not be reached or
+subject: `422` when the identity source knows no such patient, does not know
+the domain, or holds no single pseudonym for the patient, `503` when it timed out, could not be reached or
 answered `429` or `5xx`, and `502` for any other answer, each naming the
 status it answered.
 

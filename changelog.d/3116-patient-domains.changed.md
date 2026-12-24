@@ -1,0 +1,2 @@
+- An MLLP source names the identifier systems of its own patients in `patient_domains`, and a message that names its patient in none of them is answered `AE`. The domains count for that source alone: `identity_source.source_domains` now holds for the callers of the FHIR facade only. A source stored before takes no message until an operator adds the field, which needs no restart (#3116).
+- A domain the identity source does not know is refused as `422` naming the domain. It was a `502` (#3116).

@@ -399,6 +399,7 @@ impl Face {
         if let Some(policy) = mllp.policy() {
             settings.ehr_policy = policy;
         }
+        settings.subject = settings.subject.accepting(mllp.domains());
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
@@ -459,8 +460,8 @@ impl Face {
         let (Some(inbox), Some(trigger)) = (self.inbox.as_ref(), intake::trigger(message)) else {
             return Ok(());
         };
-        let events =
-            intake::events(message, bundle, trigger, key).map_err(Settled::Unidentified)?;
+        let events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
+            .map_err(Settled::Unidentified)?;
         for patient in &events {
             if let Err(error) = inbox
                 .accept_with_body(

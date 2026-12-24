@@ -21,6 +21,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 
 use crate::identity::IdError;
 use crate::identity::PersonId;
+use crate::identity_source::domains::Domains;
 use crate::identity_source::{IdentitySource, SourceError};
 
 /// The resource type a literal subject reference names.
@@ -63,13 +64,26 @@ pub enum Subject {
 pub struct SubjectLink {
     /// The identity source the pseudonyms come from.
     identity: Arc<IdentitySource>,
+    /// The domains the caller may name a patient in.
+    domains: Arc<Domains>,
 }
 
 impl SubjectLink {
-    /// Returns the link over `identity`.
+    /// Returns the link over `identity` for a caller of the FHIR facade.
     #[must_use]
-    pub const fn new(identity: Arc<IdentitySource>) -> Self {
-        Self { identity }
+    pub fn new(identity: Arc<IdentitySource>) -> Self {
+        let domains = Arc::clone(identity.source_domains());
+        Self { identity, domains }
+    }
+
+    /// Returns this link for a caller that may name a patient in `domains`
+    /// alone.
+    #[must_use]
+    pub fn accepting(self, domains: Domains) -> Self {
+        Self {
+            domains: Arc::new(domains),
+            ..self
+        }
     }
 
     /// Returns the pseudonym domain, the namespace of every EHR subject.
@@ -113,9 +127,9 @@ impl SubjectLink {
     /// # Errors
     ///
     /// Returns [`SubjectError::Source`] when the identifier carries no system
-    /// or one the deployment does not accept.
+    /// or one the caller may not name.
     pub fn identified(&self, system: Option<&str>, value: &str) -> Result<Subject, SubjectError> {
-        Ok(Subject::Identified(self.identity.source(system, value)?))
+        Ok(Subject::Identified(self.domains.source(system, value)?))
     }
 
     /// Returns the subject the Patient `document` is: its identifier in the
@@ -126,7 +140,7 @@ impl SubjectLink {
     /// Returns [`SubjectError::Source`] when it carries none.
     pub fn patient(&self, document: &Value) -> Result<Subject, SubjectError> {
         Ok(Subject::Identified(
-            self.identity.source_of(&identifiers_of(document))?,
+            self.domains.source_of(&identifiers_of(document))?,
         ))
     }
 }

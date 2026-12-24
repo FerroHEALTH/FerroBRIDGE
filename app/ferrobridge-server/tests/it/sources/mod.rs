@@ -59,7 +59,7 @@ fn mllp(name: &str, application: &str, facility: &str) -> Write {
             "sending_application": application,
             "sending_facility": facility,
             "source_cidrs": ["127.0.0.0/8"]
-        }]}),
+        }], "patient_domains": ["urn:oid:2.999.1"]}),
     }
 }
 
@@ -71,7 +71,7 @@ async fn create(
     let document = sources.validate(write.kind, &write.document)?;
     Ok(sources
         .store()
-        .create(write, &document, "operator-test")
+        .create(write, &document, crate::inbound::store::COMMIT)
         .await?)
 }
 
@@ -112,7 +112,7 @@ async fn a_change_on_one_replica_is_in_force_on_another_after_the_notification()
             Some(created.version),
             &moved,
             &document,
-            "operator-test",
+            crate::inbound::store::COMMIT,
         )
         .await?;
     assert!(listened.notified_after(seen, Duration::from_secs(10)).await);

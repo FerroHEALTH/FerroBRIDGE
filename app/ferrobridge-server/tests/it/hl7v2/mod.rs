@@ -264,6 +264,9 @@ pub(crate) async fn connect(
     Ok(ferrobridge_testkit::mllp_tls::connect(address, &connector).await?)
 }
 
+/// The identifier system the messages number their patient in (PID-3).
+pub(crate) const PATIENTS: &str = "urn:oid:2.999.1";
+
 /// The face's listeners and the documents of its MLLP sources, one source
 /// each.
 #[expect(
@@ -376,6 +379,7 @@ pub(crate) fn face_settings(claim: bool) -> Lane {
                 route("ADT", "NORTHLAB", Some(NORTHLAB_SUBJECT), &[]),
             ],
             "profiles": profiles,
+            "patient_domains": [PATIENTS],
             "log_outcomes": true,
         })],
         inbox: None,
@@ -717,6 +721,7 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod domains;
 mod dry_run;
 mod facility;
 mod feeder_audit;

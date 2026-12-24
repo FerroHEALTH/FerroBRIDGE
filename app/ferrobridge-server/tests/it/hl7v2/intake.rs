@@ -9,10 +9,19 @@ use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger};
 use ferrobridge_server::identity::message::{MessageKey, MessageSender};
+use ferrobridge_server::identity_source::domains::Domains;
 use fhir_types::codec::Value;
 
 /// The identifier system the registry settles the assigning authority in.
 const SYSTEM: &str = "http://example.org/fhir/sid/northhosp-mrn";
+
+/// The identifier system of another sender's patients.
+const OTHER: &str = "http://example.org/fhir/sid/southhosp-mrn";
+
+/// Returns the domains of the source ADMIT is routed to: [`SYSTEM`] alone.
+fn domains() -> Domains {
+    Domains::new(vec![String::from(SYSTEM)], "the source's patient_domains")
+}
 
 /// Returns the key of a message of ADMIT whose content has `digest`.
 fn key(digest: u8) -> MessageKey {
@@ -97,7 +106,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     let stored = events(
         &adt("A08", &[]),
         &bundle(&["PAT-0002"]),
-        Trigger::Upsert,
+        (Trigger::Upsert, &domains()),
         &key(1),
     )?;
     let [patient] = stored.as_slice() else {
@@ -109,7 +118,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     let again = events(
         &adt("A08", &[]),
         &bundle(&["PAT-0002"]),
-        Trigger::Upsert,
+        (Trigger::Upsert, &domains()),
         &key(1),
     )?;
     assert_eq!(
@@ -120,7 +129,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     let other = events(
         &adt("A08", &[]),
         &bundle(&["PAT-0002"]),
-        Trigger::Upsert,
+        (Trigger::Upsert, &domains()),
         &key(2),
     )?;
     assert_ne!(
@@ -141,7 +150,12 @@ fn an_event_without_evn_2_is_stamped_by_msh_7() -> Result<(), Box<dyn std::error
         "EVN|",
         "PID|1||PAT-0002^^^NORTHHOSP^MR",
     ]);
-    let stored = events(&message, &bundle(&["PAT-0002"]), Trigger::Upsert, &key(1))?;
+    let stored = events(
+        &message,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Upsert, &domains()),
+        &key(1),
+    )?;
     assert_eq!(
         Some("2026-09-25T07:00:00Z"),
         stored
@@ -167,7 +181,12 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
             segment: "PID",
             field: 3
         }),
-        events(&adt("A01", &[]), &bare, Trigger::Upsert, &key(1))
+        events(
+            &adt("A01", &[]),
+            &bare,
+            (Trigger::Upsert, &domains()),
+            &key(1)
+        )
     );
 }
 
@@ -179,7 +198,12 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
 fn a40_states_the_prior_identifier_replaced_by_the_patient()
 -> Result<(), Box<dyn std::error::Error>> {
     let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
-    let stored = events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge, &key(1))?;
+    let stored = events(
+        &merge,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Merge, &domains()),
+        &key(1),
+    )?;
     let [statement] = stored.as_slice() else {
         return Err(format!("one event, got {stored:?}").into());
     };
@@ -204,8 +228,84 @@ fn a_prior_identifier_of_another_authority_is_unidentified_at_mrg_1() {
             segment: "MRG",
             field: 1
         }),
-        events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge, &key(1))
+        events(
+            &merge,
+            &bundle(&["PAT-0002"]),
+            (Trigger::Merge, &domains()),
+            &key(1)
+        )
     );
+}
+
+/// Returns a Bundle of one `Patient` numbered by each of `identifiers`, a
+/// system and a value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn numbered(identifiers: &[(&str, &str)]) -> Value {
+    let identifiers: Vec<serde_json::Value> = identifiers
+        .iter()
+        .map(|(system, value)| serde_json::json!({"system": system, "value": value}))
+        .collect();
+    serde_json::from_value(serde_json::json!({"resourceType": "Bundle", "entry": [
+        {"resource": {"resourceType": "Patient", "identifier": identifiers}}
+    ]}))
+    .expect("a legal Bundle")
+}
+
+#[test]
+fn a_patient_named_in_another_senders_domain_is_unidentified_at_pid_3() {
+    let unidentified = Err(Unidentified {
+        segment: "PID",
+        field: 3,
+    });
+    let foreign = numbered(&[(OTHER, "PAT-0002")]);
+    assert_eq!(
+        unidentified,
+        events(
+            &adt("A08", &[]),
+            &foreign,
+            (Trigger::Upsert, &domains()),
+            &key(1)
+        )
+    );
+    // MRG-1 is paired with the first PID-3, so a later one of its own does not save the merge.
+    let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
+    let second = numbered(&[(OTHER, "PAT-0002"), (SYSTEM, "PAT-0003")]);
+    assert_eq!(
+        unidentified,
+        events(&merge, &second, (Trigger::Merge, &domains()), &key(1))
+    );
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_upsert_takes_its_own_domain_and_tells_nothing_of_another()
+-> Result<(), Box<dyn std::error::Error>> {
+    let both = numbered(&[(OTHER, "PAT-0002"), (SYSTEM, "PAT-0003")]);
+    let stored = events(
+        &adt("A08", &[]),
+        &both,
+        (Trigger::Upsert, &domains()),
+        &key(1),
+    )?;
+    let [patient] = stored.as_slice() else {
+        return Err(format!("one event, got {stored:?}").into());
+    };
+    assert_eq!(
+        (SYSTEM, "PAT-0003"),
+        (patient.tenant.as_str(), patient.event.entity.as_str())
+    );
+    let body: serde_json::Value = serde_json::from_slice(patient.body.as_bytes())?;
+    assert_eq!(
+        serde_json::json!([{"system": SYSTEM, "value": "PAT-0003"}]),
+        body["identifier"]
+    );
+    Ok(())
 }
 
 /// The inbox of a state store no server answers, sealing under a test key.
@@ -279,7 +379,8 @@ async fn each_patient_trigger_is_stored_and_answered_aa_after_the_commit()
             enabled: true,
             document: serde_json::json!({
                 "routes": [super::route("ADT", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])],
-                "profiles": {"Observation": super::PROFILE}
+                "profiles": {"Observation": super::PROFILE},
+                "patient_domains": [super::PATIENTS]
             }),
         },
     )

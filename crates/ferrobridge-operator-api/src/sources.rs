@@ -85,6 +85,10 @@ pub struct SourceVersion {
     pub deleted: bool,
     /// Who committed it.
     pub committer: String,
+    /// Why, as the committer said; absent on a version written before a
+    /// reason was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// When, RFC 3339 UTC.
     pub committed_at: String,
 }

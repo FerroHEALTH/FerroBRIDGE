@@ -36,7 +36,7 @@ each one before you restart.
 | `audit.spool_dir`, `audit.max_records`, `audit.max_size`, `audit.write_timeout` | The audit outbox in `[state]` | Drain the spool before the upgrade |
 | `[audit.categories]` | The `audit-categories` settings register | `PUT /operator/registers/audit-categories` with the map you kept |
 | `[operator] mapping_dir` and its `..revisions` directory | Mapping revisions in `[state]` | Save each console file again through the operator API; revision 1 is the provisioned tree |
-| `[hl7v2] senders`, `profiles`, `default_charset`, `unmapped_entries`, `facility_identifier_issuer`, `ehr_policy`, `log_outcomes` | One `mllp` source per sender in `[state]` | `POST /operator/sources` for each sender with its route and settings |
+| `[hl7v2] senders`, `profiles`, `default_charset`, `unmapped_entries`, `facility_identifier_issuer`, `ehr_policy`, `log_outcomes` | One `mllp` source per sender in `[state]` | `POST /operator/sources` for each sender with its route, its `patient_domains` and settings |
 
 An MLLP route that names both a `certificate_subject` and `source_cidrs`
 needs a connection that proves both, so one that let a sender reach either
