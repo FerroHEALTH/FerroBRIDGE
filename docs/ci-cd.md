@@ -157,6 +157,12 @@ stalled runner to look into. The banner test reads the committed
 `crates/fhir-types` tree, which the sync check holds equal to the emitter's
 output, so the job runs one all-versions emit fewer.
 
+**Red and hanging tests.** `.config/nextest.toml` lets a run go on after a red
+test, and the test job goes on to the next package and to the all-features
+suites, so one run names every red test. It ends a test after 15 minutes, 30 in
+`fhir-codegen`, and names it. The slowest honest tests take 3 and 12 minutes
+(run 51560857335).
+
 **The local gate.** Each checkout, a worktree included, builds into its own
 `target/`. A `CARGO_TARGET_DIR` shared with another checkout at a different
 commit makes cargo reuse that checkout's output, so a build fails on two
