@@ -187,14 +187,14 @@ impl<'a> Run<'a> {
             if answered.contains_key(&key) {
                 continue;
             }
-            let (systems, searched) = terminology
+            let (systems, sent) = terminology
                 .systems(lookup.registry, &lookup.name)
                 .await
                 .map_err(|source| MapError::Registry {
                     authority: lookup.name.clone(),
                     source: Box::new(source),
                 })?;
-            searches = searches.saturating_add(usize::from(searched));
+            searches = searches.saturating_add(usize::from(sent));
             answered.insert(key, systems);
         }
         let mut outcomes = Vec::new();
