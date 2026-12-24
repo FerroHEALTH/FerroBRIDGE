@@ -213,12 +213,14 @@ pub(crate) async fn etl_run_command(
     shown(etl::job::run(settings, options).await)
 }
 
-/// Prints the report of a finished run as text and as JSON, also when its
-/// record in the run history or its refusals in the failures queue were
-/// refused, and returns the job's outcome.
+/// Prints the report of a finished run as text and as JSON, and closes with how
+/// many records it refused on standard error, also when its record in the run
+/// history or its refusals in the failures queue were refused, and returns the
+/// job's outcome.
 #[expect(
     clippy::print_stdout,
-    reason = "the run report is the job's output, written to stdout for the operator"
+    clippy::print_stderr,
+    reason = "the run report and its closing line are the job's output, written for the operator"
 )]
 fn shown(outcome: Result<etl::report::RunReport, etl::job::JobError>) -> anyhow::Result<()> {
     let (report, refused) = match outcome {
@@ -230,6 +232,7 @@ fn shown(outcome: Result<etl::report::RunReport, etl::job::JobError>) -> anyhow:
     };
     println!("{report}");
     println!("{}", serde_json::to_string_pretty(&report)?);
+    eprintln!("{}", report.closing());
     refused.map_or(Ok(()), |error| Err(error.into()))
 }
 

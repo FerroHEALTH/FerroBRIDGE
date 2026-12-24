@@ -245,9 +245,12 @@ fn source_value(extension: &Value) -> Option<String> {
 ///
 /// The guide dates the rows of several races by "the person's most recent
 /// visit in the source data"; an encounter that writes no visit is none.
-pub(super) fn last_visits(resources: &[&Value], zone: &TimeZone) -> BTreeMap<String, Date> {
+pub(super) fn last_visits(
+    resources: &[(usize, &Value)],
+    zone: &TimeZone,
+) -> BTreeMap<String, Date> {
     let mut visits: BTreeMap<String, Date> = BTreeMap::new();
-    for encounter in resources {
+    for (_place, encounter) in resources {
         if resource_type(encounter) != Some("Encounter")
             || screen(encounter, "Encounter") != Verdict::Admitted
         {
@@ -318,7 +321,7 @@ mod tests {
             encounter("planned", "2030-01-01"),
         ];
         let zone = TimeZone::get("Europe/Amsterdam").expect("a zone of the IANA database");
-        let visits = last_visits(&resources.iter().collect::<Vec<_>>(), &zone);
+        let visits = last_visits(&resources.iter().enumerate().collect::<Vec<_>>(), &zone);
         assert_eq!(Some(&date(2024, 11, 3)), visits.get("Patient/1"));
     }
 }

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use ferrobridge_operator_api::etl::{RunKind, Started};
 use ferrobridge_server::etl::RunOptions;
 use ferrobridge_server::etl::history::{self, Store};
-use ferrobridge_server::etl::job::JobError;
+use ferrobridge_server::etl::job::{JobError, Start};
 use ferrobridge_server::etl::launch::{Execute, Launcher};
 use ferrobridge_server::etl::report::{RefusalEntry, RunReport};
 use ferrobridge_testkit::containers;
@@ -35,14 +35,32 @@ struct Held {
 
 #[async_trait::async_trait]
 impl Execute for Held {
-    async fn execute(&self, options: &RunOptions, run_id: RunId) -> Result<RunReport, JobError> {
+    async fn execute(&self, options: &RunOptions, start: Start) -> Result<RunReport, JobError> {
+        if let Some(begun) = start.begun {
+            let _shown = begun.send(());
+        }
         let (release, released) = oneshot::channel();
         // NOTE: no specification governs this: our own design; a test that dropped its
         // receiver lets the run finish at once.
         let _sent = self.runs.send((options.clone(), release));
         let _released = released.await;
-        Ok(RunReport::new(run_id.as_str()))
+        Ok(RunReport::new(start.run_id.as_str()))
     }
+
+    async fn lost(&self, _options: &RunOptions, _run_id: &RunId, _started: jiff::Timestamp) {}
+}
+
+/// A job whose run stops before the run history shows it.
+#[derive(Debug)]
+struct Unshown;
+
+#[async_trait::async_trait]
+impl Execute for Unshown {
+    async fn execute(&self, _options: &RunOptions, _start: Start) -> Result<RunReport, JobError> {
+        Err(JobError::Missing("a [cdm] section"))
+    }
+
+    async fn lost(&self, _options: &RunOptions, _run_id: &RunId, _started: jiff::Timestamp) {}
 }
 
 /// Where a held job hands each run's options and its release.
@@ -100,6 +118,21 @@ async fn run_now_starts_one_run_and_refuses_a_second_while_it_goes_on() -> Resul
 }
 
 #[tokio::test]
+async fn a_run_the_history_cannot_show_is_refused_and_no_run_goes_on() -> Result<(), Box<dyn Error>>
+{
+    let launcher = Arc::new(Launcher::new(Arc::new(Unshown), None)?);
+    let case = Case::launching(None, Arc::clone(&launcher)).await?;
+    for _attempt in 0..2 {
+        let response = case.post("/operator/etl/runs", OPERATOR).await?;
+        assert_eq!(StatusCode::SERVICE_UNAVAILABLE, response.status());
+        let body = String::from_utf8(bytes(response).await?)?;
+        assert!(body.contains("ferrobridge cdm init"), "{body}");
+        launcher.idle().await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_bridge_that_cannot_run_the_etl_answers_not_found() -> Result<(), Box<dyn Error>> {
     let case = Case::new().await?;
     for path in [
@@ -134,6 +167,7 @@ async fn starting_a_run_needs_the_operator_scope() -> Result<(), Box<dyn Error>>
 fn refusal(composition: Option<&str>) -> RefusalEntry {
     RefusalEntry {
         composition: composition.map(str::to_owned),
+        resource: None,
         version: None,
         mapping: None,
         table: None,

@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The run history: each finished `etl run` and `etl fhir` kept in the bridge
-//! schema, and read back for the operator API.
+//! The run history: each `etl run` and `etl fhir` kept in the bridge schema from
+//! its start, and read back for the operator API.
 //!
-//! A job records its run once the load and its checks finished, as the
-//! operator document [`Run`] in the run table of `[cdm] bridge_schema`
-//! (`omop_cdm::runs`). `serve` reads the table through a lazy pool of its
-//! own, opened on the first read over the TLS the `[cdm]` section settles,
-//! so a CDM database that is down stops only the history's routes. No
-//! specification governs the history: our own design.
+//! A job records its run before it reads anything, and again once the load and its
+//! checks finished or something stopped them, as the operator document [`Run`] in
+//! the run table of `[cdm] bridge_schema` (`omop_cdm::runs`). `serve` reads
+//! the table through a lazy pool of its own, opened on the first read over the TLS
+//! the `[cdm]` section settles, so a CDM database that is down stops only the
+//! history's routes. No specification governs the history: our own design.
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Refusal, Run, RunKind, RunState, RunSummary, Runs,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunState, RunSummary, Runs,
+    Stop,
 };
 use omop_cdm::runs::{History, HistoryError, RunRecord};
 use omop_cdm::writer::CdmWriter;
@@ -58,8 +59,14 @@ impl Selection {
             RunKind::Fhir => r#"@.kind == "fhir""#,
         });
         let state = self.state.map(|state| match state {
-            RunState::Finished => "!(exists(@.refusals[*]))",
+            // A run an earlier release recorded names no progress, and finished.
+            RunState::Finished => {
+                r#"!(exists(@.progress) && @.progress != "finished") && !(exists(@.refusals[*]))"#
+            }
             RunState::Refusals => "exists(@.refusals[*])",
+            RunState::Running => r#"@.progress == "running""#,
+            RunState::BrokenOff => r#"@.progress == "broken_off""#,
+            RunState::NeverEnded => r#"@.progress == "never_ended""#,
         });
         let kept: Vec<&str> = kind.into_iter().chain(state).collect();
         (!kept.is_empty()).then(|| format!("$ ? ({})", kept.join(" && ")))
@@ -111,7 +118,7 @@ pub fn document(
         id: report.run_id.clone(),
         kind,
         started: started.to_string(),
-        finished: finished.to_string(),
+        course: Course::finished(finished.to_string()),
         compositions: Compositions {
             read: compositions.read,
             committed: compositions.committed,
@@ -125,6 +132,7 @@ pub fn document(
             .iter()
             .map(|refusal| Refusal {
                 composition: refusal.composition.clone(),
+                resource: refusal.resource.clone(),
                 mapping: refusal.mapping.clone(),
                 table: refusal.table.clone(),
                 column: refusal.column.clone(),
@@ -146,6 +154,44 @@ pub fn document(
     }
 }
 
+/// The members a run that never ended is read with, over the ones it began with.
+const ABANDONED: &str = r#"{"progress": "never_ended"}"#;
+
+/// Returns the operator document of the run `run_id` of `kind`, a retry of
+/// `retries` when named, as it stands at its start: going on, with no count.
+#[must_use]
+pub fn begun(
+    run_id: &RunId,
+    kind: RunKind,
+    started: jiff::Timestamp,
+    retries: Option<String>,
+) -> Run {
+    let report = RunReport {
+        retries,
+        ..RunReport::new(run_id.as_str())
+    };
+    Run {
+        course: Course {
+            progress: Progress::Running,
+            ..Course::default()
+        },
+        ..document(&report, kind, started, started)
+    }
+}
+
+/// Returns the document of `begun` once `stop` broke it off at `at`.
+#[must_use]
+pub fn broken(begun: Run, stop: Stop, at: jiff::Timestamp) -> Run {
+    Run {
+        course: Course {
+            progress: Progress::BrokenOff,
+            stopped: Some(stop),
+            finished: Some(at.to_string()),
+        },
+        ..begun
+    }
+}
+
 /// Returns the listing entry of `run`.
 #[must_use]
 pub fn summary(run: &Run) -> RunSummary {
@@ -154,7 +200,7 @@ pub fn summary(run: &Run) -> RunSummary {
         id: run.id.clone(),
         kind: run.kind,
         started: run.started.clone(),
-        finished: run.finished.clone(),
+        course: run.course.clone(),
         compositions: run.compositions,
         rows: run
             .rows
@@ -180,7 +226,7 @@ pub async fn record(writer: &CdmWriter, run: &Run) -> Result<(), RecordError> {
         .record_run(&RunRecord {
             run_id: &run_id,
             started: &run.started,
-            finished: &run.finished,
+            finished: run.course.finished.as_deref(),
             report: &report,
         })
         .await
@@ -227,7 +273,7 @@ impl Store {
             .acquire_timeout(ferrohealth_health::registry::CHECK_TIMEOUT)
             .connect_lazy_with(cdm.connection.pool_options()?);
         Ok(Self {
-            history: History::new(pool.clone(), cdm.bridge_schema.clone()),
+            history: History::new(pool.clone(), cdm.bridge_schema.clone(), ABANDONED),
             pool,
             schema: cdm.schema.clone(),
         })
@@ -288,6 +334,24 @@ impl Store {
             .transpose()
     }
 
+    /// Returns the newest run that finished, `None` when the history holds none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::runs`].
+    pub async fn newest_finished(&self) -> Result<Option<Run>, ReadError> {
+        let finished = r#"$ ? (!(exists(@.progress) && @.progress != "finished"))"#;
+        let (reports, _total) = self
+            .history
+            .selected(Some(finished), 0, 1)
+            .await
+            .map_err(ReadError::Database)?;
+        reports
+            .first()
+            .map(|report| serde_json::from_str(report).map_err(ReadError::Document))
+            .transpose()
+    }
+
     /// Returns the catalogue of the CDM schema.
     ///
     /// # Errors
@@ -337,7 +401,10 @@ mod tests {
             ..Selection::default()
         };
         assert_eq!(
-            Some(r#"$ ? (@.kind == "fhir" && !(exists(@.refusals[*])))"#),
+            Some(concat!(
+                r#"$ ? (@.kind == "fhir" && !(exists(@.progress) && @.progress != "finished")"#,
+                " && !(exists(@.refusals[*])))"
+            )),
             both.condition().as_deref()
         );
         let refused = Selection {

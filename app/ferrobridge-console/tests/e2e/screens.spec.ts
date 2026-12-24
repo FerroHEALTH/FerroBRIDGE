@@ -61,6 +61,14 @@ test('a run', async ({ page }) => {
     await capture(page, 'run');
 });
 
+test('a run that broke off', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/runs/9a2c4e6b-8d0f-4a1b-8c3d-5e7f9a1b3c66');
+    await expect(page.getByText('The CDR did not answer.')).toBeVisible();
+    await expect(page.getByText('Rows written')).toHaveCount(0);
+    await capture(page, 'run-broken-off');
+});
+
 test('the failures queue', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures');

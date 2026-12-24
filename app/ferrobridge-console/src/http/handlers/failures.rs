@@ -14,6 +14,7 @@
 //! an input lets anyone who reached the handler submit it, and the bridge
 //! checks the operator's token for the scope each action needs.
 
+use ferrobridge_operator_api::etl::{RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
     Assign, Failure, Lane, Note, OutcomeKind, Page, Settle, Settled, State,
 };
@@ -118,6 +119,18 @@ async fn operators(bridge: &Bridge, token: &AccessToken) -> Result<Vec<Assignee>
         .map(assignees)
 }
 
+/// The newest ETL run, which the page without an open failure names; `None` when
+/// the bridge keeps none.
+async fn newest_run(bridge: &Bridge, token: &AccessToken) -> Option<RunSummary> {
+    let newest = [("limit", String::from("1"))];
+    let read = bridge
+        .read_kept::<Runs>(token, &["operator", "etl", "runs"], &newest)
+        .await;
+    // NOTE: no specification governs this: our own design; the queue is in the state store, so it
+    // is drawn without the run when the OMOP database that keeps the runs does not answer.
+    read.ok()??.runs.into_iter().next()
+}
+
 /// `GET /failures`: one page of a tab of the queue, newest seen first. A
 /// bridge without a failures queue draws the page with no list.
 ///
@@ -153,6 +166,12 @@ pub async fn index(
         operators(&bridge, &token),
     )
     .map_err(|error| refused(&error))?;
+    let none_open = page.as_ref().is_some_and(|page| page.counts.open == 0);
+    let last_run = if tab == Tab::Open && none_open {
+        newest_run(&bridge, &token).await
+    } else {
+        None
+    };
     let failures = page.map(|page| FailuresPage {
         tab,
         rows: page.failures,
@@ -161,6 +180,7 @@ pub async fn index(
         filters,
         mappings: page.mappings,
         assignees,
+        last_run,
     });
     Ok(inertia::render("Failures/Index", props! { queue => failures }).into_response())
 }
@@ -198,7 +218,7 @@ pub async fn show(
 
 /// The notice of a retry, a dismissal or an assignment: `done` when the
 /// bridge did it to every selected failure, `some` when it left some alone
-/// (closed already, unknown, or only their sender can send them again), each
+/// (closed already, unknown, or only their sender can send them again, or nothing names the record), each
 /// with how many it did.
 fn settled_notice(settled: &Settled, done: &'static str, some: &'static str) -> Response {
     let count = settled

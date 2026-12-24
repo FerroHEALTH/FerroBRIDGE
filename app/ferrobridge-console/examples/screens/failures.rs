@@ -195,6 +195,9 @@ const DISMISSED: [Fixture; 2] = [
     ),
 ];
 
+/// The open failure whose record the last run did not read.
+const NOT_SEEN: u64 = 3108;
+
 /// How each closed failure was settled: its number, when, by whom and why.
 const SETTLED: [(u64, &str, Option<&str>, &str); 5] = [
     (
@@ -251,6 +254,12 @@ fn failure_summary(fixture: &Fixture) -> FailureSummary {
                 by: by.map(str::to_owned),
                 detail: Some(detail.to_owned()),
             }),
+        not_seen: (id == NOT_SEEN).then(|| Entry {
+            at: String::from("2026-12-18T02:14:06Z"),
+            kind: EntryKind::NotSeen,
+            by: None,
+            detail: Some(String::from("not read by run 5b0c2e94")),
+        }),
     }
 }
 

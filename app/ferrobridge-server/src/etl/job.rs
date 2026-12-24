@@ -16,7 +16,7 @@ use crate::etl::report::RunReport;
 use crate::etl::{RunError, RunOptions};
 use crate::mappings::files::{Language, Root};
 use crate::mappings::revisions::{Console, Revisions};
-use ferrobridge_operator_api::etl::RunKind;
+use ferrobridge_operator_api::etl::{Run, RunKind, Stop};
 use omop_cdm::database::{CdmPool, ConnectError};
 use omop_cdm::graph::key::EmptyIdentifier;
 use omop_cdm::vocabulary::ConceptResolver;
@@ -32,8 +32,9 @@ pub enum JobError {
     /// The OMOCL mapping set does not load.
     #[error("reading the OMOCL mapping set")]
     Mappings(#[source] MapperError),
-    /// The state store the console's files are read from did not open.
-    #[error("opening the state store the console's mapping files are read from")]
+    /// The state store, which holds the console's files and the failures queue, did
+    /// not open.
+    #[error("opening the state store")]
     State(#[source] crate::store::StoreError),
     /// The running revision of the console's files could not be read.
     #[error("reading the running revision of the console's mapping files")]
@@ -57,6 +58,12 @@ pub enum JobError {
     /// The run identifier could not be formed.
     #[error("forming the run identifier")]
     RunId(#[source] EmptyIdentifier),
+    /// The start of the run could not be recorded, so it did not begin.
+    #[error(
+        "recording the start of the run in the run history (after an upgrade, run \
+         `ferrobridge cdm init` once against this database)"
+    )]
+    Begin(#[source] crate::etl::history::RecordError),
     /// The run stopped.
     #[error("running the ETL")]
     Run(#[source] RunError),
@@ -101,6 +108,35 @@ pub enum JobError {
 }
 
 impl JobError {
+    /// Returns what stopped the run, as the run history names it.
+    ///
+    /// The error's own text may repeat what the source answered, so the history
+    /// keeps the name alone and the log the reason.
+    #[must_use]
+    pub fn stop(&self) -> Stop {
+        match self {
+            Self::Client(_) => Stop::Cdr,
+            Self::Connection(_)
+            | Self::Resolver(_)
+            | Self::Session(_)
+            | Self::Writer(_)
+            | Self::Begin(_)
+            | Self::Record { .. }
+            | Self::Failures { .. } => Stop::Cdm,
+            Self::Values(_) => Stop::Terminology,
+            Self::Foreign(_) | Self::Quality(_) => Stop::Checks,
+            Self::Run(error) => error.stop(),
+            Self::Missing(_)
+            | Self::MissingFhir(_)
+            | Self::Mappings(_)
+            | Self::State(_)
+            | Self::Revision(_)
+            | Self::RunId(_)
+            | Self::Guide(_)
+            | Self::Input(_) => Stop::Settings,
+        }
+    }
+
     /// Returns the report of the run that finished before the error, which a
     /// refused record in the run history or the failures queue carries.
     #[must_use]
@@ -230,23 +266,38 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
     ) else {
         return Err(missing());
     };
-    let store = match settings.state.as_deref() {
-        Some(state) => Some(
-            Box::pin(crate::store::Store::open(state))
-                .await
-                .map_err(JobError::State)?,
-        ),
-        None => None,
-    };
+    let store = opened(settings).await?;
     let set = omocl_set(settings, store.as_ref()).await?;
     let client = crate::cdr::CdrClient::new(cdr).map_err(JobError::Client)?;
-    let report = Box::pin(execute((etl, cdm, &client), set, options, run_id()?)).await?;
-    queued(store.as_ref(), report, options).await
+    let report = Box::pin(execute(
+        (etl, cdm, &client),
+        set,
+        options,
+        Start::now(run_id()?),
+    ))
+    .await?;
+    queued(store.as_ref(), report, Some(options)).await
 }
 
-/// Keeps the refusals of the finished run `report`, read as `options` says,
-/// in the failures queue of `store`, when the bridge keeps one, and returns
-/// the report.
+/// Opens the state store of `settings`, `None` without `[state]`.
+///
+/// # Errors
+///
+/// Returns [`JobError::State`] when the store does not open.
+async fn opened(settings: &Settings) -> Result<Option<crate::store::Store>, JobError> {
+    match settings.state.as_deref() {
+        Some(state) => Box::pin(crate::store::Store::open(state))
+            .await
+            .map(Some)
+            .map_err(JobError::State),
+        None => Ok(None),
+    }
+}
+
+/// Keeps the refusals of the finished run `report` in the failures queue of
+/// `store`, when the bridge keeps one, and returns the report.
+///
+/// The run read what `options` says or, with none, the files it was given.
 ///
 /// # Errors
 ///
@@ -255,12 +306,16 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
 pub async fn queued(
     store: Option<&crate::store::Store>,
     report: RunReport,
-    options: &RunOptions,
+    options: Option<&RunOptions>,
 ) -> Result<RunReport, JobError> {
     let Some(store) = store else {
         return Ok(report);
     };
-    match crate::failures::ran(store.pool(), &report, options).await {
+    let kept = match options {
+        Some(options) => crate::failures::ran(store.pool(), &report, options).await,
+        None => crate::failures::loaded(store.pool(), &report).await,
+    };
+    match kept {
         Ok(()) => Ok(report),
         Err(source) => Err(JobError::Failures {
             report: Box::new(report),
@@ -282,8 +337,11 @@ pub fn run_id() -> Result<RunId, JobError> {
     RunId::new(uuid::Uuid::new_v4().to_string()).map_err(JobError::RunId)
 }
 
-/// Runs the OMOP ETL `run_id` once over `etl` and `cdm`, reading through
-/// `client` and mapping with `set`, and records its report.
+/// Runs the OMOP ETL `start` begins once over `etl` and `cdm`, reading through
+/// `client` and mapping with `set`.
+///
+/// The run history has the run when it begins, and again with its report or with
+/// what stopped it.
 ///
 /// The concept resolver and the writer open their own connections to the
 /// `[cdm]` database, over the TLS the configuration settled; the two clients
@@ -302,33 +360,143 @@ pub async fn execute(
     ),
     set: omocl::model::load::MappingSet,
     options: &RunOptions,
-    run_id: RunId,
+    mut start: Start,
 ) -> Result<RunReport, JobError> {
-    let (mapper, pool) = mapper(etl, cdm, set).await?;
-    let (mut writer, started) = open_run(etl, cdm).await?;
-    let mut report = crate::etl::run(etl, options, client, &mut writer, &mapper, &run_id)
+    let retries = options.retry.as_ref().map(|retry| retry.of.clone());
+    let kind = RunKind::Compositions;
+    let (mut writer, run) = begin((etl, cdm), (kind, retries), &mut start).await?;
+    let outcome = Box::pin(async {
+        let (mapper, pool) = mapper(etl, cdm, set).await?;
+        let mut report = crate::etl::run(etl, options, client, &mut writer, &mapper, &start.run_id)
+            .await
+            .map_err(JobError::Run)?;
+        report.vocabulary_misses = mapper.vocabulary().misses();
+        close_run(&writer, (etl, &pool), report, (kind, start.started)).await
+    })
+    .await;
+    ended((etl, cdm), writer, run, outcome).await
+}
+
+/// A run about to begin: its id, its start, and who waits until the run
+/// history shows it.
+#[derive(Debug)]
+pub struct Start {
+    /// The run's identifier.
+    pub run_id: RunId,
+    /// When it starts.
+    pub started: jiff::Timestamp,
+    /// Told once the run history shows the run.
+    pub begun: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Start {
+    /// Returns the start of a run `run_id` now, which nobody waits for.
+    #[must_use]
+    pub fn now(run_id: RunId) -> Self {
+        Self {
+            run_id,
+            started: jiff::Timestamp::now(),
+            begun: None,
+        }
+    }
+}
+
+/// Opens the CDM writer of the run `start` begins and records it as going on,
+/// before it reads anything, so a run nobody could see never starts.
+///
+/// # Errors
+///
+/// Returns [`JobError::Writer`] when the writer cannot connect and
+/// [`JobError::Begin`] when the history refuses the record, as it does until
+/// `ferrobridge cdm init` brought the bridge schema to this release's shape.
+async fn begin(
+    (etl, cdm): (&crate::config::EtlSettings, &crate::config::CdmSettings),
+    (kind, retries): (RunKind, Option<String>),
+    start: &mut Start,
+) -> Result<(CdmWriter, Run), JobError> {
+    let writer = open_writer(etl, cdm).await?;
+    writer
+        .hold_run(&start.run_id)
         .await
-        .map_err(JobError::Run)?;
-    report.vocabulary_misses = mapper.vocabulary().misses();
-    close_run(
-        &writer,
-        (etl, &pool),
-        report,
-        (RunKind::Compositions, started),
-    )
-    .await
+        .map_err(|source| JobError::Begin(crate::etl::history::RecordError::Write(source)))?;
+    let run = crate::etl::history::begun(&start.run_id, kind, start.started, retries);
+    crate::etl::history::record(&writer, &run)
+        .await
+        .map_err(JobError::Begin)?;
+    if let Some(begun) = start.begun.take() {
+        // NOTE: no specification governs this: our own design; a request that gave up waiting
+        // leaves nobody to tell, and the run goes on in the history it is in.
+        let _told = begun.send(());
+    }
+    Ok((writer, run))
+}
+
+/// Records the run `run` as broken off by `stop`, through `writer` or, when its
+/// connection closed, a new one. A record that fails is logged, and the run is
+/// then shown as one that never ended.
+async fn broke_off(
+    (etl, cdm): (&crate::config::EtlSettings, &crate::config::CdmSettings),
+    writer: Option<CdmWriter>,
+    run: Run,
+    stop: Stop,
+) {
+    let id = run.id.clone();
+    let run = crate::etl::history::broken(run, stop, jiff::Timestamp::now());
+    let recorded = async {
+        let writer = match writer {
+            Some(writer) if !writer.is_closed() => writer,
+            _ => open_writer(etl, cdm).await?,
+        };
+        crate::etl::history::record(&writer, &run)
+            .await
+            .map_err(JobError::Begin)
+    };
+    if let Err(error) = recorded.await {
+        tracing::error!(
+            run = id,
+            reason = %crate::indicators::reason(&error),
+            "the end of a run that broke off could not be recorded"
+        );
+    }
+}
+
+/// Records the run a launcher stopped, since another replica took its lease.
+pub(crate) async fn lost(
+    sections: (&crate::config::EtlSettings, &crate::config::CdmSettings),
+    (run_id, started): (&RunId, jiff::Timestamp),
+    options: &RunOptions,
+) {
+    let retries = options.retry.as_ref().map(|retry| retry.of.clone());
+    let run = crate::etl::history::begun(run_id, RunKind::Compositions, started, retries);
+    broke_off(sections, None, run, Stop::Lease).await;
+}
+
+/// Returns `outcome`, the end of the run `run`, once a run that broke off is
+/// recorded so.
+async fn ended(
+    sections: (&crate::config::EtlSettings, &crate::config::CdmSettings),
+    writer: CdmWriter,
+    run: Run,
+    outcome: Result<RunReport, JobError>,
+) -> Result<RunReport, JobError> {
+    if let Err(ref error) = outcome
+        && error.finished().is_none()
+    {
+        broke_off(sections, Some(writer), run, error.stop()).await;
+    }
+    outcome
 }
 
 /// Opens the CDM writer a run writes through, pseudonymising when `[cdm]`
-/// names a pseudonymiser, and returns it with the run's start.
+/// names a pseudonymiser.
 ///
 /// # Errors
 ///
 /// Returns [`JobError::Writer`] when the writer cannot connect.
-async fn open_run(
+async fn open_writer(
     etl: &crate::config::EtlSettings,
     cdm: &crate::config::CdmSettings,
-) -> Result<(CdmWriter, jiff::Timestamp), JobError> {
+) -> Result<CdmWriter, JobError> {
     let mut writer = CdmWriter::connect_with(
         &cdm.connection,
         cdm.schema.clone(),
@@ -341,8 +509,7 @@ async fn open_run(
     if let Some(ref pseudonymiser) = cdm.pseudonymiser {
         writer = writer.pseudonymise(pseudonymiser.clone());
     }
-    let started = jiff::Timestamp::now();
-    Ok((writer, started))
+    Ok(writer)
 }
 
 /// Finishes a run: counts the foreign rows, runs the quality checks `etl`
@@ -546,18 +713,25 @@ pub async fn run_fhir(
         vocabulary: resolver.clone(),
     };
     let concepts = CdmVocabulary::new(resolver);
-    let run_id = run_id()?;
-    let (mut writer, started) = open_run(etl, cdm).await?;
-    let mut report = crate::etl::fhir_omop::run(
-        &resources,
-        &guide,
-        (&concepts, &values),
-        (etl, extracted),
-        &mut writer,
-        &run_id,
-    )
-    .await
-    .map_err(JobError::Run)?;
-    report.vocabulary_misses = concepts.misses();
-    close_run(&writer, (etl, &pool), report, (RunKind::Fhir, started)).await
+    let store = opened(settings).await?;
+    let mut start = Start::now(run_id()?);
+    let kind = RunKind::Fhir;
+    let (mut writer, run) = begin((etl, cdm), (kind, None), &mut start).await?;
+    let outcome = Box::pin(async {
+        let mut report = crate::etl::fhir_omop::run(
+            &resources,
+            &guide,
+            (&concepts, &values),
+            (etl, extracted),
+            &mut writer,
+            &start.run_id,
+        )
+        .await
+        .map_err(JobError::Run)?;
+        report.vocabulary_misses = concepts.misses();
+        close_run(&writer, (etl, &pool), report, (kind, start.started)).await
+    })
+    .await;
+    let report = ended((etl, cdm), writer, run, outcome).await?;
+    queued(store.as_ref(), report, None).await
 }

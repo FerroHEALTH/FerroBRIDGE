@@ -7,7 +7,7 @@
 //! `GET /runs` pages the runs the bridge keeps, `GET /runs/{run}` shows one
 //! and `GET /runs/{run}/report` hands its document over as a file. `POST
 //! /runs` and `POST /runs/{run}/retry` start a run on the bridge and go back
-//! to the list with a notice, since a run shows there once it finished.
+//! to the list with a notice, since a run shows there from its start.
 
 use ferrobridge_operator_api::etl::{Run, RunKind, RunState, Runs};
 use http::{Method, StatusCode};
@@ -26,7 +26,7 @@ use crate::views::runs::{Filters, PAGE, RunsPage};
 #[laravel::query]
 #[derive(Debug)]
 pub struct RunsQuery {
-    /// The state: `finished` or `refusals`.
+    /// The state, as the operator API spells it.
     pub state: Option<String>,
     /// The kind: `compositions` or `fhir`.
     pub kind: Option<String>,

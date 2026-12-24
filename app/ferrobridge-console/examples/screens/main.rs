@@ -36,7 +36,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::failures::operators;
 use crate::overview::{info, overview, readiness};
-use crate::runs::{RUNS, run, runs};
+use crate::runs::{BROKEN, RUNS, broken, run, runs};
 
 /// The console's client id at the provider.
 const CLIENT_ID: &str = "ferrobridge-console";
@@ -84,6 +84,10 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         (
             format!("/operator/etl/runs/{}", RUNS[0].0),
             ResponseTemplate::new(200).set_body_json(run()),
+        ),
+        (
+            format!("/operator/etl/runs/{BROKEN}"),
+            ResponseTemplate::new(200).set_body_json(broken()),
         ),
         (
             String::from("/operator/operators"),
