@@ -1,0 +1,35 @@
+{
+  "resourceType": "NamingSystem",
+  "id": "v2-0396-ucum",
+  "extension": [
+    {
+      "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-NamingSystem.url",
+      "valueUri": "https://ferrobridge.eu/fhir/v2mappings/NamingSystem/v2-0396-ucum"
+    }
+  ],
+  "name": "UCUM",
+  "status": "active",
+  "kind": "codesystem",
+  "date": "2020-11-03",
+  "publisher": "Regenstrief",
+  "responsible": "LOINC and Health Data Standards, Regenstrief Institute, Inc.",
+  "description": "FerroBRIDGE's correction of http://terminology.hl7.org/NamingSystem/v3-ucum of HL7 Terminology 7.5.0: the entry as HL7 publishes it, with one uniqueId added, the short name HL7 table 0396 gives the system. HL7 publishes that name in this form for ICD-10 alone (http://terminology.hl7.org/NamingSystem/icd10). Grounds: http://terminology.hl7.org/CodeSystem/v2-0396 names UCUM as \"UCUM code set for units of measure(from Regenstrief)\", and http://terminology.hl7.org/NamingSystem/v3-ucum is HL7's entry of that system. The report to HL7 is on https://github.com/FerroHEALTH/FerroBRIDGE/issues/3083. Leave this resource out once HL7 publishes the name.",
+  "uniqueId": [
+    {
+      "type": "oid",
+      "value": "2.16.840.1.113883.6.8",
+      "preferred": true
+    },
+    {
+      "type": "uri",
+      "value": "http://unitsofmeasure.org",
+      "preferred": true
+    },
+    {
+      "type": "other",
+      "value": "UCUM",
+      "preferred": true,
+      "comment": "The code system mnemonic of HL7 v2 table 0396."
+    }
+  ]
+}

@@ -164,20 +164,21 @@ pub(crate) fn search_total(version: WireVersion, answer: &Answer) -> Result<u32,
     Err(refusal(crate::CODE_SYSTEM_SEARCH, answer, upstream))
 }
 
-/// Returns the identifier systems of the `NamingSystem` search `answer`
-/// carries for the unique id `value`.
+/// Returns the systems of the `NamingSystem` search `answer` carries, asked as
+/// `operation` for `kind` and the unique id `value`.
 #[cfg(feature = "client")]
-pub(crate) fn identifier_systems(
+pub(crate) fn systems(
     version: WireVersion,
     answer: &Answer,
+    (operation, kind): (&'static str, &str),
     value: &str,
 ) -> Result<Vec<String>, Error> {
     if answer.status == StatusCode::OK {
-        return crate::wire::identifier_systems(version, &answer.body, value)
-            .map_err(|source| body(crate::NAMING_SYSTEM_SEARCH, answer, source));
+        return crate::wire::systems(version, &answer.body, kind, value)
+            .map_err(|source| body(operation, answer, source));
     }
     let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(crate::NAMING_SYSTEM_SEARCH, answer, upstream))
+    Err(refusal(operation, answer, upstream))
 }
 
 /// Returns the page of value sets the `ValueSet` search `answer` carries.

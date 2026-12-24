@@ -414,7 +414,7 @@ the FHIR package tarball:
 
 ```sh
 scripts/terminology/pack-values.sh hl7v2-values /tmp/hl7v2-values
-# /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.2.0.tgz
+# /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.3.0.tgz
 ```
 
 Copy `package/` (or unpack the tarball) to the server. For FerroTERM, name
@@ -464,16 +464,23 @@ The structure corrections built into the bridge:
 | `message-orl-o22-to-bundle` | added | ORL_O22 (the laboratory order response), from the guide's OML_O21 rows under `RESPONSE`, with the MSA row into `MessageHeader.response` (#256) |
 | `message-oul-r22-to-bundle` | added | OUL_R22 (the specimen-oriented observation), from the guide's ORU_R01 rows at the OUL_R22 paths; the OBR row into a Specimen is left out, since SPM carries the specimen (#256) |
 
+A code system arrives as a short name (CWE.3, `LN` for LOINC) or an OID, and
+FHIR names it by a URI. The guide says that "the vocabulary table will give the
+actual uri" and ships none. The face asks the terminology server, as
+`NamingSystem?kind=codesystem&value=LN`, and holds the answer like that of an
+assigning authority. HL7 Terminology registers the URI and the OID of a system,
+and the short name for ICD-10 alone, so FerroBRIDGE's value package adds it to
+HL7's entries of LOINC (`LN`), UCUM (`UCUM`) and SNOMED CT (`SCT`) (#3083). A
+name the server does not know, such as a laboratory's own `99LAB`, is written as
+the sender sent it and counted as `code-system-unresolved`. To give your
+laboratory's system a URI, load a `NamingSystem` with its short name.
+
 The operator console's HL7 v2 page lists every map the face runs on its
 ConceptMaps tab, the guide's and the corrections alike, from
 [`GET /operator/hl7v2/concept-maps`](operator-api.md#get-operatorhl7v2concept-maps).
 
 What the corrections leave to the guide, and what stays open:
 
-- CWE.3 is written into `Coding.system` as the sender sends it (`LN`). The
-  guide's comment on that row says a vocabulary table gives the URI, and the
-  guide ships no table map for HL7 table 0396, so the value stays the v2
-  mnemonic until one exists.
 - DFT_P03 has no message map. Its defining segment, FT1, has no segment map in
   the guide, so a map for the rest would acknowledge a charge message without
   its charges.

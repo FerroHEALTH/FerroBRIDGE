@@ -1,0 +1,35 @@
+{
+  "resourceType": "NamingSystem",
+  "id": "v2-0396-sct",
+  "extension": [
+    {
+      "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-NamingSystem.url",
+      "valueUri": "https://ferrobridge.eu/fhir/v2mappings/NamingSystem/v2-0396-sct"
+    }
+  ],
+  "name": "SNOMED_CT_INT",
+  "status": "active",
+  "kind": "codesystem",
+  "date": "2020-11-03",
+  "publisher": "International Health Terminology Standards Development Organisation (IHTSDO) trading as SNOMED International",
+  "responsible": "International Health Terminology Standards Development Organisation (IHTSDO) trading as SNOMED International",
+  "description": "FerroBRIDGE's correction of http://terminology.hl7.org/NamingSystem/v3-snomed-CT of HL7 Terminology 7.5.0: the entry as HL7 publishes it, with one uniqueId added, the short name HL7 table 0396 gives the system. HL7 publishes that name in this form for ICD-10 alone (http://terminology.hl7.org/NamingSystem/icd10). Grounds: http://terminology.hl7.org/CodeSystem/v2-0396 names SCT as \"SNOMED Clinical Terms\", and http://terminology.hl7.org/NamingSystem/v3-snomed-CT is HL7's entry of that system. The report to HL7 is on https://github.com/FerroHEALTH/FerroBRIDGE/issues/3083. Leave this resource out once HL7 publishes the name.",
+  "uniqueId": [
+    {
+      "type": "oid",
+      "value": "2.16.840.1.113883.6.96",
+      "preferred": true
+    },
+    {
+      "type": "uri",
+      "value": "http://snomed.info/sct",
+      "preferred": true
+    },
+    {
+      "type": "other",
+      "value": "SCT",
+      "preferred": true,
+      "comment": "The code system mnemonic of HL7 v2 table 0396."
+    }
+  ]
+}

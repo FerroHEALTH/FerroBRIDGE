@@ -61,18 +61,46 @@ impl Client {
     /// [`Error::Body`] when the answer is not a `searchset` `Bundle`;
     /// [`Error`] otherwise when the call did not reach an answer.
     pub async fn identifier_systems(&self, value: &str) -> Result<Vec<String>, Error> {
+        self.systems((crate::NAMING_SYSTEM_SEARCH, "identifier"), value)
+            .await
+    }
+
+    /// Returns the code systems the server registers under the unique id
+    /// `value`, asked as
+    /// `GET [base]/NamingSystem?kind=codesystem&value=<value>`
+    /// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
+    ///
+    /// The unique id is an OID, a URI, or the short name a message gives a
+    /// code system, as HL7 Terminology registers `I10` for ICD-10. Each
+    /// answer is the `uri` of a `NamingSystem`, chosen as
+    /// [`Client::identifier_systems`] chooses it.
+    ///
+    /// # Errors
+    /// Returns [`Error`] as [`Client::identifier_systems`].
+    pub async fn code_systems(&self, value: &str) -> Result<Vec<String>, Error> {
+        self.systems((crate::CODE_SYSTEM_NAME_SEARCH, "codesystem"), value)
+            .await
+    }
+
+    /// Returns the systems of the `NamingSystem`s of `kind` that hold the
+    /// unique id `value`, asked as `operation`.
+    async fn systems(
+        &self,
+        (operation, kind): (&'static str, &str),
+        value: &str,
+    ) -> Result<Vec<String>, Error> {
         let mut url = self.url("NamingSystem")?;
         url.query_pairs_mut()
-            .append_pair("kind", "identifier")
+            .append_pair("kind", kind)
             .append_pair("value", &escaped(value));
         let answer = self
             .execute(Call {
-                operation: crate::NAMING_SYSTEM_SEARCH,
+                operation,
                 url,
                 body: None,
             })
             .await?;
-        crate::decode::identifier_systems(self.config.wire_version, &answer, value)
+        crate::decode::systems(self.config.wire_version, &answer, (operation, kind), value)
     }
 
     /// Returns the first page of the value sets `search` matches, asked as
