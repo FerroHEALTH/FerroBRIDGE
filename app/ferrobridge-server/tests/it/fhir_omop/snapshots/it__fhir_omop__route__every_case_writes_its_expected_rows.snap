@@ -119,6 +119,28 @@ BloodPressureVitalSignsMapV4/panel-bounded.json: BloodPressureVitalSignsMapV4 me
     value_as_number = 84
     value_source_value = "<84"
     visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-diastolic-absent.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7006
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7006
+    measurement_source_value = "85354-9"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
+BloodPressureVitalSignsMapV4/panel-diastolic-absent.json: BloodPressureVitalSignsMapV4 measurement
+    measurement_concept_id = 7004
+    measurement_date = 2019-04-02
+    measurement_datetime = 2019-04-02T08:01:00
+    measurement_source_concept_id = 7004
+    measurement_source_value = "8480-6"
+    measurement_type_concept_id = 32817
+    person_id = row Patient/fo-patient-1 PersonMapV4#0.0
+    unit_concept_id = 7301
+    unit_source_concept_id = 7301
+    unit_source_value = "mm[Hg]"
+    value_as_number = 128
+    visit_occurrence_id = row Encounter/fo-encounter-1 EncounterVisitMapV4#0.0
 BloodPressureVitalSignsMapV4/panel-repeated-bounded.json: BloodPressureVitalSignsMapV4 measurement
     measurement_concept_id = 7006
     measurement_date = 2019-04-02
