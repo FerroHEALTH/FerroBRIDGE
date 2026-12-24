@@ -46,9 +46,11 @@ fn order(filler: &str) -> String {
     )
 }
 
-/// A final numeric OBX of the test `code`.
-fn result(code: &str, value: &str) -> String {
-    format!("OBX|1|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||F|||20260925130000+0200")
+/// A final numeric OBX of the test `code`, with its unit and its range.
+fn result(code: &str, value: &str, unit: &str, range: &str) -> String {
+    format!(
+        "OBX|1|NM|{code}^Synthetic {code}^LN||{value}|{unit}|{range}||||F|||20260925130000+0200"
+    )
 }
 
 /// The compositions of the one CONTRIBUTION the CDR received.
@@ -68,14 +70,67 @@ async fn compositions(running: &Running) -> Result<Vec<Value>, Box<dyn Error>> {
         .collect())
 }
 
-/// Which of `codes` stand in `composition`.
-fn held<'c>(composition: &Value, codes: &[&'c str]) -> Vec<&'c str> {
-    let text = composition.to_string();
-    codes
-        .iter()
-        .copied()
-        .filter(|code| text.contains(&format!("\"{code}\"")))
+/// What a report says of one test: its code, value, unit, and the two ends of
+/// its range.
+type Analyte = (String, f64, String, f64, f64);
+
+/// Collects the objects below `node` whose archetype node id is `id`.
+fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
+    match node {
+        Value::Object(object) => {
+            if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
+                found.push(node);
+            }
+            object.values().for_each(|child| nodes(child, id, found));
+        }
+        Value::Array(items) => items.iter().for_each(|child| nodes(child, id, found)),
+        _ => {}
+    }
+}
+
+/// Every analyte of `composition`, refusing one without its code, value, unit
+/// or range.
+fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
+    let mut found = Vec::new();
+    nodes(
+        composition,
+        "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+        &mut found,
+    );
+    found
+        .into_iter()
+        .map(|analyte| {
+            let (mut names, mut values) = (Vec::new(), Vec::new());
+            nodes(analyte, "at0024", &mut names);
+            nodes(analyte, "at0001", &mut values);
+            let ([name], [value]) = (names.as_slice(), values.as_slice()) else {
+                return Err(format!("an analyte has one name and one result: {analyte}").into());
+            };
+            let word = |node: &Value, at: &str| node.pointer(at)?.as_str().map(String::from);
+            let number = |at: &str| value.pointer(at).and_then(Value::as_f64);
+            Some((
+                word(name, "/value/defining_code/code_string"),
+                number("/value/magnitude"),
+                word(value, "/value/units"),
+                number("/value/normal_range/lower/magnitude"),
+                number("/value/normal_range/upper/magnitude"),
+            ))
+            .and_then(|(code, magnitude, units, low, high)| {
+                Some((code?, magnitude?, units?, low?, high?))
+            })
+            .ok_or_else(|| format!("an analyte lost a part: {analyte}").into())
+        })
         .collect()
+}
+
+/// The order number the report of `composition` holds as its filler's.
+fn filler(composition: &Value) -> Option<&str> {
+    let mut found = Vec::new();
+    nodes(composition, "at0063", &mut found);
+    match found.as_slice() {
+        [one] => one.pointer("/value/id")?.as_str(),
+        _ => None,
+    }
 }
 
 #[tokio::test]
@@ -99,10 +154,10 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
             "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
         ),
         order("FILLED-1"),
-        result("1111-1", "5.4"),
-        result("2222-2", "1.3"),
+        result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
+        result("2222-2", "13.1", "g/dL", "12-16"),
         order("FILLED-2"),
-        result("3333-3", "140"),
+        result("3333-3", "140", "mmol/L", "135-145"),
     ]
     .join("\r")
         + "\r";
@@ -113,18 +168,29 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
         "{ack}"
     );
     let reports = compositions(&running).await?;
-    let read: Vec<Vec<&str>> = reports
+    let read = reports
         .iter()
-        .map(|report| held(report, &["1111-1", "2222-2", "3333-3"]))
-        .collect();
-    assert_eq!(vec![vec!["1111-1", "2222-2"], vec!["3333-3"]], read);
-    for (report, number) in reports.iter().zip(["FILLED-1", "FILLED-2"]) {
-        let content = &report["content"];
-        assert_eq!(
-            vec![number],
-            held(content, &["FILLED-1", "FILLED-2"]),
-            "the report has the number of its own order: {content}"
-        );
-    }
+        .map(|report| Ok((filler(report), analytes(report)?)))
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let analyte = |code: &str, value, unit: &str, low, high| {
+        (String::from(code), value, String::from(unit), low, high)
+    };
+    assert_eq!(
+        vec![
+            (
+                Some("FILLED-1"),
+                vec![
+                    analyte("1111-1", 5.4, "mmol/L", 3.5, 5.6),
+                    analyte("2222-2", 13.1, "g/dL", 12.0, 16.0),
+                ]
+            ),
+            (
+                Some("FILLED-2"),
+                vec![analyte("3333-3", 140.0, "mmol/L", 135.0, 145.0)]
+            ),
+        ],
+        read,
+        "each report the CDR received holds the results of its own order"
+    );
     running.stop().await
 }
