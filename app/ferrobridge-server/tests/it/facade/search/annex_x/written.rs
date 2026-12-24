@@ -261,13 +261,12 @@ async fn written(facade: &Arc<Facade>, group: &Group) -> Result<Vec<String>, Box
     .await
 }
 
-#[tokio::test]
-async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result<(), Box<dyn Error>>
-{
-    if !containers::e2e_enabled() {
-        return Ok(());
-    }
-    let cdr = containers::cdr().await?;
+/// Returns a facade over `cdr` that runs the shipped set with no party
+/// context, its templates stored by the server itself, and the stub identity
+/// source it asks.
+async fn shipped_facade(
+    cdr: &containers::Cdr,
+) -> Result<(wiremock::MockServer, Arc<Facade>), Box<dyn Error>> {
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
     let set = [Shipped::named("annex-x")
         .ok_or("the set is shipped")?
@@ -278,7 +277,7 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     let templates = programs::fetch_templates(&sets, &client, Some(keeper.library())).await?;
     let compiled = programs::compile_sets(&sets, &templates)?;
     let searches = search::load_sets(&set, None, &compiled)?;
-    let (_pix, link) = crate::support::per_identifier(&[]).await;
+    let (pix, link) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(
         Facade::new(
             compiled,
@@ -292,6 +291,17 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
         )
         .with_search(searches, Limits::default()),
     );
+    Ok((pix, facade))
+}
+
+#[tokio::test]
+async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
     let mut failed = Vec::new();
     for group in groups().into_iter().chain([diagnostic_report()]) {
         match written(&facade, &group).await {

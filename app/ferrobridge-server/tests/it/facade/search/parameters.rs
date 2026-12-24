@@ -34,10 +34,6 @@ const SYSTEM: &str = "n0/data[at0001]/items[at0002]/value/defining_code/terminol
 /// first bound node.
 const MAPPED: &str = "n0/data[at0001]/items[at0002]/value/mappings/target/code_string";
 
-/// The path of the system of [`MAPPED`].
-const MAPPED_SYSTEM: &str =
-    "n0/data[at0001]/items[at0002]/value/mappings/target/terminology_id/value";
-
 /// The path of `onset-date`, under the first bound node.
 const ONSET: &str = "n0/data[at0001]/items[at0077]/value/value";
 
@@ -84,11 +80,18 @@ async fn a_token_finds_a_coding_a_text_keeps_in_its_mappings() -> Result<(), Box
     // and R4 search.html §3.1.1.4.10 matches a CodeableConcept by any of its codings.
     let query = query_of("code=http://snomed.info/sct%7C44054006").await?;
     let text = query["q"].as_str().unwrap_or_default();
+    let mapped = |parameter: &str| {
+        format!(
+            "n0/data[at0001]/items[at0002]/value/mappings[target/terminology_id/value={parameter}]/target/code_string = $p2"
+        )
+    };
     assert!(
         text.contains(&format!(
-            "(({SYSTEM} = $p0 OR {SYSTEM} = $p1) AND {CODE} = $p2 OR ({MAPPED_SYSTEM} = $p0 OR {MAPPED_SYSTEM} = $p1) AND {MAPPED} = $p2)"
+            "(({SYSTEM} = $p0 OR {SYSTEM} = $p1) AND {CODE} = $p2 OR {} OR {})",
+            mapped("$p0"),
+            mapped("$p1")
         )),
-        "{text}"
+        "the code and the system are asked of one mapping: {text}"
     );
     assert_canonical(text)?;
     Ok(())
