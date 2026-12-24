@@ -60,13 +60,13 @@ fn mdm(people: &str, content: &[&str]) -> Vec<u8> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn start(types: serde_json::Value) -> Result<Running, Box<dyn Error>> {
+async fn start(types: &[(&str, &str)]) -> Result<Running, Box<dyn Error>> {
     let mut lane = face_settings(false);
     let source = lane.source();
     source["routes"] =
         serde_json::json!([route("DOC", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])]);
     source["profiles"] = serde_json::json!({ "DocumentReference": PROFILE });
-    source["media_types"] = types;
+    source["media_types"] = types.iter().copied().collect();
     let routes = lane.routes()?;
     let opt = std::fs::read_to_string(TEMPLATE)?;
     Box::pin(Running::start_set(
@@ -99,7 +99,7 @@ async fn a_letter_is_stored_with_the_author_its_header_names() -> Result<(), Box
             "Wim Writer",
         ),
     ] {
-        let running = start(serde_json::json!({})).await?;
+        let running = start(&[]).await?;
         let letter = format!("OBX|1|ED|1^Letter^L||^application^pdf^Base64^{PDF}||||||F");
         let ack = running.send(&mdm(people, &[&letter])).await?;
         assert_eq!(
@@ -126,7 +126,7 @@ async fn a_letter_is_stored_with_the_author_its_header_names() -> Result<(), Box
 #[tokio::test]
 async fn a_document_with_a_part_that_cannot_be_kept_is_refused_whole() -> Result<(), Box<dyn Error>>
 {
-    let running = start(serde_json::json!({})).await?;
+    let running = start(&[]).await?;
     let content = [
         "OBX|1|TX|1^Findings^L||Seen today.||||||F",
         "OBX|2|RP|2^Letter^L||letter-0087^DOCS||||||F",
@@ -148,17 +148,13 @@ async fn a_document_with_a_part_that_cannot_be_kept_is_refused_whole() -> Result
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_file_its_sender_names_by_a_code_needs_the_site_to_name_its_type()
 -> Result<(), Box<dyn Error>> {
     let letter = format!("OBX|1|ED|1^Letter^L||^AP^PDF^Base64^{PDF}||||||F");
     let message = mdm("DR-1^Dokter^Dana||||", &[&letter]);
     for (types, code) in [
-        (serde_json::json!({}), "AE"),
-        (serde_json::json!({ "AP^PDF": "application/pdf" }), "AA"),
+        (&[][..], "AE"),
+        (&[("AP^PDF", "application/pdf")][..], "AA"),
     ] {
         let running = start(types).await?;
         let ack = running.send(&message).await?;
