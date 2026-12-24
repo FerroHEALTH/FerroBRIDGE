@@ -133,7 +133,61 @@ async fn a_patient_token_searches_its_own_patients_ehr_only() -> Result<(), Box<
     assert_eq!(Some(0), body["total"].as_u64(), "{body}");
     assert!(
         queries.is_empty(),
-        "a patient the map binds no EHR to reached the CDR"
+        "a search over a patient with no EHR reached the CDR"
     );
+    Ok(())
+}
+
+/// Mounts on `cdr` the EHR of the subject `subject`, which no write of the
+/// bridge ever named.
+async fn mount_unmet(cdr: &wiremock::MockServer, subject: &str) {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/ehr"))
+        .and(matchers::query_param("subject_id", subject))
+        .respond_with(ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body()))
+        .mount(cdr)
+        .await;
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_ehr_of_a_patient_token_is_its_own_patients_and_never_a_parameters()
+-> Result<(), Box<dyn Error>> {
+    for (launched, reaches) in [("p-unmet", true), ("p-other", false)] {
+        let key = ec_key("k1", Algorithm::ES256);
+        let issuer = Issuer::start(&[&key]).await;
+        let harness = crate::facade::search_harness(Limits::default()).await;
+        mount_unmet(&harness.cdr, "p-unmet").await;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path("/query/aql"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "q": "synthetic", "rows": [] })),
+            )
+            .mount(&harness.cdr)
+            .await;
+        let mut claims = issuer.claims("patient/Condition.rs");
+        claims["patient"] = serde_json::json!(launched);
+        let token = mint(&key, &claims);
+        let app = secured(&harness, &authority(issuer.settings()).await);
+        let response = raw(app, bearing(get("/fhir/Condition?patient=p-unmet"), &token)).await?;
+        assert_eq!(StatusCode::OK, response.status(), "{launched}");
+        let queries: Vec<serde_json::Value> = harness
+            .cdr
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|request| request.url.path() == "/query/aql")
+            .filter_map(|request| serde_json::from_slice(&request.body).ok())
+            .collect();
+        assert_eq!(reaches, !queries.is_empty(), "{launched}: {queries:?}");
+        for query in &queries {
+            assert!(query.to_string().contains(EHR_ID), "{launched}: {query}");
+        }
+    }
     Ok(())
 }

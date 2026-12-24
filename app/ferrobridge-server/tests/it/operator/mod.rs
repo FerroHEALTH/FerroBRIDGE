@@ -260,6 +260,7 @@ impl Case {
         let authority: Arc<Smart> = authority(settings).await;
         let report = check::check(Inputs {
             fhirconnect: Some(&mappings),
+            shipped: &[],
             templates: Some(Templates::Directory(&templates)),
             omocl: Some(&omocl),
         })

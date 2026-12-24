@@ -57,6 +57,9 @@ pub enum Settled {
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The sender's source names no `patient_domains`, so no patient of it
+    /// can be taken.
+    Undomained,
     /// MSH-4 names a sending facility the face does not accept.
     Sender,
     /// The connection's client certificate does not name the sender MSH-4
@@ -239,28 +242,9 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::Application,
             String::from("MSH-3 and MSH-4 name a sender no enabled route of this receiver takes"),
         ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: AR is the answer a reason unrelated to the content earns,
-        // and a resend is safe, since the identity map recognises a committed MSH-10.
-        Settled::Routes => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver's routes could not be read; send the message again"),
-        ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
-        // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver is switched off; send the message again later"),
-        ),
-        Settled::Unrecorded => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the message could not be recorded in the audit trail"),
-        ),
+        Settled::Routes | Settled::SwitchedOff | Settled::Unrecorded | Settled::Unstored => {
+            of_receiver(settled)
+        }
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -269,20 +253,13 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
-        Settled::Unstored => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from(
-                "the patient event could not be stored in the inbound intake; send the message again",
-            ),
-        ),
         Settled::Unidentified(unidentified) => one(
             Code::Error,
             Some((unidentified.segment, unidentified.field)),
             ErrorCode::RequiredFieldMissing,
             unidentified.to_string(),
         ),
+        Settled::Undomained => undomained(),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
         Settled::Vaccination(refusal) => of_vaccination(*refusal),
@@ -295,6 +272,32 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns the answer to a message that `settled` for a reason of the receiver's
+/// own, which says nothing about its content.
+fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
+    let (code, text) = match settled {
+        Settled::Routes => (
+            Code::Error,
+            "the receiver's routes could not be read; send the message again",
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
+        // unrelated to its content, so AR, and the sender resends it once it is on.
+        Settled::SwitchedOff => (
+            Code::Reject,
+            "the receiver is switched off; send the message again later",
+        ),
+        Settled::Unrecorded => (
+            Code::Reject,
+            "the message could not be recorded in the audit trail",
+        ),
+        _ => (
+            Code::Error,
+            "the patient event could not be stored in the inbound intake; send the message again",
+        ),
+    };
+    one(code, None, ErrorCode::Application, String::from(text))
 }
 
 /// Returns the reason code and the reason a refusal enters the failures queue
@@ -313,6 +316,10 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Specimen(_) => Some((
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
+        )),
+        Settled::Undomained => Some((
+            "patient-domains-missing",
+            "the source names no patient_domains, so no patient of its sender can be taken",
         )),
         Settled::PatientNumber(refusal) => Some((
             match refusal.why {
@@ -338,10 +345,25 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
                 "the sender used the MSH-10 of a committed message for another one, which is not stored",
             )),
             Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
+            Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
             Cause::NothingMapped => None,
         },
         _ => None,
     }
+}
+
+/// Returns the answer to a message whose source names no `patient_domains`.
+// NOTE: HL7 v2.5.1 §2.9.2.2: the setting is missing, not the message's content, so AR, and
+// the sender keeps the message and sends it again.
+fn undomained() -> (Code, Vec<Error>) {
+    one(
+        Code::Reject,
+        None,
+        ErrorCode::Application,
+        String::from(
+            "the source of this sender names no patient_domains yet; send the message again later",
+        ),
+    )
 }
 
 /// Returns the answer to a message whose patient number is refused.
@@ -369,6 +391,9 @@ const NO_INTAKE: &str = "the message registers a patient, and this receiver regi
 
 /// What a person has to do about a patient nobody knows.
 const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
+
+/// What a person has to do about a domain the identity source does not know.
+const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of this patient number: correct the domains of the source or add the domain there, then send the message again";
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
@@ -542,12 +567,17 @@ fn one(
 /// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
-    if refused.cause() == Some(Cause::PatientUnknown) {
+    let unknown = match refused.cause() {
+        Some(Cause::PatientUnknown) => Some(UNKNOWN),
+        Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
+        _ => None,
+    };
+    if let Some(text) = unknown {
         return one(
             Code::Error,
             Some(("PID", 3)),
             ErrorCode::UnknownKeyIdentifier,
-            String::from(UNKNOWN),
+            String::from(text),
         );
     }
     if refused.number_reused() {

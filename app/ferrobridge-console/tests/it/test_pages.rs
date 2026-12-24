@@ -37,6 +37,7 @@ fn template(
         contexts: contexts.iter().map(|&each| each.to_owned()).collect(),
         mappings: mappings.iter().map(|&each| each.to_owned()).collect(),
         state,
+        held: None,
     }
 }
 

@@ -82,7 +82,10 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
     Ok(IdentitySource::new(
         (pixm, feed),
         pseudonym_domain,
-        section.source_domains.clone(),
+        crate::identity_source::domains::Domains::new(
+            section.source_domains.clone(),
+            "identity_source.source_domains",
+        ),
         section.endpoint.timeout.into(),
     )
     .with_cache_settings(cache))

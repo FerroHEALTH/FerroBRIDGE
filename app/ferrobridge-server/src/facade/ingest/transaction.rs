@@ -310,6 +310,7 @@ impl Ingest<'_> {
         let Some(ref subject) = partition.subject else {
             return Err(nothing_mapped(&partition));
         };
+        super::results::kept(provenance, (entries, &self.matched), &partition.mapped)?;
         let sources = sources_of(&partition.mapped, provenance);
         distinct(&partition.mapped, &sources)?;
         let _claim = self

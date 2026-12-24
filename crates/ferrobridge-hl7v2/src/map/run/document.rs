@@ -68,6 +68,9 @@ const TIME: RowRef = RowRef {
 /// The code system HL7 publishes for table 0270, Document Type.
 const TYPES: &str = "http://terminology.hl7.org/CodeSystem/v2-0270";
 
+/// The code system HL7 publishes for table 0272, Document Confidentiality Status.
+const LABELS: &str = "http://terminology.hl7.org/CodeSystem/v2-0272";
+
 /// The extension that keeps the code a message wrote beside FHIR's own.
 const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
 
@@ -163,7 +166,8 @@ impl Run<'_> {
     ///
     /// The guide writes TXA-17 into `docStatus` as it stands, which is no code of
     /// FHIR's `composition-status`, and an availability other than `AV` into the
-    /// extension alone. Here each status keeps the message's own code beside FHIR's,
+    /// extension alone, and drops a confidentiality (TXA-18) the terminology server does
+    /// not translate. Here each status keeps the message's own code beside FHIR's,
     /// in the extension the guide names for it, and no table of ours turns one into
     /// the other. No specification governs that: our own design.
     fn header(&mut self, resource: usize) {
@@ -180,7 +184,8 @@ impl Run<'_> {
                 .writes
                 .retain(|write| match write.slots.as_slice() {
                     [first, rest @ ..] => {
-                        &*first.name != "docStatus" && (rest.is_empty() || &*first.name != "status")
+                        !["docStatus", "securityLabel"].contains(&&*first.name)
+                            && (rest.is_empty() || &*first.name != "status")
                     }
                     [] => true,
                 });
@@ -211,6 +216,15 @@ impl Run<'_> {
             ] {
                 let path = concept.into_iter().chain([member]).collect();
                 writes.push((at.clone(), &STATUS, path, Value::String(value)));
+            }
+        }
+        // NOTE: HL7 v2.5.1 §9.6.1.18: TXA-18 is a code of table 0272. The guide translates it, and a
+        // code without a translation would be lost, so the code of the message is the one written.
+        if let Some(code) = header.text(18) {
+            for (member, value) in [("system", LABELS), ("code", code)] {
+                let value = Value::String(String::from(value));
+                let path = vec!["securityLabel", "coding", member];
+                writes.push((at(18), &STATUS, path, value));
             }
         }
         // NOTE: FHIR R4 DocumentReference.status is 1..1, "the status of this document reference",

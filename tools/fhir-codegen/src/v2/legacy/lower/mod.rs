@@ -27,6 +27,7 @@
 mod interactions;
 mod listing;
 mod lowering;
+mod nesting;
 mod segment;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +57,9 @@ pub enum LegacyDefect {
     /// A structure's root group has no elements; the version emits no tree
     /// for it.
     EmptyRoot,
+    /// The elements of a structure name a parent the abstract syntax had
+    /// closed; the row ids give the group.
+    UnclosedGroup,
     /// An element of a structure places a group of another; the version
     /// emits no tree for the structure.
     ForeignGroup,
@@ -121,6 +125,7 @@ impl LegacyDefect {
                 "2.7/groups.json",
                 "2.8/groups.json",
             ],
+            Self::UnclosedGroup => nesting::UNCLOSED,
             // NOTE: this file gives QBP_Qnn, which its messages.json does not list, two root
             // groups; the structure is outside the root set and the first root is kept.
             Self::UnlistedSecondRoot => &["2.6/groups.json"],

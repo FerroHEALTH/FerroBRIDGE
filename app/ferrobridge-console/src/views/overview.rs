@@ -110,6 +110,7 @@ mod tests {
             listen: None,
             up: None,
             plain: None,
+            sources_without_domains: Vec::new(),
         };
         let listed = lanes(&info(vec![facade]), None);
         let names: Vec<(&str, bool)> = listed

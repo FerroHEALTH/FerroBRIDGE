@@ -240,6 +240,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             flat_id: target.node().flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Value(value),
+            from: self.arrivals.now(),
         });
     }
 
