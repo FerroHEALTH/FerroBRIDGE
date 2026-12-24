@@ -199,8 +199,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns the place a concept with no code goes to instead of the coded text
     /// at `target`, and `None` where it stays.
     ///
-    /// openEHR RM data_types §DV_CODED_TEXT makes `defining_code` mandatory, so such a
-    /// concept is a `DV_TEXT`. An open coded node holds one itself (Simplified
+    /// The openEHR RM makes the `defining_code` of a `DV_CODED_TEXT` mandatory, so such
+    /// a concept is a `DV_TEXT`. An open coded node holds one itself (Simplified
     /// Formats, §Open Value-Sets), and an element of several types has it as an
     /// alternative of its own. Anywhere else the cell refuses the concept.
     pub(super) fn text_place(

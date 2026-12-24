@@ -423,6 +423,33 @@ pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
         })
 }
 
+/// The codes of HL7 table 0085 that withdraw a result sent before: `D`
+/// "Deletes the OBX record", `W` "Post original as wrong, e.g., transmitted for
+/// wrong patient".
+const WITHDRAWN: [&str; 2] = ["D", "W"];
+
+/// Returns the place of the first OBX of `message` that withdraws a result
+/// sent before, from 1.
+///
+/// Its value is the one that is deleted or wrong (HL7 v2.5.1 §7.4.2.11), so it
+/// is never a result to store. A `C` carries the value that replaces the
+/// earlier one and is no withdrawal.
+#[must_use]
+pub fn withdrawal(message: &Message) -> Option<usize> {
+    let results = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX");
+    (1_usize..)
+        .zip(results)
+        .find(|(_, result)| {
+            result
+                .text(11)
+                .is_some_and(|status| WITHDRAWN.contains(&status))
+        })
+        .map(|(sequence, _)| sequence)
+}
+
 /// Returns the device a device sender's result is an act of: the equipment
 /// instance (OBX-18, `EI`) of its first result, or the sending application
 /// (MSH-3) when none names one.
