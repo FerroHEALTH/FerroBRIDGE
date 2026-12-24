@@ -13,7 +13,7 @@ use fhir_types::r4::patient::Patient;
 use crate::{fixtures, support};
 
 /// A synthetic admission whose PID carries the fields an ITI-8 feed sends.
-fn feed() -> Vec<u8> {
+pub(super) fn feed() -> Vec<u8> {
     fixtures::message(&[
         b"MSH|^~\\&|ADT|EAST|PIX|NORTH|20261025100000||ADT^A01^ADT_A01|M-1|P|2.5",
         b"EVN||20261025100000",
@@ -23,7 +23,7 @@ fn feed() -> Vec<u8> {
 }
 
 /// The index of the PID in a parsed fixture.
-const PID: usize = 2;
+pub(super) const PID: usize = 2;
 
 #[tokio::test]
 async fn a_pid_maps_to_one_patient_through_the_guide_s_maps() {
@@ -99,7 +99,7 @@ async fn a_pid_maps_to_one_patient_through_the_guide_s_maps() {
         .outcomes()
         .iter()
         .filter_map(|outcome| match outcome {
-            Outcome::Untranslated { row, .. } => Some(row.source.as_str()),
+            Outcome::Untranslated { row, .. } => Some(row.source),
             Outcome::NoTerminology { .. } => Some("no-terminology"),
             _ => None,
         })

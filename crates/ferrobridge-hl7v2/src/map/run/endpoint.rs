@@ -70,7 +70,7 @@ impl<'a> Run<'a> {
                 resource: base.resource,
                 slots,
             };
-            let names: Vec<&str> = leaf.slots.iter().map(|slot| slot.name.as_str()).collect();
+            let names: Vec<&str> = leaf.slots.iter().map(|slot| &*slot.name).collect();
             let element = format!("MessageHeader.{}", names.join("."));
             let flags = match repeating("MessageHeader", &names) {
                 Ok(flags) => flags,
@@ -146,7 +146,7 @@ impl<'a> Run<'a> {
             .resources
             .get(leaf.resource)
             .map_or_default(|resource| resource.type_name.clone());
-        let names: Vec<&str> = name.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let names: Vec<&str> = name.slots.iter().map(|slot| &*slot.name).collect();
         // NOTE: no specification governs this: our own design; both HD endpoint maps of the
         // guide write HD.1 into the `name` beside the endpoint, so the namespace ID stays.
         let holds_name = resolve_path(&resource_type, &names)

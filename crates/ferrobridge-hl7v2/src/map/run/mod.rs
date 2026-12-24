@@ -26,6 +26,7 @@ mod walk;
 mod write;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use fhir_types::codec::Value;
 
@@ -63,7 +64,7 @@ struct Scope<'p> {
     parsed: &'p Parsed,
     index: usize,
     definition: &'static hl7v2_types::model::Segment,
-    chain: Vec<&'p [Item]>,
+    chain: Arc<[&'p [Item]]>,
     at: Location,
     repetition: Option<(usize, usize)>,
     datatype: Option<(String, Datum<'p>)>,
@@ -182,10 +183,11 @@ fn first_placed<'p>(items: &'p [Item], id: &str, segments: &'p [Segment]) -> Opt
     })
 }
 
-/// One step of a recorded write: the element name and its instance key.
+/// One step of a recorded write: the element name and its instance key. The
+/// name is shared, since each write below a step repeats it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Slot {
-    name: String,
+    name: Arc<str>,
     key: String,
 }
 
@@ -222,7 +224,7 @@ enum Pending {
     Sibling {
         anchor: usize,
         label: u32,
-        map: String,
+        map: &'static str,
     },
 }
 
@@ -231,7 +233,7 @@ enum Pending {
 /// value, `None` for a translation still pending.
 #[derive(Debug)]
 struct Written {
-    map: String,
+    map: &'static str,
     indices: Vec<usize>,
     values: Vec<(Vec<Slot>, Option<Value>)>,
 }
@@ -356,7 +358,7 @@ pub(in crate::map) struct Run<'a> {
     lookups: Vec<Lookup>,
     outcomes: Vec<Outcome>,
     /// The id of every map the run applied.
-    applied: BTreeSet<String>,
+    applied: BTreeSet<&'static str>,
     /// The count of writes recorded over the run, which a rollback leaves as
     /// it is, so its growth shows that a row wrote.
     pushed: usize,
@@ -385,7 +387,7 @@ impl<'a> Run<'a> {
     }
 
     /// Takes the id of every map the run applied so far.
-    pub(in crate::map) fn take_applied(&mut self) -> BTreeSet<String> {
+    pub(in crate::map) fn take_applied(&mut self) -> BTreeSet<&'static str> {
         core::mem::take(&mut self.applied)
     }
 
@@ -427,7 +429,7 @@ impl Base {
     fn child(&self, name: &str, key: &str) -> Self {
         let mut slots = self.slots.clone();
         slots.push(Slot {
-            name: String::from(name),
+            name: Arc::from(name),
             key: String::from(key),
         });
         Self {
@@ -445,7 +447,7 @@ struct Visit<'p> {
     code: String,
     top_follow: Vec<&'static str>,
     key: Vec<usize>,
-    chain: Vec<&'p [Item]>,
+    chain: Arc<[&'p [Item]]>,
 }
 
 impl Visit<'_> {
@@ -516,7 +518,7 @@ mod tests {
             .filter(|resource| resource.type_name == type_name)
             .flat_map(|resource| &resource.writes)
             .filter_map(|write| {
-                let path: Vec<&str> = write.slots.iter().map(|slot| slot.name.as_str()).collect();
+                let path: Vec<&str> = write.slots.iter().map(|slot| &*slot.name).collect();
                 match &write.value {
                     Pending::Ready(value) => Some((path.join("."), value.clone())),
                     Pending::Translation { .. }
