@@ -6,6 +6,7 @@
 //!
 //! Every message, person and lot here is invented.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::map;
 use ferrobridge_hl7v2::map::maps::Maps;
 use fhir_types::codec::Value;
@@ -45,7 +46,7 @@ async fn immunization(fields: &[(usize, &str)], corpus: &Maps) -> Value {
         rxa.as_bytes(),
     ]));
     let (_server, client) = support::terminology().await;
-    let mapped = map(&parsed, corpus, Some(&client))
+    let mapped = map(&parsed, corpus, Some(&client), &MediaTypes::default())
         .await
         .expect("the message maps");
     let found = resources(mapped.bundle(), "Immunization");
@@ -210,9 +211,14 @@ async fn a_vaccination_is_of_the_patient_the_message_names() {
         rxa(&[(20, "RE")]).as_bytes(),
     ]));
     let (_server, client) = support::terminology().await;
-    let mapped = map(&parsed, support::shipped(), Some(&client))
-        .await
-        .expect("the message maps");
+    let mapped = map(
+        &parsed,
+        support::shipped(),
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     let patient = crate::map::entries(mapped.bundle())
         .iter()
         .find(|entry| text(entry, &["resource", "resourceType"]) == Some("Patient"))

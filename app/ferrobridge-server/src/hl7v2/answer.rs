@@ -239,28 +239,9 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::Application,
             String::from("MSH-3 and MSH-4 name a sender no enabled route of this receiver takes"),
         ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: AR is the answer a reason unrelated to the content earns,
-        // and a resend is safe, since the identity map recognises a committed MSH-10.
-        Settled::Routes => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver's routes could not be read; send the message again"),
-        ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
-        // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver is switched off; send the message again later"),
-        ),
-        Settled::Unrecorded => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the message could not be recorded in the audit trail"),
-        ),
+        Settled::Routes | Settled::SwitchedOff | Settled::Unrecorded | Settled::Unstored => {
+            of_receiver(settled)
+        }
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -269,14 +250,6 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
-        Settled::Unstored => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from(
-                "the patient event could not be stored in the inbound intake; send the message again",
-            ),
-        ),
         Settled::Unidentified(unidentified) => one(
             Code::Error,
             Some((unidentified.segment, unidentified.field)),
@@ -295,6 +268,32 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns the answer to a message that `settled` for a reason of the receiver's
+/// own, which says nothing about its content.
+fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
+    let (code, text) = match settled {
+        Settled::Routes => (
+            Code::Error,
+            "the receiver's routes could not be read; send the message again",
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
+        // unrelated to its content, so AR, and the sender resends it once it is on.
+        Settled::SwitchedOff => (
+            Code::Reject,
+            "the receiver is switched off; send the message again later",
+        ),
+        Settled::Unrecorded => (
+            Code::Reject,
+            "the message could not be recorded in the audit trail",
+        ),
+        _ => (
+            Code::Error,
+            "the patient event could not be stored in the inbound intake; send the message again",
+        ),
+    };
+    one(code, None, ErrorCode::Application, String::from(text))
 }
 
 /// Returns the reason code and the reason a refusal enters the failures queue
