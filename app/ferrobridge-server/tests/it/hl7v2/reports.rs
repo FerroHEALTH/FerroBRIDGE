@@ -139,11 +139,11 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
     lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let routes = lane.routes()?;
-    let running = Box::pin(Running::start_mapped(
+    let running = Box::pin(Running::start_set(
         (lane.listeners, routes, lane.inbox, lane.failures),
         lookup,
         None,
-        (PROJECT, TEMPLATE_ID, TEMPLATE),
+        (std::path::Path::new(PROJECT), TEMPLATE_ID, TEMPLATE),
     ))
     .await?;
     let message = [
