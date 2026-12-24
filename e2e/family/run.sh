@@ -438,7 +438,7 @@ lane_laboratory() {
   ehr="$(record_of "$PATIENT_ID")" || { say "the patient's record is not found"; return 1; }
   aql "$RESULTS_QUERY WHERE e/ehr_id/value = '$ehr'" || return 1
   say "  $(jq -c .rows "$WORK/answer")"
-  jq -e '.rows == [["2026-12-01T10:00:00+01:00", "2345-7", "LOINC", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null
+  jq -e '.rows == [["2026-12-01T10:00:00+01:00", "2345-7", "http://loinc.org", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null
 }
 
 # The admission, a transfer, the discharge and its cancel are one visit: one
