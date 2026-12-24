@@ -9,6 +9,9 @@
 //! information" (HL7 v2.5.1 §4.14.7.21, HL7 table 0323): `A` adds one, `U`
 //! changes one and `D` deletes one.
 
+pub mod plan;
+pub mod read;
+
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::parse::Message;

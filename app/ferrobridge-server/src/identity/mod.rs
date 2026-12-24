@@ -30,6 +30,7 @@ pub mod record;
 pub mod state;
 pub mod store;
 pub mod subject;
+pub mod vaccination;
 pub mod visit;
 
 use core::fmt;

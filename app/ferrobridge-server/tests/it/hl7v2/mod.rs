@@ -730,5 +730,6 @@ mod relay;
 mod repeats;
 mod routes;
 mod vaccination;
+mod vaccination_read;
 mod visit;
 mod visit_encounter;
