@@ -13,6 +13,10 @@ OMOP table. FHIR resources go into an OMOP database without openEHR in
 between, through the maps of the
 [HL7 FHIR to OMOP guide](integrate/omop-fhir-load.md).
 
+[What works today](evaluate/what-works-today.md) says for each lane what works
+from the release, what you add and what is still open. Read it before you plan
+an installation.
+
 ## Start here
 
 | You are | You want to | Start with | Then |

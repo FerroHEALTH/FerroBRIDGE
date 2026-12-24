@@ -10,6 +10,14 @@ How the facade assembles a document Bundle, serves the IHE MHD Document
 Responder, writes the patient summary and serves the EEHRxF Annex X data
 groups.
 
+Each of them reads compositions of FerroBRIDGE's own templates, or of a
+template you map yourself, and the template has to be in the CDR first. The
+steps to load the shipped ones are not in this book yet
+([#3094](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3094)). The server
+receives no document
+([#3095](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3095)).
+[What works today](../evaluate/what-works-today.md) has every lane.
+
 <!-- toc -->
 
 ## `Composition/$document` assembles a document
