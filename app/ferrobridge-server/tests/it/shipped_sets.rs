@@ -156,7 +156,9 @@ fn paths(
 #[test]
 fn the_adl_2_form_of_an_archetype_keeps_its_paths_and_its_terms() -> Result<(), Box<dyn Error>> {
     // The mappings name the paths and codes of the archetypes as CKM publishes them, in ADL 1.4,
-    // and a CDR stores their ADL 2 form.
+    // and a CDR stores their ADL 2 form. The one thing that form leaves out is the name of a
+    // structural node, "Tree" or "Event Series", which CKM marks `@ internal @` in the original
+    // language because it says nothing to a reader; every other term is word for word the same.
     let files = ferrobridge_server::walk::files(&template_sources(), |path| {
         ferrobridge_server::walk::has_extension(path, &["adl"])
     })?;
@@ -187,12 +189,22 @@ fn the_adl_2_form_of_an_archetype_keeps_its_paths_and_its_terms() -> Result<(), 
             old.symmetric_difference(&new)
                 .map(|(path, rm_type)| format!("{name}: {rm_type} {path}")),
         );
+        let internal = |code: &str| {
+            terms
+                .term_definitions
+                .get(&terms.original_language)
+                .and_then(|codes| codes.get(code))
+                .is_some_and(|term| term.description.trim() == "@ internal @")
+        };
         for (language, codes) in &terms.term_definitions {
             for (code, term) in codes {
                 let now = kept
                     .term_definitions
                     .get(language)
                     .and_then(|codes| codes.get(code));
+                if now.is_none() && internal(code) {
+                    continue;
+                }
                 if now.map(|now| (&now.text, &now.description))
                     != Some((&term.text, &term.description))
                 {
