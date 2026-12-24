@@ -189,7 +189,7 @@ export const nl: ConsoleMessages = {
         refused: 'Geweigerd',
         average: (rows, refused) => `Gemiddeld ${rows} rijen, ${refused} geweigerd`,
         perRunSummary: (count, rows, refused) =>
-            `Over de laatste ${count} runs schreef de bridge ${rows} rijen per run en weigerde ${refused} records per run.`,
+            `Over de laatste ${count} voltooide runs schreef de bridge ${rows} rijen per run en weigerde ${refused} records per run.`,
         caption: (count) => `${count} runs`,
         run: 'Run',
         kind: 'Soort',
@@ -220,7 +220,7 @@ export const nl: ConsoleMessages = {
         ends: {
             running: 'De run is bezig. Zijn aantallen staan hier zodra hij klaar is.',
             broken_off:
-                'Wat de run schreef voordat hij afbrak, blijft in de database. Niemand kent zijn aantallen. De volgende volledige run leest alles opnieuw.',
+                'Wat de run schreef voordat hij afbrak, blijft in de database. Zijn aantallen zijn niet bekend. De volgende volledige run leest alles opnieuw.',
             never_ended:
                 'Het proces van deze run is weg en legde geen einde vast. Wat hij ervoor schreef, blijft in de database. De volgende volledige run leest alles opnieuw.',
         },

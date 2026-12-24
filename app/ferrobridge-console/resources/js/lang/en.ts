@@ -188,7 +188,7 @@ export const en = {
         refused: 'Refused',
         average: (rows: string, refused: string) => `Average ${rows} rows, ${refused} refused`,
         perRunSummary: (count: number, rows: string, refused: string) =>
-            `Over the last ${count} runs the bridge wrote ${rows} rows a run and refused ${refused} records a run.`,
+            `Over the last ${count} finished runs the bridge wrote ${rows} rows a run and refused ${refused} records a run.`,
         caption: (count: string) => `${count} runs`,
         run: 'Run',
         kind: 'Kind',
@@ -219,7 +219,7 @@ export const en = {
         ends: {
             running: 'The run goes on. Its counts are here once it finishes.',
             broken_off:
-                'What the run wrote before it broke off stays in the database. Nobody knows its counts. The next full run reads everything again.',
+                'What the run wrote before it broke off stays in the database. Its counts are not known. The next full run reads everything again.',
             never_ended:
                 'The process of this run is gone and recorded no end. What it wrote before stays in the database. The next full run reads everything again.',
         },
