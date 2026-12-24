@@ -50,6 +50,10 @@ pub struct Etl {
     /// The OHDSI `vocabulary_id` each terminology id names, a URI or an OID
     /// among them, added over the engine's defaults.
     pub vocabulary_aliases: BTreeMap<String, String>,
+    /// The OHDSI `vocabulary_id`s each FHIR code system URI is looked up in by
+    /// `etl fhir`, an empty list for a system OHDSI has no vocabulary for; a
+    /// system it does not name is settled by the guide's maps where they can.
+    pub code_systems: BTreeMap<String, Vec<String>>,
     /// Whether `etl run` runs the ported Data Quality Dashboard checks over
     /// the tables it wrote once the load is done.
     pub quality_checks: bool,
@@ -72,6 +76,7 @@ impl Default for Etl {
             // record the source deleted is the defect, so a confirmed deletion removes them.
             deletions: String::from("remove"),
             vocabulary_aliases: BTreeMap::new(),
+            code_systems: BTreeMap::new(),
             quality_checks: false,
             // NOTE: no specification governs this: our own design; another ETL's derived rows
             // survive a run unless the deployment says the bridge is the only writer.

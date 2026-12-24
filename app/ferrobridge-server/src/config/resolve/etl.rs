@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use crate::config::Config;
 use crate::config::error::Error;
 use crate::config::section::etl::Etl;
+use crate::structuremap::engine::vocabulary::Systems;
 
 /// Returns the checked query `text` holds, refusing it under `key`.
 fn query_of(
@@ -58,6 +59,36 @@ fn resolve_aliases(aliases: &BTreeMap<String, String>) -> Result<VocabularyAlias
         table = table.with(terminology.as_str(), vocabulary.as_str());
     }
     Ok(table)
+}
+
+/// Returns the vocabularies `stated` names for each FHIR code system,
+/// refusing an empty system, an empty vocabulary and one wider than OMOP CDM
+/// v5.4 `VOCABULARY.vocabulary_id`.
+fn resolve_systems(stated: &BTreeMap<String, Vec<String>>) -> Result<Systems, Error> {
+    let mut systems = Systems::default();
+    for (system, vocabularies) in stated {
+        if system.is_empty() {
+            return Err(Error::AliasTerminology {
+                key: String::from("etl.code_systems"),
+            });
+        }
+        systems = systems.without(system);
+        for vocabulary in vocabularies {
+            let key = format!("etl.code_systems.\"{system}\"");
+            if vocabulary.is_empty() {
+                return Err(Error::Missing { key });
+            }
+            if let Err(source) = omop_cdm::vocabulary::VocabularyId::new(vocabulary.as_str()) {
+                return Err(Error::AliasVocabulary {
+                    key,
+                    value: vocabulary.clone(),
+                    source,
+                });
+            }
+            systems = systems.with(system, vocabulary);
+        }
+    }
+    Ok(systems)
 }
 
 /// Returns the ETL job `etl` describes, with both queries checked.
@@ -130,6 +161,7 @@ fn settings(etl: &Etl) -> Result<crate::config::EtlSettings, Error> {
         visits,
         deletions,
         aliases: resolve_aliases(&etl.vocabulary_aliases)?,
+        code_systems: resolve_systems(&etl.code_systems)?,
         quality_checks: etl.quality_checks,
         derived_tables,
     })

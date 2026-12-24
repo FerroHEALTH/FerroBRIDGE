@@ -14,13 +14,13 @@
     reason = "the resources are FHIR JSON written for the case"
 )]
 
+use super::reading;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ferrobridge_server::config::{DeletionPolicy, EtlSettings};
 use ferrobridge_server::etl::RunError;
-use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::values::{Answer, ValueError, ValueMap, ValueSource};
 use ferrobridge_server::etl::fhir_omop::{Resources, run};
 use ferrobridge_server::etl::mapper::CdmVocabulary;
@@ -287,7 +287,7 @@ async fn a_condition_names_its_person_and_visit_until_it_is_refuted() -> Result<
         mut writer,
     } = cdm().await?;
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(pool.clone()));
     let settings = settings()?;
     let values = Package::load()?;
@@ -377,7 +377,7 @@ async fn a_load_the_server_stops_halfway_ends_in_the_rows_of_one_clean_load()
     input.insert(1, allergy());
     input.insert(2, two_conditions_in_one_code());
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let settings = settings()?;
     let package = Package::load()?;
 

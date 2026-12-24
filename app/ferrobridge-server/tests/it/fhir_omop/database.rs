@@ -11,6 +11,7 @@
     reason = "the resources are FHIR JSON written for the case"
 )]
 
+use super::reading;
 use std::error::Error;
 
 use ferrobridge_server::config::EtlSettings;
@@ -39,7 +40,7 @@ async fn a_database_holds_one_time_zone() -> Result<(), Box<dyn Error>> {
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let package = Package::load()?;
     // 00:30 on 2 April in Amsterdam, written as the hospital's own clock and as UTC.
     let visit = |id: &str, start: &str, end: &str| {
@@ -129,7 +130,7 @@ async fn an_open_admission_and_medication_move_their_end_until_the_source_states
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let package = Package::load()?;
     let settings = settings()?;
     // Both end on the day of the extract while `end` is none.
@@ -265,7 +266,7 @@ async fn two_sources_with_equal_ids_keep_their_people_apart() -> Result<(), Box<
     }
     let mut database = cdm().await?;
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
 
     let unnamed = load_source(&mut database, &guide, None, "1970").await?;
     assert!(matches!(unnamed, Err(RunError::NoSource)), "{unnamed:?}");
@@ -314,7 +315,7 @@ async fn a_database_keyed_without_its_sources_is_refused() -> Result<(), Box<dyn
     }
     let mut database = cdm().await?;
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     load_source(&mut database, &guide, Some("clinic-a"), "1970").await??;
     // A key an earlier release wrote is another UUID than the one of the source.
     sqlx::query(
@@ -338,7 +339,7 @@ async fn a_database_that_recorded_no_source_is_refused() -> Result<(), Box<dyn E
     }
     let mut database = cdm().await?;
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     load_source(&mut database, &guide, Some("clinic-a"), "1970").await??;
     sqlx::query("ALTER TABLE ferrobridge.resource_origin DROP COLUMN source")
         .execute(database.pool.pool())
@@ -366,7 +367,7 @@ async fn a_row_stands_in_the_table_of_the_concept_its_resource_has_now()
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let package = Package::load()?;
     let settings = settings()?;
     // The first code is a Measurement in the vocabulary, the second a Procedure.
@@ -451,7 +452,7 @@ async fn a_note_names_its_observation_when_the_vocabulary_names_the_column()
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let settings = settings()?;
     for (run_id, unlinked, linked) in [("without", 1, 0), ("with", 0, 1)] {
         if linked == 1 {
@@ -509,7 +510,7 @@ async fn a_long_result_stands_whole_in_a_note_until_it_fits_its_column()
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let package = Package::load()?;
     let settings = settings()?;
     let long = "No sign of a fracture. ".repeat(5);
@@ -564,7 +565,7 @@ async fn an_event_older_than_the_vocabulary_keeps_its_concept() -> Result<(), Bo
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let condition = |id: &str, code: &str| {
         json!({"resourceType": "Condition", "id": id,
                "clinicalStatus": {"coding": [
@@ -654,7 +655,7 @@ async fn several_races_are_rows_dated_by_the_last_visit() -> Result<(), Box<dyn 
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let package = Package::load()?;
     let settings = settings()?;
     for (visited, expected, undated) in [
@@ -716,7 +717,7 @@ async fn a_death_is_one_row_that_follows_the_patient_record() -> Result<(), Box<
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let package = Package::load()?;
     let settings = settings()?;
     for (version, died, expected) in [

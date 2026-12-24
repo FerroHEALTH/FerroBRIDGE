@@ -35,6 +35,7 @@ mod race;
 pub mod rows;
 pub mod screen;
 mod stated;
+pub mod systems;
 mod tables;
 pub mod tally;
 mod uncoded;
@@ -65,6 +66,7 @@ use self::values::ValueSource;
 use crate::config::EtlSettings;
 use crate::etl::RunError;
 use crate::etl::report::RunReport;
+use crate::structuremap::engine::vocabulary::Systems;
 
 /// The resources a run read, and what each came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -100,7 +102,7 @@ pub struct Resources {
     /// by the map's table and column.
     pub left_out: BTreeMap<String, u64>,
     /// The codes of a system the route reads no OHDSI vocabulary for, counted
-    /// by the system; one HL7 does not list is counted under
+    /// by the system; one neither the guide nor the site names is counted under
     /// [`tally::OTHER_SYSTEM`].
     pub unread_systems: BTreeMap<String, u64>,
     /// The codes that wrote concept 0 because the terminology server's map
@@ -129,7 +131,7 @@ pub struct Resources {
 
 impl Resources {
     /// Counts a resource whose rows were committed, and what became of them.
-    fn add(&mut self, mapped: &Mapped) {
+    fn add(&mut self, mapped: &Mapped, systems: &Systems) {
         self.written = self.written.saturating_add(1);
         for (from, to) in &mapped.moves {
             add_one(&mut self.moved, format!("{from} to {to}"));
@@ -140,7 +142,7 @@ impl Resources {
         for system in &mapped.unread {
             add_one(
                 &mut self.unread_systems,
-                tally::system_name(system).to_owned(),
+                tally::system_name(systems, system).to_owned(),
             );
         }
         self.undated = self.undated.saturating_add(mapped.undated);
@@ -332,7 +334,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         report.compositions.read = report.compositions.read.saturating_add(1);
         match writer.commit(graph, run_id, Some(&origin)).await {
             Ok(written) => {
-                counts.add(&mapped);
+                counts.add(&mapped, guide.systems());
                 tally.add_operators(&mapped.no_operator);
                 tally.add(mapped.untranslated);
                 report.committed(&source, &written);

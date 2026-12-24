@@ -21,6 +21,7 @@ use ferrobridge_server::etl::fhir_omop::tally::{
 use ferrobridge_server::etl::fhir_omop::values::{
     Answer, ETHNICITY, RACE, ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
 };
+use ferrobridge_server::structuremap::engine::vocabulary::Systems;
 use ferrobridge_term::client::Client;
 use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
 use ferrobridge_term::request::Translation;
@@ -489,10 +490,11 @@ async fn an_error_that_stops_the_load_shows_no_typed_name() -> Result<(), Box<dy
 }
 
 #[test]
-fn the_report_names_a_code_system_only_when_hl7_lists_it() {
-    let listed = "http://hl7.org/fhir/sid/icd-10-nl";
-    assert_eq!(listed, system_name(listed));
+fn the_report_names_a_code_system_only_when_the_guide_or_the_site_does() {
+    let stated = "http://hl7.org/fhir/sid/icd-10-nl";
+    let systems = Systems::default().without(stated);
+    assert_eq!(stated, system_name(&systems, stated));
     for text in [TYPED_NAME, "", "https://example.org/fhir/Synthetica"] {
-        assert_eq!(OTHER_SYSTEM, system_name(text), "{text}");
+        assert_eq!(OTHER_SYSTEM, system_name(&systems, text), "{text}");
     }
 }
