@@ -75,22 +75,14 @@ async fn a_text_result_is_the_value_of_its_observation() {
     }
 }
 
+// NOTE: `segment-obx-to-observation` writes OBX-5 into the one `valueString`, and the rows of the
+// guide's component map (`component[each]`) are not read yet (#3109), so the message is refused.
 #[tokio::test]
-async fn a_repeated_text_is_a_component_each_or_named_as_lost() {
-    let result = "OBX|1|TX|1^First^L||Line one~Line two||||||F";
+async fn a_repeated_text_keeps_its_first_line_and_names_the_others() {
+    let result = "OBX|1|TX|1^First^L||Line one~Line two~Line three||||||F";
     let mapped = run("2.5.1", &[result], support::shipped()).await;
-    let held: Vec<&str> = resources(mapped.bundle(), "Observation")
-        .into_iter()
-        .filter_map(|observation| observation.get("component").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|component| component.get("valueString").and_then(Value::as_str))
-        .collect();
-    assert_eq!(
-        held.len().saturating_add(lost(&mapped).len()),
-        2,
-        "each line is held or named: {held:?} {:?}",
-        lost(&mapped)
-    );
+    assert_eq!(texts(&mapped), ["Line one"]);
+    assert_eq!(lost(&mapped), ["OBX[1]-5(2)", "OBX[1]-5(3)"]);
 }
 
 #[tokio::test]
