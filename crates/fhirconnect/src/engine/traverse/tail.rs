@@ -74,7 +74,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<(), EngineError> {
         let node = openehr.node();
         let segments = tail_segments(openehr);
-        if openehr.on_element() && segments == [rm::null_flavour::NULL_FLAVOUR] {
+        if names_null_flavour(openehr) {
             let refuse = EngineError::cell(mapping, target);
             let FhirValue::String(ref code) = *view else {
                 return Err(refuse(LensError::NoCell {
@@ -424,6 +424,14 @@ pub(super) fn tail_segments(target: &OpenehrTarget) -> Vec<&str> {
         .iter()
         .map(|segment| segment.attribute.as_str())
         .collect()
+}
+
+/// Whether a target names the null flavour of an `ELEMENT`: the one its value
+/// node was compacted from, or a polymorphic one, which the Web Template keeps as
+/// a node of its own over its value alternatives.
+pub(super) fn names_null_flavour(target: &OpenehrTarget) -> bool {
+    (target.on_element() || target.node().rm_type() == "ELEMENT")
+        && tail_segments(target) == [rm::null_flavour::NULL_FLAVOUR]
 }
 
 /// Returns the refusal of a tail no FLAT part of the node's class carries.

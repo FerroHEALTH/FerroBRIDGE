@@ -48,6 +48,7 @@ use crate::engine::traverse::place::openehr_occurrence;
 use crate::engine::traverse::place::rm_positions;
 use crate::engine::traverse::tail::attribute_at;
 use crate::engine::traverse::tail::list_length;
+use crate::engine::traverse::tail::names_null_flavour;
 use crate::engine::traverse::tail::scalar;
 use crate::engine::traverse::tail::tail_segments;
 use crate::engine::traverse::tail::unsupported_tail;
@@ -283,18 +284,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     return Ok(vec![parent.fhir.clone()]);
                 };
                 let parent = &self.scoped(Some(input), parent);
+                let axes = fhir_axes(input);
+                let shared = parent.shared_fhir(&axes);
                 let matches = self.matches_of(mapping.name(), input)?;
                 let pinned = self
                     .pin_for(input)
-                    .filter(|&(axes, _)| fhir_axes(input).starts_with(axes))
+                    .filter(|&(pinned, _)| axes.starts_with(pinned))
                     .map(|(_, occurrence)| occurrence);
                 let mut occurrences = Vec::new();
                 for matched in matches {
-                    if !matched
-                        .occurrence()
-                        .indices()
-                        .starts_with(parent.fhir.indices())
-                    {
+                    if !matched.occurrence().indices().starts_with(shared) {
                         continue;
                     }
                     if pinned.is_some_and(|pin| {
@@ -582,7 +581,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let segments = tail_segments(input);
             let (_class, carried) = rm::carried::carried(input.tail_class(), &segments)
                 .ok_or_else(|| unsupported_tail(mapping, input))?;
-            if input.on_element() && segments == [rm::null_flavour::NULL_FLAVOUR] {
+            if names_null_flavour(input) {
                 return rm::null_flavour::null_flavour_of(&value, node.aql_path().as_str())
                     .map(|found| found.map(|flavour| Leaf::NullFlavour(Box::new(flavour))))
                     .map_err(EngineError::rm(mapping, node));

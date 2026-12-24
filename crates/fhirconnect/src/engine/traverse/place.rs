@@ -139,13 +139,18 @@ impl<T: Table + ?Sized> Run<'_, T> {
             })
             .ok_or_else(unknown)?;
         let kind = FhirKind::of_code(pairing.alternative().code()).ok_or_else(unknown)?;
-        FhirValue::read(kind, element, value)
-            .map(|view| Some((pairing.target(), view)))
-            .map_err(|source| EngineError::Fhir {
-                mapping: String::from(mapping.name()),
-                element: String::from(element),
-                source: Box::new(source),
-            })
+        let view = FhirValue::read(kind, element, value).map_err(|source| EngineError::Fhir {
+            mapping: String::from(mapping.name()),
+            element: String::from(element),
+            source: Box::new(source),
+        })?;
+        // NOTE: openEHR RM data_types §DV_CODED_TEXT: `defining_code` is mandatory, so a concept
+        // with no code takes the element's DV_TEXT alternative.
+        let text = pairings
+            .iter()
+            .find(|other| other.suffix() == suffix && other.target().node().rm_type() == TEXT)
+            .filter(|_text| uncoded(&view));
+        Ok(Some((text.unwrap_or(pairing).target(), view)))
     }
 
     /// Reads the FHIR element one input occurrence names.
@@ -404,7 +409,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         },
                     )?);
                 }
-                Ok(parent.of_openehr(mapping.openehr(), input.clone(), positions, level))
+                let steps = mapping
+                    .fhir()
+                    .map_or_else(|| parent.steps.clone(), |target| Some(fhir_axes(target)));
+                Ok(Binding {
+                    steps,
+                    ..parent.of_openehr(mapping.openehr(), input.clone(), positions, level)
+                })
             }
             Direction::OpenehrToFhir => {
                 let openehr = rm_positions(mapping.name(), input.indices())?;
@@ -538,6 +549,21 @@ fn render(indices: &[usize]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<String>>()
         .join(".")
+}
+
+/// The class of a free text.
+pub(super) const TEXT: &str = "DV_TEXT";
+
+/// Whether `view` is a concept that names no code, only its text.
+pub(super) fn uncoded(view: &FhirValue) -> bool {
+    matches!(
+        *view,
+        FhirValue::CodeableConcept(ref concept)
+            if concept
+                .coding
+                .iter()
+                .all(|coding| coding.code.as_ref().is_none_or(|code| code.value.is_none()))
+    )
 }
 
 #[cfg(test)]

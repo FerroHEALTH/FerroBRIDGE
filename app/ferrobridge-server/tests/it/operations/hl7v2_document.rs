@@ -130,16 +130,18 @@ fn a_text_and_a_pdf_of_one_message_are_one_document() -> Result<(), Box<dyn Erro
             {"attachment": {"contentType": "application/pdf", "data": PDF, "title": "Scan"}}]),
         json!({}),
     ))?;
-    let read: Vec<(&str, &str)> = files(&composition)
+    let read: Vec<(&str, &str, &str)> = files(&composition)
         .into_iter()
         .map(|file| {
             Ok((
                 text(file, "at0005", "/value/value")?,
                 text(file, "at0001", "/value/data")?,
+                text(file, "at0002", "/value/value")?,
             ))
         })
         .collect::<Result<_, Box<dyn Error>>>()?;
-    assert_eq!(vec![("Findings", TEXT), ("Scan", PDF)], read);
+    let kind = "Discharge summary";
+    assert_eq!(vec![("Findings", TEXT, kind), ("Scan", PDF, kind)], read);
     Ok(())
 }
 

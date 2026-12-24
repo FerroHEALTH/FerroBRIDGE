@@ -474,3 +474,73 @@ fn a_kind_that_spells_no_integer_is_refused_at_load() -> Result<(), Box<dyn Erro
     );
     Ok(())
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_missing_value_of_several_types_is_a_null_flavour_and_back() -> Result<(), Box<dyn Error>> {
+    // NULL_FLAVOUR.adoc: `asked-declined` is "unknown", 253, kept in `null_reason`.
+    let index = admitting(&["DV_COUNT"])?;
+    let composition = inbound(
+        "ferrobridge_alternative_null_flavour",
+        &index,
+        &condition_with(serde_json::json!({"code": {"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "asked-declined"}]}}))?,
+    )?;
+    assert_eq!(problem_value(&index, &composition, "DV_TEXT")?, None);
+    let program = compiled_against("ferrobridge_alternative_null_flavour", &index)?;
+    let outbound = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        &composition,
+        &Seams::default(),
+        &CallContext::new(),
+    )?;
+    let resource = outbound
+        .value()
+        .to_serde_json(&mut fhir_types::codec::Path::root("Condition"))?;
+    assert_eq!(
+        resource["code"]["extension"][0]["valueCode"].as_str(),
+        Some("asked-declined"),
+        "{resource}"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_concept_is_a_coded_text_and_without_a_code_a_text() -> Result<(), Box<dyn Error>> {
+    // RM data_types §DV_CODED_TEXT: `defining_code` is mandatory. Beside a count the two texts are
+    // alternatives of their own; alone the Web Template joins them into one open coded node.
+    let coded = serde_json::json!({"coding": [{"system": "http://example.org/codes",
+        "code": "SYN-1", "display": "Synthetic"}]});
+    let named = serde_json::json!({"text": "Synthetic"});
+    for classes in [&["DV_CODED_TEXT"][..], &["DV_CODED_TEXT", "DV_COUNT"][..]] {
+        let index = admitting(classes)?;
+        for (code, class) in [(&coded, "DV_CODED_TEXT"), (&named, "DV_TEXT")] {
+            let composition = inbound(
+                "ferrobridge_open_code",
+                &index,
+                &condition_with(serde_json::json!({"code": code}))?,
+            )?;
+            let held: Vec<serde_json::Value> = index
+                .nodes()
+                .filter(|node| node.aql_path().as_str() == format!("{PROBLEM}/value"))
+                .filter_map(|node| index.read(&composition, node, &[]).transpose())
+                .collect::<Result<_, _>>()?;
+            let [value] = held.as_slice() else {
+                return Err(format!("{} values, not one", held.len()).into());
+            };
+            assert_eq!(value["_type"].as_str(), Some(class), "{classes:?}: {value}");
+            assert_eq!(value["value"].as_str(), Some("Synthetic"), "{value}");
+        }
+    }
+    Ok(())
+}

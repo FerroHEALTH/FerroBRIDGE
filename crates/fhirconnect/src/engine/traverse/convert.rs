@@ -46,7 +46,9 @@ use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::demographic::Shape;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::place::TEXT;
 use crate::engine::traverse::place::rm_positions;
+use crate::engine::traverse::place::uncoded;
 use crate::engine::traverse::tail::tail_segments;
 use crate::engine::traverse::tail::unsupported_tail;
 use crate::engine::traverse::translate::Output;
@@ -231,9 +233,17 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return self.convert_tail(mapping, target, openehr, &view, binding);
         }
         let held = self.held(&binding.openehr, node.flat_id());
+        // NOTE: openEHR RM data_types §DV_CODED_TEXT: `defining_code` is mandatory, and Simplified
+        // Formats §Open Value-Sets lets an open coded node hold a DV_TEXT, which a concept with no
+        // code then is.
+        let class = if node.list_open() && uncoded(&view) {
+            TEXT
+        } else {
+            node.rm_type()
+        };
         let mut produced = cell::put(
             &view,
-            node.rm_type(),
+            class,
             held.as_ref(),
             self.binding_of(node).as_deref(),
             self.index.ordinal_options(node).unwrap_or_default(),

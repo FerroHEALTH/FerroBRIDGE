@@ -35,12 +35,16 @@ fn quantity(value: f64, unit: &str) -> Value {
     json!({"value": value, "unit": unit, "system": "http://unitsofmeasure.org", "code": unit})
 }
 
-/// A result named by the LOINC `code` and `name`, with `more` beside it.
+/// A result named by the LOINC `code` and `name`, by the name alone when `code`
+/// is empty, with `more` beside it.
 fn result(code: &str, name: &str, more: Value) -> Value {
     let mut result = json!({
         "resourceType": "Observation", "status": "final",
         "code": {"coding": [{"system": "http://loinc.org", "code": code, "display": name}]},
         "subject": {"reference": "urn:uuid:5b0c3f7e-0000-4000-8000-000000000001"}});
+    if code.is_empty() {
+        result["code"] = json!({"text": name});
+    }
     if let (Some(result), Value::Object(more)) = (result.as_object_mut(), more) {
         result.extend(more);
     }
@@ -162,10 +166,21 @@ fn a_panel_is_one_report_with_every_result_in_its_order() -> Result<(), Box<dyn 
                 "code": "FILL"}]}, "value": "FILLED-1"}]}),
         &[],
     ))?;
-    assert_eq!(
-        "Synthetic panel",
-        text(&composition, "at0005", "/value/value")?
-    );
+    let events = composition["content"][0]["data"]["events"]
+        .as_array()
+        .ok_or("the report has its events")?;
+    let [event] = events.as_slice() else {
+        return Err(format!("{} events, not one", events.len()).into());
+    };
+    let test = event["data"]["items"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["archetype_node_id"] == "at0005")
+        })
+        .ok_or("the event names its test")?;
+    assert_eq!(json!("Synthetic panel"), test["value"]["value"], "{test}");
     assert_eq!("PLACED-1", text(&composition, "at0062", "/value/id")?);
     assert_eq!("FILLED-1", text(&composition, "at0063", "/value/id")?);
     let read: Vec<(&str, Option<f64>, &str)> = analytes(&composition)
@@ -255,12 +270,11 @@ fn a_missing_result_keeps_its_name_and_says_why() -> Result<(), Box<dyn Error>> 
 
 #[test]
 fn a_name_without_a_code_is_text_and_a_ratio_keeps_both_numbers() -> Result<(), Box<dyn Error>> {
-    let mut titre = result(
+    let titre = result(
         "",
-        "",
+        "Own titre",
         json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}}}),
     );
-    titre["code"] = json!({"text": "Own titre"});
     let composition = stored(&bundle(&[titre], json!({}), &[]))?;
     let analyte = element(
         &composition,
