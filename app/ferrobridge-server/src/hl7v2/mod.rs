@@ -39,6 +39,7 @@ pub mod intake;
 pub mod messages;
 pub mod origin;
 pub mod plain;
+mod repeat;
 mod stamped;
 
 use std::future::Future;

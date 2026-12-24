@@ -19,6 +19,7 @@
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use fhir_types::codec::{Object, Value};
 
+use crate::identity::message::MessageKey;
 use crate::inbound::event::{Change, DedupeKey, Event};
 use crate::inbound::store::Body;
 use crate::sources::document::Tenant;
@@ -80,6 +81,9 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
 
 /// Returns the patient events of `message`, whose maps wrote `bundle`.
 ///
+/// An event is a repeat when `key`, the message's own, and its place in the
+/// message are the same.
+///
 /// # Errors
 /// Returns [`Unidentified`] when a patient has no identifier with a system,
 /// or when MRG-1 names an assigning authority other than the PID-3 it is
@@ -88,8 +92,8 @@ pub fn events(
     message: &Message,
     bundle: &Value,
     trigger: Trigger,
+    key: &MessageKey,
 ) -> Result<Vec<PatientEvent>, Unidentified> {
-    let control = message.control_id().unwrap_or_default();
     let stamp = stamp(message);
     let patients = patients(bundle);
     let event = |index: usize, tenant: String, entity: String, body: &Value| PatientEvent {
@@ -99,7 +103,8 @@ pub fn events(
             entity,
             dedupe_key: DedupeKey::of(vec![
                 serde_json::Value::from("hl7v2"),
-                serde_json::Value::from(control),
+                serde_json::Value::from(key.id()),
+                serde_json::Value::from(key.digest()),
                 serde_json::Value::from(index),
             ]),
             stamp: stamp.clone(),

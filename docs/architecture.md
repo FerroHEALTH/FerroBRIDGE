@@ -2977,7 +2977,8 @@ the ADT patient triggers (A01, A04, A05 and A08 of IHE ITI-8, A28 and A31
 of ITI-30) with the minimised `Patient` the v2-to-FHIR maps wrote as the
 event's body, and A40 and A47 with the source's merge statement, MRG-1
 `replaced-by` PID-3. The body is sealed under `[state.seal]`, keyed by
-MSH-10 and stamped by EVN-2 or MSH-7, and the work item names the event
+the message (its sender, type, MSH-10 and a digest of its content) and
+stamped by EVN-2 or MSH-7, and the work item names the event
 that moved it to its generation, so the handler applies the body of that
 event and never another in flight for the same patient. The body is
 cleared in the transaction that marks the item done, when an operator
@@ -3294,7 +3295,9 @@ callers. No specification governs the split: our own design.
   owes; then an R4 message Bundle with its counted outcomes, or a typed
   `MapError`. The face hands the Bundle's entries to the facade's ingest
   service as one transaction, the message named by MSH-10 and type as the
-  `FEEDER_AUDIT` item, and answers `AA`, `AE` or `AR` from the ingest's
+  `FEEDER_AUDIT` item, and recognised when sent again by its
+  sender, device, type, MSH-10 and a keyed digest of its content, and
+  answers `AA`, `AE` or `AR` from the ingest's
   `Ingested` or `Refused` (no specification governs the hand-off: our own
   design). The face and the FHIR facade are two faces over one ingest path,
   one identity map and one set of in-flight claims.

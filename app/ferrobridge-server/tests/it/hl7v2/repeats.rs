@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Which messages the face takes for a repeat: the same content from the same
+//! sender and device under one MSH-10. No specification governs how a
+//! receiver recognises a repeat: our own design.
+
+use std::error::Error;
+use std::time::Duration;
+
+use wiremock::ResponseTemplate;
+
+use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
+use crate::facade::ehr_body;
+
+/// Returns the ORU^R01 of [`CONTROL_ID`] with `from` replaced by `to`.
+fn edited(from: &str, to: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    assert!(text.contains(from), "the fixture holds {from}");
+    Ok(text.replacen(from, to, 1).into_bytes())
+}
+
+/// Returns the ORU^R01 of [`CONTROL_ID`] with `device` in OBX-18.
+fn from_device(device: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let time = "|||20260925130000+0200";
+    edited(time, &format!("{time}||||{device}"))
+}
+
+/// Sends `first` and then `second`, each of which has to be answered `AA`,
+/// and returns how many contributions the CDR received.
+async fn accepted(first: &[u8], second: &[u8]) -> Result<usize, Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    for message in [first, second] {
+        let ack = running.send(message).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+    }
+    let stored = running.contributions().await;
+    running.stop().await?;
+    Ok(stored)
+}
+
+#[tokio::test]
+async fn one_number_of_two_senders_is_two_messages() -> Result<(), Box<dyn Error>> {
+    let other = edited("|LAB|NORTHLAB|", "|ADT|NORTHLAB|")?;
+    assert_eq!(2, accepted(&oru_r01(CONTROL_ID), &other).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_number_of_two_devices_behind_one_sender_is_two_messages() -> Result<(), Box<dyn Error>>
+{
+    let stored = accepted(&from_device("AF-0001")?, &from_device("AF-0002")?).await?;
+    assert_eq!(2, stored, "each device's result is stored");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_stamped_anew_is_a_repeat() -> Result<(), Box<dyn Error>> {
+    let again = edited("20260925143000+0200", "20260925150000+0200")?;
+    assert_eq!(1, accepted(&oru_r01(CONTROL_ID), &again).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_used_again_for_another_message_is_refused_ae_at_msh_10()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    running.send(&oru_r01(CONTROL_ID)).await?;
+    let ack = running.send(&edited("|5.4|", "|9.1|")?).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "never an AA for a result that is not stored: {ack}"
+    );
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("MSH^1^10") && error.contains("|205^")),
+        "{ack}"
+    );
+    assert_eq!(1, running.contributions().await, "the first one stands");
+    let repeat = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&repeat, "MSA"),
+        "the committed message is still recognised: {repeat}"
+    );
+    running.stop().await
+}
+
+#[tokio::test]
+async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<dyn Error>> {
+    use ferrobridge_server::failures::queue::{Filter, Queue};
+    use std::sync::Arc;
+
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(true);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    running.send(&oru_r01(CONTROL_ID)).await?;
+    running.send(&edited("|5.4|", "|9.1|")?).await?;
+    let control = edited(&format!("|{CONTROL_ID}|P|"), "|MSG-V2-Q|Q|")?;
+    running.send(&control).await?;
+    let page = queue
+        .page(&Filter {
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let mut reasons: Vec<(&str, &str)> = page
+        .failures
+        .iter()
+        .map(|failure| (failure.record.as_str(), failure.reason_code.as_str()))
+        .collect();
+    reasons.sort_unstable();
+    assert_eq!(
+        vec![
+            (CONTROL_ID, "message-number-reused"),
+            ("MSG-V2-Q", "not-production"),
+        ],
+        reasons
+    );
+    running.stop().await
+}

@@ -33,7 +33,10 @@ pub enum Settled {
     Refused(Refused),
     /// The v2-to-FHIR run refused the message.
     Unmapped(MapError),
-    /// MSH-10 is empty, so the message cannot key the identity map.
+    /// MSH-11 names no processing id, or this one that is not `P`.
+    Processing(Option<String>),
+    /// MSH-10 is empty or holds a control character, so the message cannot key
+    /// the identity map.
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
@@ -228,12 +231,49 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::RequiredFieldMissing,
             unidentified.to_string(),
         ),
+        // NOTE: HL7 v2.4 §2.13.1.2.1: a message whose MSH-11 is not appropriate for the
+        // receiver fails its validation, which "rejects the message", an AR.
+        Settled::Processing(None) => one(
+            Code::Reject,
+            Some(("MSH", 11)),
+            ErrorCode::RequiredFieldMissing,
+            String::from("MSH-11 is empty, so nothing says that this is a production message"),
+        ),
+        Settled::Processing(Some(id)) => one(
+            Code::Reject,
+            Some(("MSH", 11)),
+            ErrorCode::UnsupportedProcessingId,
+            format!("this receiver takes production messages (P) alone, and MSH-11 names {id}"),
+        ),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
             ErrorCode::RequiredFieldMissing,
-            String::from("MSH-10 is empty, so the message cannot be recognised when resent"),
+            String::from(
+                "MSH-10 is empty or holds a control character, so the message cannot be recognised when resent",
+            ),
         ),
+    }
+}
+
+/// Returns the reason code and the reason a refusal enters the failures queue
+/// with, `None` for one its acknowledgment code alone names.
+#[must_use]
+pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
+    match settled {
+        Settled::Processing(None) => Some((
+            "processing-id-missing",
+            "MSH-11 is empty, so nothing says that this is a production message",
+        )),
+        Settled::Processing(Some(_)) => Some((
+            "not-production",
+            "MSH-11 is not P: a training, debugging or quality control message is no result of a patient",
+        )),
+        Settled::Refused(refused) if refused.number_reused() => Some((
+            "message-number-reused",
+            "the sender used the MSH-10 of a committed message for another one, which is not stored",
+        )),
+        _ => None,
     }
 }
 
@@ -270,6 +310,19 @@ fn one(
 /// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
+    if refused.number_reused() {
+        let text = refused
+            .issues()
+            .iter()
+            .find_map(Issue::diagnostics)
+            .unwrap_or_default();
+        return one(
+            Code::Error,
+            Some(("MSH", 10)),
+            ErrorCode::DuplicateKeyIdentifier,
+            text.to_owned(),
+        );
+    }
     let status = refused.upstream().unwrap_or(refused.status());
     let unrelated = status.is_server_error()
         || [
@@ -332,7 +385,7 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Settled, acknowledgment};
+    use super::{Settled, acknowledgment, reason};
     use crate::facade::ingest::Refused;
     use crate::facade::outcome::{Issue, IssueType};
     use ferrobridge_hl7v2::ack::Code;
@@ -455,6 +508,22 @@ mod tests {
             dropped: None,
         }));
         assert_eq!(Code::Error, code);
+    }
+
+    #[test]
+    fn a_message_that_is_no_production_message_is_ar_at_msh_11() {
+        for (id, expected) in [
+            (None, ErrorCode::RequiredFieldMissing),
+            (Some("Q"), ErrorCode::UnsupportedProcessingId),
+        ] {
+            let settled = Settled::Processing(id.map(String::from));
+            let (code, errors) = acknowledgment(&settled);
+            let error = errors.first().expect("one error");
+            assert_eq!((Code::Reject, expected), (code, error.code));
+            let location = error.location.as_ref().expect("the field is named");
+            assert_eq!("MSH^1^11", location.erl('^'));
+            assert!(reason(&settled).is_some(), "the operator reads why");
+        }
     }
 
     #[test]

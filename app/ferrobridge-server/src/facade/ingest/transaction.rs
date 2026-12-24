@@ -27,8 +27,8 @@ use crate::facade::commit;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
-use crate::identity::ExternalResourceId;
 use crate::identity::ehr;
+use crate::identity::message::MessageKey;
 use crate::identity::record::SourceVersion;
 
 use super::Commit;
@@ -56,6 +56,7 @@ use super::reconcile::one_contribution;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
+use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
 use super::single::splice;
 use super::single::writing_under;
@@ -75,42 +76,16 @@ const fn change_of(preceding: Option<&ObjectVersionId>) -> commit::Change {
 /// `meta.versionId`, unless it is a `POST`, which ignores both
 /// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11.2) and has no
 /// key ([`Inbound::created`]); an entry of a message is keyed by the message
-/// and its position ([`SourceVersion::of_message_entry`]). An entry with no
-/// key cannot be recognised when its Bundle is sent again.
+/// and its position ([`MessageKey::entry`]). An entry with no key cannot
+/// be recognised when its Bundle is sent again.
 ///
 /// [`Inbound::created`]: crate::facade::request::Inbound::created
-fn sources_of(
-    mapped: &[Mapped],
-    provenance: &Provenance,
-) -> Result<Vec<Option<SourceVersion>>, Refused> {
+fn sources_of(mapped: &[Mapped], provenance: &Provenance) -> Vec<Option<SourceVersion>> {
     mapped
         .iter()
         .map(|entry| match provenance {
-            Provenance::EachResource => Ok(resource_source(&entry.inbound)),
-            Provenance::Item(item) => {
-                let Some(control) = item.id() else {
-                    return Ok(None);
-                };
-                ExternalResourceId::new(control)
-                    .and_then(|control| {
-                        SourceVersion::of_message_entry(
-                            item.resource_type(),
-                            control,
-                            entry.position,
-                        )
-                    })
-                    .map(Some)
-                    .map_err(|error| {
-                        Refused::new(
-                            StatusCode::UNPROCESSABLE_ENTITY,
-                            Issue::error(IssueType::Value)
-                                .diagnosing(format!(
-                                    "the message cannot key the identity map: {error}"
-                                ))
-                                .at(entry.full_url.clone()),
-                        )
-                    })
-            }
+            Provenance::EachResource => resource_source(&entry.inbound),
+            Provenance::Message { key, .. } => Some(key.entry(entry.position)),
         })
         .collect()
 }
@@ -331,11 +306,11 @@ impl Ingest<'_> {
         let Some(ref subject) = partition.subject else {
             return Err(nothing_mapped(&partition));
         };
-        let sources = sources_of(&partition.mapped, provenance)?;
+        let sources = sources_of(&partition.mapped, provenance);
         distinct(&partition.mapped, &sources)?;
         let _claim = self
             .claims
-            .claim(claim_keys(&sources, provenance))
+            .claim(claim_keys(&sources))
             .map_err(|contended| contended_entries(&partition.mapped, &sources, &contended))?;
         let mut known = Vec::with_capacity(sources.len());
         let mut committed = Vec::with_capacity(sources.len());
@@ -361,6 +336,9 @@ impl Ingest<'_> {
             .collect();
         if seen.contains(&true) {
             return Err(partly_consumed(&partition.mapped, &seen));
+        }
+        if let Provenance::Message { key, .. } = provenance {
+            self.unused_number(key).await?;
         }
         let ehr_id = ehr::resolve(&self.client, self.store, subject, self.settings.ehr_policy)
             .await
@@ -405,6 +383,27 @@ impl Ingest<'_> {
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
         })
+    }
+
+    /// Refuses the message `key` names when its sender used the number for a
+    /// message the map consumed. The caller read none of this message's own
+    /// entries there, so the one that stands is another.
+    async fn unused_number(&self, key: &MessageKey) -> Result<(), Refused> {
+        let held = self
+            .store
+            .consumed_versions(&key.entry(0))
+            .await
+            .map_err(|error| store_refusal(&error))?;
+        if held.is_empty() {
+            return Ok(());
+        }
+        Err(Refused::new(
+            StatusCode::CONFLICT,
+            Issue::error(IssueType::Duplicate).diagnosing(
+                "this sender's earlier message with the same MSH-10 was committed and its content differs, so nothing of this one is committed",
+            ),
+        )
+        .with_number_reused())
     }
 
     /// Returns the version each mapped entry's commit follows: the latest

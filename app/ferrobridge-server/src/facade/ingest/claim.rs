@@ -15,30 +15,20 @@ use crate::identity::record::SourceVersion;
 
 use super::Ingest;
 use super::Mapped;
-use super::Provenance;
 use super::Refused;
 use super::binding::resource_source;
 
 /// Returns the keys one Bundle delivery claims.
 ///
-/// Every keyed entry claims its source key ([`SourceVersion::storage_key`]).
-/// An entry mapped from a resource also claims its `resourceType` and `id`
-/// alone ([`SourceVersion::resource_key`]), as a single create does, since a
-/// new version of that `id` revises the composition any other version
-/// produced; the entries of one message share their message's key, so they
-/// claim theirs alone.
-pub(super) fn claim_keys(
-    sources: &[Option<SourceVersion>],
-    provenance: &Provenance,
-) -> Vec<String> {
-    let each = *provenance == Provenance::EachResource;
+/// Every keyed entry claims its source key ([`SourceVersion::storage_key`]) and
+/// its id whatever the version ([`SourceVersion::resource_key`]), as a single
+/// create does: a new version of a resource revises the composition any other
+/// version produced, and another message under the same number is refused.
+pub(super) fn claim_keys(sources: &[Option<SourceVersion>]) -> Vec<String> {
     sources
         .iter()
         .flatten()
-        .flat_map(|source| {
-            let resource = each.then(|| source.resource_key());
-            std::iter::once(source.storage_key()).chain(resource)
-        })
+        .flat_map(|source| [source.storage_key(), source.resource_key()])
         .collect()
 }
 

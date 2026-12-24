@@ -148,8 +148,9 @@ the patient with the identity source and ensure its one EHR
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
   source as a Resolve Duplicate. MRG-1 must name the same assigning
   authority as PID-3; otherwise the message is answered `AE` at MRG-1.
-- A repeated MSH-10 stores nothing again. An event stamped (EVN-2, or MSH-7
-  without it) before the one its patient already applied or waits on is
+- A [repeated message](#a-repeated-message) stores nothing again. Another
+  message under the same MSH-10 is an event of its own. An event stamped
+  (EVN-2, or MSH-7 without it) before the one its patient already applied or waits on is
   kept as superseded and changes nothing.
 - The record is sealed under `[state.seal]` and cleared once applied, once
   an operator discards its parked item, or after
@@ -430,7 +431,10 @@ ERR-3 and the text in ERR-8.
 | Outcome | Code | `ERR` |
 |---|---|---|
 | The ingest committed the message | `AA` | none |
-| The same message was committed before (same MSH-10 and message type) | `AA` | none, and nothing is committed again |
+| The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
+| The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
+| MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
+| MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -454,6 +458,56 @@ be taken as it is. A message that arrives while another delivery of the same
 message is still in flight is `AE` naming the entries, and commits nothing.
 Resend it after the first delivery answered. The ERR-8 text is printable ASCII,
 so it encodes in every character set a message can declare.
+
+### Production messages alone
+
+The face takes a message whose processing id (MSH-11, HL7 table 0103) is `P`,
+production. HL7 v2.4 §2.16.9.11 has the field decide whether a message is
+processed, and §2.13.1.2.1 rejects one whose processing id does not suit the
+receiver. A training (`T`) or debugging (`D`) message, and a code outside the
+table such as the `Q` of an Afinion 2 analyser's quality control, is answered
+`AR`: nothing of it is mapped, no patient event enters the intake and nothing
+is committed. The failures queue lists it as `not-production`, or as
+`processing-id-missing` when the field is empty. Set an analyser to send
+patient results only, so its quality controls never arrive.
+
+### A repeated message
+
+A message is a repeat of a committed one when all of these are the same: the
+sender (MSH-3 and MSH-4, which name one route of one source), the device
+(OBX-18, the first that names one), the message type, MSH-10 and the content.
+The content leaves out the date and time of the message (MSH-7) and its
+sequence number (MSH-13), which a sender may write anew. A repeat is answered
+`AA` and stores nothing again. No specification governs how a receiver
+recognises a repeat: our own design.
+
+- Two senders, or two devices behind one sender, can use one MSH-10. Each
+  message is stored.
+- A sender that uses the MSH-10 of a committed message for another one is
+  answered `AE` at MSH-10, and the failures queue lists the message as
+  `message-number-reused`. A sender whose counter starts again meets this
+  too, so give it the longest counter it has.
+- The identity map keeps a digest of the content under the
+  `[state.seal] lookup_key`, never the content.
+
+Bridge versions before 0.0.44 recognised a repeat by the message type and MSH-10
+alone. When two senders used one number, they stored the first message and
+answered the second `AA` without storing it, and no page of the bridge shows
+it. To look for one:
+
+1. In the log, find each `control_id` with one `message_type` that has more
+   than one `message acknowledged` event with `ack` `AA`. The
+   `mllp_connection` span around the event names the peer. The same peer
+   twice is most often a message sent again, and two peers are two senders.
+2. In the CDR, find the compositions whose `FEEDER_AUDIT` names that MSH-10
+   as a feeder system item id. The originating system names the sending
+   application, or the device of a device source.
+3. A sender or device of step 1 without a composition in step 2 lost its
+   message. Have it send the message again.
+
+Those versions did not read MSH-11 either and kept no trace of it, so only the
+sender's own list can tell which of its earlier messages were tests or quality
+controls.
 
 ### A batch file
 

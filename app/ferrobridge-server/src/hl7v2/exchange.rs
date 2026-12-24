@@ -26,9 +26,25 @@ use crate::facade::ingest::Provenance;
 use crate::hl7v2::answer::{Settled, Tally, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
-    Face, Routed, answer, edit, failed, intake, message_type_of, origin, route_of, sending_facility,
+    Face, Routed, answer, edit, failed, intake, message_type_of, origin, repeat, route_of,
+    sending_facility,
 };
+use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
+
+/// The processing id (HL7 table 0103) of a production message.
+const PRODUCTION: &str = "P";
+
+/// What the face answers one message.
+struct Answered {
+    /// The acknowledgment code.
+    code: Code,
+    /// The acknowledgment's bytes.
+    reply: Vec<u8>,
+    /// The reason code and the reason a refusal enters the failures queue
+    /// with, when it has its own.
+    reason: Option<(&'static str, &'static str)>,
+}
 
 impl Face {
     /// no header can be read to address one.
@@ -74,7 +90,11 @@ impl Face {
                 }
                 Received::Answered { code, reply, .. } => {
                     tracing::info!(ack = code.as_str(), "answered before mapping");
-                    Some((code, reply))
+                    Some(Answered {
+                        code,
+                        reply,
+                        reason: None,
+                    })
                 }
                 Received::Parsed(inbound) => {
                     if let Some(switches) = self.switches.as_ref()
@@ -127,7 +147,7 @@ impl Face {
         }
         .instrument(span)
         .await;
-        let code = answered.as_ref().map(|(code, _)| *code);
+        let code = answered.as_ref().map(|answered| answered.code);
         crate::usage_report::record_message(&self.usage, started.elapsed(), code);
         if let Some(code) = code {
             self.count(code);
@@ -137,12 +157,19 @@ impl Face {
                 &jiff::Timestamp::now(),
             );
         }
-        if let (Some(code @ (Code::Error | Code::Reject)), Some(queue)) =
-            (code, self.failures.as_deref())
+        if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref())
+            && answered.code != Code::Accept
         {
-            failed::queued(queue, message, header.as_ref(), code).await;
+            failed::queued(
+                queue,
+                message,
+                header.as_ref(),
+                answered.code,
+                answered.reason,
+            )
+            .await;
         }
-        answered.map(|(_, reply)| reply)
+        answered.map(|answered| answered.reply)
     }
 
     /// Returns the enabled MLLP source the sender of the message `bytes` is
@@ -181,7 +208,7 @@ impl Face {
         stamped: &Stamped,
         peer: Option<SocketAddr>,
         routed: &Routed,
-    ) -> Option<(Code, Vec<u8>)> {
+    ) -> Option<Answered> {
         let (settled, tally) = self.ingest(inbound, stamped, peer, routed).await;
         Self::acknowledge(
             inbound,
@@ -200,7 +227,7 @@ impl Face {
         tally: &Tally,
         stamped: &Stamped,
         log_outcomes: bool,
-    ) -> Option<(Code, Vec<u8>)> {
+    ) -> Option<Answered> {
         let (code, mut errors) = answer::acknowledgment(settled);
         for error in &mut errors {
             error.text = printable(&error.text);
@@ -218,7 +245,11 @@ impl Face {
             }
         }
         match inbound.answer(code, &errors, stamped.stamp()) {
-            Ok(reply) => Some((code, reply)),
+            Ok(reply) => Some(Answered {
+                code,
+                reply,
+                reason: answer::reason(settled),
+            }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");
                 None
@@ -272,17 +303,24 @@ impl Face {
     /// Returns MSH-10 of `inbound` and what the guide's maps make of it,
     /// every table value translated on the terminology server.
     ///
+    /// A message that is no production message is never mapped (HL7 v2.4
+    /// §2.16.9.11, "used to decide whether to process the message").
+    ///
     /// # Errors
     ///
-    /// Returns [`Settled::Unkeyed`] for an empty MSH-10, which keys the
-    /// identity map, and [`Settled::Unmapped`] for a run the guide refused.
+    /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
+    /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
+    /// and [`Settled::Unmapped`] for a run the guide refused.
     pub(super) async fn guided(
         &self,
         inbound: &Inbound,
     ) -> Result<(MessageControlId, Mapped), Settled> {
-        let control = inbound
-            .parsed()
-            .message()
+        let message = inbound.parsed().message();
+        let processing = message.processing_id();
+        if processing != Some(PRODUCTION) {
+            return Err(Settled::Processing(processing.map(str::to_owned)));
+        }
+        let control = message
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
@@ -316,9 +354,13 @@ impl Face {
             Ok(checked) => checked,
             Err(settled) => return (settled, tally),
         };
-        if let Err(settled) = self.store_patient(message, &bundle, routed).await {
-            return (settled, tally);
-        }
+        let key = match self
+            .admitted(message, (&message_type, &control), &bundle, routed)
+            .await
+        {
+            Ok(key) => key,
+            Err(settled) => return (settled, tally),
+        };
         let origin::Responsible {
             facility,
             composer,
@@ -331,7 +373,10 @@ impl Face {
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
         let orders = origin::order_numbers(message);
-        let provenance = Provenance::Item(SourceItem::message(control, message_type));
+        let provenance = Provenance::Message {
+            item: SourceItem::message(control, message_type),
+            key,
+        };
         let client = match crate::cdr::ids::RequestId::new(&stamped.control_id) {
             Ok(id) => self.facade.client().with_request_id(id),
             Err(_) => self.facade.client().clone(),
@@ -379,6 +424,24 @@ impl Face {
         }
     }
 
+    /// Returns the key `message` is recognised by when it is sent again, once
+    /// its patient events are stored.
+    async fn admitted(
+        &self,
+        message: &Message,
+        (message_type, control): (&MessageType, &MessageControlId),
+        bundle: &Value,
+        routed: &Routed,
+    ) -> Result<MessageKey, Settled> {
+        let named = (message_type.as_str(), control.as_str());
+        // NOTE: no specification governs this: our own design; a control character is the
+        // one thing a part of the key refuses, so the message has no usable number.
+        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
+            .map_err(|_control_character| Settled::Unkeyed)?;
+        self.store_patient(message, bundle, routed, &key).await?;
+        Ok(key)
+    }
+
     /// Stores the patient events of `message`, an ADT patient trigger whose
     /// maps wrote `bundle`, in the inbound intake before the message is
     /// answered; any other message, or a face with no intake, stores none.
@@ -387,11 +450,13 @@ impl Face {
         message: &Message,
         bundle: &Value,
         routed: &Routed,
+        key: &MessageKey,
     ) -> Result<(), Settled> {
         let (Some(inbox), Some(trigger)) = (self.inbox.as_ref(), intake::trigger(message)) else {
             return Ok(());
         };
-        let events = intake::events(message, bundle, trigger).map_err(Settled::Unidentified)?;
+        let events =
+            intake::events(message, bundle, trigger, key).map_err(Settled::Unidentified)?;
         for patient in &events {
             if let Err(error) = inbox
                 .accept_with_body(
