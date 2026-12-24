@@ -3,7 +3,7 @@
 
 //! `Patient/[id]/$summary` over a `wiremock` CDR and terminology server: the
 //! patient read through the reference CDR's patient `PERSON`, the record
-//! read as the patient summary compositions of the patient's EHR, the
+//! read as the compositions of the patient's EHR a query names, the
 //! document written in the IPS 2.0.1 form or the HL7 Europe Patient Summary
 //! form and validated against its `Bundle` profile before it is served
 //! (HL7 IPS 2.0.1, `OperationDefinition/summary`).
@@ -196,7 +196,7 @@ async fn mount_person_template(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
 }
 
 /// The router over `facade`.
-fn summary_app(facade: &Arc<Facade>) -> axum::Router {
+pub(super) fn summary_app(facade: &Arc<Facade>) -> axum::Router {
     let state = ferrobridge_server::state::AppState::with_health(
         ferrohealth_health::registry::Registry::default(),
     )
@@ -291,8 +291,8 @@ pub(crate) fn person(sex: &str) -> serde_json::Value {
     })
 }
 
-/// Mounts the synthetic patient, its EHR and `compositions` as the patient
-/// summary compositions the EHR holds.
+/// Mounts the synthetic patient, its EHR and `compositions` as what the EHR
+/// holds: the query that names each version, and the read of each.
 pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::Value]) {
     mount_patient(cdr, &person("at11")).await;
     Mock::given(matchers::method("GET"))
@@ -305,22 +305,19 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
         .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
         .mount(cdr)
         .await;
-    let rows: Vec<serde_json::Value> = compositions
-        .iter()
-        .enumerate()
-        .map(|(position, composition)| {
-            serde_json::json!([composition, format!("summary-{position}::synthetic.cdr::1")])
-        })
-        .collect();
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for composition in compositions {
+        let version = composition["uid"]["value"].as_str().unwrap_or_default();
+        rows.push(serde_json::json!([version]));
+        super::stub::mount_version_read(cdr, version, composition).await;
+    }
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
         .and(matchers::body_string_contains(EHR_ID))
-        .and(matchers::body_string_contains(
-            FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
-        ))
+        .and(matchers::body_string_contains("SELECT DISTINCT"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "q": "synthetic",
-            "columns": [{ "name": "c", "path": "c" }, { "name": "version_uid", "path": "/uid/value" }],
+            "columns": [{ "name": "version_uid", "path": "/uid/value" }],
             "rows": rows
         })))
         .mount(cdr)
@@ -401,12 +398,12 @@ pub(crate) fn composition() -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 /// `GET` of the summary of `path`.
-fn get(path: &str) -> Result<Request<Body>, Box<dyn Error>> {
+pub(super) fn get(path: &str) -> Result<Request<Body>, Box<dyn Error>> {
     Ok(Request::get(path).body(Body::empty())?)
 }
 
 /// The entries of `bundle` whose resource is of `kind`.
-fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+pub(super) fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
     bundle["entry"]
         .as_array()
         .into_iter()
@@ -417,7 +414,10 @@ fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json:
 }
 
 /// The section of `bundle`'s composition coded `code`.
-fn section<'a>(bundle: &'a serde_json::Value, code: &str) -> Option<&'a serde_json::Value> {
+pub(super) fn section<'a>(
+    bundle: &'a serde_json::Value,
+    code: &str,
+) -> Option<&'a serde_json::Value> {
     bundle["entry"][0]["resource"]["section"]
         .as_array()?
         .iter()

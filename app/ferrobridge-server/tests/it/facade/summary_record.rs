@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `Patient/[id]/$summary` over a record kept in other templates than
+//! FerroBRIDGE's patient summary: what is listed, what is named, and what
+//! the record itself states (no specification governs which compositions a
+//! summary reads: our own design).
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use eehrxf::crosswalk::patient_summary::EPS_COMPOSITION;
+use http::StatusCode;
+use wiremock::MockServer;
+
+use super::call;
+use super::summary::UID;
+use super::summary::composition;
+use super::summary::get;
+use super::summary::harness;
+use super::summary::mount_record;
+use super::summary::mount_terminology;
+use super::summary::of_kind;
+use super::summary::section;
+use super::summary::summary_app;
+
+/// The entry of the archetype `archetype` the synthetic patient summary
+/// holds.
+fn entry(archetype: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    composition()?["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|section| section["items"].as_array().into_iter().flatten())
+        .find(|entry| entry["archetype_node_id"] == archetype)
+        .cloned()
+        .ok_or_else(|| format!("no {archetype}").into())
+}
+
+/// The archetype of a problem or diagnosis.
+const PROBLEM: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
+
+/// The archetype of a risk of an adverse reaction.
+const ALLERGY: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
+
+/// A composition of another template, named "Consultation", holding
+/// `entries` under no section.
+fn consultation(entries: &[serde_json::Value]) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut whole = composition()?;
+    whole["name"]["value"] = "Consultation".into();
+    whole["archetype_node_id"] = "openEHR-EHR-COMPOSITION.encounter.v1".into();
+    whole["archetype_details"]["archetype_id"]["value"] =
+        "openEHR-EHR-COMPOSITION.encounter.v1".into();
+    whole["archetype_details"]["template_id"]["value"] = "synthetic_consultation.v1".into();
+    whole["uid"]["value"] = "5a1c3e20-0000-4000-8000-000000003106::ferrobridge.example::1".into();
+    whole["content"] = entries.into();
+    Ok(whole)
+}
+
+/// The summary of a record of `compositions`, asked with `query`; `None`
+/// when the profile packages are not fetched.
+async fn summary_of(
+    compositions: &[serde_json::Value],
+    query: &str,
+) -> Result<Option<serde_json::Value>, Box<dyn Error>> {
+    let term = MockServer::start().await;
+    let Some(harness) = harness(&term).await? else {
+        return Ok(None);
+    };
+    mount_terminology(&term).await;
+    mount_record(&harness.cdr, compositions).await;
+    let (status, body) = call(
+        summary_app(&harness.facade),
+        get(&format!("/fhir/Patient/{UID}/$summary{query}"))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    Ok(Some(body))
+}
+
+/// The narrative of the section of `body` coded `code`.
+fn narrative<'a>(body: &'a serde_json::Value, code: &str) -> Result<&'a str, Box<dyn Error>> {
+    Ok(section(body, code).ok_or("the section")?["text"]["div"]
+        .as_str()
+        .ok_or("a narrative")?)
+}
+
+#[tokio::test]
+async fn a_diagnosis_recorded_outside_the_summary_template_is_in_the_summary()
+-> Result<(), Box<dyn Error>> {
+    let record = [consultation(&[entry(PROBLEM)?])?];
+    let Some(body) = summary_of(&record, "").await? else {
+        return Ok(());
+    };
+    let conditions = of_kind(&body, "Condition");
+    let [condition] = conditions.as_slice() else {
+        return Err(format!("{} conditions", conditions.len()).into());
+    };
+    assert_eq!(condition["code"]["coding"][0]["code"], "38341003");
+    let narrative = narrative(&body, "11450-4")?;
+    assert!(
+        narrative.contains("1 entry from: Consultation, 2026-10-01."),
+        "{narrative}"
+    );
+    super::summary::emit("server-summary-ips-elsewhere", &body)?;
+    Ok(())
+}
+
+/// "No known allergy" recorded as the substance of an adverse reaction risk,
+/// SNOMED CT 716186003, is an entry of the allergies: the IPS guide 2.0.1
+/// "Empty Sections and Missing Data" asks for the coded entry.
+#[tokio::test]
+async fn no_known_allergy_recorded_as_a_coded_entry_is_that_entry() -> Result<(), Box<dyn Error>> {
+    let mut none = entry(ALLERGY)?;
+    let substance = &mut none["data"]["items"][0]["value"];
+    substance["value"] = "No known allergy".into();
+    substance["defining_code"]["code_string"] = "716186003".into();
+    let Some(body) = summary_of(&[consultation(&[none])?], "").await? else {
+        return Ok(());
+    };
+    let allergies = of_kind(&body, "AllergyIntolerance");
+    let [allergy] = allergies.as_slice() else {
+        return Err(format!("{} allergies", allergies.len()).into());
+    };
+    assert_eq!(
+        allergy["code"]["coding"][0]["system"],
+        "http://snomed.info/sct"
+    );
+    assert_eq!(allergy["code"]["coding"][0]["code"], "716186003");
+    let held = section(&body, "48765-2").ok_or("the allergies")?;
+    assert_eq!(1, held["entry"].as_array().map_or(0, Vec::len), "{held}");
+    assert!(held.get("emptyReason").is_none(), "{held}");
+    Ok(())
+}
+
+/// A composition whose global exclusion states that no adverse reaction is
+/// known.
+fn excluding() -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut stated = entry(ALLERGY)?;
+    let archetype = "openEHR-EHR-EVALUATION.exclusion_global.v1";
+    stated["archetype_node_id"] = archetype.into();
+    stated["archetype_details"]["archetype_id"]["value"] = archetype.into();
+    stated["data"]["items"] = serde_json::json!([{
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_CODED_TEXT", "value": "Global exclusion of adverse reactions",
+            "defining_code": { "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                "code_string": "at0007" } },
+        "archetype_node_id": "at0002",
+        "value": { "_type": "DV_TEXT", "value": "No known history of adverse reactions" }
+    }]);
+    consultation(&[stated])
+}
+
+// NOTE: FHIR R4 `list-empty-reason`: `nilknown` is "a positive statement by a clinical user"; draft EEHRxF Annex IV
+// asks `as-text` where the information is available only as unstructured text.
+#[tokio::test]
+async fn a_stated_exclusion_is_quoted_and_is_the_reason_of_its_section()
+-> Result<(), Box<dyn Error>> {
+    for (query, reason) in [
+        (String::new(), "nilknown"),
+        (format!("?profile={EPS_COMPOSITION}"), "as-text"),
+    ] {
+        let Some(body) = summary_of(&[excluding()?], &query).await? else {
+            return Ok(());
+        };
+        let held = section(&body, "48765-2").ok_or("the allergies")?;
+        assert_eq!(held["emptyReason"]["coding"][0]["code"], reason, "{held}");
+        let narrative = narrative(&body, "48765-2")?;
+        assert!(
+            narrative.contains("No known history of adverse reactions")
+                && narrative.contains("Consultation, 2026-10-01"),
+            "{narrative}"
+        );
+        let problems = section(&body, "11450-4").ok_or("the problems")?;
+        assert_ne!(
+            problems["emptyReason"]["coding"][0]["code"], reason,
+            "the statement is about allergies alone: {problems}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_entry_the_summary_cannot_list_is_named_and_never_nothing_recorded()
+-> Result<(), Box<dyn Error>> {
+    let mut older = entry(ALLERGY)?;
+    let archetype = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v1";
+    older["archetype_node_id"] = archetype.into();
+    older["archetype_details"]["archetype_id"]["value"] = archetype.into();
+    let Some(body) = summary_of(&[consultation(&[older])?], "").await? else {
+        return Ok(());
+    };
+    let held = section(&body, "48765-2").ok_or("the allergies")?;
+    assert_eq!(held["emptyReason"]["coding"][0]["code"], "unavailable");
+    let narrative = narrative(&body, "48765-2")?;
+    assert!(
+        narrative.contains("1 more entry is in the record and not in this summary")
+            && narrative.contains(archetype),
+        "{narrative}"
+    );
+    assert!(!narrative.contains("Nothing is recorded"), "{narrative}");
+    assert!(
+        !narrative.contains("Penicillin"),
+        "it is named by archetype, never by value: {narrative}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_medication_action_no_section_places_is_named_in_both_sections()
+-> Result<(), Box<dyn Error>> {
+    let action = entry("openEHR-EHR-ACTION.medication.v1")?;
+    let Some(body) = summary_of(&[consultation(&[action])?], "").await? else {
+        return Ok(());
+    };
+    assert_eq!(0, of_kind(&body, "MedicationStatement").len());
+    assert_eq!(0, of_kind(&body, "Immunization").len());
+    for code in ["10160-0", "11369-6"] {
+        let narrative = narrative(&body, code)?;
+        assert!(
+            narrative.contains("without saying whether it is a medicine or a vaccine"),
+            "{code}: {narrative}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_problem_held_twice_with_no_proof_shows_both_sources() -> Result<(), Box<dyn Error>> {
+    let record = [composition()?, consultation(&[entry(PROBLEM)?])?];
+    let Some(body) = summary_of(&record, "").await? else {
+        return Ok(());
+    };
+    assert_eq!(2, of_kind(&body, "Condition").len());
+    let narrative = narrative(&body, "11450-4")?;
+    for source in ["Patient summary, 2026-10-01", "Consultation, 2026-10-01"] {
+        assert!(narrative.contains(source), "{source}: {narrative}");
+    }
+    Ok(())
+}

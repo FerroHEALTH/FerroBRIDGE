@@ -44,6 +44,7 @@ pub(crate) mod stub;
 mod sub_context;
 pub(crate) mod summary;
 mod summary_designation;
+mod summary_record;
 mod terminology;
 pub(crate) mod tofhir;
 mod transaction;
