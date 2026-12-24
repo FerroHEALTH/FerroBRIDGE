@@ -688,7 +688,7 @@ impl Running {
     }
 
     /// Has the identity source know no patient until the guard is dropped
-    /// (PIXm 3.1.0 §2:3.83.4.2.2.2).
+    /// (`PIXm` 3.1.0 §2:3.83.4.2.2.2).
     #[expect(
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"

@@ -23,10 +23,6 @@ fn of_patient(number: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 
 /// Starts the face whose source names [`PATIENT_SYSTEM`] for a bare number
 /// when `named` holds, and none otherwise.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn start(named: bool) -> Result<Running, Box<dyn Error>> {
     let mut lane = face_settings(true);
     if named {
