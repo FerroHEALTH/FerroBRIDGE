@@ -74,7 +74,7 @@ impl Run<'_> {
         leaf: &Base,
         at: &Location,
         reference: &RowRef,
-    ) -> Option<fhirconnect::tree::element::Resolved> {
+    ) -> Option<Resolved> {
         let resource_type = self.resources.get(leaf.resource)?.type_name.clone();
         let names: Vec<&str> = leaf.slots.iter().map(|slot| &*slot.name).collect();
         match resolve_path(&resource_type, &names) {
@@ -94,7 +94,7 @@ impl Run<'_> {
     /// `untyped-target` when the element has no single type.
     pub(super) fn target_type(
         &mut self,
-        resolved: &fhirconnect::tree::element::Resolved,
+        resolved: &Resolved,
         at: &Location,
         reference: &RowRef,
     ) -> Option<String> {
