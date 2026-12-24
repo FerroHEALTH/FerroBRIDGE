@@ -25,8 +25,8 @@
 # FerroEHR runs with its sign-in on, and the bridge gets the rights that
 # rights.tsv lists for the lanes that work, and no other.
 #
-# The demo gives the bridge only files the image ships and packages HL7
-# publishes: no mapping, template or code map of a test directory. Needs bash,
+# The demo gives the bridge only files its image ships, and codes only from
+# FerroTERM: no mapping, template or code map of a test directory. Needs bash,
 # curl, jq, openssl, tar, xxd and docker compose. Messages, patient, names
 # and numbers are invented.
 set -euo pipefail
@@ -49,12 +49,6 @@ readonly PSEUDONYMS=urn:oid:2.999.30
 readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core
 # How long a result may take to arrive, in seconds.
 readonly WAIT=60
-
-# HL7's published packages: HL7 Terminology and the v2-to-FHIR maps.
-readonly PACKAGES=(
-  "hl7.terminology.r4 https://packages2.fhir.org/web/hl7.terminology.r4-7.5.0.tgz 1da3004587602c3f5120061abc2309fef1f96668a477a9964354fa9af6fa6e60"
-  "hl7.fhir.uv.v2mappings https://packages2.fhir.org/web/hl7.fhir.uv.v2mappings-1.0.0.tgz 49004948e7589ccc663b3df89f831b3cbf4c2dd1ef67c859633dd50cc81581a0"
-)
 
 # The FHIRconnect projects under /usr/share/ferrobridge/eehrxf/mappings of the
 # image that the bridge runs, and the OPT 1.4 templates, below templates/, the
@@ -108,31 +102,9 @@ wait_for() {
   fail "$product does not answer $url"
 }
 
-sha256() {
-  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-64
-}
-
 base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
 # ---- up ---------------------------------------------------------------------
-
-fetch_packages() {
-  local entry name url want
-  mkdir -p "$WORK/packages"
-  for entry in "${PACKAGES[@]}"; do
-    read -r name url want <<<"$entry"
-    [[ -d "$WORK/packages/$name/package" ]] && continue
-    say "fetching $name"
-    curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL "$url" -o "$WORK/$name.tgz" ||
-      fail "$url could not be fetched"
-    [[ "$(sha256 "$WORK/$name.tgz")" == "$want" ]] || fail "$url is not the pinned file"
-    mkdir -p "$WORK/packages/$name"
-    tar -xzf "$WORK/$name.tgz" -C "$WORK/packages/$name" package
-  done
-  if [[ ! -d "$WORK/packages/hl7v2-values" ]]; then
-    bash "$root/scripts/terminology/pack-values.sh" hl7v2-values "$WORK/packages/hl7v2-values" >/dev/null
-  fi
-}
 
 # rights FIELD: the rights of the lanes that work, each once: field 2 of
 # rights.tsv holds the SMART on openEHR permissions, field 3 the operations
@@ -301,7 +273,6 @@ up() {
   say "FerroBRIDGE is $FAMILY_BRIDGE_IMAGE"
   sed -nE 's/^ +image: (ghcr.io[^@]+)@.*/family: with \1/p' compose.yaml
   docker image inspect "$FAMILY_BRIDGE_IMAGE" >/dev/null 2>&1 || docker pull -q "$FAMILY_BRIDGE_IMAGE"
-  fetch_packages
   printf 'FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__SCOPE=%s\n' "$(cdr_scope)" >"$WORK/bridge.env"
   docker compose up -d net
   make_keys
@@ -624,7 +595,6 @@ logs() {
   docker compose logs --no-color --tail=1000 >&2
 }
 
-# Keeps the packages, which a next run need not fetch again.
 down() {
   docker compose down -v --remove-orphans
   rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/shipped"
