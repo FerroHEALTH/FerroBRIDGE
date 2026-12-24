@@ -63,6 +63,11 @@ impl Tree {
         self.files.insert(path.into(), bytes);
     }
 
+    /// Adds every file of `other`, replacing any file at the same path.
+    pub fn append(&mut self, mut other: Self) {
+        self.files.append(&mut other.files);
+    }
+
     /// Returns the bytes of the file at `path`.
     #[must_use]
     pub fn get(&self, path: &Path) -> Option<&Arc<[u8]>> {

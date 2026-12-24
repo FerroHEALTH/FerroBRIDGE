@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The template fetch: one call, two routes behind it.
+//! The template fetch, one call with two routes behind it, and the upload.
 //!
 //! `docs/specs/its-rest/computable/OAS/definition-codegen.openapi.yaml` serves
 //! both template generations, and a composition names its template by a string
@@ -14,10 +14,14 @@ use openehr_am::v2_4::aom2::archetype::archetype_hrid::ArchetypeHrid;
 use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
 use openehr_base::v1_3::base_types::identification::template_id::TemplateId;
 use openehr_its::rest::generated::definition::DefinitionTemplateAdl2GetParams;
+use openehr_its::rest::generated::definition::DefinitionTemplateAdl2UploadParams;
 use openehr_its::rest::generated::definition::DefinitionTemplateAdl14GetParams;
+use openehr_its::rest::generated::definition::DefinitionTemplateAdl14UploadParams;
 use openehr_its::rest::generated::definition::client::DefinitionClient;
 use openehr_its::rest::generated::definition::client::DefinitionTemplateAdl2GetOutcome;
+use openehr_its::rest::generated::definition::client::DefinitionTemplateAdl2UploadOutcome;
 use openehr_its::rest::generated::definition::client::DefinitionTemplateAdl14GetOutcome;
+use openehr_its::rest::generated::definition::client::DefinitionTemplateAdl14UploadOutcome;
 use openehr_mapping_core::template::TemplateSource;
 use serde::Deserialize;
 
@@ -29,6 +33,8 @@ use crate::cdr::ids::entity_tag;
 
 /// The canonical XML media type the ADL 1.4 route answers with.
 const CANONICAL_XML: &str = "application/xml";
+/// The media type of an ADL 2 artefact as text.
+const ADL2_TEXT: &str = "text/plain";
 /// The canonical JSON media type the ADL 2 route answers with.
 const CANONICAL_JSON: &str = "application/json";
 /// The `_type` an AOM2 operational template declares.
@@ -49,6 +55,26 @@ pub enum TemplateOutcome {
     UnknownTemplate,
     /// `400` from the route that was tried.
     BadRequest(Upstream),
+}
+
+/// One template in the form its upload route takes.
+#[derive(Debug, Clone, Copy)]
+pub enum TemplateForm<'a> {
+    /// An OPT 1.4 in canonical XML, for the `adl1.4` route.
+    Opt14(&'a str),
+    /// An ADL 2 artefact as text, for the `adl2` route.
+    Adl2(&'a str),
+}
+
+/// What a template upload answered.
+#[derive(Debug)]
+pub enum UploadOutcome {
+    /// `201` or `204`: the CDR stored the template.
+    Stored,
+    /// `409`: the CDR holds a template with this identifier.
+    AlreadyHeld,
+    /// `400`: the CDR refused the template.
+    Refused(Upstream),
 }
 
 /// The `_type` discriminator of a canonical JSON body.
@@ -147,6 +173,66 @@ impl CdrClient {
             }
             DefinitionTemplateAdl2GetOutcome::NotFound { .. } => {
                 Ok(TemplateOutcome::UnknownTemplate)
+            }
+        }
+    }
+
+    /// Stores the template `form` holds, on the route of its generation
+    /// (`definition_template_adl1.4_upload`, `definition_template_adl2_upload`).
+    ///
+    /// # Errors
+    /// Returns [`CdrError`] when the route reached no documented answer, a
+    /// refused credential included.
+    pub async fn upload_template(&self, form: TemplateForm<'_>) -> Result<UploadOutcome, CdrError> {
+        let client = self.call(crate::cdr::representation())?;
+        let definitions = DefinitionClient::new(&client);
+        match form {
+            TemplateForm::Opt14(xml) => {
+                let params = DefinitionTemplateAdl14UploadParams {
+                    prefer: None,
+                    accept: Some(String::from(CANONICAL_XML)),
+                    content_type: None,
+                };
+                let answered = definitions
+                    .definition_template_adl1_4_upload(&params, xml)
+                    .await;
+                let answered = crate::cdr::answered_by(&client, answered)?;
+                Ok(match answered.outcome {
+                    DefinitionTemplateAdl14UploadOutcome::Created { .. }
+                    | DefinitionTemplateAdl14UploadOutcome::NoContent { .. } => {
+                        UploadOutcome::Stored
+                    }
+                    DefinitionTemplateAdl14UploadOutcome::Conflict { .. } => {
+                        UploadOutcome::AlreadyHeld
+                    }
+                    DefinitionTemplateAdl14UploadOutcome::BadRequest { .. } => {
+                        UploadOutcome::Refused(answered.upstream)
+                    }
+                })
+            }
+            TemplateForm::Adl2(adl) => {
+                let params = DefinitionTemplateAdl2UploadParams {
+                    version: None,
+                    prefer: None,
+                    accept: Some(String::from(ADL2_TEXT)),
+                    content_type: None,
+                };
+                let answered = definitions
+                    .definition_template_adl2_upload(&params, adl)
+                    .await;
+                let answered = crate::cdr::answered_by(&client, answered)?;
+                Ok(match answered.outcome {
+                    DefinitionTemplateAdl2UploadOutcome::Created { .. }
+                    | DefinitionTemplateAdl2UploadOutcome::NoContent { .. } => {
+                        UploadOutcome::Stored
+                    }
+                    DefinitionTemplateAdl2UploadOutcome::Conflict { .. } => {
+                        UploadOutcome::AlreadyHeld
+                    }
+                    DefinitionTemplateAdl2UploadOutcome::BadRequest { .. } => {
+                        UploadOutcome::Refused(answered.upstream)
+                    }
+                })
             }
         }
     }

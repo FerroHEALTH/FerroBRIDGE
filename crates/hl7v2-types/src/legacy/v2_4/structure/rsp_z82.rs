@@ -7,7 +7,384 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RSP_Z82`], one `static` so a structure with the same tree links to it.
-pub static RSP_Z82_NODES: [Node; 7] = [Node::Segment(SegmentRef { id: "RSP_Z82.1-MSH", position: 1, segment: &crate::legacy::v2_4::segment::msh::MSH, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.2-MSA", position: 2, segment: &crate::legacy::v2_4::segment::msa::MSA, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.3-ERR", position: 3, segment: &crate::legacy::v2_4::segment::err::ERR, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.4-QAK", position: 4, segment: &crate::legacy::v2_4::segment::qak::QAK, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.5-QPD", position: 5, segment: &crate::legacy::v2_4::segment::qpd::QPD, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.6-RCP", position: 6, segment: &crate::legacy::v2_4::segment::rcp::RCP, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE", position: 7, name: "QUERY_RESPONSE", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT", position: 1, name: "PATIENT", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.1-PID", position: 1, segment: &crate::legacy::v2_4::segment::pid::PID, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.2-PD1", position: 2, segment: &crate::legacy::v2_4::segment::pd1::PD1, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.3-NTE", position: 3, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT", position: 4, name: "VISIT", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.1-AL1", position: 1, segment: &crate::legacy::v2_4::segment::al1::AL1, cardinality: Cardinality { min: 1, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT", position: 2, name: "PATIENT_VISIT", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.1-PV1", position: 1, segment: &crate::legacy::v2_4::segment::pv1::PV1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.2-PV2", position: 2, segment: &crate::legacy::v2_4::segment::pv2::PV2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER", position: 3, name: "COMMON_ORDER", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.1-ORC", position: 1, segment: &crate::legacy::v2_4::segment::orc::ORC, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL", position: 2, name: "ORDER_DETAIL", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.1-RXO", position: 1, segment: &crate::legacy::v2_4::segment::rxo::RXO, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.3-RXR", position: 3, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 1, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT", position: 4, name: "TREATMENT", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.1-RXC", position: 1, segment: &crate::legacy::v2_4::segment::rxc::RXC, cardinality: Cardinality { min: 1, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER", position: 3, name: "ENCODED_ORDER", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.1-RXE", position: 1, segment: &crate::legacy::v2_4::segment::rxe::RXE, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.2-RXR", position: 2, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 1, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.3-RXC", position: 3, segment: &crate::legacy::v2_4::segment::rxc::RXC, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.4-RXD", position: 4, segment: &crate::legacy::v2_4::segment::rxd::RXD, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.5-RXR", position: 5, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 1, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.6-RXC", position: 6, segment: &crate::legacy::v2_4::segment::rxc::RXC, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.7-OBSERVATION", position: 7, name: "OBSERVATION", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.7-OBSERVATION.1-OBX", position: 1, segment: &crate::legacy::v2_4::segment::obx::OBX, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.7-OBSERVATION.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.3-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.3-ENCODED_ORDER.7-OBSERVATION.3-DSC", position: 3, segment: &crate::segment::dsc::DSC, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),] }),] }),] }),] }),] }),] }),] }),] }),] }),];
+pub static RSP_Z82_NODES: [Node; 8] = [
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.1-MSH",
+        position: 1,
+        segment: &crate::legacy::v2_4::segment::msh::MSH,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.2-MSA",
+        position: 2,
+        segment: &crate::legacy::v2_4::segment::msa::MSA,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.3-ERR",
+        position: 3,
+        segment: &crate::legacy::v2_4::segment::err::ERR,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.4-QAK",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::qak::QAK,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.5-QPD",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::qpd::QPD,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.6-RCP",
+        position: 6,
+        segment: &crate::legacy::v2_4::segment::rcp::RCP,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "RSP_Z82.7-QUERY_RESPONSE",
+        position: 7,
+        name: "QUERY_RESPONSE",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[Node::Group(Group {
+            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT",
+            position: 1,
+            name: "PATIENT",
+            cardinality: Cardinality {
+                min: 0,
+                max: Max::Bounded(1),
+            },
+            kind: GroupKind::Sequence,
+            children: &[
+                Node::Segment(SegmentRef {
+                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.1-PID",
+                    position: 1,
+                    segment: &crate::legacy::v2_4::segment::pid::PID,
+                    cardinality: Cardinality {
+                        min: 1,
+                        max: Max::Bounded(1),
+                    },
+                    status: None,
+                }),
+                Node::Segment(SegmentRef {
+                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.2-PD1",
+                    position: 2,
+                    segment: &crate::legacy::v2_4::segment::pd1::PD1,
+                    cardinality: Cardinality {
+                        min: 0,
+                        max: Max::Bounded(1),
+                    },
+                    status: None,
+                }),
+                Node::Segment(SegmentRef {
+                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.3-NTE",
+                    position: 3,
+                    segment: &crate::legacy::v2_4::segment::nte::NTE,
+                    cardinality: Cardinality {
+                        min: 0,
+                        max: Max::Unbounded,
+                    },
+                    status: None,
+                }),
+                Node::Group(Group {
+                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT",
+                    position: 4,
+                    name: "VISIT",
+                    cardinality: Cardinality {
+                        min: 0,
+                        max: Max::Bounded(1),
+                    },
+                    kind: GroupKind::Sequence,
+                    children: &[
+                        Node::Segment(SegmentRef {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.1-AL1",
+                            position: 1,
+                            segment: &crate::legacy::v2_4::segment::al1::AL1,
+                            cardinality: Cardinality {
+                                min: 1,
+                                max: Max::Unbounded,
+                            },
+                            status: None,
+                        }),
+                        Node::Group(Group {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT",
+                            position: 2,
+                            name: "PATIENT_VISIT",
+                            cardinality: Cardinality {
+                                min: 0,
+                                max: Max::Bounded(1),
+                            },
+                            kind: GroupKind::Sequence,
+                            children: &[
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.1-PV1",
+                                    position: 1,
+                                    segment: &crate::legacy::v2_4::segment::pv1::PV1,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.4-VISIT.2-PATIENT_VISIT.2-PV2",
+                                    position: 2,
+                                    segment: &crate::legacy::v2_4::segment::pv2::PV2,
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                            ],
+                        }),
+                    ],
+                }),
+                Node::Group(Group {
+                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER",
+                    position: 5,
+                    name: "COMMON_ORDER",
+                    cardinality: Cardinality {
+                        min: 1,
+                        max: Max::Unbounded,
+                    },
+                    kind: GroupKind::Sequence,
+                    children: &[
+                        Node::Segment(SegmentRef {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.1-ORC",
+                            position: 1,
+                            segment: &crate::legacy::v2_4::segment::orc::ORC,
+                            cardinality: Cardinality {
+                                min: 1,
+                                max: Max::Bounded(1),
+                            },
+                            status: None,
+                        }),
+                        Node::Group(Group {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL",
+                            position: 2,
+                            name: "ORDER_DETAIL",
+                            cardinality: Cardinality {
+                                min: 0,
+                                max: Max::Bounded(1),
+                            },
+                            kind: GroupKind::Sequence,
+                            children: &[
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL.1-RXO",
+                                    position: 1,
+                                    segment: &crate::legacy::v2_4::segment::rxo::RXO,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL.2-NTE",
+                                    position: 2,
+                                    segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Unbounded,
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL.3-RXR",
+                                    position: 3,
+                                    segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Unbounded,
+                                    },
+                                    status: None,
+                                }),
+                                Node::Group(Group {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT",
+                                    position: 4,
+                                    name: "TREATMENT",
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Bounded(1),
+                                    },
+                                    kind: GroupKind::Sequence,
+                                    children: &[
+                                        Node::Segment(SegmentRef {
+                                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.1-RXC",
+                                            position: 1,
+                                            segment: &crate::legacy::v2_4::segment::rxc::RXC,
+                                            cardinality: Cardinality {
+                                                min: 1,
+                                                max: Max::Unbounded,
+                                            },
+                                            status: None,
+                                        }),
+                                        Node::Segment(SegmentRef {
+                                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.2-ORDER_DETAIL.4-TREATMENT.2-NTE",
+                                            position: 2,
+                                            segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                            cardinality: Cardinality {
+                                                min: 0,
+                                                max: Max::Unbounded,
+                                            },
+                                            status: None,
+                                        }),
+                                    ],
+                                }),
+                            ],
+                        }),
+                        Node::Group(Group {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.3-ENCODED_ORDER",
+                            position: 3,
+                            name: "ENCODED_ORDER",
+                            cardinality: Cardinality {
+                                min: 0,
+                                max: Max::Bounded(1),
+                            },
+                            kind: GroupKind::Sequence,
+                            children: &[
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.3-ENCODED_ORDER.1-RXE",
+                                    position: 1,
+                                    segment: &crate::legacy::v2_4::segment::rxe::RXE,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.3-ENCODED_ORDER.2-RXR",
+                                    position: 2,
+                                    segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Unbounded,
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.3-ENCODED_ORDER.3-RXC",
+                                    position: 3,
+                                    segment: &crate::legacy::v2_4::segment::rxc::RXC,
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Unbounded,
+                                    },
+                                    status: None,
+                                }),
+                            ],
+                        }),
+                        Node::Segment(SegmentRef {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.4-RXD",
+                            position: 4,
+                            segment: &crate::legacy::v2_4::segment::rxd::RXD,
+                            cardinality: Cardinality {
+                                min: 1,
+                                max: Max::Bounded(1),
+                            },
+                            status: None,
+                        }),
+                        Node::Segment(SegmentRef {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.5-RXR",
+                            position: 5,
+                            segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                            cardinality: Cardinality {
+                                min: 1,
+                                max: Max::Unbounded,
+                            },
+                            status: None,
+                        }),
+                        Node::Segment(SegmentRef {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.6-RXC",
+                            position: 6,
+                            segment: &crate::legacy::v2_4::segment::rxc::RXC,
+                            cardinality: Cardinality {
+                                min: 0,
+                                max: Max::Unbounded,
+                            },
+                            status: None,
+                        }),
+                        Node::Group(Group {
+                            id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.7-OBSERVATION",
+                            position: 7,
+                            name: "OBSERVATION",
+                            cardinality: Cardinality {
+                                min: 1,
+                                max: Max::Unbounded,
+                            },
+                            kind: GroupKind::Sequence,
+                            children: &[
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.7-OBSERVATION.1-OBX",
+                                    position: 1,
+                                    segment: &crate::legacy::v2_4::segment::obx::OBX,
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "RSP_Z82.7-QUERY_RESPONSE.1-PATIENT.5-COMMON_ORDER.7-OBSERVATION.2-NTE",
+                                    position: 2,
+                                    segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Unbounded,
+                                    },
+                                    status: None,
+                                }),
+                            ],
+                        }),
+                    ],
+                }),
+            ],
+        })],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_Z82.8-DSC",
+        position: 8,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+];
 
 /// The `RSP_Z82` message structure of the 2.4 tables.
 pub static RSP_Z82: Structure = Structure {

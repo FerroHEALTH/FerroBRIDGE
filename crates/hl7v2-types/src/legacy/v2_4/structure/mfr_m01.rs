@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, Placeholder, SegmentRef, Structure};
 
 /// The top-level nodes of [`MFR_M01`], one `static` so a structure with the same tree links to it.
-pub static MFR_M01_NODES: [Node; 8] = [
+pub static MFR_M01_NODES: [Node; 9] = [
     Node::Segment(SegmentRef {
         id: "MFR_M01.1-MSH",
         position: 1,
@@ -106,17 +106,17 @@ pub static MFR_M01_NODES: [Node; 8] = [
                     max: Max::Bounded(1),
                 },
             }),
-            Node::Segment(SegmentRef {
-                id: "MFR_M01.8-MF_QUERY.3-DSC",
-                position: 3,
-                segment: &crate::segment::dsc::DSC,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "MFR_M01.9-DSC",
+        position: 9,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

@@ -37,6 +37,7 @@ fn info() -> Info {
                 listen: None,
                 up: None,
                 plain: None,
+                sources_without_domains: Vec::new(),
             },
             Lane {
                 name: String::from("hl7v2"),
@@ -44,6 +45,7 @@ fn info() -> Info {
                 listen: Some(String::from("0.0.0.0:2575")),
                 up: Some(true),
                 plain: None,
+                sources_without_domains: Vec::new(),
             },
             Lane {
                 name: String::from("etl"),
@@ -51,6 +53,7 @@ fn info() -> Info {
                 listen: None,
                 up: None,
                 plain: None,
+                sources_without_domains: Vec::new(),
             },
         ],
     }

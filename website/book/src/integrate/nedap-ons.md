@@ -203,7 +203,8 @@ For Nedap's development environment the changed parts read:
 
 The identifier system above is a placeholder: use the one your identity
 source assigns to the environment. Then create the source with
-`POST /operator/sources`; a `201` carries its `Location` and `ETag`.
+`POST /operator/sources` and a reason in the `Ferrobridge-Reason` header; a
+`201` carries its `Location` and `ETag`.
 
 ## 7. Configure the webhook URL and the subscriptions
 

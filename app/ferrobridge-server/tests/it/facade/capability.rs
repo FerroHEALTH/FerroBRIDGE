@@ -156,7 +156,7 @@ async fn a_template_the_cdr_does_not_hold_names_the_context_and_the_status()
     // An unmatched route answers 404 on both definition routes of ITS-REST.
     let cdr = MockServer::start().await;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let error = programs::fetch_templates(&set, &client(&cdr))
+    let error = programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None)
         .await
         .err()
         .ok_or("a template the CDR does not hold refuses the load")?;
@@ -287,8 +287,9 @@ fn a_compiler_warning_reaches_the_log_once_as_the_facade_loads() -> Result<(), B
         false,
         logs.clone(),
     );
-    let compiled =
-        tracing::subscriber::with_default(capture, || programs::compile_set(&set, &templates));
+    let compiled = tracing::subscriber::with_default(capture, || {
+        programs::compile_sets(std::slice::from_ref(&set), &templates)
+    });
     compiled?;
     let text = logs.text();
     let lines: Vec<&str> = text

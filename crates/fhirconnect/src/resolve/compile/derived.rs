@@ -299,8 +299,9 @@ impl<'a> Compiler<'a> {
         ));
     }
 
-    /// Returns the value alternative of a polymorphic `ELEMENT` the FHIR
-    /// element converts into, when the node is one and an alternative pairs.
+    /// Returns the value alternative of a polymorphic `ELEMENT` the FHIR element
+    /// converts into with its FHIR type, when the node is one and an alternative
+    /// pairs.
     ///
     /// The Web Template gives each data type an `ELEMENT` admits a child node
     /// of its own, so the node holds other nodes; `FollowedBy.adoc` runs the
@@ -312,7 +313,11 @@ impl<'a> Compiler<'a> {
     /// `string`. Among the rest the alternative is the one whose class pairs
     /// with the FHIR type earliest in [`derive::PAIRS`], the first in template
     /// order on a tie (no specification governs the tie-break: our own design).
-    fn element_value(&self, fhir: &FhirTarget, openehr: &OpenehrTarget) -> Option<Derived> {
+    pub(super) fn value_alternative(
+        &self,
+        fhir: &FhirTarget,
+        openehr: &OpenehrTarget,
+    ) -> Option<(&'a ResolvedNode, &'static str)> {
         if openehr.node().rm_type() != ELEMENT || !openehr.tail().segments.is_empty() {
             return None;
         }
@@ -326,7 +331,7 @@ impl<'a> Compiler<'a> {
             | Location::Deferred => return None,
         };
         let code = fhir.resolved().type_code()?;
-        let mut chosen: Option<((bool, usize), &ResolvedNode, &'static str)> = None;
+        let mut chosen: Option<((bool, usize), &'a ResolvedNode, &'static str)> = None;
         for flat_id in openehr.node().children() {
             let Ok(child) = self.template.node_by_flat_id(flat_id) else {
                 continue;
@@ -344,7 +349,13 @@ impl<'a> Compiler<'a> {
                 chosen = Some((key, child, pair));
             }
         }
-        let (_, child, pair) = chosen?;
+        chosen.map(|(_, child, pair)| (child, pair))
+    }
+
+    /// Returns the conversion of the FHIR element into the value alternative of a
+    /// polymorphic `ELEMENT` that [`Self::value_alternative`] chooses.
+    fn element_value(&self, fhir: &FhirTarget, openehr: &OpenehrTarget) -> Option<Derived> {
+        let (child, pair) = self.value_alternative(fhir, openehr)?;
         // NOTE: openEHR RM data_structures §ELEMENT: `value` holds one data value, so the
         // alternative repeats exactly where the `ELEMENT` does and takes its axes.
         let target = OpenehrTarget::new(
@@ -447,7 +458,7 @@ impl<'a> Compiler<'a> {
         });
         // NOTE: a path the template does not carry names no folded event, so the mapping
         // keeps the anchor diagnostics of a structure.
-        let reached = self.locate(&path).ok()?;
+        let reached = self.locate(&path, None).ok()?;
         if !reached.tail.segments.is_empty() || reached.node.rm_type() != DV_DATE_TIME {
             return None;
         }

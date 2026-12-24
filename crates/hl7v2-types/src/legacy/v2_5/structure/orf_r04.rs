@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`ORF_R04`], one `static` so a structure with the same tree links to it.
-pub static ORF_R04_NODES: [Node; 6] = [
+pub static ORF_R04_NODES: [Node; 9] = [
     Node::Segment(SegmentRef {
         id: "ORF_R04.1-MSH",
         position: 1,
@@ -67,194 +67,196 @@ pub static ORF_R04_NODES: [Node; 6] = [
             max: Max::Unbounded,
         },
         kind: GroupKind::Sequence,
-        children: &[Node::Group(Group {
-            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT",
-            position: 1,
-            name: "PATIENT",
-            cardinality: Cardinality {
-                min: 0,
-                max: Max::Bounded(1),
-            },
-            kind: GroupKind::Sequence,
-            children: &[
-                Node::Segment(SegmentRef {
-                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.1-PID",
-                    position: 1,
-                    segment: &crate::legacy::v2_5::segment::pid::PID,
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Bounded(1),
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.2-NTE",
-                    position: 2,
-                    segment: &crate::legacy::v2_5::segment::nte::NTE,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Unbounded,
-                    },
-                    status: None,
-                }),
-                Node::Group(Group {
-                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER",
-                    position: 3,
-                    name: "ORDER",
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Unbounded,
-                    },
-                    kind: GroupKind::Sequence,
-                    children: &[
-                        Node::Segment(SegmentRef {
-                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.1-ORC",
-                            position: 1,
-                            segment: &crate::legacy::v2_5::segment::orc::ORC,
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Segment(SegmentRef {
-                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.2-OBR",
-                            position: 2,
-                            segment: &crate::legacy::v2_5::segment::obr::OBR,
-                            cardinality: Cardinality {
-                                min: 1,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Segment(SegmentRef {
-                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.3-NTE",
-                            position: 3,
-                            segment: &crate::legacy::v2_5::segment::nte::NTE,
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Unbounded,
-                            },
-                            status: None,
-                        }),
-                        Node::Group(Group {
-                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY",
-                            position: 4,
-                            name: "TIMING_QTY",
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Unbounded,
-                            },
-                            kind: GroupKind::Sequence,
-                            children: &[
-                                Node::Segment(SegmentRef {
-                                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.1-TQ1",
-                                    position: 1,
-                                    segment: &crate::legacy::v2_5::segment::tq1::TQ1,
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.2-TQ2",
-                                    position: 2,
-                                    segment: &crate::segment::tq2::TQ2,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.3-CTD",
-                                    position: 3,
-                                    segment: &crate::legacy::v2_5::segment::ctd::CTD,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Group(Group {
-                                    id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION",
-                                    position: 4,
-                                    name: "OBSERVATION",
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Unbounded,
-                                    },
-                                    kind: GroupKind::Sequence,
-                                    children: &[
-                                        Node::Segment(SegmentRef {
-                                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION.1-OBX",
-                                            position: 1,
-                                            segment: &crate::legacy::v2_5::segment::obx::OBX,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Bounded(1),
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION.2-NTE",
-                                            position: 2,
-                                            segment: &crate::legacy::v2_5::segment::nte::NTE,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Unbounded,
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION.3-CTI",
-                                            position: 3,
-                                            segment: &crate::legacy::v2_5::segment::cti::CTI,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Unbounded,
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION.4-ERR",
-                                            position: 4,
-                                            segment: &crate::legacy::v2_5::segment::err::ERR,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Unbounded,
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION.5-QAK",
-                                            position: 5,
-                                            segment: &crate::legacy::v2_5::segment::qak::QAK,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Bounded(1),
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.3-ORDER.4-TIMING_QTY.4-OBSERVATION.6-DSC",
-                                            position: 6,
-                                            segment: &crate::segment::dsc::DSC,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Bounded(1),
-                                            },
-                                            status: None,
-                                        }),
-                                    ],
-                                }),
-                            ],
-                        }),
-                    ],
-                }),
-            ],
-        })],
+        children: &[
+            Node::Group(Group {
+                id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT",
+                position: 1,
+                name: "PATIENT",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.1-PID",
+                        position: 1,
+                        segment: &crate::legacy::v2_5::segment::pid::PID,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.1-PATIENT.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_5::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER",
+                position: 2,
+                name: "ORDER",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_5::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.2-OBR",
+                        position: 2,
+                        segment: &crate::legacy::v2_5::segment::obr::OBR,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_5::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.4-TIMING_QTY",
+                        position: 4,
+                        name: "TIMING_QTY",
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.4-TIMING_QTY.1-TQ1",
+                                position: 1,
+                                segment: &crate::legacy::v2_5::segment::tq1::TQ1,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.4-TIMING_QTY.2-TQ2",
+                                position: 2,
+                                segment: &crate::segment::tq2::TQ2,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.5-CTD",
+                        position: 5,
+                        segment: &crate::legacy::v2_5::segment::ctd::CTD,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.6-OBSERVATION",
+                        position: 6,
+                        name: "OBSERVATION",
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Unbounded,
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.6-OBSERVATION.1-OBX",
+                                position: 1,
+                                segment: &crate::legacy::v2_5::segment::obx::OBX,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.6-OBSERVATION.2-NTE",
+                                position: 2,
+                                segment: &crate::legacy::v2_5::segment::nte::NTE,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORF_R04.6-QUERY_RESPONSE.2-ORDER.7-CTI",
+                        position: 7,
+                        segment: &crate::legacy::v2_5::segment::cti::CTI,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ORF_R04.7-ERR",
+        position: 7,
+        segment: &crate::legacy::v2_5::segment::err::ERR,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "ORF_R04.8-QAK",
+        position: 8,
+        segment: &crate::legacy::v2_5::segment::qak::QAK,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "ORF_R04.9-DSC",
+        position: 9,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

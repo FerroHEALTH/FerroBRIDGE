@@ -2892,7 +2892,7 @@ dependencies = [
 
 [[package]]
 name = "hl7v2-types"
-version = "0.1.130"
+version = "0.1.131"
 
 [[package]]
 name = "hmac"
@@ -3768,6 +3768,16 @@ dependencies = [
  "serde_json",
  "signature",
  "zeroize",
+]
+
+[[package]]
+name = "laboratory-template"
+version = "0.0.43"
+dependencies = [
+ "anyhow",
+ "indexmap 2.14.2",
+ "openehr-base",
+ "openehr-its",
 ]
 
 [[package]]
