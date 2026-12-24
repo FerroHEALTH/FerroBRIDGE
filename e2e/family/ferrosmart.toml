@@ -8,6 +8,12 @@
 issuer = "http://localhost:8280"
 assurance_minimum = "none"
 
+# The pages a person would sign in through. FerroSMART asks for them at start;
+# no console runs here, since no person signs in.
+[ferrosmart.interaction]
+url = "http://localhost:8281/interaction"
+client_id = "ferrosmart-console"
+
 [ferrosmart.database]
 url = "postgres://ferrosmart@127.0.0.1:5402/ferrosmart?sslmode=disable"
 
