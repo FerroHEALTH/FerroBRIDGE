@@ -627,19 +627,20 @@ governs this: our own design.
 
 ## The release lane beside this one
 
-`release.yml` is dormant until a `v*` tag is pushed, and it calls three reusable
-workflows that this one never touches. They are named here because they share
+`release.yml` is dormant until a `v*` tag is pushed, and it calls these reusable
+workflows, which this one never touches. They are named here because they share
 this file's pinning rules and because Dependabot's `github-actions` ecosystem
-bumps their actions along with `ci.yml`'s: all four live under
+bumps their actions along with `ci.yml`'s: all of them live under
 `.github/workflows/`, which is the directory Dependabot and the zizmor and
 actionlint lanes read.
 
 | Workflow | Runs | Tools it pins |
 |---|---|---|
-| `release.yml` | on a `v*` tag: plan, draft, the three calls, publish, crates.io | none of its own |
+| `release.yml` | on a `v*` tag: plan, draft, the calls below, publish, crates.io | none of its own |
 | `release-build.yml` | called once per target, on a runner of that architecture | `cargo-auditable`, `cargo-cyclonedx`, `syft` |
 | `release-image.yml` | called once the musl binaries exist | `syft` |
 | `release-console.yml` | called once the draft exists: the console binaries and its image | `cargo-auditable`, `syft` |
+| `family-demo.yml` | called once the image is pushed, and on a pull request that touches a lane: the family's released images with this bridge, one step per lane (`e2e/family/run.sh`) | none |
 
 Those versions are rows of `docs/VERSIONS.md`, and
 `scripts/checks/versions.sh` reads every `tool:` line of the three release

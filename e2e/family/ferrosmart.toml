@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# FerroSMART in the family demo: it signs the tokens of two machines, the
+# bridge and the script that asks the questions. Nobody logs in.
+
+[ferrosmart]
+issuer = "http://localhost:8280"
+assurance_minimum = "none"
+
+[ferrosmart.database]
+url = "postgres://ferrosmart@127.0.0.1:5402/ferrosmart?sslmode=disable"
+
+[ferrosmart.keys]
+private_key_files = ["/run/demo/signing.pem"]
+
+[[ferrosmart.resource]]
+base = "http://localhost:8070/fhir"
+kind = "fhir"
+
+[[ferrosmart.resource]]
+base = "http://localhost:8090/fhir"
+kind = "fhir"
