@@ -721,6 +721,39 @@ impl Facade {
     }
 }
 
+/// Returns the routes of the FHIR operations of the facade.
+fn operations() -> Router<Arc<Facade>> {
+    Router::new()
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$validate"),
+            post(handlers::validate_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$document"),
+            get(handlers::document_type_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$summary"),
+            get(summary::type_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$bppc"),
+            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$appc"),
+            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$document"),
+            get(handlers::document_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$summary"),
+            get(summary::route),
+        )
+}
+
 /// Returns the facade's routes, mounted under [`BASE_PATH`].
 ///
 /// Only what is implemented is mounted: the conformance statement, a
@@ -765,34 +798,7 @@ pub fn routes(
             &format!("{BASE_PATH}/{{resource_type}}/_search"),
             post(handlers::search_form_route),
         )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$validate"),
-            post(handlers::validate_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$document"),
-            get(handlers::document_type_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$summary"),
-            get(summary::type_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$bppc"),
-            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$appc"),
-            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$document"),
-            get(handlers::document_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$summary"),
-            get(summary::route),
-        )
+        .merge(operations())
         .route(
             &format!("{BASE_PATH}/{{resource_type}}/{{id}}/_history/{{vid}}"),
             get(handlers::vread_route),

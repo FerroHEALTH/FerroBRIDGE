@@ -140,6 +140,7 @@ impl std::fmt::Debug for IdentitySource {
         f.debug_struct("IdentitySource")
             .field("endpoint", &self.pixm.endpoint().as_str())
             .field("feed", &self.feed.endpoint().as_str())
+            .field("demographics", &self.pdqm.endpoint().as_str())
             .field("pseudonym_domain", &self.pseudonym_domain.as_str())
             .field("source_domains", &self.source_domains)
             .field("timeout", &self.timeout)
