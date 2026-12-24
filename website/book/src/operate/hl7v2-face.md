@@ -77,6 +77,8 @@ read and committed. Its document:
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
+| `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one of `[identity_source] source_domains` ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -144,6 +146,44 @@ one that does not. TLS 1.2 has no post-quantum key exchange, so keep
 `"1.3"` once every sender speaks it
 ([post-quantum inventory](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/docs/post-quantum.md)).
 
+## Patient numbers without an authority
+
+HL7 v2 lets a sender leave the assigning authority of PID-3 empty, and an
+analyser sends the bare number somebody typed or scanned.
+`patient_number_system` names the identifier system such numbers belong to:
+
+```json
+{
+  "routes": [
+    { "sending_application": "ANALYSER", "sending_facility": "WARD-1",
+      "source_cidrs": ["10.20.0.21/32"] }
+  ],
+  "origin": "device",
+  "device_identifier_issuer": "urn:example:devices",
+  "patient_number_system": "https://example.org/fhir/sid/mrn"
+}
+```
+
+The number is asked of the identity source in that system, as it came. Only
+trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
+blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
+message says, and the setting leaves it alone.
+
+| PID-3 | Answer | In the failures queue |
+|---|---|---|
+| A number the identity source knows | The result is stored in that patient's record | |
+| A number it does not know | `AE` at PID-3 | `patient-unknown` |
+| No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
+| A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
+
+A refused result is stored nowhere, and no patient and no EHR is made for it.
+Correct the number at the device or register the patient, and send the message
+again from the device.
+
+**The bridge does not judge a number, so a mistyped number that belongs to
+somebody else puts the result in that person's record.** The check belongs at the
+device: scan the bar code of the wristband or the label.
+
 ## Patient triggers and the inbound intake
 
 With `[inbound]` on, the face stores the patient of an ADT patient trigger
@@ -168,6 +208,12 @@ the patient with the identity source and ensure its one EHR
 - `AA` follows the store's commit. A store that cannot take the event
   answers `AE`, so the sender sends the message again; the message's
   clinical entries are not committed then.
+- A registration that carries nothing a mapping takes is still answered `AA`: its
+  patient is stored, and the entries nothing took are counted. With a result
+  (OBX) that no mapping takes it is answered `AE`, since an `AA` would lose the
+  result. The patient is registered in both cases.
+- With `[inbound]` off, a registration that carries nothing a mapping takes is
+  answered `AE` and listed as `patient-not-registered`, since it did nothing.
 
 ## Devices without TLS
 
@@ -238,7 +284,9 @@ accepts again; it never stops the bridge.
    a registration changed on the server is in force within it. A refused or
    unreachable search is never held. Every row the run cannot carry is a
    counted outcome, and every correction the run used is counted once as
-   `supplemented`.
+   `supplemented`. A result is held apart from the rest: when a valued OBX-5
+   reaches no value in the Bundle, the whole message is refused and the
+   failures queue lists it as `value-lost`, so no `AA` hides a lost result.
 4. Every entry whose resource type the source lists under `profiles` and that claims
    no profile gets that profile in `meta.profile`, and every entry with a
    `subject` or `patient` reference and none set references the message's one
@@ -378,6 +426,7 @@ The structure corrections built into the bridge:
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
+| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
@@ -443,9 +492,12 @@ ERR-3 and the text in ERR-8.
 | The ingest committed the message | `AA` | none |
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
+| A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
+| A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
-| A specimen has a role other than `P` | `AE` | `207` at the SPM-11, OBR-15 or SAC-6 that says so |
+| A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
+| The identity source knows no patient by the number | `AE` | `204` at PID-3 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -490,8 +542,10 @@ patient's, is answered `AE` at that field and listed as
 no result of one patient. A blank role is a patient's (§4.5.3.15), so its result
 is taken.
 
-A sender that marks its controls anywhere else is not recognised. Have it send
-patient results only.
+A sender that marks its controls anywhere else is not recognised by itself. Name
+the place in the source's `control_marks`, such as
+`{ "segment": "OBR", "field": 15, "value": "Q" }`, or have it send patient results
+only.
 
 ### A repeated message
 
@@ -530,6 +584,27 @@ it. To look for one:
 Those versions did not read MSH-11 either and kept no trace of it, so only the
 sender's own list can tell which of its earlier messages were tests or quality
 controls.
+
+### Corrected and withdrawn results
+
+HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11).
+The face does not find the result it stored before, so a person has to act on
+each of these (#3073):
+
+- **A corrected result (`C`)** carries the value that replaces the earlier one.
+  It is stored, as corrected, in a composition of its own, and the result it
+  replaces stays in the record beside it. A site whose senders
+  send `C` needs a procedure: find the earlier result in the patient's record
+  and correct it in the CDR.
+- **A withdrawn result (`D` or `W`)** says that a result sent before is to be
+  deleted or is wrong, for example because it was sent for the wrong patient. It
+  is answered `AE`, nothing of the message is stored, and the failures queue
+  lists it as `result-withdrawn`. The record still holds the earlier result, so
+  correct it by hand. A new result in the same message is not stored either: the
+  sender sends it on its own.
+
+Check the failures queue for `result-withdrawn` every day, since the sender's own
+screen may not show the refusal.
 
 ### A batch file
 
@@ -594,14 +669,23 @@ acknowledged, and the connection closes, within the same
   connection, or for a plain device to the network address it connects
   from; the sending application (MSH-3) is not checked.
 
-## Until a mapping context covers the guide's resources
+## What a site needs before a result is stored
 
-No published FHIRconnect context in the tree maps the resources the guide and
-its corrections write for the message families (ADT, BAR, ORU, OUL, ORM, OML
-and ORL, MDM, SIU, VXU):
-the published contexts do not compile in-tree for lack of their templates
-(issue #258). Until one does, a message's Bundle reaches the ingest service and
-is refused for lack of a program: the sender gets `AE` with one `ERR` per
-entry, and nothing is committed. To take messages before then, write a context
-for the resources you need, claim its profile under `profiles`, and load it
-with the facade's mapping set.
+**No message reaches the record with what FerroBRIDGE ships today.** The image
+carries a FHIRconnect project for laboratory reports
+(`eehrxf/mappings/laboratory`, for the profile DiagnosticReport-eu-lab 2.1.0 and
+the template `ferrobridge_laborbericht.v1.0.0`). It reads the results through
+`DiagnosticReport.result` and needs the number of the report, and the guide's
+Bundle has neither (#3052). A ready set for laboratory results is #3079.
+
+Until then the sender gets `AE` with one `ERR` per entry, and nothing is
+committed. To take messages before that:
+
+1. Write a FHIRconnect context for the resources you need, such as one
+   `Observation` for each result, over a template of yours.
+2. Put the template into the CDR, and name the directory of the context in
+   `[mappings] directory`.
+3. Claim the profile of the context under `profiles` of the sender's source.
+4. Load the [value maps](#loading-the-value-maps).
+5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
+   the Bundle.

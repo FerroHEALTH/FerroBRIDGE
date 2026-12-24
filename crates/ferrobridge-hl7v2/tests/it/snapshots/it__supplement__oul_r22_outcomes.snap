@@ -29,7 +29,7 @@ expression: summary(&mapped)
     "supplemented: Supplemented { at: Location { segment: \"OBR\", sequence: 1, field: Some(4), repetition: Some(1), component: None, subcomponent: None }, map: \"datatype-cwe-to-codeableconcept\", overrides: true }",
     "narrative-condition: OBR[1] message-oul-r22-to-bundle OUL_R22.SPECIMEN.ORDER.OBR -> ServiceRequest[1] []",
     "unmapped-field: OBR[1]-1",
-    "narrative-condition: OBX[1]-5 segment-obx-to-observation OBX-5 -> valueString []",
+    "supplemented: Supplemented { at: Location { segment: \"OBX\", sequence: 1, field: None, repetition: None, component: None, subcomponent: None }, map: \"segment-obx-to-observation\", overrides: true }",
     "unsupported-condition: OBX[1]-5 segment-obx-to-observation OBX-5 -> valueString [IF (OBX-2 EQUALS \"SN\"  AND OBX-5.1  EQUALS \"<>\"]",
     "narrative-condition: OBX[1]-5 segment-obx-to-observation OBX-5 -> valueString []",
     "supplemented: Supplemented { at: Location { segment: \"OBX\", sequence: 1, field: Some(6), repetition: Some(1), component: None, subcomponent: None }, map: \"datatype-cwe-to-quantity\", overrides: true }",

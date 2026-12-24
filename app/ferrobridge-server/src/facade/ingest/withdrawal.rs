@@ -1,0 +1,193 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Withdrawing a composition: its logical deletion inside a CONTRIBUTION.
+//!
+//! "Information can only ever be logically deleted" (RM Common IM, Logical
+//! Deletion): a version with no data, in the `deleted` lifecycle state,
+//! follows the latest one, and every earlier version stays readable. A
+//! source that takes back what it sent withdraws the composition that holds
+//! it, alone or beside the compositions the same message creates and
+//! changes, so one message stays one change set.
+
+use std::collections::BTreeMap;
+
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
+use openehr_its::rest::generated::common::UpdateVersion;
+use openehr_its::rest::generated::ehr::Versionable;
+use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
+use openehr_term::codes::VersionLifecycleState;
+
+use http::StatusCode;
+
+use crate::cdr::ids::ContributionUid;
+use crate::cdr::ids::EhrId;
+use crate::facade::commit;
+use crate::facade::outcome::Issue;
+use crate::facade::outcome::IssueType;
+use crate::facade::status;
+
+use super::Ingest;
+use super::Refused;
+use super::refusal::cdr_refusal;
+use super::refusal::upstream_refusal;
+
+/// What withdrawing compositions committed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Withdrawn {
+    /// The CONTRIBUTION that carries the deletions, `None` when every
+    /// composition was deleted already and nothing was committed.
+    pub contribution: Option<ContributionUid>,
+    /// The version each deletion followed, the last one that holds data.
+    pub versions: Vec<ObjectVersionId>,
+}
+
+/// Returns the change type of a CONTRIBUTION whose versions make `changes`.
+// NOTE: RM Common IM, Contributions: `251|modification|` "accommodates cases where there is a
+// mixture of creation, deletion, modification", and one change type all versions share may stand.
+pub(super) fn aggregate(changes: &[commit::Change]) -> commit::Change {
+    match changes {
+        [first, rest @ ..] if rest.iter().all(|change| change == first) => *first,
+        _ => commit::Change::Modification,
+    }
+}
+
+impl Ingest<'_> {
+    /// Returns this ingest withdrawing the compositions `containers` name in
+    /// the CONTRIBUTION [`Ingest::ingest_bundle`] commits.
+    ///
+    /// They live in the Bundle's EHR. One that is deleted already is passed
+    /// over, and an entry that updates one of them refuses the Bundle.
+    #[must_use]
+    pub fn with_withdrawals(mut self, containers: Vec<HierObjectId>) -> Self {
+        self.withdrawals = containers;
+        self
+    }
+
+    /// Withdraws the compositions `containers` name in the EHR `ehr_id`, as
+    /// one CONTRIBUTION of deletions alone.
+    ///
+    /// Withdrawing them again commits nothing, so a repeated message is safe.
+    ///
+    /// # Errors
+    ///
+    /// Returns the CDR's refusal of a composition's read, a `404` for one
+    /// this EHR does not hold among them, and its refusal of the commit, a
+    /// `412` when another writer changed a composition in between. Nothing is
+    /// withdrawn then.
+    pub async fn withdraw(
+        &self,
+        ehr_id: &EhrId,
+        containers: &[HierObjectId],
+    ) -> Result<Withdrawn, Refused> {
+        let versions = self.standing_versions(ehr_id, containers).await?;
+        if versions.is_empty() {
+            return Ok(Withdrawn {
+                contribution: None,
+                versions,
+            });
+        }
+        let (contribution, _returned) = self.commit_all(ehr_id, &[], &[], &versions).await?;
+        Ok(Withdrawn {
+            contribution: Some(contribution),
+            versions,
+        })
+    }
+
+    /// Returns the latest version of each composition `containers` name, each
+    /// once, leaving out one the CDR reports deleted.
+    pub(super) async fn standing_versions(
+        &self,
+        ehr_id: &EhrId,
+        containers: &[HierObjectId],
+    ) -> Result<Vec<ObjectVersionId>, Refused> {
+        let mut versions: Vec<ObjectVersionId> = Vec::with_capacity(containers.len());
+        for container in containers {
+            if versions
+                .iter()
+                .any(|version| version.versioned_object_id() == *container)
+            {
+                continue;
+            }
+            let uid = UidBasedId::HierObjectId(container.clone());
+            let answered = self
+                .client
+                .composition(ehr_id, &uid, None)
+                .await
+                .map_err(|error| cdr_refusal(&error))?;
+            match answered.outcome {
+                CompositionGetOutcome::Ok { headers, .. } => {
+                    let version = crate::cdr::optional_version_from_etag(
+                        "composition_get",
+                        headers.etag.as_deref(),
+                    )
+                    .map_err(|error| cdr_refusal(&error))?
+                    .ok_or_else(|| {
+                        Refused::new(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Issue::error(IssueType::Exception)
+                                .diagnosing("the CDR answered a composition with no ETag"),
+                        )
+                    })?;
+                    versions.push(version);
+                }
+                CompositionGetOutcome::NoContent => {}
+                CompositionGetOutcome::NotFound { body } => {
+                    return Err(upstream_refusal(
+                        status::NOT_FOUND,
+                        StatusCode::NOT_FOUND,
+                        &body,
+                    ));
+                }
+            }
+        }
+        Ok(versions)
+    }
+
+    /// Returns the version that deletes the composition `preceding` is the
+    /// latest version of.
+    // NOTE: RM Common IM, Logical Deletion: the version has no `data` and the lifecycle state
+    // `deleted`; ITS-REST 1.1.0 lists `UpdateVersion.data` as required, which cannot hold here.
+    pub(super) fn deletion(&self, preceding: &ObjectVersionId) -> UpdateVersion<Versionable> {
+        UpdateVersion {
+            preceding_version_uid: Some(preceding.clone()),
+            signature: None,
+            lifecycle_state: commit::lifecycle_state(VersionLifecycleState::Deleted),
+            attestations: None,
+            data: None,
+            commit_audit: commit::audit(
+                commit::Change::Deleted,
+                &self.settings.system_id,
+                &self.committer,
+            ),
+            additional_properties: BTreeMap::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::aggregate;
+    use crate::facade::commit::Change;
+
+    #[test]
+    fn a_contribution_of_one_change_type_states_it() {
+        for change in [Change::Creation, Change::Modification, Change::Deleted] {
+            assert_eq!(change, aggregate(&[change]));
+            assert_eq!(change, aggregate(&[change, change]));
+        }
+    }
+
+    #[test]
+    fn a_mixed_contribution_states_a_modification() {
+        for mixture in [
+            [Change::Creation, Change::Deleted],
+            [Change::Modification, Change::Deleted],
+            [Change::Creation, Change::Modification],
+        ] {
+            assert_eq!(Change::Modification, aggregate(&mixture), "{mixture:?}");
+        }
+    }
+}

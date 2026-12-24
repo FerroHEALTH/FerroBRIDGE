@@ -48,13 +48,13 @@ const PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobridge-i
 const CONTRIBUTION: &str = "7b0a4c2e-0000-4000-8000-00000000000c";
 
 /// The version container the stub CDR's commit produces.
-const CONTAINER: &str = "3c9d6a70-0000-4000-8000-00000000000e";
+pub(crate) const CONTAINER: &str = "3c9d6a70-0000-4000-8000-00000000000e";
 
 /// The version the stub CDR's commit produces.
 const VERSION: &str = "3c9d6a70-0000-4000-8000-00000000000e::ferrobridge.test::1";
 
 /// The containers the stub CDR hands out, in commit order.
-const CONTAINERS: &[&str] = &[
+pub(crate) const CONTAINERS: &[&str] = &[
     CONTAINER,
     "3c9d6a70-0000-4000-8000-000000000010",
     "3c9d6a70-0000-4000-8000-000000000011",
@@ -64,13 +64,13 @@ const CONTAINERS: &[&str] = &[
 const CONTROL_ID: &str = "MSG-0001";
 
 /// Returns the provenance of the synthetic `ORU^R01` message.
-fn message() -> Provenance {
+pub(crate) fn message() -> Provenance {
     numbered(CONTROL_ID, &[1])
 }
 
 /// Returns the provenance of the `ORU^R01` message `control_id` whose content
 /// has `digest`.
-fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
+pub(crate) fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
     let sender = MessageSender {
         application: "LAB",
         facility: "NORTHLAB",
@@ -87,7 +87,7 @@ fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
 
 /// Returns a facade over the Observation mapping set and a stub CDR that
 /// serves its template, resolves the EHR and takes a contribution.
-async fn facade() -> Result<(MockServer, Facade), Box<dyn Error>> {
+pub(crate) async fn facade() -> Result<(MockServer, Facade), Box<dyn Error>> {
     facade_answering(Echo::Sent).await
 }
 
@@ -126,7 +126,7 @@ async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Er
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn observation() -> serde_json::Value {
+pub(crate) fn observation() -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_OBSERVATION)
             .expect("the synthetic Observation reads");
@@ -140,7 +140,7 @@ fn observation() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
+pub(crate) fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
     let document = serde_json::json!({
         "resourceType": "Bundle",
         "type": "transaction",
@@ -165,7 +165,7 @@ fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
 }
 
 /// Returns how many contributions the stub CDR received.
-async fn contributions(cdr: &MockServer) -> usize {
+pub(crate) async fn contributions(cdr: &MockServer) -> usize {
     cdr.received_requests()
         .await
         .unwrap_or_default()

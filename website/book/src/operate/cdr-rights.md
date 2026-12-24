@@ -1,0 +1,95 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# The rights FerroBRIDGE needs in the CDR
+
+FerroBRIDGE signs in at the CDR as itself, with a client credentials token of
+your authorization server. Give that client the rights of the lanes you use and
+no other. openEHR does not say which rights a bridge needs: this list is
+FerroBRIDGE's own, in the scopes of SMART on openEHR and the grants of FerroEHR.
+
+<!-- toc -->
+
+## The rights of each lane
+
+The first column of rights is what the token carries. The second is what
+FerroEHR itself grants the client, because a token's scope alone lets no system
+write a record or query every record.
+
+| Lane | Scopes of the token | Grants in FerroEHR |
+|---|---|---|
+| Patients over HL7 v2: find a record, open one | `system/template-*.r system/composition-*.cr` | `commit_composition` |
+| Results, documents and vaccinations over HL7 v2, and FHIR in | the same | `commit_composition` |
+| A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud system/aql-*.s` | `commit_composition`, `query_system_wide` |
+| FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
+| The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`, `access_demographic` |
+
+- **Patients.** In SMART on openEHR an EHR has no scope of its own. FerroEHR
+  counts it under `composition-*`, and opening one is a write.
+- **Templates.** The bridge asks the CDR for its list of templates to tell
+  whether it is ready, and reads the ones its mappings name when it starts. It
+  never writes one, so it needs no right to: load them into the CDR before you
+  start the bridge.
+- **`commit_composition`** names the origin (`relay` for a message about what a
+  person did, `device` for a device's own registration) and each facility the
+  bridge may write for. FerroEHR refuses a composition of any other facility.
+- **`query_system_wide`** lets the client query across all records. Leave it out
+  when you use no lane that searches.
+
+The first row is proven by the family demo: it runs with these rights and no
+other. The demo's file
+[`e2e/family/rights.tsv`](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/e2e/family/rights.tsv)
+holds the list per lane, and a lane that starts to work proves its own row.
+
+## At the authorization server
+
+Register the bridge with `client_credentials`, the CDR's openEHR base among its
+resources, its public key, and the scopes of your lanes. In FerroSMART:
+
+```json
+{
+  "client_id": "ferrobridge",
+  "client_name": "FerroBRIDGE",
+  "token_endpoint_auth_method": "private_key_jwt",
+  "jwks": { "keys": [{ "kty": "EC", "crv": "P-384", "kid": "ferrobridge", "use": "sig", "x": "…", "y": "…" }] },
+  "scope": "system/template-*.r system/composition-*.cr",
+  "resources": ["https://ehr.example.org/ferroehr/rest/openehr/v1"],
+  "grant_types": ["client_credentials"]
+}
+```
+
+## In FerroEHR
+
+FerroEHR admits only the operations its configuration allows, so name the ones
+of your lanes:
+
+```toml
+[authz.grants]
+allowed = ["commit_composition", "query_system_wide"]
+```
+
+An administrator then writes two parties through the Demographic API: an `AGENT`
+that carries the client's id, and a `ROLE` it performs that holds the grants.
+FerroEHR's book shows both in full under *Worked policy examples, A system
+client*. The demo writes the same two with
+[`ferroehr-client.jq`](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/e2e/family/ferroehr-client.jq).
+
+## In the bridge
+
+```toml
+[cdr.endpoint]
+url = "https://ehr.example.org/ferroehr/rest/openehr/v1"
+
+[cdr.endpoint.credentials.oauth]
+issuer = "https://smart.example.org"
+client_id = "ferrobridge"
+client_auth = "private_key_jwt"
+private_key_file = "/run/secrets/ferrobridge-client.pem"
+kid = "ferrobridge"
+resource = "https://ehr.example.org/ferroehr/rest/openehr/v1"
+scope = "system/template-*.r system/composition-*.cr"
+```
+
+For a call a person makes, such as a patient's own summary, the bridge can use
+that person's rights in place of its own
+([Running behind FerroSMART](behind-ferrosmart.md#the-patient-summary-reads-ferroehr-as-the-patient)).
