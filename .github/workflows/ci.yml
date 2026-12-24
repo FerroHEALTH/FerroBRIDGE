@@ -957,7 +957,10 @@ jobs:
       # the filter scripts/checks/fast.sh applies. The server's Patient/$summary
       # suites write each document they serve under EEHRXF_EMIT_DIR too, for
       # the fhir-validator job.
-      - if: github.event_name != 'merge_group'
+      # A red package stops neither the ones after it nor the all-features step
+      # below, so one run names every red test.
+      - id: tests
+        if: github.event_name != 'merge_group'
         env:
           PACKAGES: ${{ matrix.packages }}
           EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
@@ -966,7 +969,8 @@ jobs:
           read -ra packages <<<"$PACKAGES"
           args=()
           for package in "${packages[@]}"; do args+=(-p "$package"); done
-          cargo hack nextest run "${args[@]}" --locked --no-tests=pass
+          status=0
+          cargo hack nextest run "${args[@]}" --keep-going --locked --no-tests=pass || status=1
           libraries="$(cargo metadata --no-deps --format-version 1 --locked |
             jq -r '.packages[] | select(any(.targets[]; any(.kind[]; . == "lib" or . == "rlib"))) | .name')"
           docs=()
@@ -974,8 +978,9 @@ jobs:
             if grep -qxF "$package" <<<"$libraries"; then docs+=(-p "$package"); fi
           done
           if [ "${#docs[@]}" -gt 0 ]; then
-            cargo hack test --doc "${docs[@]}" --locked
+            cargo hack test --doc "${docs[@]}" --keep-going --locked || status=1
           fi
+          exit "$status"
       # The merge group's smoke set: the pull request ran every suite, so the
       # queue compiles every test target of the reached packages, with every
       # feature where a package has more, and runs only the unit tests, the
@@ -1012,7 +1017,7 @@ jobs:
       # the vendored profiles also write it under EEHRXF_EMIT_DIR, and so does
       # the one that maps a prescription and a dispense to their MPD
       # collections, for the fhir-validator job.
-      - if: github.event_name != 'merge_group'
+      - if: "!cancelled() && steps.tests.outcome != 'skipped'"
         env:
           PACKAGES: ${{ matrix.packages }}
           EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
@@ -1020,10 +1025,12 @@ jobs:
           set -euo pipefail
           read -ra packages <<<"$PACKAGES"
           featured="$(bash scripts/checks/featured.sh "${packages[@]}")"
+          status=0
           for package in $featured; do
-            cargo nextest run -p "$package" --all-features --locked --no-tests=pass
-            cargo test --doc -p "$package" --all-features --locked
+            cargo nextest run -p "$package" --all-features --locked --no-tests=pass || status=1
+            cargo test --doc -p "$package" --all-features --locked || status=1
           done
+          exit "$status"
       # The EEHRxF draft corpora (#2084) measure the documents the eehrxf suites
       # write against the draft annexes. The step writes them first with the
       # eehrxf suites, in a pull request and in the merge group alike, so it
