@@ -39,14 +39,18 @@ Knowledge Manager.
 | The device that gave it (OBX-18) | Medical device, with that result |
 | When it was analysed (OBX-19) | Analysis performed time |
 
-A bound such as "< 5" stays a bound. A result with no value keeps its name and
-gets the reason as a null flavour, so it is never a missing line.
+A bound such as "< 5" stays a bound. A titre such as "1:80" keeps both numbers and
+its sign. A ratio of two units, such as 5 mg to 100 mL, has no class in openEHR that
+holds both units, so the run refuses the report and drops no unit. A result with no
+value keeps its name and gets the reason as a null flavour, so it is never a missing
+line.
 
 ## Codes
 
 The mapping holds no list of codes. A test name, a unit, a flag and a specimen
 type are stored as the sender wrote them, with the code system the message names.
-A name without a code is stored as text. To store LOINC beside a sender's own test
+A coded name is a coded text and one without a code a text, so a query finds a test
+by its code (`defining_code`). To store LOINC beside a sender's own test
 names, put a concept map on your terminology server.
 
 The status is the one exception, because the archetypes fix its codes. A result
