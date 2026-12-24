@@ -15,6 +15,9 @@ OMOCL files of the console's running revision. A provisioned file owns a path
 both hold, and two files that define the same mapping refuse the
 run.
 
+The release ships no OMOCL file and no vocabulary: you bring both
+([What you need in place](#what-you-need-in-place)).
+
 Two tasks have pages of their own: [loading FHIR into the CDM with no
 CDR](omop-fhir-load.md), and [checking the CDM](omop-quality.md) with the
 Data Quality Dashboard and the vocabulary check of OMOCL files.

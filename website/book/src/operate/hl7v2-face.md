@@ -13,6 +13,15 @@ acknowledgment once the CDR has committed or refused it.
 No specification governs the hand-off from a message Bundle to the CDR. It is
 FerroBRIDGE's own design, and this page states it.
 
+A message's clinical content reaches the CDR through a FHIRconnect mapping and
+its template, and none that we ship takes an HL7 v2 message yet. Until
+[#3079](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3079) is done you
+write both yourself. Patients reach the patient index without a mapping
+([Patient triggers and the inbound intake](#patient-triggers-and-the-inbound-intake)),
+but a registration that holds nothing else is answered `AE` although it is
+stored ([#3084](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3084)).
+[What works today](../evaluate/what-works-today.md) has every lane.
+
 <!-- toc -->
 
 ## Turning it on

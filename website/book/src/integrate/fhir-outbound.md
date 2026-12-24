@@ -15,6 +15,10 @@ content and the subject a facade read of it answers. It is off by default and
 is switched on with `[change_feed]`, `[facade]` and `[fhir_outbound]`
 ([configuration](../operate/configuration.md#fhir_outbound)).
 
+The lane sends what the facade can map, so it needs what the facade needs: a
+mapping, and its template in the CDR
+([What works today](../evaluate/what-works-today.md)).
+
 **The lane carries identifiable clinical data.** Every resource names its
 patient. Point it only at an endpoint that is allowed to hold that data, over
 TLS, and keep it apart from any stream that carries identifiers alone, such as
