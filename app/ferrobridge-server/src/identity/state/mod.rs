@@ -17,6 +17,7 @@
 //! governs the storage: our own design.
 
 mod rows;
+mod visits;
 
 use std::sync::Arc;
 

@@ -19,6 +19,8 @@ use crate::config::Settings;
 use crate::connections::calls::Calls;
 use crate::connections::{About, Checks};
 use crate::indicators;
+use crate::mappings::shipped::holds::Holds;
+use crate::mappings::shipped::provision::Keeper;
 use crate::operations::lane::{OperationsLane, OperationsOff};
 use crate::operator::journal::Journal;
 use crate::settings::Registers;
@@ -88,7 +90,7 @@ impl AppState {
     /// The operations lane compiles its mapping set here, against the
     /// templates [`crate::mappings::load_configured`] takes from the template
     /// directory or the CDR, so a template the CDR does not serve refuses the
-    /// start.
+    /// start. The templates of the shipped sets are put into the CDR first.
     ///
     /// # Errors
     /// Returns [`BuildError::Config`] over [`crate::config::error::Error::Client`]
@@ -115,6 +117,7 @@ impl AppState {
         }
         let store = state_store(settings, &mut indicators, &checks).await?;
         let (registers, notifier) = settings_lanes(settings, store.as_ref(), &checks)?;
+        let shipped = shipped_templates(settings, cdr.as_ref(), &mut indicators).await?;
         let programs = crate::mappings::load_configured(settings, cdr.as_ref())
             .await
             .map_err(|source| BuildError::Mappings {
@@ -189,8 +192,32 @@ impl AppState {
             store,
             sources: None,
             intake: None,
+            shipped,
         })
     }
+}
+
+/// Settles the templates of the shipped sets in `cdr`, watched by one
+/// indicator in `indicators`, when `settings` names sets the facade runs.
+///
+/// # Errors
+/// Returns [`BuildError::Mappings`] when a shipped template does not build or
+/// the CDR reached no documented answer.
+async fn shipped_templates(
+    settings: &Settings,
+    cdr: Option<&crate::cdr::CdrClient>,
+    indicators: &mut Vec<Arc<dyn ferrohealth_health::registry::HealthIndicator>>,
+) -> Result<Option<Arc<Keeper>>, BuildError> {
+    let refused = |source| BuildError::Mappings {
+        source: Box::new(source),
+    };
+    let Some(keeper) = Keeper::configured(settings, cdr).map_err(refused)? else {
+        return Ok(None);
+    };
+    keeper.settle().await.map_err(refused)?;
+    let holds: Arc<Holds> = Arc::clone(keeper.holds());
+    indicators.push(holds);
+    Ok(Some(Arc::new(keeper)))
 }
 
 /// Opens the state store `[state]` names, when it names one, watched by

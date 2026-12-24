@@ -236,6 +236,8 @@ pub(crate) async fn document(
         ))
     })?;
     party::party_id(PATIENT, id).map_err(|_refused| unknown(id))?;
+    facade.programs().ready(&loaded)?;
+    facade.programs().template_ready(Summary::template_id())?;
     let client = facade.client_for(headers, access).await?;
     let patients = facade.patients(&client, access);
     let person = patients.look_up(Subject::Patient(id.to_owned())).await?;

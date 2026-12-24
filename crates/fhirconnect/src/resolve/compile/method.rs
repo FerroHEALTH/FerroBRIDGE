@@ -178,7 +178,7 @@ impl<'a> Compiler<'a> {
             return Method::Value;
         }
         let archetype = archetype_of(slotted).cloned();
-        if let (Some(archetype), Ok(reached)) = (archetype, self.locate(&scope.openehr)) {
+        if let (Some(archetype), Ok(reached)) = (archetype, self.locate(&scope.openehr, None)) {
             let node = reached.node;
             // NOTE: AM Release-2.3.0 AOM2 §3.6.4 and §3.6.6: a template specialises its root
             // archetype, so the root also carries every archetype its lineage names.
@@ -327,7 +327,7 @@ impl<'a> Compiler<'a> {
         let Some(declared) = sub.context().template.id.as_ref() else {
             return;
         };
-        let Ok(reached) = self.locate(&scope.openehr) else {
+        let Ok(reached) = self.locate(&scope.openehr, None) else {
             return;
         };
         let node = reached.node;
@@ -507,7 +507,7 @@ impl<'a> Compiler<'a> {
                     file,
                     &format!("{}.{}", scope.prefix, entry.name.value()),
                     &target,
-                    true,
+                    Some(&value),
                     manual.path.position(),
                     &at,
                 );

@@ -990,6 +990,11 @@ route() {
     --command "SELECT to_regclass('inbound_source') IS NOT NULL")" != t ]]; then
     return 0
   fi
+  # A tree whose source versions keep a reason (migration 0017) also reads the sender's own patient domains.
+  if [[ "$("$engine" exec "$db" psql --quiet --tuples-only --no-align --username postgres --dbname postgres \
+    --command "SELECT count(*) FROM information_schema.columns WHERE table_name = 'inbound_source_version' AND column_name = 'reason'")" = 1 ]]; then
+    document="${document%\}}"', "patient_domains": ["urn:oid:2.999.1.7"]}'
+  fi
   "$engine" exec --interactive "$db" psql --quiet --username postgres --dbname postgres --set ON_ERROR_STOP=1 \
     --set document="$document" > /dev/null <<'SQL'
 WITH source AS (

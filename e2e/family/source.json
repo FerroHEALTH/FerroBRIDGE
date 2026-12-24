@@ -9,6 +9,7 @@
       { "sending_application": "DOC", "sending_facility": "EXAMPLE", "source_cidrs": ["127.0.0.1/32"] },
       { "sending_application": "VAX", "sending_facility": "EXAMPLE", "source_cidrs": ["127.0.0.1/32"] }
     ],
+    "patient_domains": ["urn:oid:2.999.1.1"],
     "facility_identifier_issuer": "urn:oid:2.999.7.1",
     "log_outcomes": true
   }

@@ -137,6 +137,7 @@ pub(crate) async fn search(
     lead: Option<Vec<Match>>,
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = facade.programs().party(resource_type) {
+        facade.programs().ready(loaded)?;
         return party::search(facade, access, loaded, resource_type, headers, pairs).await;
     }
     crate::facade::handlers::supported(facade, resource_type)?;
@@ -154,6 +155,15 @@ pub(crate) async fn search(
             )),
         ));
     };
+    // NOTE: no specification governs this: our own design; a page that leaves out what one
+    // declaration would find reads as complete, so a held one refuses the search.
+    let programs = facade.programs();
+    for loaded in declarations
+        .iter()
+        .filter_map(|declared| programs.by_context(declared.context()))
+    {
+        programs.ready(loaded)?;
+    }
     let base = facade.settings().base_url.as_str();
     let criteria = criteria::read(
         pairs,

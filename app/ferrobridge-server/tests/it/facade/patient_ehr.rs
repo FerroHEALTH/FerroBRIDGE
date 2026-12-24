@@ -388,7 +388,10 @@ async fn the_per_identifier_stub_answers_each_identifier_with_its_own_pseudonym(
         (crate::support::SOURCE_DOMAIN, "synthetic-b"),
         (crate::support::PATIENT_SYSTEM, "synthetic-a"),
     ] {
-        let source = link.identity().source(Some(system), value)?;
+        let source = link
+            .identity()
+            .source_domains()
+            .source(Some(system), value)?;
         let person = link
             .identity()
             .pseudonym(&source, &ihe_atna::user::OnBehalfOf::System)
@@ -425,7 +428,9 @@ async fn an_audited_identity_source_records_each_iti_83_exchange_as_its_consumer
         .identity()
         .clone()
         .audited(std::sync::Arc::<Kept>::clone(&kept));
-    let source = identity.source(Some(crate::support::SOURCE_DOMAIN), "synthetic-a")?;
+    let source = identity
+        .source_domains()
+        .source(Some(crate::support::SOURCE_DOMAIN), "synthetic-a")?;
     identity
         .pseudonym(&source, &ihe_atna::user::OnBehalfOf::System)
         .await?;
@@ -566,7 +571,9 @@ async fn a_lookup_finds_the_pseudonym_that_exists_and_a_write_makes_one()
         super::summary::NAMESPACE,
         &[crate::support::SOURCE_DOMAIN],
     );
-    let source = identity.source(Some(crate::support::SOURCE_DOMAIN), "synthetic-0001")?;
+    let source = identity
+        .source_domains()
+        .source(Some(crate::support::SOURCE_DOMAIN), "synthetic-0001")?;
     let system = ihe_atna::user::OnBehalfOf::System;
     let person = PersonId::new(super::summary::NAMESPACE, PSEUDONYM)?;
     assert_eq!(None, identity.recorded(&source, &system).await?);

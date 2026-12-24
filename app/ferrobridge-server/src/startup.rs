@@ -82,7 +82,7 @@ pub fn lanes(settings: &Settings) -> Vec<Lane> {
         .and_then(|terminology| host_of(&terminology.config().base_url));
     let facade = settings.facade.is_some();
     let hl7v2 = settings.hl7v2.as_ref();
-    let operations = settings.operations.enabled && settings.mapping_directory.is_some();
+    let operations = settings.operations.enabled && settings.maps_fhir();
     let etl = settings.etl.is_some();
     let cdm = settings.cdm.as_ref();
     let database_host = cdm

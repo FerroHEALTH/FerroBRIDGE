@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A FerroBRIDGE-authored model mapping of a Ratio onto the DV_PROPORTION
+# alternative of an element, part by part, with the kind fixed by a manual, as
+# DV_PROPORTION.adoc leaves it, and spelled as a word, which is no integer.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ferrobridge_ratio_worded
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Condition
+
+mappings:
+  - name: "ratio"
+    with:
+      fhir: "$resource.extension('http://example.org/ferrobridge/titre').value.as(Ratio)"
+      openehr: "$archetype/data[at0001]/items[at0002]"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "numerator"
+          with:
+            fhir: "numerator.value"
+            openehr: "value/numerator"
+        - name: "kind"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+          manual:
+            - name: "ratio"
+              openehr:
+                - path: "value/type"
+                  value: "ratio"
+        - name: "denominator"
+          with:
+            fhir: "denominator.value"
+            openehr: "value/denominator"
+        - name: "bound"
+          with:
+            fhir: "numerator.comparator"
+            openehr: "value/magnitude_status"

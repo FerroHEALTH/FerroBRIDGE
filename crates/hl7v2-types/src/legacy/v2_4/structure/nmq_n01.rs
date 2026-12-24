@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`NMQ_N01`], one `static` so a structure with the same tree links to it.
-pub static NMQ_N01_NODES: [Node; 2] = [
+pub static NMQ_N01_NODES: [Node; 3] = [
     Node::Segment(SegmentRef {
         id: "NMQ_N01.1-MSH",
         position: 1,
@@ -48,47 +48,47 @@ pub static NMQ_N01_NODES: [Node; 2] = [
                 },
                 status: None,
             }),
-            Node::Group(Group {
-                id: "NMQ_N01.2-QRY_WITH_DETAIL.3-CLOCK_AND_STATISTICS",
-                position: 3,
-                name: "CLOCK_AND_STATISTICS",
+        ],
+    }),
+    Node::Group(Group {
+        id: "NMQ_N01.3-CLOCK_AND_STATISTICS",
+        position: 3,
+        name: "CLOCK_AND_STATISTICS",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "NMQ_N01.3-CLOCK_AND_STATISTICS.1-NCK",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::nck::NCK,
                 cardinality: Cardinality {
-                    min: 1,
-                    max: Max::Unbounded,
+                    min: 0,
+                    max: Max::Bounded(1),
                 },
-                kind: GroupKind::Sequence,
-                children: &[
-                    Node::Segment(SegmentRef {
-                        id: "NMQ_N01.2-QRY_WITH_DETAIL.3-CLOCK_AND_STATISTICS.1-NCK",
-                        position: 1,
-                        segment: &crate::legacy::v2_4::segment::nck::NCK,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "NMQ_N01.2-QRY_WITH_DETAIL.3-CLOCK_AND_STATISTICS.2-NST",
-                        position: 2,
-                        segment: &crate::legacy::v2_4::segment::nst::NST,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "NMQ_N01.2-QRY_WITH_DETAIL.3-CLOCK_AND_STATISTICS.3-NSC",
-                        position: 3,
-                        segment: &crate::legacy::v2_4::segment::nsc::NSC,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                ],
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "NMQ_N01.3-CLOCK_AND_STATISTICS.2-NST",
+                position: 2,
+                segment: &crate::legacy::v2_4::segment::nst::NST,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "NMQ_N01.3-CLOCK_AND_STATISTICS.3-NSC",
+                position: 3,
+                segment: &crate::legacy::v2_4::segment::nsc::NSC,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
             }),
         ],
     }),

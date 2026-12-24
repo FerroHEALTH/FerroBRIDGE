@@ -265,6 +265,9 @@ pub(crate) async fn connect(
     Ok(ferrobridge_testkit::mllp_tls::connect(address, &connector).await?)
 }
 
+/// The identifier system the messages number their patient in (PID-3).
+pub(crate) const PATIENTS: &str = "urn:oid:2.999.1";
+
 /// The face's listeners and the documents of its MLLP sources, one source
 /// each.
 #[expect(
@@ -377,6 +380,7 @@ pub(crate) fn face_settings(claim: bool) -> Lane {
                 route("ADT", "NORTHLAB", Some(NORTHLAB_SUBJECT), &[]),
             ],
             "profiles": profiles,
+            "patient_domains": [PATIENTS],
             "log_outcomes": true,
         })],
         inbox: None,
@@ -650,8 +654,9 @@ impl Running {
             .await;
         mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
         let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-        let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
-        let compiled = programs::compile_set(&set, &templates)?;
+        let templates =
+            programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
+        let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         let store = Arc::new(MemoryStore::default());
         let facade_settings = crate::support::served_identity(&cdr, settings()).await;
         let facade = Arc::new(Facade::new(
@@ -747,6 +752,7 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod domains;
 mod dry_run;
 mod facility;
 mod feeder_audit;
@@ -760,3 +766,5 @@ mod registry;
 mod relay;
 mod repeats;
 mod routes;
+mod visit;
+mod visit_encounter;

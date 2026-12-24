@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A Device of the HL7 v2 face as the device that gave a result (#3079). Our
+# own design over the published archetype.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: CLUSTER.device.v1
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-CLUSTER.device.v1
+    revision: 1.1.6
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Device
+
+mappings:
+  - name: "name"
+    with:
+      fhir: "$resource.deviceName.name"
+      openehr: "$archetype/items[at0001]"
+
+  # The archetype requires a name, "Identification of the medical device, preferably by a common
+  # name", and OBX-18 gives an identifier alone, so without a name the identifier stands for it.
+  - name: "nameFromIdentifier"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.identifier.value"
+      openehr: "$archetype/items[at0001]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "deviceName"
+      operator: "empty"
+
+  # at0021 is the Unique Device Identifier of a regulated system, which OBX-18 does not promise.
+  - name: "identifier"
+    with:
+      fhir: "$resource.identifier"
+      openehr: "$archetype/items[at0024]"
+
+  - name: "manufacturer"
+    with:
+      fhir: "$resource.manufacturer"
+      openehr: "$archetype/items[at0004]"
+
+  - name: "serialNumber"
+    with:
+      fhir: "$resource.serialNumber"
+      openehr: "$archetype/items[at0020]"
+
+  - name: "modelNumber"
+    with:
+      fhir: "$resource.modelNumber"
+      openehr: "$archetype/items[at0023]"
+
+  - name: "type"
+    with:
+      fhir: "$resource.type"
+      openehr: "$archetype/items[at0003]"

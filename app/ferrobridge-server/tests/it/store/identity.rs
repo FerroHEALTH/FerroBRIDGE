@@ -6,6 +6,7 @@
 //! refused at start, one entry recorded whole, and the copy that serves only
 //! found rows while its session listens.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
 
@@ -15,6 +16,9 @@ use ferrobridge_server::identity::record::{
 };
 use ferrobridge_server::identity::state::StateStore;
 use ferrobridge_server::identity::store::{EntryWrite, Store as _, StoreError};
+use ferrobridge_server::identity::visit::{
+    Holds, Issuer, Mark, Standing, TimeSource, VisitField, VisitKey, VisitRecord, Visits as _,
+};
 use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId};
 use ferrobridge_server::store::listen::SESSION_NAME;
 use ferrobridge_testkit::containers;
@@ -137,6 +141,71 @@ async fn no_identifier_value_is_stored_in_clear() -> Result<(), Box<dyn Error>> 
     .fetch_one(store.pool())
     .await?;
     assert_eq!(3, rows, "the scan read the rows it vouches for");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = super::open_sealed(postgres.url(), super::KEY_B).await?;
+    let first = StateStore::open(&store).await?;
+    let second = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    let issuer = Issuer::Namespace {
+        id: "VISITS",
+        facility: "NORTHHOSP",
+    };
+    let key = VisitKey::of(&first, issuer, "VISIT-0001");
+    assert_eq!(None, first.visit_of(&key).await?);
+    let at = "2026-03-01T09:00:00Z".parse()?;
+    let open = VisitRecord {
+        encounter: None,
+        standing: Standing::Open,
+        since: at,
+        marks: BTreeMap::from([(
+            VisitField::Start,
+            Mark {
+                at,
+                holds: Holds::Time(TimeSource::Recorded),
+            },
+        )]),
+    }
+    .stored_as(&FhirResourceId::new("encounter-1")?);
+    let cancelled = VisitRecord {
+        standing: Standing::Cancelled,
+        ..open.clone()
+    };
+    let (one, two) = tokio::join!(
+        first.record_visit(&key, &open, None),
+        second.record_visit(&key, &open, None),
+    );
+    assert_eq!(
+        1,
+        [one?, two?].into_iter().filter(|written| *written).count(),
+        "one replica is first"
+    );
+    let same = VisitKey::of(&second, issuer, "VISIT-0001");
+    let read = second.visit_of(&same).await?.ok_or("the visit is known")?;
+    assert_eq!(open, read.record);
+    let after = Some(read.revision);
+    assert!(first.record_visit(&key, &cancelled, after).await?);
+    assert!(
+        !second.record_visit(&key, &open, after).await?,
+        "a write that read an older revision changes nothing"
+    );
+    let read = second.visit_of(&key).await?.ok_or("the visit is known")?;
+    assert_eq!(cancelled, read.record);
+    let clear: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM placed_visit \
+         WHERE position(convert_to($1, 'UTF8') IN visit_hmac) > 0 OR state::text LIKE '%' || $1 || '%'",
+    )
+    .bind("VISIT-0001")
+    .fetch_one(store.pool())
+    .await?;
+    assert_eq!(0, clear, "the number is not stored in clear");
     Ok(())
 }
 
