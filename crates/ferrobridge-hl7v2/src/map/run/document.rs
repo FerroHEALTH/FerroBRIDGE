@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The content of a document: what the OBX segments of an MDM message make of
+//! its `DocumentReference`.
+//!
+//! The guide's `segment-obx-to-documentreference` writes `content.data` and
+//! `content.url`, which FHIR R4 does not have (they are the attachment's), gives
+//! a text the media type `application/text`, and leaves the title and the status
+//! of a document without TXA-19 open. So the run writes the content itself. No
+//! specification governs that: our own design.
+//!
+//! An `ED` is one attachment with the bytes the sender encoded. HL7 v2.5.1 §9.3
+//! prefers one OBX for each headed block, and many senders write one for each
+//! line, so the texts that follow one another under one OBX-3 and OBX-4 are one
+//! attachment, a line each.
+
+use std::sync::Arc;
+
+use fhir_types::codec::Value;
+
+use crate::map::encapsulated::{Encapsulated, plain};
+use crate::map::run::{Base, Pending, Run, Slot};
+use crate::map::{Outcome, RowRef};
+use crate::parse::{Location, Repetition, Segment};
+
+/// The message structure whose OBX segments are a document (HL7 v2.5.1 §9.5.2).
+const STRUCTURE: &str = "MDM_T02";
+
+/// The resource a document becomes.
+const DOCUMENT: &str = "DocumentReference";
+
+/// The guide's map whose rows this module stands in for.
+const GUIDE_ROWS: &str = "segment-obx-to-documentreference";
+
+/// The rows the content is written under.
+const CONTENT: RowRef = RowRef {
+    map: "ferrobridge-mdm-content",
+    source: "OBX-5",
+    target: "content.attachment",
+};
+
+/// The row the status of a document without TXA-19 is written under.
+const STATUS: RowRef = RowRef {
+    map: "ferrobridge-mdm-content",
+    source: "TXA-19",
+    target: "status",
+};
+
+/// One attachment of a document, with where it begins.
+struct Part {
+    at: Location,
+    title: Option<String>,
+    body: Body,
+}
+
+/// What an attachment holds.
+enum Body {
+    /// A file as it was sent.
+    File(Encapsulated),
+    /// The lines of a text, under the OBX-3 and OBX-4 they share.
+    Text {
+        under: (String, String),
+        lines: Vec<String>,
+    },
+}
+
+impl Part {
+    /// Returns the lines of this text when it stands under `wanted`.
+    fn under(&mut self, wanted: &(String, String)) -> Option<&mut Vec<String>> {
+        match self.body {
+            Body::Text {
+                ref under,
+                ref mut lines,
+            } if under == wanted => Some(lines),
+            Body::Text { .. } | Body::File(_) => None,
+        }
+    }
+}
+
+impl Run<'_> {
+    /// Writes the content of the document a message carries.
+    pub(super) fn document(&mut self) {
+        if self.parsed.structure_name() != STRUCTURE {
+            return;
+        }
+        let Some(resource) = self
+            .resources
+            .iter()
+            .position(|resource| resource.type_name == DOCUMENT)
+        else {
+            return;
+        };
+        if let Some(document) = self.resources.get_mut(resource) {
+            document.writes.retain(|write| write.row.map != GUIDE_ROWS);
+        }
+        self.outcomes.retain(
+            |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if row.map == GUIDE_ROWS),
+        );
+        self.current(resource);
+        for (index, part) in self.parts(resource).into_iter().enumerate() {
+            let data = match part.body {
+                Body::File(file) => file,
+                Body::Text { ref lines, .. } => Encapsulated::text(&lines.join("\n")),
+            };
+            let mut members = vec![("contentType", data.media_type()), ("data", data.base64())];
+            if let Some(ref title) = part.title {
+                members.push(("title", title));
+            }
+            for (member, value) in members {
+                let slot = |name: &str, key: String| Slot {
+                    name: Arc::from(name),
+                    key,
+                };
+                let leaf = Base {
+                    resource,
+                    slots: vec![
+                        slot("content", format!("#{index}")),
+                        slot("attachment", String::new()),
+                        slot(member, String::new()),
+                    ],
+                };
+                let value = Pending::Ready(Value::String(String::from(value)));
+                self.write(&leaf, value, &part.at, &CONTENT, false);
+            }
+        }
+    }
+
+    /// Writes the status of a document whose sender leaves out TXA-19.
+    ///
+    /// FHIR R4 requires `DocumentReference.status`, "the status of this document
+    /// reference", and a message that brings a document brings its current one.
+    fn current(&mut self, resource: usize) {
+        let Some(at) = self
+            .parsed
+            .message()
+            .segments()
+            .iter()
+            .position(|segment| segment.id() == "TXA")
+            .map(|index| self.parsed.location(index).with_field(19))
+        else {
+            return;
+        };
+        let leaf = Base {
+            resource,
+            slots: vec![Slot {
+                name: Arc::from("status"),
+                key: String::new(),
+            }],
+        };
+        let value = Pending::Ready(Value::String(String::from("current")));
+        self.write(&leaf, value, &at, &STATUS, true);
+    }
+
+    /// Returns the attachments of the message in its order.
+    ///
+    /// A value that is no part of one, such as an `RP` the bridge does not fetch
+    /// or a file that does not decode, is written nowhere, so the run names it as
+    /// lost ([`Run::lost`]).
+    fn parts(&mut self, resource: usize) -> Vec<Part> {
+        let full_url = self
+            .resources
+            .get(resource)
+            .map_or_default(|document| document.full_url.clone());
+        let delimiters: Vec<char> = self
+            .parsed
+            .message()
+            .delimiters()
+            .encoding_characters()
+            .chars()
+            .collect();
+        let escape = delimiters.get(2).copied();
+        let mut parts: Vec<Part> = Vec::new();
+        for (index, segment) in self.parsed.message().segments().iter().enumerate() {
+            let Some(field) = segment.field(5).filter(|_| segment.id() == "OBX") else {
+                continue;
+            };
+            let written = |position: usize| {
+                segment
+                    .field(position)
+                    .map_or_default(|field| String::from(field.written()))
+            };
+            let under = (written(3), written(4));
+            // An OBX with no value is an empty line of the text around it.
+            if !field.is_valued() && matches!(segment.text(2), Some("TX" | "FT" | "ST")) {
+                if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
+                    lines.push(String::new());
+                }
+                continue;
+            }
+            for (repetition, value) in (1_usize..).zip(field.repetitions()) {
+                if !value.is_valued() {
+                    continue;
+                }
+                let mut at = self.parsed.location(index).with_field(5);
+                at.repetition = Some(repetition);
+                if segment.text(2) == Some("ED") {
+                    if let Ok(file) = Encapsulated::read(value) {
+                        parts.push(Part {
+                            at,
+                            title: title(segment),
+                            body: Body::File(file),
+                        });
+                    }
+                    continue;
+                }
+                let Some(line) = line(segment, value, &delimiters) else {
+                    continue;
+                };
+                let line = escape.map_or_else(|| line.clone(), |escape| plain(&line, escape));
+                if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
+                    lines.push(line);
+                    self.joined
+                        .push((full_url.clone(), at.sequence, repetition));
+                } else {
+                    parts.push(Part {
+                        at,
+                        title: title(segment),
+                        body: Body::Text {
+                            under: under.clone(),
+                            lines: vec![line],
+                        },
+                    });
+                }
+            }
+        }
+        parts
+    }
+}
+
+/// The name OBX-3 gives a block: its text, else its code.
+fn title(segment: &Segment) -> Option<String> {
+    let name = segment.field(3)?.repetitions().first()?;
+    [2, 9, 1]
+        .into_iter()
+        .find_map(|position| name.component(position)?.subcomponent(1))
+        .map(String::from)
+}
+
+/// The line a value of `segment` is in a text, `None` for a type with no text.
+///
+/// HL7 v2.5.1 §9.3 lets a document hold coded and numeric blocks beside its text.
+/// A coded one is its text, a number has its unit from OBX-6.
+fn line(segment: &Segment, value: &Repetition, delimiters: &[char]) -> Option<String> {
+    let part = |position: usize| {
+        value
+            .component(position)
+            .and_then(|component| component.subcomponent(1))
+    };
+    match segment.text(2)? {
+        "TX" | "FT" | "ST" => Some(whole(value, delimiters)),
+        "CE" | "CWE" | "CNE" | "CF" => [2, 9, 1].into_iter().find_map(part).map(String::from),
+        "NM" => {
+            let unit = segment
+                .field(6)
+                .and_then(|unit| unit.repetitions().first()?.text())
+                .unwrap_or_default();
+            Some(format!("{} {unit}", part(1)?).trim_end().to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// The text of a value whose type has no components, put together again where the
+/// sender left a delimiter in it unescaped. `delimiters` are the encoding
+/// characters of MSH-2, in their order.
+fn whole(value: &Repetition, delimiters: &[char]) -> String {
+    let joint = |position: usize| delimiters.get(position).map_or_default(ToString::to_string);
+    let components: Vec<String> = value
+        .components()
+        .iter()
+        .map(|component| component.subcomponents().join(&joint(3)))
+        .collect();
+    components.join(&joint(0))
+}

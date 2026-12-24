@@ -14,6 +14,7 @@ mod alternative;
 mod dangling;
 mod datatype;
 mod datum;
+mod document;
 mod endpoint;
 mod finish;
 mod grouping;
@@ -363,6 +364,9 @@ pub(in crate::map) struct Run<'a> {
     /// The count of writes recorded over the run, which a rollback leaves as
     /// it is, so its growth shows that a row wrote.
     pushed: usize,
+    /// The lines of a document's text that stand in the attachment an earlier
+    /// OBX began.
+    joined: Vec<lost::Landed>,
 }
 
 impl<'a> Run<'a> {
@@ -382,6 +386,7 @@ impl<'a> Run<'a> {
                 .collect(),
             applied: BTreeSet::new(),
             pushed: 0,
+            joined: Vec::new(),
         };
         run.create("Bundle", Identity::Envelope);
         run
@@ -404,6 +409,7 @@ impl<'a> Run<'a> {
         for visit in placed(self.parsed) {
             self.visit(map, &visit)?;
         }
+        self.document();
         Ok(())
     }
 }

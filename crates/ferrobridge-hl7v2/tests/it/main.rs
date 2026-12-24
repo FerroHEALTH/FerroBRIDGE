@@ -18,6 +18,7 @@ mod admission;
 mod condition;
 mod corpus;
 mod decode;
+mod documents;
 mod e2e;
 mod fixtures;
 mod grouping;
