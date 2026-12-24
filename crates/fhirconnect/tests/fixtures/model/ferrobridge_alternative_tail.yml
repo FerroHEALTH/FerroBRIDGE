@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A FerroBRIDGE-authored model mapping whose child names an attribute that
+# several value alternatives of its parent's element carry: the parent converts
+# a dateTime, so the range is the DV_DATE_TIME's.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ferrobridge_alternative_tail
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Condition
+
+mappings:
+  - name: "recorded"
+    with:
+      fhir: "$resource.recordedDate"
+      openehr: "$archetype/data[at0001]/items[at0002]"
+    followedBy:
+      mappings:
+        - name: "range"
+          with:
+            fhir: "$resource.onset.as(Period)"
+            openehr: "value/normal_range"

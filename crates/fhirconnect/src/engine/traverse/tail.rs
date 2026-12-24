@@ -334,7 +334,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns the canonical JSON the run holds at one place, empty when it
     /// holds nothing there.
-    fn held_object(
+    pub(super) fn held_object(
         &self,
         positions: &[RmPosition],
         flat_id: &FlatId,
@@ -492,14 +492,14 @@ pub(super) fn scalar(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// Writes one manual path's text into the object the entry builds for a node
+/// Writes one manual path's value into the object the entry builds for a node
 /// of `class`, through `openehr_rm::v1_2::paths::set_at_path`, so paths that
 /// share a prefix merge into one data element.
 pub(super) fn merge(
     object: &mut serde_json::Map<String, serde_json::Value>,
     class: &str,
     segments: &[&str],
-    value: &str,
+    value: serde_json::Value,
 ) -> Result<(), SetPathError> {
     let path = RmPath {
         absolute: false,
@@ -513,12 +513,7 @@ pub(super) fn merge(
             .collect(),
     };
     let mut whole = serde_json::Value::Object(core::mem::take(object));
-    let written = set_at_path(
-        &mut whole,
-        &RmType::simple(class),
-        &path,
-        serde_json::Value::String(String::from(value)),
-    );
+    let written = set_at_path(&mut whole, &RmType::simple(class), &path, value);
     if let serde_json::Value::Object(held) = whole {
         *object = held;
     }
@@ -540,12 +535,18 @@ mod tests {
             &mut object,
             class,
             &["defining_code", "terminology_id", "value"],
-            "openehr",
+            "openehr".into(),
         )
         .expect("the terminology should be written");
-        merge(&mut object, class, &["defining_code", "code_string"], "524")
-            .expect("the code should merge beside the terminology");
-        merge(&mut object, class, &["value"], "Initial").expect("the text should be written");
+        merge(
+            &mut object,
+            class,
+            &["defining_code", "code_string"],
+            "524".into(),
+        )
+        .expect("the code should merge beside the terminology");
+        merge(&mut object, class, &["value"], "Initial".into())
+            .expect("the text should be written");
         assert_eq!(
             serde_json::Value::Object(object),
             serde_json::json!({
