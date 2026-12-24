@@ -132,21 +132,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let started = start_hl7v2(settings, lane, &state)
             .await
             .context("starting the HL7 v2 face")?;
-        state = state
-            .with_concept_maps(Arc::clone(started.face.directory()))
-            .with_hl7v2_face(Arc::clone(&started.face))
-            .with_table_maps(started.tables.clone());
-        if let Some((_, listening)) = started.tls.as_ref() {
-            state = state.with_hl7v2(listening.clone(), &lane.listen.to_string());
-        }
-        if let Some(plain) = started.plain.as_ref() {
-            state = state.with_hl7v2_plain(
-                plain.listening.clone(),
-                &lane
-                    .plain
-                    .map_or_else(String::new, |listen| listen.to_string()),
-            );
-        }
+        state = reported(state, lane, &started);
         face = Some(started);
     }
     let (state, feeds) = Box::pin(feeds::follow_change_feed(settings, state)).await?;
@@ -174,6 +160,27 @@ pub(crate) struct StartedFace {
     plain: Option<hl7v2::plain::StartedPlain>,
     /// The table maps the terminology server lacks, for the readiness probe.
     tables: hl7v2::tables::Tables,
+}
+
+/// Returns `state` with what `started`, the HL7 v2 face of `lane`, reports:
+/// its maps, its listeners and the table maps the terminology server lacks.
+fn reported(state: AppState, lane: &config::Hl7v2Settings, started: &StartedFace) -> AppState {
+    let mut state = state
+        .with_concept_maps(Arc::clone(started.face.directory()))
+        .with_hl7v2_face(Arc::clone(&started.face))
+        .with_table_maps(started.tables.clone());
+    if let Some((_, listening)) = started.tls.as_ref() {
+        state = state.with_hl7v2(listening.clone(), &lane.listen.to_string());
+    }
+    if let Some(plain) = started.plain.as_ref() {
+        state = state.with_hl7v2_plain(
+            plain.listening.clone(),
+            &lane
+                .plain
+                .map_or_else(String::new, |listen| listen.to_string()),
+        );
+    }
+    state
 }
 
 /// Binds the HL7 v2 face's listeners: the TLS one when a sender sends over

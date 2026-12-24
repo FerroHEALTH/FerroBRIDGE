@@ -27,8 +27,7 @@ fn searched(request: &Request) -> String {
         .url
         .query_pairs()
         .find(|(name, _)| name == "url")
-        .map(|(_, value)| value.into_owned())
-        .unwrap_or_default()
+        .map_or_default(|(_, value)| value.into_owned())
 }
 
 /// Has `server` hold every map but those `lacks` accepts by their URL.
@@ -73,7 +72,7 @@ async fn a_server_with_every_map_is_up() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     holding(&server, |_| false).await;
     let tables = opened(&server).await??;
-    assert!(tables.missing().is_empty());
+    assert_eq!(Vec::<&str>::new(), tables.missing());
     assert_eq!(State::Up, tables.check().await.state());
     Ok(())
 }
@@ -109,7 +108,11 @@ async fn a_missing_map_is_named_until_it_is_loaded() -> Result<(), Box<dyn Error
     server.reset().await;
     holding(&server, |_| false).await;
     assert_eq!(State::Up, tables.check().await.state());
-    assert!(tables.missing().is_empty(), "it is not asked for again");
+    assert_eq!(
+        Vec::<&str>::new(),
+        tables.missing(),
+        "it is not asked for again"
+    );
     Ok(())
 }
 
