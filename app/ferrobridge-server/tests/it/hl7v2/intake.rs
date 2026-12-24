@@ -325,3 +325,100 @@ async fn each_patient_trigger_is_stored_and_answered_aa_after_the_commit()
     assert_eq!(6, stored, "one stored patient event per trigger");
     running.stop().await
 }
+
+/// A registration of `event`, with `rest` after its PID: no mapping of the
+/// suite takes anything of it.
+fn plain(event: &str, structure: &str, control: &str, rest: &[&str]) -> Vec<u8> {
+    let header = format!(
+        "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ADT^{event}^{structure}|{control}|P|2.5.1"
+    );
+    let mut segments = vec![
+        header.as_str(),
+        "EVN||20260925143000+0200|||OP-1^Operator^Olive^^^^^^NORTHLAB",
+        "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
+    ];
+    segments.extend_from_slice(rest);
+    segments.join("\r").into_bytes()
+}
+
+#[tokio::test]
+async fn a_registration_without_an_intake_is_refused_and_says_what_is_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    let running = super::Running::start(true, std::time::Duration::ZERO).await?;
+    let message = plain("A04", "ADT_A01", "MSG-PLAIN-OFF", &["PV1|1|O"]);
+    let ack = running.send(&message).await?;
+    assert_eq!(
+        vec!["MSA|AE|MSG-PLAIN-OFF"],
+        super::segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(ack.contains("[inbound]"), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+// HL7 v2.5.1 §2.9.2.2: `AE` is for a message with an error, and a registration whose patient is
+// stored has none.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_registration_with_nothing_else_is_stored_and_answered_aa()
+-> Result<(), Box<dyn std::error::Error>> {
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let secrets = tempfile::tempdir()?;
+    let sources = std::sync::Arc::new(crate::inbound::store::sources(&store, secrets.path())?);
+    crate::inbound::store::create(
+        &sources,
+        &ferrobridge_operator_api::sources::Write {
+            name: String::from("northlab-adt"),
+            kind: ferrobridge_operator_api::sources::Kind::Mllp,
+            enabled: true,
+            document: serde_json::json!({
+                "routes": [super::route("ADT", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])],
+            }),
+        },
+    )
+    .await?;
+    let inbox = ferrobridge_server::inbound::store::InboxStore::new(store.pool().clone())
+        .with_seal(store.seal().cloned());
+    let lookup = wiremock::ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
+    let running = Box::pin(super::Running::start_wired(
+        (super::listeners(), sources, Some(inbox.clone()), None),
+        lookup,
+        None,
+        ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+    ))
+    .await?;
+    let visit = ["PV1|1|O"];
+    let prior = ["MRG|PAT-0002^^^&2.999.1&ISO^MR"];
+    let result = [
+        "PV1|1|O",
+        "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||20260925130000+0200",
+    ];
+    // An A08 whose result nothing takes stays refused: an AA would lose the result.
+    for (event, structure, rest, code) in [
+        ("A04", "ADT_A01", visit.as_slice(), "AA"),
+        ("A40", "ADT_A39", prior.as_slice(), "AA"),
+        ("A08", "ADT_A01", result.as_slice(), "AE"),
+    ] {
+        let control = format!("MSG-PLAIN-{event}");
+        let ack = running
+            .send(&plain(event, structure, &control, rest))
+            .await?;
+        assert_eq!(
+            vec![format!("MSA|{code}|{control}")],
+            super::segments(&ack, "MSA"),
+            "{event}: {ack}"
+        );
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM inbound_event")
+        .fetch_one(inbox.pool())
+        .await?;
+    assert_eq!(3, stored, "each patient event is stored");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
