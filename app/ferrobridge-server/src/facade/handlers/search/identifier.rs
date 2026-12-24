@@ -27,7 +27,6 @@ use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::search::identifier;
 use crate::facade::status;
-use crate::identity::ehr;
 use fhir_search::token::Token;
 
 /// Returns the EHRs of every patient one identifier value of the chained
@@ -63,36 +62,16 @@ pub(crate) async fn ehrs_of(
     })?;
     let mut ehrs = Vec::new();
     for party in &parties {
-        if let Some(found) = ehr_of_party(facade, (client, patients), party).await?
-            && !ehrs.contains(&found)
-        {
-            ehrs.push(found);
+        // NOTE: no specification governs this: our own design, a party that names no
+        // person matches nothing.
+        let Some(person) = patients.known_person(party).await? else {
+            continue;
+        };
+        for found in patients.ehrs(&person).await? {
+            if !ehrs.contains(&found) {
+                ehrs.push(found);
+            }
         }
     }
     Ok(ehrs)
-}
-
-/// Returns the EHR of the patient whose logical id is `party`, `None` when
-/// the CDR holds none.
-pub(crate) async fn ehr_of_party(
-    facade: &Facade,
-    (client, patients): (&CdrClient, &crate::facade::patients::Patients<'_>),
-    party: &str,
-) -> Result<Option<EhrId>, Refusal> {
-    // NOTE: no specification governs this: our own design, a party that names no
-    // person matches nothing.
-    let Some(person) = patients.known_person(party).await? else {
-        return Ok(None);
-    };
-    match ehr::resolve(client, facade.store(), &person, ehr::Policy::Existing).await {
-        Ok(found) => Ok(Some(found.id)),
-        Err(ehr::EhrError::Absent { .. }) => Ok(None),
-        Err(ehr::EhrError::Client { ref source }) => {
-            Err(write::refuse(&status::of_client_error(source)))
-        }
-        Err(error) => Err(reply::refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Issue::error(IssueType::Exception).diagnosing(ferrohealth_server::run::chain(&error)),
-        )),
-    }
 }

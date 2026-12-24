@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`QBP_K13`], one `static` so a structure with the same tree links to it.
-pub static QBP_K13_NODES: [Node; 6] = [
+pub static QBP_K13_NODES: [Node; 7] = [
     Node::Segment(SegmentRef {
         id: "QBP_K13.1-MSH",
         position: 1,
@@ -88,17 +88,17 @@ pub static QBP_K13_NODES: [Node; 6] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "QBP_K13.6-ROW_DEFINITION.3-DSC",
-                position: 3,
-                segment: &crate::segment::dsc::DSC,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "QBP_K13.7-DSC",
+        position: 7,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

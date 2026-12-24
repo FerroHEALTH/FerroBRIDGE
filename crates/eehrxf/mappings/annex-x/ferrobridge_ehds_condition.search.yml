@@ -1,12 +1,18 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # The search of the EHDSCondition resources: the patient, as IHE QEDm 3.0.0
-# PCC-44 2:3.44.4.1.2.1.3 asks of the Conditions option, and the onset as
-# the R4 `onset-date`.
+# PCC-44 2:3.44.4.1.2.1.3 asks of the Conditions option, the onset as the R4
+# `onset-date`, and the name of the problem or diagnosis as the R4 `code`.
 context: ferrobridge_ehds_condition.context
 patient:
   parameters: [patient]
 parameters:
+  code:
+    type: token
+    node: { class: EVALUATION, archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1 }
+    path: data[at0001]/items[at0002]/value
+    systems:
+      "http://snomed.info/sct": SNOMED-CT
   onset-date:
     type: date
     node: { class: EVALUATION, archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1 }

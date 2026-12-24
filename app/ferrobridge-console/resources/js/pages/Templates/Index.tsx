@@ -29,9 +29,15 @@ import { fileHref } from '@/lib/mappings';
 import type { Naming, Template, TemplateState } from '@/types/templates';
 
 /** The tone each state of a template takes. */
-const stateTones: Record<TemplateState, Tone> = { compiled: 'ok', warnings: 'warn', errors: 'bad', unavailable: 'bad' };
+const stateTones: Record<TemplateState, Tone> = {
+    compiled: 'ok',
+    warnings: 'warn',
+    errors: 'bad',
+    unavailable: 'bad',
+    waiting: 'warn',
+};
 
-const states: readonly TemplateState[] = ['compiled', 'warnings', 'errors', 'unavailable'];
+const states: readonly TemplateState[] = ['compiled', 'warnings', 'errors', 'unavailable', 'waiting'];
 
 /** The mapping files that name the template, each linked to its page when the set lists it. */
 function Namings({ title, namings }: Readonly<{ title: string; namings: readonly Naming[] }>) {
@@ -67,6 +73,7 @@ function Namings({ title, namings }: Readonly<{ title: string; namings: readonly
 /** The panel beside the list: the picked template's archetypes and the files that name it. */
 function TemplatePanel({ template }: Readonly<{ template: Template }>) {
     const t = useConsoleMessages().templates;
+    const format = useFormat();
     const tryHref =
         template.state === 'unavailable'
             ? null
@@ -80,13 +87,18 @@ function TemplatePanel({ template }: Readonly<{ template: Template }>) {
             ? t.fromCdr
             : template.source === 'directory'
               ? t.fromDirectory(template.file ?? '')
-              : t.notRead;
+              : template.source === 'shipped'
+                ? t.fromShipped
+                : t.notRead;
     return (
         <Card className="self-start">
             <CardHeader>
                 <p className="text-xs font-medium text-muted-foreground">{t.operationalTemplate}</p>
                 <CardTitle className="font-mono [overflow-wrap:anywhere]">{template.id}</CardTitle>
                 <CardDescription>{origin}</CardDescription>
+                {template.held ? (
+                    <p className="text-sm">{t.held[template.held.reason](format.moment(template.held.since))}</p>
+                ) : null}
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
                 <section className="flex flex-col gap-2">

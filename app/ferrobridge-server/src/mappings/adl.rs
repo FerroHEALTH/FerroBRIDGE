@@ -13,14 +13,21 @@
 //! No specification governs which files of a directory are roots: our own
 //! design.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
+use openehr_adl::adl14::convert::ConvertConfig;
+use openehr_adl::adl14::convert::parse_and_convert;
+use openehr_adl::adl14::log::ConversionLog;
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
+use openehr_adl::meta::summarize;
+use openehr_adl::opt::RawOpt;
 use openehr_adl::opt::create_opt;
 use openehr_adl::parse::Dialect;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
+use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_mapping_core::template::TemplateSource;
 
 /// The extension of an archetype in ADL 1.4.
@@ -32,7 +39,7 @@ pub(super) const ADL2_EXTENSIONS: [&str; 2] = ["adls", "adlt"];
 
 /// Why one ADL file of a template directory did not build.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum AdlError {
+pub enum AdlError {
     /// The file does not parse in its dialect.
     #[error("the {dialect} artefact does not parse: {errors}")]
     Parse {
@@ -41,6 +48,13 @@ pub(super) enum AdlError {
         /// Every syntax error, one per line.
         errors: String,
     },
+    /// An ADL 1.4 archetype does not convert into ADL 2.
+    #[error("the archetype does not convert into ADL 2")]
+    Convert {
+        /// Why `openehr-adl` refused it.
+        #[source]
+        source: Box<openehr_adl::adl14::convert::ConvertError>,
+    },
     /// The artefact does not build into an operational template.
     #[error("the operational template does not build")]
     Opt {
@@ -48,6 +62,19 @@ pub(super) enum AdlError {
         #[source]
         source: openehr_adl::opt::OptError,
     },
+}
+
+/// One root built into its operational template.
+#[derive(Debug)]
+pub(super) struct Built {
+    /// The file of the root.
+    pub(super) file: PathBuf,
+    /// The archetype the root specialises, as its source writes it.
+    pub(super) parent: Option<String>,
+    /// The languages its source defines its terms in.
+    pub(super) languages: Vec<String>,
+    /// The operational template.
+    pub(super) template: Result<RawOpt, AdlError>,
 }
 
 /// The ADL files of a template directory, parsed.
@@ -87,20 +114,73 @@ impl AdlTree {
         Ok(())
     }
 
+    /// Adds the ADL 1.4 archetype `text` at `path` in its ADL 2 form, whose
+    /// every object node has an identifier, as AOM2 asks (VCOID, openEHR AM
+    /// Release-2.4.0 AOM2 `master04.5`). The ADL 1.4 codes stay as written.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdlError::Convert`] when the archetype does not convert.
+    pub(super) fn insert_converted(&mut self, text: &str) -> Result<(), AdlError> {
+        let converted = parse_and_convert(
+            text,
+            &ConvertConfig::default(),
+            &mut ConversionLog::default(),
+        )
+        .map_err(|source| AdlError::Convert {
+            source: Box::new(source),
+        })?;
+        self.repository.insert(converted);
+        Ok(())
+    }
+
     /// Returns the operational template of every root, each with its file.
     pub(super) fn build(&self) -> Vec<(PathBuf, Result<TemplateSource, AdlError>)> {
         self.roots
             .iter()
             .map(|(path, root)| {
-                let built = create_opt(root, &self.repository)
-                    .map(|raw| TemplateSource::Opt2 {
-                        resolved_id: raw.template.archetype_id.physical_id(),
-                        template: Box::new(raw.template),
-                        prohibited_attributes: raw.prohibited_attributes,
-                    })
-                    .map_err(|source| AdlError::Opt { source });
+                let built = self.operational(root).map(|raw| TemplateSource::Opt2 {
+                    resolved_id: raw.template.archetype_id.physical_id(),
+                    template: Box::new(raw.template),
+                    prohibited_attributes: raw.prohibited_attributes,
+                });
                 (path.clone(), built)
             })
             .collect()
     }
+
+    /// Returns the operational template of every root whose identifier is in
+    /// `ids`, each with its file and the parent its source names.
+    pub(super) fn build_only(&self, ids: &BTreeSet<String>) -> Vec<Built> {
+        self.roots
+            .iter()
+            .filter_map(|(path, root)| {
+                let source = summarize(root);
+                ids.contains(&source.archetype_id).then(|| Built {
+                    file: path.clone(),
+                    parent: source.parent_archetype_id,
+                    languages: languages(root),
+                    template: self.operational(root),
+                })
+            })
+            .collect()
+    }
+
+    /// Builds `root` against the archetypes of the directory.
+    fn operational(&self, root: &Archetype) -> Result<RawOpt, AdlError> {
+        create_opt(root, &self.repository).map_err(|source| AdlError::Opt { source })
+    }
+}
+
+/// Returns the languages `root` defines its terms in.
+fn languages(root: &Archetype) -> Vec<String> {
+    let terminology = match root {
+        Archetype::AuthoredArchetype(authored) => match authored.as_ref() {
+            AuthoredArchetype::AuthoredArchetype(archetype) => &archetype.terminology,
+            AuthoredArchetype::Template(template) => &template.terminology,
+            AuthoredArchetype::OperationalTemplate(template) => &template.terminology,
+        },
+        Archetype::TemplateOverlay(overlay) => overlay.terminology.as_ref(),
+    };
+    terminology.term_definitions.keys().cloned().collect()
 }

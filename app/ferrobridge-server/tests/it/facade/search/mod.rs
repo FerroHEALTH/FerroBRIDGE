@@ -15,6 +15,7 @@ mod load;
 mod paging;
 mod parameters;
 mod party;
+mod record;
 mod reference_identifier;
 mod sectioned;
 mod two_roots;

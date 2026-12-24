@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`ORU_R01`], one `static` so a structure with the same tree links to it.
-pub static ORU_R01_NODES: [Node; 2] = [
+pub static ORU_R01_NODES: [Node; 3] = [
     Node::Segment(SegmentRef {
         id: "ORU_R01.1-MSH",
         position: 1,
@@ -27,204 +27,206 @@ pub static ORU_R01_NODES: [Node; 2] = [
             max: Max::Unbounded,
         },
         kind: GroupKind::Sequence,
-        children: &[Node::Group(Group {
-            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT",
-            position: 1,
-            name: "PATIENT",
-            cardinality: Cardinality {
-                min: 0,
-                max: Max::Bounded(1),
-            },
-            kind: GroupKind::Sequence,
-            children: &[
-                Node::Segment(SegmentRef {
-                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.1-PID",
-                    position: 1,
-                    segment: &crate::legacy::v2_4::segment::pid::PID,
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Bounded(1),
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.2-PD1",
-                    position: 2,
-                    segment: &crate::legacy::v2_4::segment::pd1::PD1,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Bounded(1),
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.3-NK1",
-                    position: 3,
-                    segment: &crate::legacy::v2_4::segment::nk1::NK1,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Unbounded,
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.4-NTE",
-                    position: 4,
-                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Unbounded,
-                    },
-                    status: None,
-                }),
-                Node::Group(Group {
-                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT",
-                    position: 5,
-                    name: "VISIT",
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Bounded(1),
-                    },
-                    kind: GroupKind::Sequence,
-                    children: &[
-                        Node::Segment(SegmentRef {
-                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.1-PV1",
-                            position: 1,
-                            segment: &crate::legacy::v2_4::segment::pv1::PV1,
-                            cardinality: Cardinality {
-                                min: 1,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Segment(SegmentRef {
-                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.2-PV2",
-                            position: 2,
-                            segment: &crate::legacy::v2_4::segment::pv2::PV2,
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Group(Group {
-                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION",
-                            position: 3,
-                            name: "ORDER_OBSERVATION",
-                            cardinality: Cardinality {
-                                min: 1,
-                                max: Max::Unbounded,
-                            },
-                            kind: GroupKind::Sequence,
-                            children: &[
-                                Node::Segment(SegmentRef {
-                                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.1-ORC",
-                                    position: 1,
-                                    segment: &crate::legacy::v2_4::segment::orc::ORC,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.2-OBR",
-                                    position: 2,
-                                    segment: &crate::legacy::v2_4::segment::obr::OBR,
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.3-NTE",
-                                    position: 3,
-                                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.4-CTD",
-                                    position: 4,
-                                    segment: &crate::legacy::v2_4::segment::ctd::CTD,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Group(Group {
-                                    id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.5-OBSERVATION",
-                                    position: 5,
-                                    name: "OBSERVATION",
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Unbounded,
-                                    },
-                                    kind: GroupKind::Sequence,
-                                    children: &[
-                                        Node::Segment(SegmentRef {
-                                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.5-OBSERVATION.1-OBX",
-                                            position: 1,
-                                            segment: &crate::legacy::v2_4::segment::obx::OBX,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Bounded(1),
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.5-OBSERVATION.2-NTE",
-                                            position: 2,
-                                            segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Unbounded,
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.5-OBSERVATION.3-FT1",
-                                            position: 3,
-                                            segment: &crate::legacy::v2_4::segment::ft1::FT1,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Unbounded,
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.5-OBSERVATION.4-CTI",
-                                            position: 4,
-                                            segment: &crate::legacy::v2_4::segment::cti::CTI,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Unbounded,
-                                            },
-                                            status: None,
-                                        }),
-                                        Node::Segment(SegmentRef {
-                                            id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.3-ORDER_OBSERVATION.5-OBSERVATION.5-DSC",
-                                            position: 5,
-                                            segment: &crate::segment::dsc::DSC,
-                                            cardinality: Cardinality {
-                                                min: 0,
-                                                max: Max::Bounded(1),
-                                            },
-                                            status: None,
-                                        }),
-                                    ],
-                                }),
-                            ],
-                        }),
-                    ],
-                }),
-            ],
-        })],
+        children: &[
+            Node::Group(Group {
+                id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT",
+                position: 1,
+                name: "PATIENT",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.1-PID",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::pid::PID,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.2-PD1",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::pd1::PD1,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.3-NK1",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nk1::NK1,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.4-NTE",
+                        position: 4,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT",
+                        position: 5,
+                        name: "VISIT",
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.1-PV1",
+                                position: 1,
+                                segment: &crate::legacy::v2_4::segment::pv1::PV1,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "ORU_R01.2-PATIENT_RESULT.1-PATIENT.5-VISIT.2-PV2",
+                                position: 2,
+                                segment: &crate::legacy::v2_4::segment::pv2::PV2,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION",
+                position: 2,
+                name: "ORDER_OBSERVATION",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.2-OBR",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::obr::OBR,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.4-CTD",
+                        position: 4,
+                        segment: &crate::legacy::v2_4::segment::ctd::CTD,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.5-OBSERVATION",
+                        position: 5,
+                        name: "OBSERVATION",
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Unbounded,
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.5-OBSERVATION.1-OBX",
+                                position: 1,
+                                segment: &crate::legacy::v2_4::segment::obx::OBX,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.5-OBSERVATION.2-NTE",
+                                position: 2,
+                                segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.6-FT1",
+                        position: 6,
+                        segment: &crate::legacy::v2_4::segment::ft1::FT1,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORU_R01.2-PATIENT_RESULT.2-ORDER_OBSERVATION.7-CTI",
+                        position: 7,
+                        segment: &crate::legacy::v2_4::segment::cti::CTI,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ORU_R01.3-DSC",
+        position: 3,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

@@ -32,7 +32,25 @@ const COLUMNS: &str = "id, name, kind, enabled, version, document::text, updated
 type Row = (Uuid, String, String, bool, i64, String, String, String);
 
 /// One version row as it is read.
-type VersionRow = (i64, String, bool, Option<String>, bool, String, String);
+type VersionRow = (
+    i64,
+    String,
+    bool,
+    Option<String>,
+    bool,
+    String,
+    Option<String>,
+    String,
+);
+
+/// Who writes a version of a source, and why.
+#[derive(Debug, Clone, Copy)]
+pub struct Commit<'a> {
+    /// The subject of the operator's token.
+    pub committer: &'a str,
+    /// The reason the operator gave.
+    pub reason: &'a str,
+}
 
 /// Why a write of a source was refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -160,7 +178,7 @@ impl SourceStore {
     /// Returns [`sqlx::Error`] when the read fails.
     pub async fn versions(&self, id: Uuid) -> Result<Vec<SourceVersion>, sqlx::Error> {
         let rows: Vec<VersionRow> = sqlx::query_as(
-            "SELECT version, name, enabled, document::text, deleted, committer, \
+            "SELECT version, name, enabled, document::text, deleted, committer, reason, \
              to_char(committed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
              FROM inbound_source_version WHERE source_id = $1 ORDER BY version",
         )
@@ -169,7 +187,7 @@ impl SourceStore {
         .await?;
         rows.into_iter()
             .map(
-                |(version, name, enabled, document, deleted, committer, committed_at)| {
+                |(version, name, enabled, document, deleted, committer, reason, committed_at)| {
                     Ok(SourceVersion {
                         version: version.cast_unsigned(),
                         name,
@@ -180,6 +198,7 @@ impl SourceStore {
                             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                         deleted,
                         committer,
+                        reason,
                         committed_at,
                     })
                 },
@@ -188,7 +207,7 @@ impl SourceStore {
     }
 
     /// Creates the source `write` describes, its document read as
-    /// `document`, as version 1 committed by `committer`.
+    /// `document`, as version 1 of `commit`.
     ///
     /// # Errors
     /// Returns [`WriteError::Exists`] or [`WriteError::RouteTaken`] for a
@@ -198,7 +217,7 @@ impl SourceStore {
         &self,
         write: &Write,
         document: &Document,
-        committer: &str,
+        commit: Commit<'_>,
     ) -> Result<Source, WriteError> {
         let mut tx = self.pool.begin().await?;
         let id: Uuid = sqlx::query_scalar(
@@ -209,17 +228,17 @@ impl SourceStore {
         .bind(write.kind.as_str())
         .bind(write.enabled)
         .bind(write.document.to_string())
-        .bind(committer)
+        .bind(commit.committer)
         .fetch_one(&mut *tx)
         .await?;
-        record(&mut tx, id, 1, write, document, committer).await?;
+        record(&mut tx, (id, 1), write, document, commit).await?;
         let created = read(&mut tx, id).await?.ok_or(WriteError::NotFound)?;
         tx.commit().await?;
         Ok(created)
     }
 
     /// Changes the source `id`, at version `expected` when one is named, to
-    /// what `write` describes, committed by `committer`.
+    /// what `write` describes, as `commit`.
     ///
     /// # Errors
     /// Returns [`WriteError::NotFound`], [`WriteError::Stale`],
@@ -232,7 +251,7 @@ impl SourceStore {
         expected: Option<i64>,
         write: &Write,
         document: &Document,
-        committer: &str,
+        commit: Commit<'_>,
     ) -> Result<Source, WriteError> {
         let mut tx = self.pool.begin().await?;
         let (kind, current) = locked(&mut tx, id).await?;
@@ -252,7 +271,7 @@ impl SourceStore {
         .bind(write.enabled)
         .bind(version)
         .bind(write.document.to_string())
-        .bind(committer)
+        .bind(commit.committer)
         .execute(&mut *tx)
         .await?;
         for table in ["inbound_tenant", "inbound_route_mllp"] {
@@ -263,14 +282,14 @@ impl SourceStore {
             .execute(&mut *tx)
             .await?;
         }
-        record(&mut tx, id, version, write, document, committer).await?;
+        record(&mut tx, (id, version), write, document, commit).await?;
         let changed = read(&mut tx, id).await?.ok_or(WriteError::NotFound)?;
         tx.commit().await?;
         Ok(changed)
     }
 
     /// Deletes the source `id`, at version `expected` when one is named,
-    /// recording the deletion as its last version committed by `committer`.
+    /// recording the deletion as its last version, of `commit`.
     ///
     /// # Errors
     /// Returns [`WriteError::NotFound`] and [`WriteError::Stale`] for a
@@ -280,7 +299,7 @@ impl SourceStore {
         &self,
         id: Uuid,
         expected: Option<i64>,
-        committer: &str,
+        commit: Commit<'_>,
     ) -> Result<(), WriteError> {
         let mut tx = self.pool.begin().await?;
         let (_kind, current) = locked(&mut tx, id).await?;
@@ -289,12 +308,13 @@ impl SourceStore {
         }
         let version = current.saturating_add(1);
         sqlx::query(
-            "INSERT INTO inbound_source_version (source_id, version, name, kind, enabled, document, deleted, committer) \
-             SELECT id, $2, name, kind, false, NULL, true, $3 FROM inbound_source WHERE id = $1",
+            "INSERT INTO inbound_source_version (source_id, version, name, kind, enabled, document, deleted, committer, reason) \
+             SELECT id, $2, name, kind, false, NULL, true, $3, $4 FROM inbound_source WHERE id = $1",
         )
         .bind(id)
         .bind(version)
-        .bind(committer)
+        .bind(commit.committer)
+        .bind(commit.reason)
         .execute(&mut *tx)
         .await?;
         sqlx::query("DELETE FROM inbound_source WHERE id = $1")
@@ -331,15 +351,14 @@ async fn read(connection: &mut PgConnection, id: Uuid) -> Result<Option<Source>,
 /// declares, and notifies every replica, inside the caller's transaction.
 async fn record(
     connection: &mut PgConnection,
-    id: Uuid,
-    version: i64,
+    (id, version): (Uuid, i64),
     write: &Write,
     document: &Document,
-    committer: &str,
+    commit: Commit<'_>,
 ) -> Result<(), WriteError> {
     sqlx::query(
-        "INSERT INTO inbound_source_version (source_id, version, name, kind, enabled, document, committer) \
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
+        "INSERT INTO inbound_source_version (source_id, version, name, kind, enabled, document, committer, reason) \
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)",
     )
     .bind(id)
     .bind(version)
@@ -347,7 +366,8 @@ async fn record(
     .bind(write.kind.as_str())
     .bind(write.enabled)
     .bind(write.document.to_string())
-    .bind(committer)
+    .bind(commit.committer)
+    .bind(commit.reason)
     .execute(&mut *connection)
     .await?;
     for tenant in document.tenants() {

@@ -100,6 +100,9 @@ pub(crate) fn spawn_followers(
             &stop.subscribe(),
         ));
     }
+    if let Some(shipped) = state.shipped() {
+        followers.push(Arc::clone(shipped).spawn(&stop.subscribe()));
+    }
     if let Some(links) = state.links() {
         followers.push(links.spawn_sweeper(&stop.subscribe()));
     }
