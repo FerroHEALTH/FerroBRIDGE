@@ -721,6 +721,7 @@ mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod lost;
 mod plain;
 mod processing;
 mod proofs;

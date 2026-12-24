@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! No result is lost under an `AA`: a message that holds a value the maps
+//! carry nowhere is refused whole, naming the result. No specification
+//! governs this: our own design.
+
+use std::error::Error;
+use std::time::Duration;
+
+use super::{CONTROL_ID, Running, oru_r01, segments};
+
+/// Returns the ORU^R01 of [`CONTROL_ID`] with `result` as a second OBX.
+fn with_result(result: &str) -> Vec<u8> {
+    let mut message = oru_r01(CONTROL_ID);
+    message.extend_from_slice(result.as_bytes());
+    message.push(b'\r');
+    message
+}
+
+#[tokio::test]
+async fn a_text_result_is_taken() -> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let text =
+        "OBX|2|ST|600-7^Culture^LN^^^^^^Synthetic culture||No growth||||||F|||20260925130000+0200";
+    let ack = running.send(&with_result(text)).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
+-> Result<(), Box<dyn Error>> {
+    // The guide gives OBX-11 `R` no Observation.status, and gates the rows of an ED by a judgement.
+    for result in [
+        "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||R|||20260925130000+0200",
+        "OBX|2|ED|2345-7^Glucose^LN||^application^pdf^Base64^SGVsbG8=||||||F|||20260925130000+0200",
+    ] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let message = with_result(result);
+        let ack = running.send(&message).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("OBX^2^5")),
+            "the lost result is named: {ack}"
+        );
+        assert_eq!(
+            0,
+            running.contributions().await,
+            "nor is the other one stored"
+        );
+        let transformed = running.serving.face.dry_run(&message).await?;
+        assert!(transformed.refused.is_some(), "the dry run refuses it too");
+        running.stop().await?;
+    }
+    Ok(())
+}

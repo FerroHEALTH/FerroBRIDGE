@@ -333,7 +333,9 @@ holds the union of its declared root sets and its features select inside it
 Three tier-2 jobs guard what is published rather than what compiles.
 `codegen-drift` runs `cargo run --locked -p fhir-codegen -- emit --check`, so
 the committed `crates/fhir-types` tree always matches what the emitter produces
-from the vendored HL7 packages. `publish-dry-run` runs `cargo publish
+from the vendored HL7 packages. When it does not, the job attaches what the
+emitter writes as the `generated-patch` artifact: read it, `git apply` it and
+commit it, where the emitter cannot run. `publish-dry-run` runs `cargo publish
 --workspace --dry-run --locked` with no cache, so a packaging failure surfaces
 on the pull request instead of in a release. `crate-version-guard` runs on pull
 requests and again on the merge group against the queue base, and fails a

@@ -1798,7 +1798,27 @@ jobs:
         run: bash scripts/vendor/v2-legacy.sh
       # A release build: a full emit of the two generated crates takes minutes
       # in a debug build, and this job is the one place it runs.
-      - run: cargo run --locked --release -p fhir-codegen -- emit --check
+      - name: Compare the generated trees with their inputs
+        id: drift
+        run: cargo run --locked --release -p fhir-codegen -- emit --check
+      # What the generator writes for the inputs of this change, so a reviewed
+      # change of them can be finished with `git apply` where the generator
+      # cannot run. The job stays red until the patch is committed.
+      - name: Write what the generator makes of these inputs
+        id: regenerate
+        if: failure() && steps.drift.outcome == 'failure'
+        run: |
+          cargo run --locked --release -p fhir-codegen -- emit
+          git add --intent-to-add crates
+          git diff --binary -- crates > "$RUNNER_TEMP/generated.patch"
+      - name: Hand out the generated files as a patch
+        if: failure() && steps.regenerate.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-patch
+          path: ${{ runner.temp }}/generated.patch
+          if-no-files-found: error
+          retention-days: 7
 
   # The tests that emit a whole crate run only here, behind the gate the test
   # binary reads (tools/fhir-codegen/tests/it/main.rs); the `test` and coverage
