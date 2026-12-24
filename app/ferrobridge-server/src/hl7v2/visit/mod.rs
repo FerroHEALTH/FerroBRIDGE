@@ -6,9 +6,10 @@
 //!
 //! [`read`] says what one message states about its visit, and [`plan`] what
 //! that does to the visit as the earlier messages left it; [`encounter`] is the
-//! resource that is stored then. None reaches a store or the CDR, so every order of arrival is a case of its own. The
-//! triggers are those of HL7 v2.4 chapter 3; how a receiver treats a message
-//! that is late or tells of an unknown visit is our own design.
+//! resource that is stored then. None reaches a store or the CDR, so every order
+//! of arrival is a case of its own. The triggers are those of HL7 v2.4 chapter 3;
+//! how a receiver treats a message that is late or tells of an unknown visit is
+//! our own design.
 
 pub mod encounter;
 pub mod plan;
