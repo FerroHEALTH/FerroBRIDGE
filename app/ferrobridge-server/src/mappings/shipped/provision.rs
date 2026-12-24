@@ -20,19 +20,22 @@ use crate::mappings::Error;
 use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Template;
 
-/// Checks the templates of the sets `settings` names in the CDR `client`
-/// reaches, when a lane takes its templates from there.
+/// Checks the templates of the sets `settings` names in `cdr`,
+/// when a lane takes its templates from there.
 ///
 /// # Errors
 ///
 /// Returns what [`provision`] returns, and [`Error::Shipped`] when a shipped
 /// template does not build.
-pub async fn provision_configured(settings: &Settings, client: &CdrClient) -> Result<(), Error> {
+pub async fn provision_configured(
+    settings: &Settings,
+    cdr: Option<&CdrClient>,
+) -> Result<(), Error> {
     let from_cdr =
         settings.facade.is_some() || (settings.operations.enabled && settings.mappings.is_none());
-    if !from_cdr || settings.shipped.is_empty() {
+    let Some(client) = cdr.filter(|_client| from_cdr && !settings.shipped.is_empty()) else {
         return Ok(());
-    }
+    };
     let library = crate::mappings::shipped::library(&settings.shipped)?;
     provision(&library, client, settings.store_templates).await
 }

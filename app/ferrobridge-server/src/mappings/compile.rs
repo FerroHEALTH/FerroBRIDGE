@@ -16,7 +16,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fhirconnect::engine::library::Library;
 use fhirconnect::model::ast::keyword::ContextScope;
 use fhirconnect::model::load::MappingSet;
 use fhirconnect::resolve::program::Program;
@@ -400,7 +399,7 @@ pub fn compile(
             name,
             index,
             &fhir_types::r4::schema::SCHEMAS,
-            &Library,
+            &fhirconnect::engine::library::Library,
         ) {
             Ok(program) => {
                 compiled

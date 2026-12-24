@@ -461,8 +461,8 @@ async fn check_fhirconnect(
             let shipped_sets = sets.len();
             sets.extend(own_set);
             let mut found = cdr_templates(&sets, client, None).await?;
-            // NOTE: no specification governs this: our own design; a start stores a shipped
-            // template the CDR lacks, so a check before the first start compiles against it.
+            // NOTE: no specification governs this: our own design; the start asks the CDR
+            // for the shipped templates itself, so a check before it compiles against them.
             if shipped_sets > 0 && !found.refusals.is_empty() {
                 let shipped = library(sets.get(..shipped_sets).unwrap_or_default())?;
                 found = cdr_templates(&sets, client, Some(&shipped)).await?;

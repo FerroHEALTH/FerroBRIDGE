@@ -97,7 +97,7 @@ impl Shipped {
     }
 
     /// Returns `files` as a tree, each under `shipped/<set>/`.
-    fn tree(&self, files: &[eehrxf::mappings::File]) -> Tree {
+    fn tree(self, files: &[eehrxf::mappings::File]) -> Tree {
         let root = PathBuf::from("shipped").join(self.name());
         let mut tree = Tree::default();
         for file in files {

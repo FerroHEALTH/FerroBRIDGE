@@ -115,13 +115,11 @@ impl AppState {
         }
         let store = state_store(settings, &mut indicators, &checks).await?;
         let (registers, notifier) = settings_lanes(settings, store.as_ref(), &checks)?;
-        if let Some(client) = cdr.as_ref() {
-            crate::mappings::shipped::provision::provision_configured(settings, client)
-                .await
-                .map_err(|source| BuildError::Mappings {
-                    source: Box::new(source),
-                })?;
-        }
+        crate::mappings::shipped::provision::provision_configured(settings, cdr.as_ref())
+            .await
+            .map_err(|source| BuildError::Mappings {
+                source: Box::new(source),
+            })?;
         let programs = crate::mappings::load_configured(settings, cdr.as_ref())
             .await
             .map_err(|source| BuildError::Mappings {
