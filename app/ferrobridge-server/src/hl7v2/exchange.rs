@@ -209,7 +209,11 @@ impl Face {
         peer: Option<SocketAddr>,
         routed: &Routed,
     ) -> Option<Answered> {
-        let (settled, tally) = self.ingest(inbound, stamped, peer, routed).await;
+        let (settled, tally) = if routed.source.undomained() {
+            (Settled::Undomained, Tally::default())
+        } else {
+            self.ingest(inbound, stamped, peer, routed).await
+        };
         Self::acknowledge(
             inbound,
             &settled,

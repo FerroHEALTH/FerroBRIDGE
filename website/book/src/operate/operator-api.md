@@ -917,7 +917,9 @@ sequenceDiagram
 
 ### `GET /operator/sources`
 
-Every source at its head version, by name.
+Every source at its head version, by name. `missing` names a setting a source
+has to have and lacks, such as `patient_domains` on an MLLP source stored by an
+earlier release; until a change adds it, the source takes no message.
 
 ### `GET /operator/sources/{id}`
 

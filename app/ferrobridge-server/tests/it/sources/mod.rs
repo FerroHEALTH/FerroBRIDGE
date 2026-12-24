@@ -128,6 +128,97 @@ async fn a_change_on_one_replica_is_in_force_on_another_after_the_notification()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_source_stored_without_patient_domains_is_named_until_a_change_adds_them()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let secrets = tempfile::tempdir()?;
+    let store = replica(&postgres).await?;
+    let sources = std::sync::Arc::new(sources(&store, secrets.path())?);
+    let complete = mllp("device-c", "MONITOR", "WARD-3");
+    let mut stored = complete.clone();
+    stored
+        .document
+        .as_object_mut()
+        .ok_or("an object")?
+        .remove("patient_domains");
+    assert!(
+        sources.validate(stored.kind, &stored.document).is_err(),
+        "the operator API takes no such source any more"
+    );
+    // The row an earlier release wrote: it reads, and nothing checked it for domains.
+    let document = Document::read(stored.kind, &stored.document)?;
+    let created = sources
+        .store()
+        .create(&stored, &document, crate::inbound::store::COMMIT)
+        .await?;
+    assert_eq!(vec!["patient_domains"], created.document().missing);
+
+    let listened = sources.listened();
+    store.listeners(&[sources.listened()]).spawn();
+    assert!(listened.listening_within(Duration::from_secs(10)).await);
+    assert_eq!(
+        vec!["device-c"],
+        sources.undomained(),
+        "named once the replica has read its sources"
+    );
+    assert_eq!(
+        vec![vec![String::from("device-c")]],
+        in_health(&sources).await?,
+        "/health/info names it on the hl7v2 lane"
+    );
+
+    let seen = listened.notifications();
+    let document = sources.validate(complete.kind, &complete.document)?;
+    let changed = sources
+        .store()
+        .update(
+            created.id,
+            Some(created.version),
+            &complete,
+            &document,
+            crate::inbound::store::COMMIT,
+        )
+        .await?;
+    assert!(listened.notified_after(seen, Duration::from_secs(10)).await);
+    assert!(changed.document().missing.is_empty());
+    assert!(
+        sources.undomained().is_empty(),
+        "the change is in force without a restart"
+    );
+    Ok(())
+}
+
+/// Returns what each lane of `/health/info` lists under
+/// `sources_without_domains`, for a bridge serving `sources` with the HL7 v2
+/// lane alone.
+async fn in_health(sources: &std::sync::Arc<Sources>) -> Result<Vec<Vec<String>>, Box<dyn Error>> {
+    use ferrobridge_server::config::{Config, Process};
+    let settings =
+        Config::from_sources(None, &std::collections::BTreeMap::new())?.resolve(Process::Server)?;
+    let state = ferrobridge_server::state::AppState::build(&settings)
+        .await?
+        .with_sources(std::sync::Arc::clone(sources))
+        .with_lanes(vec![ferrobridge_server::startup::Lane {
+            name: "hl7v2",
+            enabled: true,
+            ..ferrobridge_server::startup::Lane::default()
+        }]);
+    Ok(state
+        .info()
+        .lanes
+        .into_iter()
+        .map(|lane| lane.sources_without_domains)
+        .collect())
+}
+
+#[tokio::test]
 async fn a_replica_whose_listener_is_down_reads_the_row_on_every_lookup()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

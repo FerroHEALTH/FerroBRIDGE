@@ -46,5 +46,7 @@ listener splits into two senders, or drops the proof it does not need.
 
 `[facade]`, `[shl]`, `[change_feed]`, `[audit]`, `[hl7v2]` and `[inbound]`
 each refuse to start without `[state]`. Check the `state` indicator on the
-readiness route, then write the HL7 v2 senders, the audit categories and any
-console mapping files through the operator API.
+readiness route, and add `patient_domains` to each MLLP source that
+`/health/info` lists under `sources_without_domains`
+([the senders](hl7v2-face.md#the-senders)). Then write the HL7 v2 senders, the
+audit categories and any console mapping files through the operator API.

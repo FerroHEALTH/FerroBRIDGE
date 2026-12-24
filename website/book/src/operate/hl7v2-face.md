@@ -96,8 +96,20 @@ bridge asks about the number as it came: whether the domain and the number
 exist is the identity source's to say, and one it does not know is answered
 `AE` too.
 
-A source stored without `patient_domains` takes no message until a change of
-the source names them.
+A source that a release before v0.0.44 stored has no `patient_domains`. Each of
+its messages is answered `AR` and enters the failures queue as
+`patient-domains-missing`, so the sender keeps the message and sends it again.
+The log names such a source at the start, `/health/info` lists it under
+`sources_without_domains` of the `hl7v2` lane, and the operator API answers it
+with `"missing": ["patient_domains"]`. One change of the source adds them, with
+no restart. Send its own `document` with the field added, and its `ETag`:
+
+```sh
+curl -X PUT https://bridge.example.org/operator/sources/<id> \
+  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1"' \
+  -H 'Ferrobridge-Reason: name the patient domains' \
+  -H 'Content-Type: application/json' -d @source.json
+```
 
 Each message is routed by MSH-3 and MSH-4 (HL7 v2.9 §2.14.9) to its source,
 read in the source's character set, and checked against the connection.
@@ -578,8 +590,9 @@ the CDR and terminology hosts it reaches, and `/health/readiness` carries an
 `/health/info` lists every lane under `lanes`; the `hl7v2` lane carries its
 `listen` address and `up`, whether the TLS listener accepts connections now
 (both absent when no TLS listener runs),
-and `plain` with the plain listener's `listen` and `up` when one is
-configured. Readiness carries an `hl7v2-plain-listener` indicator beside the
+`plain` with the plain listener's `listen` and `up` when one is
+configured, and `sources_without_domains` when a source names no
+`patient_domains`. Readiness carries an `hl7v2-plain-listener` indicator beside the
 `hl7v2-listener` of the TLS one, each only while its listener is configured.
 The senders are listed by `GET /operator/sources`. The
 facade's `CapabilityStatement` adds one sentence to `implementation.description`

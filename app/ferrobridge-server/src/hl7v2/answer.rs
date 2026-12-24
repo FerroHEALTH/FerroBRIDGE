@@ -43,6 +43,9 @@ pub enum Settled {
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The sender's source names no `patient_domains`, so no patient of it
+    /// can be taken.
+    Undomained,
     /// MSH-4 names a sending facility the face does not accept.
     Sender,
     /// The connection's client certificate does not name the sender MSH-4
@@ -234,6 +237,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::RequiredFieldMissing,
             unidentified.to_string(),
         ),
+        Settled::Undomained => undomained(),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
         Settled::Unkeyed => one(
@@ -264,12 +268,30 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
+        Settled::Undomained => Some((
+            "patient-domains-missing",
+            "the source names no patient_domains, so no patient of its sender can be taken",
+        )),
         Settled::Refused(refused) if refused.number_reused() => Some((
             "message-number-reused",
             "the sender used the MSH-10 of a committed message for another one, which is not stored",
         )),
         _ => None,
     }
+}
+
+/// Returns the answer to a message whose source names no `patient_domains`.
+// NOTE: HL7 v2.5.1 §2.9.2.2: the setting is missing, not the message's content, so AR, and
+// the sender keeps the message and sends it again.
+fn undomained() -> (Code, Vec<Error>) {
+    one(
+        Code::Reject,
+        None,
+        ErrorCode::Application,
+        String::from(
+            "the source of this sender names no patient_domains yet; send the message again later",
+        ),
+    )
 }
 
 /// Returns the answer to a message whose MSH-11 is empty or names `id`.

@@ -514,6 +514,11 @@ impl AppState {
                             .is_some_and(crate::hl7v2::Listening::is_up),
                     }
                 }),
+                sources_without_domains: self
+                    .sources()
+                    .filter(|_| lane.name == "hl7v2")
+                    .map(|sources| sources.undomained())
+                    .unwrap_or_default(),
             })
             .collect();
         crate::build_info::info(lanes)
