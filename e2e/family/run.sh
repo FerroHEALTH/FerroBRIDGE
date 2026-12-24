@@ -392,15 +392,18 @@ aql() {
     --data "$(jq -n --arg q "$1" '{q: $q}')")" == 200 ]]
 }
 
-# person VALUE: the id of the one active person FerroPIX answers the number VALUE
-# with.
+# person VALUE: the person FerroPIX cross-references the number VALUE to (ITI-83),
+# which for a merged number is the person that survived.
 person() {
   local value="$1" bearer
   bearer="$(token "$PIX" system/Patient.rs)" || return 1
-  [[ "$(call GET "$PIX/Patient" -G --data-urlencode "identifier=$PATIENT_SYSTEM|$value" \
-    -H "Authorization: Bearer $bearer" -H 'Accept: application/fhir+json')" == 200 ]] || return 1
-  jq -er '[.entry[]? | .resource | select(.resourceType == "Patient" and .active != false)]
-    | select(length == 1) | .[0].id' "$WORK/answer"
+  jq -n --arg source "$PATIENT_SYSTEM|$value" --arg target "$PATIENT_SYSTEM" '{resourceType: "Parameters",
+    parameter: [{name: "sourceIdentifier", valueString: $source}, {name: "targetSystem", valueString: $target}]}' >"$WORK/pix.json"
+  [[ "$(call POST "$PIX/Patient/\$ihe-pix" -H "Authorization: Bearer $bearer" \
+    -H 'Content-Type: application/fhir+json' -H 'Accept: application/fhir+json' \
+    --data-binary "@$WORK/pix.json")" == 200 ]] || return 1
+  jq -er '[.parameter[]? | select(.name == "targetId") | .valueReference.reference]
+    | select(length == 1) | .[0]' "$WORK/answer"
 }
 
 is_indexed() { person "$1" >/dev/null; }
@@ -415,7 +418,7 @@ tell_persons() {
   local value
   for value in "$PATIENT_ID" "$SECOND_ID"; do
     person "$value" >/dev/null || true
-    say "  $value: $(jq -c '[.entry[]?.resource | {id, active, link}]' "$WORK/answer")"
+    say "  $value: $(jq -c . "$WORK/answer")"
   done
 }
 

@@ -13,4 +13,4 @@ fhir-in	#3094	a FHIR Condition in: the diagnosis in the patient's record
 fhir-out	#3094	the diagnosis read back as a FHIR Condition
 summary	#3094	the patient summary, with that diagnosis
 merge	#3090, #3092	ADT^A40 in: results sent under both numbers, before and after the merge, are all found with the one person
-merge-undone	#3091	the merge undone in FerroPIX: each person has their own results again
+merge-undone	#3091, FerroPIX#1267	the merge undone in FerroPIX: each person has their own results again
