@@ -53,6 +53,7 @@ fn run() -> Run {
         compositions: compositions(1),
         rows: BTreeMap::from([(String::from("measurement"), 540)]),
         concept_zero: 4,
+        left_out: BTreeMap::from([(String::from("the action was not performed"), 2)]),
         refusals: vec![Refusal {
             composition: Some(String::from(
                 "8c1f02aa-0000-4000-8000-000000000001::bridge::1",
@@ -233,6 +234,7 @@ async fn a_run_shows_whole_and_its_report_is_a_file() {
         .component("Runs/Show")
         .equals("run.id", RUN)
         .equals("run.refusals.0.column", "unit_concept_id")
+        .equals("run.left_out.the action was not performed", 2)
         .equals("run.deletions.extant", 11);
     let report = console
         .app

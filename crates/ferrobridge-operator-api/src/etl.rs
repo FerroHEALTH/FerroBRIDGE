@@ -8,7 +8,7 @@
 //! Each `etl run` and `etl fhir` is in the bridge schema from its start, and keeps
 //! its report there once it ended. The listing names each run with when it
 //! started and ended, how far it came and its counts; one run adds the rows it wrote by table, every record it
-//! refused with the reason, and the compositions the deletion check removed,
+//! refused with the reason, how many it left out for each reason, and the compositions the deletion check removed,
 //! kept or did not find. A run names compositions by their versioned object
 //! id and counts rows; it never carries a clinical value. No specification
 //! governs these documents: our own design.
@@ -75,6 +75,11 @@ pub struct Run {
     pub rows: BTreeMap<String, u64>,
     /// The `concept_id = 0` assignments it made.
     pub concept_zero: u64,
+    /// The records it left out, by reason, since what they say did not happen to
+    /// the person or no map reads them. Absent when it left none out, and from a
+    /// run an earlier release recorded.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<String, u64>,
     /// Every record it refused.
     pub refusals: Vec<Refusal>,
     /// What the deletion check found.
@@ -303,6 +308,7 @@ mod tests {
             },
             rows: [(String::from("measurement"), 4)].into(),
             concept_zero: 1,
+            left_out: [(String::from("the action was not performed"), 2)].into(),
             refusals: vec![Refusal {
                 composition: Some(String::from("8849182c-82ad-4088-a07f-48ead4180515")),
                 resource: None,
@@ -328,6 +334,7 @@ mod tests {
         let json = serde_json::to_value(&run).expect("the run serializes");
         assert_eq!(json["kind"], "compositions");
         assert_eq!(json["progress"], "finished");
+        assert_eq!(json["left_out"]["the action was not performed"], 2);
         assert_eq!(json["deletions"]["mode"], "skipped_incremental");
         let back: Run = serde_json::from_value(json).expect("the run reads back");
         assert_eq!(back, run);
