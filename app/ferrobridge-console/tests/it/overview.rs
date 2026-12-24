@@ -5,7 +5,7 @@
 //! the bridge, the page carries names, states and counts, and each refusal
 //! answers its own page.
 
-use ferrobridge_operator_api::etl::{Compositions, RunKind, RunSummary, Runs};
+use ferrobridge_operator_api::etl::{Compositions, Progress, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::health::{Build, Info, Lane};
 use ferrobridge_operator_api::overview::{
     Attention, AttentionKind, AttentionState, ChangeFeed, Connections, Counts, Hour, Mappings,
@@ -260,7 +260,9 @@ fn runs() -> Runs {
                 id: format!("5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e1{index}"),
                 kind: RunKind::Compositions,
                 started: format!("2026-12-1{}T02:00:00Z", 8 - index),
-                finished: format!("2026-12-1{}T02:14:06Z", 8 - index),
+                progress: Progress::Finished,
+                stopped: None,
+                finished: Some(format!("2026-12-1{}T02:14:06Z", 8 - index)),
                 compositions: Compositions {
                     read: 4,
                     committed: 4,

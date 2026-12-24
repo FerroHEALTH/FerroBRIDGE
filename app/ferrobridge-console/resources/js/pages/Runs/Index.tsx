@@ -19,13 +19,13 @@ import { ClockIcon, PlayIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { runState, shortId, took } from '@/lib/runs';
+import { runState, runTones, shortId, took } from '@/lib/runs';
 import type { RunKind, RunState, RunSummary, RunsPage } from '@/types/runs';
 
 type Filters = RunsPage['filters'];
 
 const kinds: readonly RunKind[] = ['compositions', 'fhir'];
-const states: readonly RunState[] = ['finished', 'refusals'];
+const states: readonly RunState[] = ['running', 'finished', 'refusals', 'broken_off', 'never_ended'];
 
 /** Run now: starts a run on the bridge, which goes back to this list with a notice. */
 function RunNow() {
@@ -61,7 +61,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             </>
         );
     }
-    if (runs.bars.length === 0) {
+    if (runs.last === null) {
         return (
             <>
                 <Head title={r.title} />
@@ -85,7 +85,19 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             { preserveState: true },
         );
     };
-    const last = runs.bars.at(-1);
+    const newest = (last: RunSummary) => {
+        switch (last.progress) {
+            case 'running':
+                return r.lastGoesOn(format.moment(last.started));
+            case 'broken_off':
+                return r.lastBroke(format.moment(last.finished ?? last.started));
+            case 'never_ended':
+                return r.lastNeverEnded(format.moment(last.started));
+            default:
+                return r.lastRun(last.refusals);
+        }
+    };
+    const counted = (run: RunSummary, count: number) => (run.progress === 'finished' ? format.number(count) : '');
     const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
     const averageRows = format.number(Math.round(runs.bars.reduce((sum, bar) => sum + bar.rows, 0) / runs.bars.length));
     const averageRefused = decimal.format(runs.bars.reduce((sum, bar) => sum + bar.refused, 0) / runs.bars.length);
@@ -129,7 +141,9 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             enableSorting: false,
             meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
-                <span className="block text-right tabular-nums">{format.number(row.original.compositions.read)}</span>
+                <span className="block text-right tabular-nums">
+                    {counted(row.original, row.original.compositions.read)}
+                </span>
             ),
         },
         {
@@ -138,7 +152,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             enableSorting: false,
             meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
-                <span className="block text-right tabular-nums">{format.number(row.original.rows)}</span>
+                <span className="block text-right tabular-nums">{counted(row.original, row.original.rows)}</span>
             ),
         },
         {
@@ -147,7 +161,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             enableSorting: false,
             meta: { oneLine: true, phone: 'hide' },
             cell: ({ row }) => (
-                <span className="block text-right tabular-nums">{format.number(row.original.refusals)}</span>
+                <span className="block text-right tabular-nums">{counted(row.original, row.original.refusals)}</span>
             ),
         },
         {
@@ -157,7 +171,7 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
             meta: { oneLine: true },
             cell: ({ row }) => {
                 const state = runState(row.original);
-                return <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{r.states[state]}</StatusBadge>;
+                return <StatusBadge tone={runTones[state]}>{r.states[state]}</StatusBadge>;
             },
         },
     ];
@@ -165,24 +179,22 @@ export default function RunsIndex({ runs }: Readonly<{ runs: RunsPage | null }>)
     return (
         <>
             <Head title={r.title} />
-            <PageHeader
-                title={r.title}
-                description={last ? r.lastRun(last.refused) : r.description}
-                primary={<RunNow />}
-            />
-            <ChartCard
-                title={r.perRun}
-                description={r.average(averageRows, averageRefused)}
-                kind="stacked-bars"
-                data={runs.bars}
-                xKey="started"
-                series={[
-                    { key: 'rows', label: r.rows },
-                    { key: 'refused', label: r.refused },
-                ]}
-                summary={r.perRunSummary(runs.bars.length, averageRows, averageRefused)}
-                timeAxis={{ tick: format.dayMonth, point: format.moment }}
-            />
+            <PageHeader title={r.title} description={newest(runs.last)} primary={<RunNow />} />
+            {runs.bars.length > 0 ? (
+                <ChartCard
+                    title={r.perRun}
+                    description={r.average(averageRows, averageRefused)}
+                    kind="stacked-bars"
+                    data={runs.bars}
+                    xKey="started"
+                    series={[
+                        { key: 'rows', label: r.rows },
+                        { key: 'refused', label: r.refused },
+                    ]}
+                    summary={r.perRunSummary(runs.bars.length, averageRows, averageRefused)}
+                    timeAxis={{ tick: format.dayMonth, point: format.moment }}
+                />
+            ) : null}
             <DataTable
                 caption={r.caption(format.number(runs.total))}
                 columns={columns}

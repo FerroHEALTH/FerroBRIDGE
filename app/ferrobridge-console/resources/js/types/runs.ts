@@ -4,8 +4,14 @@
 /** What a run read (`ferrobridge_operator_api::etl::RunKind`). */
 export type RunKind = 'compositions' | 'fhir';
 
-/** How a run ended, as the list's State facet names it (`views::runs::RunState`). */
-export type RunState = 'finished' | 'refusals';
+/** How far a run came, as the list's State facet names it (`ferrobridge_operator_api::etl::RunState`). */
+export type RunState = 'finished' | 'refusals' | 'running' | 'broken_off' | 'never_ended';
+
+/** How far the bridge recorded a run (`ferrobridge_operator_api::etl::Progress`). */
+export type Progress = 'running' | 'finished' | 'broken_off' | 'never_ended';
+
+/** What stopped a run (`ferrobridge_operator_api::etl::Stop`). */
+export type Stop = 'cdr' | 'cdm' | 'terminology' | 'settings' | 'checks' | 'lease';
 
 /** The compositions a run read, committed, skipped and refused. */
 export type Compositions = { read: number; committed: number; skipped: number; refused: number };
@@ -15,7 +21,9 @@ export type RunSummary = {
     id: string;
     kind: RunKind;
     started: string;
-    finished: string;
+    progress: Progress;
+    stopped?: Stop | null;
+    finished?: string | null;
     compositions: Compositions;
     rows: number;
     refusals: number;
@@ -27,6 +35,8 @@ export type RunSummary = {
 export type RunsPage = {
     rows: RunSummary[];
     total: number;
+    /** The newest run, however it ended; none before the first. */
+    last: RunSummary | null;
     bars: { id: string; started: string; rows: number; refused: number }[];
     filters: { state: RunState | null; kind: RunKind | null; page: number };
 };
@@ -36,7 +46,9 @@ export type Run = {
     id: string;
     kind: RunKind;
     started: string;
-    finished: string;
+    progress: Progress;
+    stopped?: Stop | null;
+    finished?: string | null;
     compositions: Compositions;
     rows: Record<string, number>;
     concept_zero: number;

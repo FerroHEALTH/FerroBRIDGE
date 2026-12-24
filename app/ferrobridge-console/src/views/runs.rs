@@ -9,7 +9,7 @@
 //! A run names compositions by
 //! count only; no clinical value is a prop.
 
-use ferrobridge_operator_api::etl::{RunKind, RunState, RunSummary, Runs};
+use ferrobridge_operator_api::etl::{Progress, RunKind, RunState, RunSummary, Runs};
 use serde::Serialize;
 
 /// The rows one page of the runs list holds.
@@ -46,7 +46,10 @@ pub struct RunsPage {
     pub rows: Vec<RunSummary>,
     /// How many recorded runs the filters keep over every page.
     pub total: u64,
-    /// The newest runs whatever the filters keep, oldest first.
+    /// The newest run whatever the filters keep and however it ended.
+    pub last: Option<RunSummary>,
+    /// The newest finished runs whatever the filters keep, oldest first; a run that
+    /// did not finish has no counts to draw.
     pub bars: Vec<Bar>,
     /// The filters.
     pub filters: Filters,
@@ -57,9 +60,11 @@ impl RunsPage {
     /// newest first as the bridge answers them.
     #[must_use]
     pub fn of(page: Runs, newest: Runs, filters: Filters) -> Self {
+        let last = newest.runs.first().cloned();
         let bars = newest
             .runs
             .into_iter()
+            .filter(|run| run.progress == Progress::Finished)
             .rev()
             .map(|run| Bar {
                 id: run.id,
@@ -71,6 +76,7 @@ impl RunsPage {
         Self {
             rows: page.runs,
             total: page.total,
+            last,
             bars,
             filters,
         }

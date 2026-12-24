@@ -84,6 +84,7 @@ export default function FailuresShow({
     setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
     const lane = f.lanes[failure.lane];
     const live = isOpen(failure.state);
+    const named = failure.reason_code !== 'record-unnamed';
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -127,7 +128,7 @@ export default function FailuresShow({
                 title={failure.reason}
                 description={failure.run ? t.refusedIn(label, lane, shortId(failure.run)) : t.refused(label, lane)}
                 primary={
-                    live ? (
+                    live && named ? (
                         <Button onClick={() => setOpen('retry')}>
                             <RotateCcwIcon aria-hidden="true" />
                             {f.retry}
@@ -169,8 +170,15 @@ export default function FailuresShow({
             <Alert variant={failure.state === 'needs-mapping-change' ? 'destructive' : 'default'}>
                 <CircleAlertIcon aria-hidden="true" />
                 <AlertTitle>{f.states[failure.state]}</AlertTitle>
-                <AlertDescription>{t.fix[failure.state]}</AlertDescription>
+                <AlertDescription>{live && !named ? t.unnamed : t.fix[failure.state]}</AlertDescription>
             </Alert>
+            {failure.not_seen ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.notSeen}</AlertTitle>
+                    <AlertDescription>{t.notSeenLine}</AlertDescription>
+                </Alert>
+            ) : null}
             <div className="grid gap-4 lg:grid-cols-2">
                 <Card>
                     <CardHeader>

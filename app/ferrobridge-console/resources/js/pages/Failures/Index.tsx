@@ -19,6 +19,7 @@ import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { AssignDialog, SettleDialog, assigneeName, failureLabel, stateTones } from '@/lib/failures';
+import { runState } from '@/lib/runs';
 import type { FailureState, FailureSummary, FailuresPage, Lane, Tab } from '@/types/failures';
 
 type Filters = FailuresPage['filters'];
@@ -91,7 +92,7 @@ function SelectionActions({
 
 /** The failures queue: every record a lane could not map or deliver, by tab, newest seen first. */
 export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage | null }>) {
-    const t = useConsoleMessages().failures;
+    const { failures: t, runs } = useConsoleMessages();
     const format = useFormat();
     const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
     const tab = queue?.tab ?? 'open';
@@ -201,6 +202,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                     <span className="font-mono text-xs text-muted-foreground">
                         {failureLabel(row.original.id)} · {row.original.record}
                     </span>
+                    {row.original.not_seen ? <span className="text-xs text-muted-foreground">{t.notSeen}</span> : null}
                 </div>
             ),
         },
@@ -255,6 +257,17 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                         <CircleCheckIcon aria-hidden="true" className="size-6 text-muted-foreground" />
                         <p className="font-medium">{filtered ? t.none : t.empty[tab]}</p>
                         {filtered ? null : <p className="text-sm text-muted-foreground">{t.emptyLine[tab]}</p>}
+                        {!filtered && tab === 'open' && queue.last_run ? (
+                            <p className="text-sm">
+                                {t.lastRun(
+                                    runs.states[runState(queue.last_run)],
+                                    format.moment(queue.last_run.started),
+                                )}{' '}
+                                <AppLink href={`/runs/${queue.last_run.id}`} className="underline underline-offset-4">
+                                    {t.openRun}
+                                </AppLink>
+                            </p>
+                        ) : null}
                     </div>
                 }
                 filters={

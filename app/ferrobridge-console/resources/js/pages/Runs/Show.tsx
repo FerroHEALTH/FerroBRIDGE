@@ -26,7 +26,7 @@ import { DownloadIcon, RotateCcwIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { runState, shortId, took } from '@/lib/runs';
+import { runState, runTones, shortId, took } from '@/lib/runs';
 import type { Run } from '@/types/runs';
 
 /** The retry of the run's refused records, which goes back to the runs list with a notice. */
@@ -50,67 +50,13 @@ function Retry({ run }: Readonly<{ run: Run }>) {
     );
 }
 
-/** One run whole: its facts, the records it refused first, the rows per table and the deletion check. */
-export default function RunsShow({ run }: Readonly<{ run: Run }>) {
-    const t = useConsoleMessages();
-    const r = t.run;
-    const format = useFormat();
-    const title = r.title(shortId(run.id));
-    setLayoutProps({ crumbs: [{ title: t.runs.title, href: '/runs' }, { title }] });
-    const state = runState(run);
-    const written = Object.values(run.rows).reduce((sum, rows) => sum + rows, 0);
+/** What a finished run reports: the records it refused, the rows per table and the deletion check. */
+function Report({ run }: Readonly<{ run: Run }>) {
+    const r = useConsoleMessages().run;
+    const n = useFormat().number;
     const tables = [...new Set([...Object.keys(run.rows), ...Object.keys(run.deletions.rows)])].sort();
-    const n = format.number;
     return (
         <>
-            <Head title={title} />
-            <PageHeader
-                title={title}
-                description={r.description(
-                    t.runs.kinds[run.kind],
-                    format.moment(run.started),
-                    format.time(run.finished),
-                )}
-                primary={run.compositions.refused > 0 ? <Retry run={run} /> : undefined}
-                secondary={
-                    <a href={`/runs/${run.id}/report`} className={buttonVariants({ variant: 'outline' })} download>
-                        <DownloadIcon aria-hidden="true" />
-                        {r.report}
-                    </a>
-                }
-            />
-            <Card>
-                <CardHeader>
-                    <CardTitle>
-                        <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{t.runs.states[state]}</StatusBadge>
-                    </CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <DefinitionList
-                        items={[
-                            { id: 'read', label: r.read, value: n(run.compositions.read) },
-                            { id: 'rows', label: r.rows, value: n(written) },
-                            { id: 'skipped', label: r.skipped, value: n(run.compositions.skipped) },
-                            { id: 'refused', label: r.refused, value: n(run.compositions.refused) },
-                            { id: 'concept-zero', label: r.conceptZero, value: n(run.concept_zero) },
-                            { id: 'took', label: r.took, value: took(run, format.duration) },
-                            ...(run.retries
-                                ? [
-                                      {
-                                          id: 'retries',
-                                          label: r.retries,
-                                          value: (
-                                              <AppLink href={`/runs/${run.retries}`} className="font-mono underline">
-                                                  {shortId(run.retries)}
-                                              </AppLink>
-                                          ),
-                                      },
-                                  ]
-                                : []),
-                        ]}
-                    />
-                </CardContent>
-            </Card>
             <Card>
                 <CardHeader>
                     <CardTitle>{r.refusals}</CardTitle>
@@ -220,6 +166,83 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                     </CardContent>
                 </Card>
             </div>
+        </>
+    );
+}
+
+/** One run whole: where it stands, and its report once it finished. */
+export default function RunsShow({ run }: Readonly<{ run: Run }>) {
+    const t = useConsoleMessages();
+    const r = t.run;
+    const format = useFormat();
+    const title = r.title(shortId(run.id));
+    setLayoutProps({ crumbs: [{ title: t.runs.title, href: '/runs' }, { title }] });
+    const state = runState(run);
+    const written = Object.values(run.rows).reduce((sum, rows) => sum + rows, 0);
+    const n = format.number;
+    return (
+        <>
+            <Head title={title} />
+            <PageHeader
+                title={title}
+                description={
+                    run.finished
+                        ? r.description(t.runs.kinds[run.kind], format.moment(run.started), format.time(run.finished))
+                        : r.since(t.runs.kinds[run.kind], format.moment(run.started))
+                }
+                primary={run.compositions.refused > 0 ? <Retry run={run} /> : undefined}
+                secondary={
+                    run.progress === 'finished' ? (
+                        <a href={`/runs/${run.id}/report`} className={buttonVariants({ variant: 'outline' })} download>
+                            <DownloadIcon aria-hidden="true" />
+                            {r.report}
+                        </a>
+                    ) : undefined
+                }
+            />
+            <Card>
+                <CardHeader>
+                    <CardTitle>
+                        <StatusBadge tone={runTones[state]}>{t.runs.states[state]}</StatusBadge>
+                    </CardTitle>
+                </CardHeader>
+                <CardContent>
+                    {run.progress === 'finished' ? null : (
+                        <p className="mb-4 text-sm">
+                            {run.stopped ? `${r.stops[run.stopped]} ` : null}
+                            {r.ends[run.progress]}
+                        </p>
+                    )}
+                    <DefinitionList
+                        items={[
+                            ...(run.progress === 'finished'
+                                ? [
+                                      { id: 'read', label: r.read, value: n(run.compositions.read) },
+                                      { id: 'rows', label: r.rows, value: n(written) },
+                                      { id: 'skipped', label: r.skipped, value: n(run.compositions.skipped) },
+                                      { id: 'refused', label: r.refused, value: n(run.compositions.refused) },
+                                      { id: 'concept-zero', label: r.conceptZero, value: n(run.concept_zero) },
+                                  ]
+                                : []),
+                            ...(run.finished ? [{ id: 'took', label: r.took, value: took(run, format.duration) }] : []),
+                            ...(run.retries
+                                ? [
+                                      {
+                                          id: 'retries',
+                                          label: r.retries,
+                                          value: (
+                                              <AppLink href={`/runs/${run.retries}`} className="font-mono underline">
+                                                  {shortId(run.retries)}
+                                              </AppLink>
+                                          ),
+                                      },
+                                  ]
+                                : []),
+                        ]}
+                    />
+                </CardContent>
+            </Card>
+            {run.progress === 'finished' ? <Report run={run} /> : null}
         </>
     );
 }
