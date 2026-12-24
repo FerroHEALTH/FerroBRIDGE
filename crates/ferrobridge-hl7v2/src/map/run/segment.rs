@@ -182,23 +182,48 @@ impl<'a> Run<'a> {
                 )?;
                 continue;
             }
-            for (repetition, value) in field.repetitions().iter().enumerate() {
-                let datum = Datum::Repetition(value).at(components);
-                let mut inner = scope.clone();
-                inner.at = Location {
-                    repetition: Some(repetition.saturating_add(1)),
-                    ..once.at.clone()
-                };
-                inner.repetition = Some((position, repetition));
-                if !datum.valued() {
-                    self.absence(&inner, row, &reference, own, base)?;
-                    continue;
-                }
-                if computable && !self.gate(&inner, row, &reference)? {
-                    continue;
-                }
-                self.apply(&inner, &typed, &reference, datum, repetition, base)?;
+            self.repetitions(
+                &once,
+                (&typed, own),
+                &reference,
+                (position, field, components),
+                base,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Applies a row to each repetition of its field, reading the repetition
+    /// mapped in the row's condition.
+    ///
+    /// # Errors
+    ///
+    /// Returns what the row's condition returns.
+    fn repetitions(
+        &mut self,
+        once: &Scope<'a>,
+        (row, own): (&Row, impl Fn() -> Operand + Copy),
+        reference: &RowRef,
+        (position, field, components): (usize, &'a Field, &[usize]),
+        base: &Base,
+    ) -> Result<(), MapError> {
+        let computable = matches!(row.condition, Condition::Computable(_));
+        for (repetition, value) in field.repetitions().iter().enumerate() {
+            let datum = Datum::Repetition(value).at(components);
+            let mut inner = once.clone();
+            inner.at = Location {
+                repetition: Some(repetition.saturating_add(1)),
+                ..once.at.clone()
+            };
+            inner.repetition = Some((position, repetition));
+            if !datum.valued() {
+                self.absence(&inner, row, reference, own, base)?;
+                continue;
             }
+            if computable && !self.gate(&inner, row, reference)? {
+                continue;
+            }
+            self.apply(&inner, row, reference, datum, repetition, base)?;
         }
         Ok(())
     }
