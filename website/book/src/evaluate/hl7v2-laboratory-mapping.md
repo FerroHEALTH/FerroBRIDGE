@@ -18,7 +18,9 @@ Knowledge Manager.
   `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report`.
 - The template is `ferrobridge_laboratory_report.v1.0.0`, in OPT 1.4 and English,
   at `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt`. The CDR needs
-  it before the first result.
+  it before the first result, and `[mappings] store_templates = true` puts it there.
+- The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-result-is-stored),
+  or when `[mappings] shipped` names `hl7v2-laboratory`.
 
 ## What is stored where
 
@@ -58,6 +60,23 @@ that HL7 v2 calls preliminary, not verified or partial is stored as **Partial**:
 FHIR says of such a result that its data "may be incomplete or unverified". The
 archetype's Preliminary says "Verified early results", which the message does not
 promise.
+
+## Finding a result
+
+This AQL query lists the results of one record: the time, the code and its system, the
+value and the unit.
+
+```sql
+SELECT o/data[at0001]/events[at0002]/time/value AS time,
+  a/items[at0024]/value/defining_code/code_string AS code,
+  a/items[at0024]/value/defining_code/terminology_id/value AS system,
+  a/items[at0001]/value/magnitude AS value,
+  a/items[at0001]/value/units AS unit
+FROM EHR e CONTAINS COMPOSITION c
+  CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
+  CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
 
 ## What it does not carry
 

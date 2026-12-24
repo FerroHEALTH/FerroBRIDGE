@@ -643,6 +643,7 @@ their files and their templates itself, so a set needs no path:
 | `eps` | the HL7 Europe Patient Summary |
 | `euvac` | the MyHealth@EU vaccination history |
 | `hdr` | the HL7 Europe Hospital Discharge Report |
+| `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
 | `mpd` | the HL7 Europe Medication Prescription and Dispense |
@@ -653,6 +654,9 @@ their files and their templates itself, so a set needs no path:
 shipped = ["annex-x", "laboratory"]
 directory = "/etc/ferrobridge/mappings"
 ```
+
+With `[hl7v2]` on and neither `shipped` nor `directory` named, the `hl7v2-` sets run.
+Name `hl7v2-laboratory` yourself when you name anything else.
 
 Each set loads on its own, beside the files of `directory`, so a file of your
 own may carry the name of a shipped one. A context name is one program over
