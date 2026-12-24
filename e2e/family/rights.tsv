@@ -2,7 +2,7 @@
 # the bridge's token, and the operations FerroEHR grants the bridge. run.sh
 # gives the bridge the rights of the lanes that work. The rights of a lane that
 # waits are what its design asks; its change proves them.
-registration	composition:c composition:r	commit_composition
+registration	template:r composition:c composition:r	commit_composition
 registration-answer	-	-
 laboratory	template:r composition:c composition:r	commit_composition
 visit	template:r composition:c composition:r composition:u composition:d aql:s	commit_composition query_system_wide

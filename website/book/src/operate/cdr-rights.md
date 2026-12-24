@@ -18,17 +18,18 @@ write a record or query every record.
 
 | Lane | Scopes of the token | Grants in FerroEHR |
 |---|---|---|
-| Patients over HL7 v2: find a record, open one | `system/composition-*.cr` | `commit_composition` |
-| Results, documents and vaccinations over HL7 v2, and FHIR in | `system/template-*.r system/composition-*.cr` | `commit_composition` |
+| Patients over HL7 v2: find a record, open one | `system/template-*.r system/composition-*.cr` | `commit_composition` |
+| Results, documents and vaccinations over HL7 v2, and FHIR in | the same | `commit_composition` |
 | A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud system/aql-*.s` | `commit_composition`, `query_system_wide` |
 | FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
 | The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`, `access_demographic` |
 
 - **Patients.** In SMART on openEHR an EHR has no scope of its own. FerroEHR
   counts it under `composition-*`, and opening one is a write.
-- **Templates.** The bridge reads the templates its mappings name when it
-  starts. It never writes one, so it needs no right to: load them into the CDR
-  before you start the bridge.
+- **Templates.** The bridge asks the CDR for its list of templates to tell
+  whether it is ready, and reads the ones its mappings name when it starts. It
+  never writes one, so it needs no right to: load them into the CDR before you
+  start the bridge.
 - **`commit_composition`** names the origin (`relay` for a message about what a
   person did, `device` for a device's own registration) and each facility the
   bridge may write for. FerroEHR refuses a composition of any other facility.
