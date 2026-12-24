@@ -79,6 +79,7 @@ use crate::facade::media;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
+use crate::facade::patients::Patients;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::identity::PersonId;
@@ -275,11 +276,10 @@ pub(crate) async fn document(
     };
     facade.programs().template_ready(Summary::template_id())?;
     let client = facade.client_for(headers, access).await?;
+    let patients = facade.patients(&client, access);
     let (mut patient, person) = match subject {
-        Subject::Patient(id) => Box::pin(by_id(facade, &client, access, id)).await?,
-        Subject::Identified(source) => {
-            Box::pin(by_identifier(facade, &client, access, source)).await?
-        }
+        Subject::Patient(id) => Box::pin(by_id(facade, &client, (&patients, access), id)).await?,
+        Subject::Identified(source) => Box::pin(by_identifier(&patients, access, source)).await?,
     };
     let gathered = gathered(facade, &client, &person).await?;
     let timestamp = jiff::Timestamp::now().to_string();
@@ -329,7 +329,7 @@ pub(crate) async fn document(
             internal(format!("the patient summary could not be encoded: {error}"))
         })?;
         for kind in conform::entry_kinds(&object, &assembled.authored) {
-            compartment::admit_person(facade, access, Permission::Read, &kind, Some(&person))
+            compartment::admit_person(&patients, access, Permission::Read, &kind, Some(&person))
                 .await?;
         }
         let findings = conform::findings(summary, facade, form, &object).await?;
@@ -351,7 +351,7 @@ pub(crate) async fn document(
 async fn by_id(
     facade: &Facade,
     client: &CdrClient,
-    access: &Access,
+    (patients, access): (&Patients<'_>, &Access),
     id: &str,
 ) -> Result<(Patient, PersonId), Refusal> {
     party::admit(access, Permission::Read, PATIENT, Some(id)).map_err(|_refused| unknown(id))?;
@@ -363,10 +363,7 @@ async fn by_id(
     })?;
     let uid = party::party_id(PATIENT, id).map_err(|_refused| unknown(id))?;
     facade.programs().ready(&loaded)?;
-    let person = facade
-        .patients(client, access)
-        .person_of_patient(id)
-        .await?;
+    let person = patients.person_of_patient(id).await?;
     let (demographic, class) = party::reach(client, &loaded)?;
     let held = party::get(demographic, class, PATIENT, uid.value()).await?;
     let rendered = party::render(
@@ -390,12 +387,10 @@ async fn by_id(
 /// The patient keeps no `id`, no `meta` and no reference to a resource of the
 /// identity source, which the document could not resolve.
 async fn by_identifier(
-    facade: &Facade,
-    client: &CdrClient,
+    patients: &Patients<'_>,
     access: &Access,
     source: &SourceIdentifier,
 ) -> Result<(Patient, PersonId), Refusal> {
-    let patients = facade.patients(client, access);
     let person = patients
         .person(Subject::Identified(source.clone()))
         .await
@@ -403,13 +398,14 @@ async fn by_identifier(
             Some(Cause::PatientUnknown) => unidentified(),
             _ => Refusal::from(refused),
         })?;
-    if !matches!(
-        access.reach(Permission::Read, PATIENT),
-        Some(Compartment::Any)
-    ) {
-        compartment::admit_person(facade, access, Permission::Read, PATIENT, Some(&person))
-            .await
-            .map_err(|_refused| unidentified())?;
+    match access.reach(Permission::Read, PATIENT) {
+        Some(Compartment::Any) => {}
+        Some(Compartment::Patient(launched)) => {
+            if patients.known_person(&launched).await?.as_ref() != Some(&person) {
+                return Err(unidentified());
+            }
+        }
+        None => return Err(crate::facade::guard::forbidden()),
     }
     let answered = patients.demographics(source).await?;
     let patient = Patient {

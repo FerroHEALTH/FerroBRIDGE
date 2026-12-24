@@ -185,10 +185,11 @@ pub(crate) async fn assemble(
         .iter()
         .filter_map(|rendered| rendered.body.get("resourceType").and_then(Value::as_str))
         .collect();
+    let patients = facade.patients(client, access);
     for kind in kinds {
         crate::facade::compartment::admit_ehr(
-            facade,
-            access,
+            (facade, access),
+            &patients,
             ferrohealth_smart::scope::Permission::Read,
             kind,
             ehr_id,

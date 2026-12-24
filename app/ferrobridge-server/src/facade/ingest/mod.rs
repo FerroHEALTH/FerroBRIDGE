@@ -636,6 +636,7 @@ impl<'a> Ingest<'a> {
             client: &self.client,
             renders: (self.translator, self.demographics),
             on_behalf: self.on_behalf.clone(),
+            asked: std::sync::Mutex::default(),
         }
         .person(subject)
         .await

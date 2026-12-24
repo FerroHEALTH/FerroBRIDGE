@@ -5,9 +5,13 @@
 //!
 //! It runs over the subject link of [`crate::identity::subject`]: the
 //! `Patient` party context the programs load, the identity source's
-//! pseudonym, and the `OperationOutcome` refusal of each failure.
+//! pseudonym, and the `OperationOutcome` refusal of each failure. A person's
+//! records in the CDR are found here too ([`Patients::ehrs`]), so every read
+//! that is held to a patient reaches the same ones.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use fhir_types::codec::Value;
 use fhir_types::r4::patient::Patient;
@@ -18,11 +22,14 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use crate::cdr::CdrClient;
+use crate::cdr::ids::EhrId;
 use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::programs::Programs;
 use crate::identity::PersonId;
+use crate::identity::ehr;
 use crate::identity::store::Store;
+use crate::identity::store::StoreError;
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::PseudonymError;
 use crate::identity_source::demographics::DemographicsError;
@@ -44,6 +51,8 @@ pub struct Patients<'a> {
     pub(crate) renders: (&'a Translator, &'a dyn Demographics),
     /// Whom the identity source is asked for on behalf of.
     pub(crate) on_behalf: OnBehalfOf,
+    /// The person of each `Patient` party this request asked about.
+    pub(crate) asked: Mutex<BTreeMap<String, PersonId>>,
 }
 
 impl Patients<'_> {
@@ -62,9 +71,13 @@ impl Patients<'_> {
 
     /// Returns the person the `Patient` with logical id `id` is.
     ///
-    /// Under a `Patient` party context the identity map answers, and on a
-    /// miss the party is read, its identifier in the first accepted domain
-    /// asked of the identity source, and the answer recorded.
+    /// Under a `Patient` party context the party is read, its identifier in
+    /// the first accepted domain asked of the identity source, and the answer
+    /// recorded in the identity map, once in a request. The identity source
+    /// decides, never what the map recorded before: after a merge there the
+    /// merged patient's id stands for the survivor, and after the merge is
+    /// undone for its own person again (no specification governs this: our own
+    /// design). The map answers alone for a party the CDR no longer holds.
     ///
     /// # Errors
     ///
@@ -99,12 +112,7 @@ impl Patients<'_> {
             // NOTE: an id that cannot be a pseudonym legitimately names no person.
             return Ok(self.link.person_of_pseudonym(id).ok());
         };
-        if let Some(person) = self
-            .store
-            .person_of_party(id)
-            .await
-            .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error))?
-        {
+        if let Some(person) = self.already(id) {
             return Ok(Some(person));
         }
         // NOTE: an id that cannot be a party uid legitimately names no party.
@@ -127,7 +135,11 @@ impl Patients<'_> {
         )
         .await?
         else {
-            return Ok(None);
+            return self
+                .store
+                .person_of_party(id)
+                .await
+                .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
         let accepted = crate::facade::party::accept(loaded, PATIENT, id, &held)?;
         let resource =
@@ -147,10 +159,10 @@ impl Patients<'_> {
             return Ok(None);
         };
         let person = self.pseudonym(&source).await?;
-        self.store
-            .record_party(id, &person)
-            .await
-            .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error))?;
+        self.record(id, &person).await?;
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.insert(id.to_owned(), person.clone());
+        }
         Ok(Some(person))
     }
 
@@ -182,6 +194,64 @@ impl Patients<'_> {
                     Issue::error(kind).diagnosing(ferrohealth_server::run::chain(&error)),
                 )
             })
+    }
+
+    /// Records `person` as the person of the party `id`, unless the map holds
+    /// it so already.
+    async fn record(&self, id: &str, person: &PersonId) -> Result<(), Refused> {
+        let refused = |error| crate::facade::ingest::refusal::store_refusal(&error);
+        if self
+            .store
+            .person_of_party(id)
+            .await
+            .map_err(refused)?
+            .as_ref()
+            == Some(person)
+        {
+            return Ok(());
+        }
+        match self.store.record_party(id, person).await {
+            // NOTE: no specification governs this: our own design; after a merge two parties are one
+            // person, whom the map keeps recorded for the survivor's party.
+            Ok(()) | Err(StoreError::Taken { .. }) => Ok(()),
+            Err(error) => Err(refused(error)),
+        }
+    }
+
+    /// Returns the person this request already found for the party `id`.
+    fn already(&self, id: &str) -> Option<PersonId> {
+        // NOTE: a poisoned lock legitimately means the person is asked for again.
+        self.asked.lock().ok()?.get(id).cloned()
+    }
+
+    /// Returns the EHRs the CDR holds for `person`, none when it holds none.
+    ///
+    /// The identity map answers first and the CDR on a miss, by subject
+    /// (`ehr-codegen.openapi.yaml`, `ehr_get_by_subject`), so a record the
+    /// bridge never met is found. No EHR is ever created. An EHR the CDR
+    /// refuses to the person whose token it was asked with is answered as
+    /// none, so the answer does not say that it exists; a refusal of the
+    /// bridge's own credential is a failure of the deployment and stays one
+    /// (no specification governs this: our own design).
+    // TODO(#3090): the records of the persons merged into this one, once the identity source answers them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a CDR that did not answer and of an identity
+    /// map that cannot be used, so a failure never reads as no record.
+    pub async fn ehrs(&self, person: &PersonId) -> Result<Vec<EhrId>, Refused> {
+        match ehr::resolve(self.client, self.store, person, ehr::Policy::Existing).await {
+            Ok(found) => Ok(vec![found.id]),
+            // NOTE: an id that cannot travel in the lookup legitimately names no EHR subject.
+            Err(ehr::EhrError::Absent { .. } | ehr::EhrError::Subject { .. }) => Ok(Vec::new()),
+            Err(ehr::EhrError::Client { ref source })
+                if self.client.on_behalf().is_some()
+                    && source.upstream_status() == Some(StatusCode::FORBIDDEN) =>
+            {
+                Ok(Vec::new())
+            }
+            Err(error) => Err(crate::facade::ingest::refusal::ehr_refusal(&error)),
+        }
     }
 
     /// Asks the identity source for the pseudonym of `source`.
