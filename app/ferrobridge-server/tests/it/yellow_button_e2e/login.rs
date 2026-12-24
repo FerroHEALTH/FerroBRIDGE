@@ -3,8 +3,10 @@
 
 //! A SMART App Launch 2.2.0 standalone patient launch through FerroSMART
 //! with no browser: the authorization request with PKCE (RFC 7636 §4), the
-//! upstream login answered by the stub provider, the callback, the consent
-//! form and the code exchange (RFC 6749 §4.1).
+//! upstream login answered by the stub provider, the callback, the consent and
+//! the code exchange (RFC 6749 §4.1). FerroSMART sends the browser to the page
+//! a deployment runs for the consent; the case answers for that page's back end
+//! over FerroSMART's interaction API.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -14,6 +16,8 @@ use ferrobridge_testkit::oidc::TokenAnswer;
 use http::StatusCode;
 use http::header;
 use url::Url;
+
+use super::stack::Assertion;
 
 /// The app's client id at FerroSMART.
 pub(super) const APP: &str = "yellow-button";
@@ -27,6 +31,12 @@ pub(super) const UPSTREAM_CLIENT: &str = "ferrosmart";
 /// The `acr` the upstream provider's logins carry, mapped to the eIDAS
 /// level `substantial` in FerroSMART's `[ferrosmart.upstream.assurance]`.
 pub(super) const UPSTREAM_ACR: &str = "urn:synthetic:loa:substantial";
+
+/// The client id of the consent page's back end at FerroSMART.
+pub(super) const UI_CLIENT: &str = "consent-ui";
+
+/// The consent page, which no request ever reaches.
+pub(super) const UI: &str = "http://127.0.0.1:9/interaction";
 
 /// The scope the app asks for.
 pub(super) const SCOPE: &str = "openid fhirUser launch/patient patient/*.rs";
@@ -112,15 +122,68 @@ fn redirected(
     }
 }
 
-/// Logs the patient `patient` in at FerroSMART `issuer` for the FHIR base
-/// `aud`, signed in upstream as `subject`, approves the scope, and returns
-/// the token response.
+/// Allows, as the back end of the consent page with the key `ui`, every scope
+/// the challenge offers at `issuer`, and returns where the browser goes next.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn allow(
+    client: &reqwest::Client,
+    issuer: &str,
+    ui: &Assertion,
+    challenge: &str,
+) -> Result<Url, Box<dyn Error>> {
+    let assertion = ui.sign(UI_CLIENT, &format!("{issuer}/token"))?;
+    let (status, token) = super::send(form(
+        client.post(format!("{issuer}/token")),
+        &[
+            ("grant_type", "client_credentials"),
+            ("scope", "system/interaction"),
+            ("resource", issuer),
+            (
+                "client_assertion_type",
+                "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            ),
+            ("client_assertion", assertion.as_str()),
+        ],
+    ))
+    .await?;
+    let bearer = token["access_token"]
+        .as_str()
+        .ok_or_else(|| format!("the consent page's token answered {status}: {token}"))?;
+    let route = format!("{issuer}/interaction/challenges/{challenge}");
+    let (status, shown) = super::send(client.get(&route).bearer_auth(bearer)).await?;
+    let offered = shown["scopes"]
+        .as_array()
+        .ok_or_else(|| format!("the challenge answered {status}: {shown}"))?;
+    let kept: Vec<&str> = offered
+        .iter()
+        .filter(|scope| scope["fixed"] == false)
+        .filter_map(|scope| scope["scope"].as_str())
+        .collect();
+    let (status, decided) = super::send(
+        client
+            .post(format!("{route}/accept"))
+            .bearer_auth(bearer)
+            .json(&serde_json::json!({ "scope": kept.join(" ") })),
+    )
+    .await?;
+    let next = decided["redirect_to"]
+        .as_str()
+        .ok_or_else(|| format!("the decision answered {status}: {decided}"))?;
+    Ok(Url::parse(next)?)
+}
+
+/// Logs the patient `patient` in at FerroSMART `smart` for the FHIR base
+/// `aud`, signed in upstream as `subject`, allows the scope as the consent
+/// page, and returns the token response.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn launch(
-    issuer: &str,
+    (issuer, ui): (&str, &Assertion),
     upstream: &Provider,
     aud: &str,
     patient: &str,
@@ -165,25 +228,14 @@ pub(super) async fn launch(
     if consent.path() != "/consent" {
         return Err(format!("the callback sent the browser to {consent}").into());
     }
-    let (status, _, page) = browser.send(browser.client.get(consent)).await?;
-    if status != StatusCode::OK {
-        return Err(format!("the consent page answered {status}: {page}").into());
+    let answer = browser.send(browser.client.get(consent)).await?;
+    let page = redirected("the consent step", answer)?;
+    if !page.as_str().starts_with(UI) {
+        return Err(format!("the consent step sent the browser to {page}").into());
     }
-    let form_token = page
-        .split("name=\"form_token\" value=\"")
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .ok_or_else(|| format!("the consent page carries no form token: {page}"))?
-        .to_owned();
-    let mut consent = vec![("form_token", form_token.as_str()), ("decision", "approve")];
-    consent.extend(SCOPE.split(' ').map(|scope| ("scope", scope)));
-    let answer = browser
-        .send(form(
-            browser.client.post(format!("{issuer}/consent")),
-            &consent,
-        ))
-        .await?;
-    let back = redirected("the consent form", answer)?;
+    let next = allow(&browser.client, issuer, ui, &param(&page, "challenge")?).await?;
+    let answer = browser.send(browser.client.get(next)).await?;
+    let back = redirected("the way back from the consent page", answer)?;
     let code = param(&back, "code")?;
     let answer = browser
         .send(form(
