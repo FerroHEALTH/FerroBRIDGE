@@ -13,6 +13,7 @@ use wiremock::ResponseTemplate;
 
 use super::{Running, face_settings, route, segments};
 use crate::facade::{EHR_ID, ehr_body};
+use crate::operations::hl7v2_laboratory::{nodes, text};
 
 /// The shipped mappings.
 const PROJECT: &str = concat!(
@@ -209,5 +210,102 @@ async fn a_document_message_that_brings_no_new_document_is_refused_by_its_event(
         );
     }
     assert_eq!(0, running.contributions().await, "nothing is stored");
+    running.stop().await
+}
+
+/// What the CDR holds of a letter with every part a sender can give it: read from the composition
+/// that was committed, since an acknowledgment of less would lose it for the sender.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_letter_in_the_record_has_its_whole_text_its_file_its_author_and_its_times()
+-> Result<(), Box<dyn Error>> {
+    // "Seen today.\nNo fever." and "Call back on Monday.", in base64.
+    const FINDINGS: &str = "U2VlbiB0b2RheS4KTm8gZmV2ZXIu";
+    const NOTE: &str = "Q2FsbCBiYWNrIG9uIE1vbmRheS4=";
+    let file = format!("OBX|3|ED|2^Letter^L||^application^pdf^Base64^{PDF}||||||F");
+    let message = String::from_utf8(mdm(
+        "|20260925095500+0200|||DR-2^Writer^Wim^^^^^^NORTHLAB",
+        &[
+            "OBX|1|TX|1^Findings^L||Seen today.||||||F",
+            "OBX|2|TX|1^Findings^L||No fever.||||||F",
+            "NTE|1||Call back on Monday.",
+            &file,
+        ],
+    ))?
+    .replace("|DOC-0087|||||AU", "|DOC-0087||||letter-0087.pdf|AU|R|AV");
+    let running = start(&[]).await?;
+    let ack = running.send(message.as_bytes()).await?;
+    assert_eq!(
+        vec![String::from("MSA|AA|MSG-DOC-0001")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let taken: serde_json::Value = serde_json::from_str(&committed(&running).await?)?;
+    let [version] = taken["versions"].as_array().ok_or("versions")?.as_slice() else {
+        return Err("one version".into());
+    };
+    let composition = &version["data"];
+    assert_eq!(
+        Some("Wim Writer"),
+        composition["composer"]["name"].as_str(),
+        "{composition}"
+    );
+    assert_eq!(
+        Some("2026-09-25T09:50:00+02:00"),
+        composition["context"]["start_time"]["value"].as_str()
+    );
+    let report = composition["context"]["other_context"]["items"]
+        .as_array()
+        .ok_or("the context has items")?;
+    let of_report = |id: &str| -> Vec<&serde_json::Value> {
+        report
+            .iter()
+            .filter(|item| item["archetype_node_id"] == id)
+            .collect()
+    };
+    assert_eq!(
+        vec![Some("DOC-0087")],
+        of_report("at0002")
+            .into_iter()
+            .map(|number| number["value"]["value"].as_str())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![Some("AU"), Some("AV"), Some("R")],
+        of_report("at0005")
+            .into_iter()
+            .map(|status| status["value"]["defining_code"]["code_string"].as_str())
+            .collect::<Vec<_>>()
+    );
+    let mut parts = Vec::new();
+    nodes(composition, "openEHR-EHR-CLUSTER.media_file.v1", &mut parts);
+    let mut held = Vec::new();
+    for part in parts {
+        assert_eq!(
+            "11488-4",
+            text(part, "at0002", "/value/defining_code/code_string")?
+        );
+        assert_eq!(
+            "2026-09-25T09:55:00+02:00",
+            text(part, "at0004", "/value/value")?
+        );
+        assert_eq!("letter-0087.pdf", text(part, "at0010", "/value/id")?);
+        held.push((
+            text(part, "at0001", "/value/media_type/code_string")?,
+            text(part, "at0001", "/value/data")?,
+            text(part, "at0005", "/value/value")?,
+        ));
+    }
+    assert_eq!(
+        vec![
+            ("text/plain", FINDINGS, "Findings"),
+            ("text/plain", NOTE, "Findings"),
+            ("application/pdf", PDF, "Letter"),
+        ],
+        held
+    );
     running.stop().await
 }
