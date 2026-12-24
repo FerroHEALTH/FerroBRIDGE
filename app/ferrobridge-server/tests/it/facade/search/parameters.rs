@@ -30,6 +30,14 @@ const CODE: &str = "n0/data[at0001]/items[at0002]/value/defining_code/code_strin
 /// The path of the system of `code`, under the first bound node.
 const SYSTEM: &str = "n0/data[at0001]/items[at0002]/value/defining_code/terminology_id/value";
 
+/// The path of a code `code` finds among the mappings of a text, under the
+/// first bound node.
+const MAPPED: &str = "n0/data[at0001]/items[at0002]/value/mappings/target/code_string";
+
+/// The path of the system of [`MAPPED`].
+const MAPPED_SYSTEM: &str =
+    "n0/data[at0001]/items[at0002]/value/mappings/target/terminology_id/value";
+
 /// The path of `onset-date`, under the first bound node.
 const ONSET: &str = "n0/data[at0001]/items[at0077]/value/value";
 
@@ -71,6 +79,22 @@ async fn a_token_with_a_system_compares_the_system_under_both_its_names_and_the_
 }
 
 #[tokio::test]
+async fn a_token_finds_a_coding_a_text_keeps_in_its_mappings() -> Result<(), Box<dyn Error>> {
+    // FHIRconnect DV_TEXT.adoc §CodeableConcept puts each coding of the concept in `mappings`,
+    // and R4 search.html §3.1.1.4.10 matches a CodeableConcept by any of its codings.
+    let query = query_of("code=http://snomed.info/sct%7C44054006").await?;
+    let text = query["q"].as_str().unwrap_or_default();
+    assert!(
+        text.contains(&format!(
+            "(({SYSTEM} = $p0 OR {SYSTEM} = $p1) AND {CODE} = $p2 OR ({MAPPED_SYSTEM} = $p0 OR {MAPPED_SYSTEM} = $p1) AND {MAPPED} = $p2)"
+        )),
+        "{text}"
+    );
+    assert_canonical(text)?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_token_with_an_empty_system_asks_for_no_system() -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.4.10: |[code] matches a code with no system.
     let query = query_of("code=%7C44054006").await?;
@@ -88,7 +112,9 @@ async fn comma_values_are_alternatives_and_repeats_are_all_required() -> Result<
     let query = query_of("code=a,b&code=c").await?;
     let text = query["q"].as_str().unwrap_or_default();
     assert!(
-        text.contains(&format!("({CODE} = $p0 OR {CODE} = $p1) AND ")),
+        text.contains(&format!(
+            "({CODE} = $p0 OR {MAPPED} = $p0 OR {CODE} = $p1 OR {MAPPED} = $p1) AND "
+        )),
         "{text}"
     );
     assert_canonical(text)?;

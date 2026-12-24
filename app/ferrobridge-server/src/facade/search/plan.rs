@@ -159,18 +159,28 @@ fn condition(
         })?;
     let alternatives: Vec<WhereExpr> = match (&filter.test, parameter.kind()) {
         (Test::Token(values), ParameterType::Token) => {
-            let system = parameter.system_path(&alias);
+            let places: Vec<(IdentifiedPath, Option<IdentifiedPath>)> =
+                std::iter::once((path, parameter.system_path(&alias)))
+                    .chain(
+                        parameter
+                            .mapping_paths(&alias)
+                            .map(|(code, system)| (code, Some(system))),
+                    )
+                    .collect();
             values
                 .iter()
                 .map(|token| {
                     token_condition(
                         conditions,
                         token,
-                        (&path, system.as_ref(), parameter.systems()),
+                        (&places, parameter.systems()),
                         &filter.name,
                     )
                 })
-                .collect::<Result<Vec<WhereExpr>, CriteriaError>>()?
+                .collect::<Result<Vec<Vec<WhereExpr>>, CriteriaError>>()?
+                .into_iter()
+                .flatten()
+                .collect()
         }
         (Test::Text { matching, values }, ParameterType::String) => values
             .iter()
@@ -206,54 +216,70 @@ fn condition(
     })
 }
 
-/// Returns the condition of one token value.
+/// Returns the alternatives of one token value: a condition per place of
+/// `places`, each the code path and the system path of a coding, that it
+/// holds the value.
 ///
 /// The code and the system paths are read under one alias, so both compare
-/// parts of one coded value (<https://hl7.org/fhir/R4/search.html#token>).
+/// parts of one coded value (<https://hl7.org/fhir/R4/search.html#token>). A
+/// `DV_TEXT` holds the codings of a `CodeableConcept` in its `mappings`
+/// (FHIRconnect `DV_TEXT.adoc`), and R4 matches a concept by any of its
+/// codings. AQL 1.1.0 gives a comparison over such a list no meaning; a CDR
+/// that answers any element may match a value whose mappings hold the code
+/// and the system apart.
 fn token_condition(
     conditions: &mut Conditions,
     token: &Token,
-    paths: (
-        &IdentifiedPath,
-        Option<&IdentifiedPath>,
+    (places, systems): (
+        &[(IdentifiedPath, Option<IdentifiedPath>)],
         &std::collections::BTreeMap<String, String>,
     ),
     name: &str,
-) -> Result<WhereExpr, CriteriaError> {
-    let (code_path, system_path, systems) = paths;
-    let needs_system = || {
-        system_path.cloned().ok_or_else(|| CriteriaError::Unsupported {
-            name: name.to_owned(),
-            reason: String::from(
-                "this parameter is declared over a code alone, so a value naming a system cannot be matched",
-            ),
-        })
+) -> Result<Vec<WhereExpr>, CriteriaError> {
+    // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
+    // a record other systems wrote names its own, the declaration's `systems` table.
+    let named: Vec<String> = match token.system() {
+        System::Is(uri) => [Some(uri), systems.get(uri).map(String::as_str)]
+            .into_iter()
+            .flatten()
+            .map(|terminology| conditions.bind(terminology))
+            .collect(),
+        System::Any | System::Absent => Vec::new(),
     };
-    let mut parts = Vec::new();
-    match token.system() {
-        System::Any => {}
-        System::Absent => parts.push(aql::not(aql::exists(needs_system()?))),
-        System::Is(uri) => {
-            let path = needs_system()?;
-            // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
-            // a record other systems wrote names its own, the declaration's `systems` table.
-            let named = [Some(uri), systems.get(uri).map(String::as_str)];
-            parts.extend(aql::any(named.into_iter().flatten().map(|terminology| {
-                aql::compare(path.clone(), CompOp::Eq, &conditions.bind(terminology))
-            })));
+    let code = token.code().map(|code| conditions.bind(code));
+    let mut held = Vec::with_capacity(places.len());
+    for (code_path, system_path) in places {
+        let needs_system = || {
+            system_path.clone().ok_or_else(|| CriteriaError::Unsupported {
+                name: name.to_owned(),
+                reason: String::from(
+                    "this parameter is declared over a code alone, so a value naming a system cannot be matched",
+                ),
+            })
+        };
+        let mut parts = Vec::new();
+        match token.system() {
+            System::Any => {}
+            System::Absent => parts.push(aql::not(aql::exists(needs_system()?))),
+            System::Is(_) => {
+                let path = needs_system()?;
+                parts.extend(aql::any(named.iter().map(|terminology| {
+                    aql::compare(path.clone(), CompOp::Eq, terminology)
+                })));
+            }
         }
+        if let Some(code) = &code {
+            parts.push(aql::compare(code_path.clone(), CompOp::Eq, code));
+        }
+        held.extend(aql::all(parts));
     }
-    if let Some(code) = token.code() {
-        parts.push(aql::compare(
-            code_path.clone(),
-            CompOp::Eq,
-            &conditions.bind(code),
-        ));
+    if held.is_empty() {
+        return Err(CriteriaError::Invalid {
+            name: name.to_owned(),
+            reason: String::from("the token names neither a system nor a code"),
+        });
     }
-    aql::all(parts).ok_or_else(|| CriteriaError::Invalid {
-        name: name.to_owned(),
-        reason: String::from("the token names neither a system nor a code"),
-    })
+    Ok(held)
 }
 
 /// Returns the condition of one date value over `path`.

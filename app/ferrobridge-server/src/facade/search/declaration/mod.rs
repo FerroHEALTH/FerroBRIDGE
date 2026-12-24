@@ -131,7 +131,8 @@ pub struct Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Coded {
     /// A `DV_TEXT` or `DV_CODED_TEXT`: `defining_code/code_string` and
-    /// `defining_code/terminology_id/value`.
+    /// `defining_code/terminology_id/value`, and the same two below
+    /// `mappings/target`, where a text keeps the codings beside its rubric.
     Text,
     /// A `CODE_PHRASE`: `code_string` and `terminology_id/value`.
     Phrase,
@@ -268,12 +269,38 @@ impl Parameter {
         })
     }
 
+    /// Returns the code path and the system path of the codings a text
+    /// carries in its `mappings`, relative to `alias`; `None` for a parameter
+    /// that is no token over a text.
+    #[must_use]
+    pub fn mapping_paths(&self, alias: &str) -> Option<(IdentifiedPath, IdentifiedPath)> {
+        let Source::Path {
+            path,
+            coded: Some(Coded::Text),
+            ..
+        } = &self.source
+        else {
+            return None;
+        };
+        Some((
+            below(alias, path, &["mappings", "target", "code_string"]),
+            below(
+                alias,
+                path,
+                &["mappings", "target", "terminology_id", "value"],
+            ),
+        ))
+    }
+
     /// Returns every path this parameter compares, relative to `alias`.
     #[must_use]
     pub fn paths(&self, alias: &str) -> Vec<IdentifiedPath> {
+        let (codes, systems) = self.mapping_paths(alias).unzip();
         self.value_path(alias)
             .into_iter()
             .chain(self.system_path(alias))
+            .chain(codes)
+            .chain(systems)
             .collect()
     }
 }

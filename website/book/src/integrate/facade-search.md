@@ -134,7 +134,7 @@ key that is unique per composition.
 
 | Parameter | What it does |
 |---|---|
-| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, and under the openEHR terminology id `systems` gives for that URI |
+| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, and under the openEHR terminology id `systems` gives for that URI. A coding a plain text keeps in its `mappings` matches as well as a `defining_code`; when one value holds several codings, the code of one and the system of another can match together, since AQL 1.1.0 cannot ask for both in one mapping |
 | a declared `string` | starts-with by default, `:contains` and `:exact` |
 | a declared `date` | the range of the value's precision, with the prefixes `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa` and `eb` |
 | `patient`, `subject` (as declared) | `[id]`, `Patient/[id]`, an absolute URL on this server, or the `:Patient` modifier, resolved through the identity map to the EHR |
