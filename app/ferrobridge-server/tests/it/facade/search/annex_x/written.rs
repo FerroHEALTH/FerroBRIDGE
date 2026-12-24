@@ -334,7 +334,11 @@ fn taken_back() -> [(&'static str, &'static str, serde_json::Value); 3] {
             }]}),
         ),
         ("EHDSMedicationUse", "status", serde_json::json!("stopped")),
-        ("EHDSObservation", "status", serde_json::json!("entered-in-error")),
+        (
+            "EHDSObservation",
+            "status",
+            serde_json::json!("entered-in-error"),
+        ),
     ]
 }
 
