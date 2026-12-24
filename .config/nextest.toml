@@ -8,3 +8,16 @@
 [[profile.default.overrides]]
 filter = 'package(fhir-codegen) & (test(=v2::emit::check_reports_edited_missing_and_stale_files) | test(=v2::emit::emitting_twice_is_byte_identical_and_check_passes))'
 priority = 100
+
+# One run names every red test, and ends a test that hangs and names it too,
+# instead of leaving the job to its own timeout. The slowest honest test
+# outside the generator takes three minutes in CI
+# (https://nexte.st/docs/features/slow-tests/).
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 15 }
+
+# The generator's longest full emit takes twelve minutes in CI.
+[[profile.default.overrides]]
+filter = 'package(fhir-codegen)'
+slow-timeout = { period = "60s", terminate-after = 30 }
