@@ -439,8 +439,15 @@ async fn withdraw_in_a_contribution(
         .withdraw(ehr_id, std::slice::from_ref(&container))
         .await
         .map_err(|refused| format!("the CDR refused the withdrawal: {refused:?}"))?;
-    assert!(withdrawn.contribution.is_some());
-    assert_eq!(vec![committed.clone()], withdrawn.versions);
+    assert!(
+        withdrawn.contribution.is_some(),
+        "the deletion is committed"
+    );
+    assert_eq!(
+        vec![committed.clone()],
+        withdrawn.versions,
+        "the deletion follows the committed version"
+    );
 
     let latest = client
         .composition(ehr_id, &UidBasedId::HierObjectId(container.clone()), None)
@@ -462,7 +469,7 @@ async fn withdraw_in_a_contribution(
         .withdraw(ehr_id, &[container])
         .await
         .map_err(|refused| format!("the CDR refused the repeat: {refused:?}"))?;
-    assert_eq!(None, again.contribution);
+    assert_eq!(None, again.contribution, "a repeat commits nothing");
     Ok(())
 }
 

@@ -20,6 +20,7 @@ use ferrobridge_server::identity::FhirResourceId;
 use ferrobridge_server::identity::record::CompositionBinding;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use std::collections::BTreeMap;
 use std::error::Error;
 use wiremock::MockServer;
@@ -52,7 +53,11 @@ async fn commit_first(facade: &Facade) -> Result<(), Box<dyn Error>> {
         .committed()
         .map(|entry| entry.version.versioned_object_id().value().to_owned())
         .collect();
-    assert_eq!(vec![CONTAINER.to_owned()], opened);
+    assert_eq!(
+        vec![CONTAINER.to_owned()],
+        opened,
+        "the first commit opens the first container"
+    );
     Ok(())
 }
 
@@ -97,10 +102,19 @@ fn assert_deletes(version: &serde_json::Value, preceding: &str) {
         Some(preceding),
         version
             .pointer("/preceding_version_uid/value")
-            .and_then(serde_json::Value::as_str)
+            .and_then(serde_json::Value::as_str),
+        "the deletion follows the latest version"
     );
-    assert_eq!(Some("523"), code(version, "/lifecycle_state"));
-    assert_eq!(Some("523"), code(version, "/commit_audit/change_type"));
+    assert_eq!(
+        Some("523"),
+        code(version, "/lifecycle_state"),
+        "the lifecycle state is deleted"
+    );
+    assert_eq!(
+        Some("523"),
+        code(version, "/commit_audit/change_type"),
+        "the change type is deleted"
+    );
 }
 
 #[tokio::test]
@@ -116,7 +130,7 @@ async fn a_withdrawal_alone_is_a_contribution_of_one_deletion() -> Result<(), Bo
     let followed: Vec<&str> = withdrawn
         .versions
         .iter()
-        .map(|version| version.value())
+        .map(ObjectVersionId::value)
         .collect();
     assert_eq!(vec![first.as_str()], followed);
     assert!(withdrawn.contribution.is_some());
