@@ -83,8 +83,7 @@ pub(crate) fn translate(version: WireVersion, answer: &Answer) -> Result<Transla
         return crate::wire::translate(version, &answer.body)
             .map_err(|source| body(crate::TRANSLATE, answer, source));
     }
-    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(crate::TRANSLATE, answer, upstream))
+    Err(refused(version, crate::TRANSLATE, answer))
 }
 
 /// Returns the `ValueSet/$validate-code` outcome `answer` carries.
@@ -96,8 +95,13 @@ pub(crate) fn validate_code(
         return crate::wire::validate_code(version, &answer.body)
             .map_err(|source| body(crate::VALIDATE_CODE, answer, source));
     }
+    Err(refused(version, crate::VALIDATE_CODE, answer))
+}
+
+/// Returns the error of `operation`, which `answer` refuses.
+fn refused(version: WireVersion, operation: &'static str, answer: &Answer) -> Error {
     let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(crate::VALIDATE_CODE, answer, upstream))
+    refusal(operation, answer, upstream)
 }
 
 /// Returns the `CodeSystem/$validate-code` outcome `answer` carries.
@@ -114,8 +118,7 @@ pub(crate) fn code_system_validate_code(
             })?
             .map_err(|source| body(operation, answer, source));
     }
-    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(operation, answer, upstream))
+    Err(refused(version, operation, answer))
 }
 
 /// Returns the `ValueSet/$expand` outcome `answer` carries.
@@ -148,8 +151,7 @@ pub(crate) fn subsumes(version: WireVersion, answer: &Answer) -> Result<Subsumes
         return crate::wire::subsumes(version, &answer.body)
             .map_err(|source| body(crate::SUBSUMES, answer, source));
     }
-    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(crate::SUBSUMES, answer, upstream))
+    Err(refused(version, crate::SUBSUMES, answer))
 }
 
 /// Returns the `Bundle.total` of the `CodeSystem` count search `answer`
@@ -160,8 +162,7 @@ pub(crate) fn search_total(version: WireVersion, answer: &Answer) -> Result<u32,
         return crate::wire::search_total(version, &answer.body)
             .map_err(|source| body(crate::CODE_SYSTEM_SEARCH, answer, source));
     }
-    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(crate::CODE_SYSTEM_SEARCH, answer, upstream))
+    Err(refused(version, crate::CODE_SYSTEM_SEARCH, answer))
 }
 
 /// Returns the systems of the `NamingSystem` search `answer` carries, asked as
@@ -177,8 +178,7 @@ pub(crate) fn systems(
         return crate::wire::systems(version, &answer.body, kind, value)
             .map_err(|source| body(operation, answer, source));
     }
-    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(operation, answer, upstream))
+    Err(refused(version, operation, answer))
 }
 
 /// Returns the page of value sets the `ValueSet` search `answer` carries.
@@ -191,8 +191,7 @@ pub(crate) fn value_set_page(
         return crate::wire::value_set_page(version, &answer.body, &answer.url)
             .map_err(|source| body(crate::VALUE_SET_SEARCH, answer, source));
     }
-    let upstream = UpstreamError::new(version, answer.status, answer.body.clone());
-    Err(refusal(crate::VALUE_SET_SEARCH, answer, upstream))
+    Err(refused(version, crate::VALUE_SET_SEARCH, answer))
 }
 
 /// Returns the outcome one batch entry carries, in the shape of its request.
