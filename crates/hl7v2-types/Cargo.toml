@@ -3,7 +3,7 @@
 [package]
 name = "hl7v2-types"
 description = "Generated HL7 v2 message structure trees, segment field tables, data type components and message definitions"
-version = "0.1.130"
+version = "0.1.131"
 edition.workspace = true
 rust-version.workspace = true
 # The HL7 v2 definitions it is generated from are never packaged

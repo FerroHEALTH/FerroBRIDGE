@@ -403,10 +403,32 @@ async fn a_patient_the_identity_source_does_not_know_is_refused() -> Result<(), 
     Ok(())
 }
 
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_domain_the_identity_source_does_not_know_is_refused_by_its_name()
+-> Result<(), Box<dyn Error>> {
+    // PIXm 3.1.0 §2:3.83.4.2.2.3: a 400 with a code-invalid issue.
+    let unknown = ResponseTemplate::new(400).set_body_json(serde_json::json!({
+        "resourceType": "OperationOutcome",
+        "issue": [{"severity": "error", "code": "code-invalid"}]
+    }));
+    let (_harness, status, body, query) = post_patient_with(&patient()?, Some(unknown)).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(
+        body.to_string().contains("does not know the domain"),
+        "the refusal says what is wrong: {body}"
+    );
+    assert!(query.is_empty(), "no EHR is looked up: {query:?}");
+    Ok(())
+}
+
 #[test]
 fn the_first_accepted_domain_in_list_order_is_asked() -> Result<(), Box<dyn Error>> {
     let identity = crate::support::identity_source("http://127.0.0.1:9/fhir", "urn:oid:2.999.9");
-    let source = identity.source_of(&[
+    let source = identity.source_domains().source_of(&[
         (Some("urn:oid:2.999.9"), "second"),
         (Some(crate::support::SOURCE_DOMAIN), "first"),
     ])?;

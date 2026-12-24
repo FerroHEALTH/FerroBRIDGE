@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RPL_I02`], one `static` so a structure with the same tree links to it.
-pub static RPL_I02_NODES: [Node; 3] = [
+pub static RPL_I02_NODES: [Node; 6] = [
     Node::Segment(SegmentRef {
         id: "RPL_I02.1-MSH",
         position: 1,
@@ -58,37 +58,37 @@ pub static RPL_I02_NODES: [Node; 3] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "RPL_I02.3-PROVIDER.3-NTE",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RPL_I02.3-PROVIDER.4-DSP",
-                position: 4,
-                segment: &crate::segment::dsp::DSP,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RPL_I02.3-PROVIDER.5-DSC",
-                position: 5,
-                segment: &crate::segment::dsc::DSC,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPL_I02.4-NTE",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPL_I02.5-DSP",
+        position: 5,
+        segment: &crate::segment::dsp::DSP,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPL_I02.6-DSC",
+        position: 6,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

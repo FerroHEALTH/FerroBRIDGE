@@ -248,6 +248,7 @@ async fn face(
         let mut source = serde_json::json!({
             "routes": routes,
             "profiles": { "Observation": super::PROFILE },
+            "patient_domains": [super::PATIENTS],
             "facility_identifier_issuer": FACILITIES,
         });
         if let Some(issuer) = devices.get(sender) {

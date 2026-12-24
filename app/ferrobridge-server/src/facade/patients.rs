@@ -262,6 +262,7 @@ pub fn refused(error: &PseudonymError) -> Refused {
     let refused = Refused::new(status, Issue::error(kind).diagnosing(text));
     match error {
         PseudonymError::NotFound { .. } => refused.with_cause(Cause::PatientUnknown),
+        PseudonymError::DomainUnknown { .. } => refused.with_cause(Cause::DomainUnknown),
         _ => refused,
     }
 }

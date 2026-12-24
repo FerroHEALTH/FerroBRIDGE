@@ -309,7 +309,8 @@ up() {
   wait_for FerroBRIDGE "$BRIDGE/health/readiness"
   say "adding the hospital as a sender of messages"
   status="$(call POST "$BRIDGE/operator/sources" -u "operator:$(cat "$WORK/demo/operator")" \
-    -H 'Content-Type: application/json' --data-binary @source.json)"
+    -H 'Content-Type: application/json' -H 'Ferrobridge-Reason: the hospital of the demo' \
+    --data-binary @source.json)"
   [[ "$status" == 201 ]] || fail "FerroBRIDGE answered $status to the new source"
   : >"$WORK/answer"
 }

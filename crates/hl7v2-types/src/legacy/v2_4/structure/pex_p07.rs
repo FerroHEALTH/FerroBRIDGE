@@ -7,7 +7,388 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`PEX_P07`], one `static` so a structure with the same tree links to it.
-pub static PEX_P07_NODES: [Node; 6] = [Node::Segment(SegmentRef { id: "PEX_P07.1-MSH", position: 1, segment: &crate::legacy::v2_4::segment::msh::MSH, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.2-EVN", position: 2, segment: &crate::legacy::v2_4::segment::evn::EVN, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.3-PID", position: 3, segment: &crate::legacy::v2_4::segment::pid::PID, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.4-PD1", position: 4, segment: &crate::legacy::v2_4::segment::pd1::PD1, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.5-NTE", position: 5, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT", position: 6, name: "VISIT", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.1-PV1", position: 1, segment: &crate::legacy::v2_4::segment::pv1::PV1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.2-PV2", position: 2, segment: &crate::legacy::v2_4::segment::pv2::PV2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE", position: 3, name: "EXPERIENCE", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.1-PES", position: 1, segment: &crate::legacy::v2_4::segment::pes::PES, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION", position: 2, name: "PEX_OBSERVATION", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.1-PEO", position: 1, segment: &crate::legacy::v2_4::segment::peo::PEO, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE", position: 2, name: "PEX_CAUSE", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.1-PCR", position: 1, segment: &crate::legacy::v2_4::segment::pcr::PCR, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER", position: 2, name: "RX_ORDER", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.1-RXE", position: 1, segment: &crate::legacy::v2_4::segment::rxe::RXE, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.2-RXR", position: 2, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION", position: 3, name: "RX_ADMINISTRATION", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.1-RXA", position: 1, segment: &crate::legacy::v2_4::segment::rxa::RXA, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.2-RXR", position: 2, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.3-PRB", position: 3, segment: &crate::legacy::v2_4::segment::prb::PRB, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.4-OBX", position: 4, segment: &crate::legacy::v2_4::segment::obx::OBX, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.5-NTE", position: 5, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON", position: 6, name: "ASSOCIATED_PERSON", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.1-NK1", position: 1, segment: &crate::legacy::v2_4::segment::nk1::NK1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER", position: 2, name: "ASSOCIATED_RX_ORDER", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.1-RXE", position: 1, segment: &crate::legacy::v2_4::segment::rxe::RXE, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.2-RXR", position: 2, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN", position: 3, name: "ASSOCIATED_RX_ADMIN", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.1-RXA", position: 1, segment: &crate::legacy::v2_4::segment::rxa::RXA, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.2-RXR", position: 2, segment: &crate::legacy::v2_4::segment::rxr::RXR, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.3-PRB", position: 3, segment: &crate::legacy::v2_4::segment::prb::PRB, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.4-OBX", position: 4, segment: &crate::legacy::v2_4::segment::obx::OBX, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.5-STUDY", position: 5, name: "STUDY", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.5-STUDY.1-CSR", position: 1, segment: &crate::legacy::v2_4::segment::csr::CSR, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "PEX_P07.6-VISIT.3-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.3-RX_ADMINISTRATION.6-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.3-ASSOCIATED_RX_ADMIN.5-STUDY.2-CSP", position: 2, segment: &crate::legacy::v2_4::segment::csp::CSP, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),] }),] }),] }),] }),] }),] }),] }),] }),] }),] }),];
+pub static PEX_P07_NODES: [Node; 7] = [
+    Node::Segment(SegmentRef {
+        id: "PEX_P07.1-MSH",
+        position: 1,
+        segment: &crate::legacy::v2_4::segment::msh::MSH,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "PEX_P07.2-EVN",
+        position: 2,
+        segment: &crate::legacy::v2_4::segment::evn::EVN,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "PEX_P07.3-PID",
+        position: 3,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "PEX_P07.4-PD1",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::pd1::PD1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "PEX_P07.5-NTE",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "PEX_P07.6-VISIT",
+        position: 6,
+        name: "VISIT",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "PEX_P07.6-VISIT.1-PV1",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::pv1::PV1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "PEX_P07.6-VISIT.2-PV2",
+                position: 2,
+                segment: &crate::legacy::v2_4::segment::pv2::PV2,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Group(Group {
+        id: "PEX_P07.7-EXPERIENCE",
+        position: 7,
+        name: "EXPERIENCE",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "PEX_P07.7-EXPERIENCE.1-PES",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::pes::PES,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION",
+                position: 2,
+                name: "PEX_OBSERVATION",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.1-PEO",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::peo::PEO,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE",
+                        position: 2,
+                        name: "PEX_CAUSE",
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Unbounded,
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.1-PCR",
+                                position: 1,
+                                segment: &crate::legacy::v2_4::segment::pcr::PCR,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Group(Group {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER",
+                                position: 2,
+                                name: "RX_ORDER",
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Bounded(1),
+                                },
+                                kind: GroupKind::Sequence,
+                                children: &[
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.1-RXE",
+                                        position: 1,
+                                        segment: &crate::legacy::v2_4::segment::rxe::RXE,
+                                        cardinality: Cardinality {
+                                            min: 1,
+                                            max: Max::Bounded(1),
+                                        },
+                                        status: None,
+                                    }),
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.2-RX_ORDER.2-RXR",
+                                        position: 2,
+                                        segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Unbounded,
+                                        },
+                                        status: None,
+                                    }),
+                                ],
+                            }),
+                            Node::Group(Group {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.3-RX_ADMINISTRATION",
+                                position: 3,
+                                name: "RX_ADMINISTRATION",
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                kind: GroupKind::Sequence,
+                                children: &[
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.3-RX_ADMINISTRATION.1-RXA",
+                                        position: 1,
+                                        segment: &crate::legacy::v2_4::segment::rxa::RXA,
+                                        cardinality: Cardinality {
+                                            min: 1,
+                                            max: Max::Bounded(1),
+                                        },
+                                        status: None,
+                                    }),
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.3-RX_ADMINISTRATION.2-RXR",
+                                        position: 2,
+                                        segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Bounded(1),
+                                        },
+                                        status: None,
+                                    }),
+                                ],
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.4-PRB",
+                                position: 4,
+                                segment: &crate::legacy::v2_4::segment::prb::PRB,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.5-OBX",
+                                position: 5,
+                                segment: &crate::legacy::v2_4::segment::obx::OBX,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.6-NTE",
+                                position: 6,
+                                segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                            Node::Group(Group {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON",
+                                position: 7,
+                                name: "ASSOCIATED_PERSON",
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Bounded(1),
+                                },
+                                kind: GroupKind::Sequence,
+                                children: &[
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.1-NK1",
+                                        position: 1,
+                                        segment: &crate::legacy::v2_4::segment::nk1::NK1,
+                                        cardinality: Cardinality {
+                                            min: 1,
+                                            max: Max::Bounded(1),
+                                        },
+                                        status: None,
+                                    }),
+                                    Node::Group(Group {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER",
+                                        position: 2,
+                                        name: "ASSOCIATED_RX_ORDER",
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Bounded(1),
+                                        },
+                                        kind: GroupKind::Sequence,
+                                        children: &[
+                                            Node::Segment(SegmentRef {
+                                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.1-RXE",
+                                                position: 1,
+                                                segment: &crate::legacy::v2_4::segment::rxe::RXE,
+                                                cardinality: Cardinality {
+                                                    min: 1,
+                                                    max: Max::Bounded(1),
+                                                },
+                                                status: None,
+                                            }),
+                                            Node::Segment(SegmentRef {
+                                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.2-ASSOCIATED_RX_ORDER.2-RXR",
+                                                position: 2,
+                                                segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                                cardinality: Cardinality {
+                                                    min: 0,
+                                                    max: Max::Unbounded,
+                                                },
+                                                status: None,
+                                            }),
+                                        ],
+                                    }),
+                                    Node::Group(Group {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.3-ASSOCIATED_RX_ADMIN",
+                                        position: 3,
+                                        name: "ASSOCIATED_RX_ADMIN",
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Unbounded,
+                                        },
+                                        kind: GroupKind::Sequence,
+                                        children: &[
+                                            Node::Segment(SegmentRef {
+                                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.3-ASSOCIATED_RX_ADMIN.1-RXA",
+                                                position: 1,
+                                                segment: &crate::legacy::v2_4::segment::rxa::RXA,
+                                                cardinality: Cardinality {
+                                                    min: 1,
+                                                    max: Max::Bounded(1),
+                                                },
+                                                status: None,
+                                            }),
+                                            Node::Segment(SegmentRef {
+                                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.3-ASSOCIATED_RX_ADMIN.2-RXR",
+                                                position: 2,
+                                                segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                                cardinality: Cardinality {
+                                                    min: 0,
+                                                    max: Max::Bounded(1),
+                                                },
+                                                status: None,
+                                            }),
+                                        ],
+                                    }),
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.4-PRB",
+                                        position: 4,
+                                        segment: &crate::legacy::v2_4::segment::prb::PRB,
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Unbounded,
+                                        },
+                                        status: None,
+                                    }),
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.7-ASSOCIATED_PERSON.5-OBX",
+                                        position: 5,
+                                        segment: &crate::legacy::v2_4::segment::obx::OBX,
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Unbounded,
+                                        },
+                                        status: None,
+                                    }),
+                                ],
+                            }),
+                            Node::Group(Group {
+                                id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.8-STUDY",
+                                position: 8,
+                                name: "STUDY",
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                kind: GroupKind::Sequence,
+                                children: &[
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.8-STUDY.1-CSR",
+                                        position: 1,
+                                        segment: &crate::legacy::v2_4::segment::csr::CSR,
+                                        cardinality: Cardinality {
+                                            min: 1,
+                                            max: Max::Bounded(1),
+                                        },
+                                        status: None,
+                                    }),
+                                    Node::Segment(SegmentRef {
+                                        id: "PEX_P07.7-EXPERIENCE.2-PEX_OBSERVATION.2-PEX_CAUSE.8-STUDY.2-CSP",
+                                        position: 2,
+                                        segment: &crate::legacy::v2_4::segment::csp::CSP,
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Unbounded,
+                                        },
+                                        status: None,
+                                    }),
+                                ],
+                            }),
+                        ],
+                    }),
+                ],
+            }),
+        ],
+    }),
+];
 
 /// The `PEX_P07` message structure of the 2.4 tables.
 pub static PEX_P07: Structure = Structure {

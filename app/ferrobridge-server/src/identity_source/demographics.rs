@@ -99,7 +99,7 @@ impl IdentitySource {
                 .system
                 .as_ref()
                 .and_then(|system| system.value.as_deref())
-                .is_some_and(|system| self.source_domains.iter().any(|domain| domain == system))
+                .is_some_and(|system| self.source_domains.holds(system))
         });
         Ok(patient)
     }

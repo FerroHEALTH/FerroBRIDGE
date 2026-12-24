@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`SRM_S01`], one `static` so a structure with the same tree links to it.
-pub static SRM_S01_NODES: [Node; 5] = [
+pub static SRM_S01_NODES: [Node; 6] = [
     Node::Segment(SegmentRef {
         id: "SRM_S01.1-MSH",
         position: 1,
@@ -108,195 +108,193 @@ pub static SRM_S01_NODES: [Node; 5] = [
                 },
                 status: None,
             }),
-            Node::Group(Group {
-                id: "SRM_S01.5-PATIENT.6-RESOURCES",
-                position: 6,
-                name: "RESOURCES",
+        ],
+    }),
+    Node::Group(Group {
+        id: "SRM_S01.6-RESOURCES",
+        position: 6,
+        name: "RESOURCES",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "SRM_S01.6-RESOURCES.1-RGS",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::rgs::RGS,
                 cardinality: Cardinality {
                     min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "SRM_S01.6-RESOURCES.2-SERVICE",
+                position: 2,
+                name: "SERVICE",
+                cardinality: Cardinality {
+                    min: 0,
                     max: Max::Unbounded,
                 },
                 kind: GroupKind::Sequence,
                 children: &[
                     Node::Segment(SegmentRef {
-                        id: "SRM_S01.5-PATIENT.6-RESOURCES.1-RGS",
+                        id: "SRM_S01.6-RESOURCES.2-SERVICE.1-AIS",
                         position: 1,
-                        segment: &crate::legacy::v2_4::segment::rgs::RGS,
+                        segment: &crate::legacy::v2_4::segment::ais::AIS,
                         cardinality: Cardinality {
                             min: 1,
                             max: Max::Bounded(1),
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE",
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.2-SERVICE.2-APR",
                         position: 2,
-                        name: "SERVICE",
+                        segment: &crate::segment::apr::APR,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.2-SERVICE.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
                         cardinality: Cardinality {
                             min: 0,
                             max: Max::Unbounded,
                         },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.1-AIS",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::ais::AIS,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.2-APR",
-                                position: 2,
-                                segment: &crate::segment::apr::APR,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.3-NTE",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Group(Group {
-                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE",
-                                position: 4,
-                                name: "GENERAL_RESOURCE",
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                kind: GroupKind::Sequence,
-                                children: &[
-                                    Node::Segment(SegmentRef {
-                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.1-AIG",
-                                        position: 1,
-                                        segment: &crate::legacy::v2_4::segment::aig::AIG,
-                                        cardinality: Cardinality {
-                                            min: 1,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.2-APR",
-                                        position: 2,
-                                        segment: &crate::segment::apr::APR,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.3-NTE",
-                                        position: 3,
-                                        segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Unbounded,
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Group(Group {
-                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE",
-                                        position: 4,
-                                        name: "LOCATION_RESOURCE",
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Unbounded,
-                                        },
-                                        kind: GroupKind::Sequence,
-                                        children: &[
-                                            Node::Segment(SegmentRef {
-                                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.1-AIL",
-                                                position: 1,
-                                                segment: &crate::legacy::v2_4::segment::ail::AIL,
-                                                cardinality: Cardinality {
-                                                    min: 1,
-                                                    max: Max::Bounded(1),
-                                                },
-                                                status: None,
-                                            }),
-                                            Node::Segment(SegmentRef {
-                                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.2-APR",
-                                                position: 2,
-                                                segment: &crate::segment::apr::APR,
-                                                cardinality: Cardinality {
-                                                    min: 0,
-                                                    max: Max::Bounded(1),
-                                                },
-                                                status: None,
-                                            }),
-                                            Node::Segment(SegmentRef {
-                                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.3-NTE",
-                                                position: 3,
-                                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                                cardinality: Cardinality {
-                                                    min: 0,
-                                                    max: Max::Unbounded,
-                                                },
-                                                status: None,
-                                            }),
-                                            Node::Group(Group {
-                                                id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.4-PERSONNEL_RESOURCE",
-                                                position: 4,
-                                                name: "PERSONNEL_RESOURCE",
-                                                cardinality: Cardinality {
-                                                    min: 0,
-                                                    max: Max::Unbounded,
-                                                },
-                                                kind: GroupKind::Sequence,
-                                                children: &[
-                                                    Node::Segment(SegmentRef {
-                                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.4-PERSONNEL_RESOURCE.1-AIP",
-                                                        position: 1,
-                                                        segment:
-                                                            &crate::legacy::v2_4::segment::aip::AIP,
-                                                        cardinality: Cardinality {
-                                                            min: 1,
-                                                            max: Max::Bounded(1),
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                    Node::Segment(SegmentRef {
-                                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.4-PERSONNEL_RESOURCE.2-APR",
-                                                        position: 2,
-                                                        segment: &crate::segment::apr::APR,
-                                                        cardinality: Cardinality {
-                                                            min: 0,
-                                                            max: Max::Bounded(1),
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                    Node::Segment(SegmentRef {
-                                                        id: "SRM_S01.5-PATIENT.6-RESOURCES.2-SERVICE.4-GENERAL_RESOURCE.4-LOCATION_RESOURCE.4-PERSONNEL_RESOURCE.3-NTE",
-                                                        position: 3,
-                                                        segment:
-                                                            &crate::legacy::v2_4::segment::nte::NTE,
-                                                        cardinality: Cardinality {
-                                                            min: 0,
-                                                            max: Max::Unbounded,
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                ],
-                                            }),
-                                        ],
-                                    }),
-                                ],
-                            }),
-                        ],
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "SRM_S01.6-RESOURCES.3-GENERAL_RESOURCE",
+                position: 3,
+                name: "GENERAL_RESOURCE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.3-GENERAL_RESOURCE.1-AIG",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::aig::AIG,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.3-GENERAL_RESOURCE.2-APR",
+                        position: 2,
+                        segment: &crate::segment::apr::APR,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.3-GENERAL_RESOURCE.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "SRM_S01.6-RESOURCES.4-LOCATION_RESOURCE",
+                position: 4,
+                name: "LOCATION_RESOURCE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.4-LOCATION_RESOURCE.1-AIL",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::ail::AIL,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.4-LOCATION_RESOURCE.2-APR",
+                        position: 2,
+                        segment: &crate::segment::apr::APR,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.4-LOCATION_RESOURCE.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "SRM_S01.6-RESOURCES.5-PERSONNEL_RESOURCE",
+                position: 5,
+                name: "PERSONNEL_RESOURCE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.5-PERSONNEL_RESOURCE.1-AIP",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::aip::AIP,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.5-PERSONNEL_RESOURCE.2-APR",
+                        position: 2,
+                        segment: &crate::segment::apr::APR,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SRM_S01.6-RESOURCES.5-PERSONNEL_RESOURCE.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
                     }),
                 ],
             }),

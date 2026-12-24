@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RPR_I03`], one `static` so a structure with the same tree links to it.
-pub static RPR_I03_NODES: [Node; 3] = [
+pub static RPR_I03_NODES: [Node; 5] = [
     Node::Segment(SegmentRef {
         id: "RPR_I03.1-MSH",
         position: 1,
@@ -58,27 +58,27 @@ pub static RPR_I03_NODES: [Node; 3] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "RPR_I03.3-PROVIDER.3-PID",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::pid::PID,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RPR_I03.3-PROVIDER.4-NTE",
-                position: 4,
-                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPR_I03.4-PID",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPR_I03.5-NTE",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
     }),
 ];
 
