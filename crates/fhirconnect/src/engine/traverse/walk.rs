@@ -284,18 +284,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     return Ok(vec![parent.fhir.clone()]);
                 };
                 let parent = &self.scoped(Some(input), parent);
+                let axes = fhir_axes(input);
+                let shared = parent.shared_fhir(&axes);
                 let matches = self.matches_of(mapping.name(), input)?;
                 let pinned = self
                     .pin_for(input)
-                    .filter(|&(axes, _)| fhir_axes(input).starts_with(axes))
+                    .filter(|&(pinned, _)| axes.starts_with(pinned))
                     .map(|(_, occurrence)| occurrence);
                 let mut occurrences = Vec::new();
                 for matched in matches {
-                    if !matched
-                        .occurrence()
-                        .indices()
-                        .starts_with(parent.fhir.indices())
-                    {
+                    if !matched.occurrence().indices().starts_with(shared) {
                         continue;
                     }
                     if pinned.is_some_and(|pin| {
