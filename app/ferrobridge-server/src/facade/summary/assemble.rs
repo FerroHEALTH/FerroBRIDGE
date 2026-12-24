@@ -7,10 +7,11 @@
 //! Each composition runs through the EPS project of `eehrxf`, every code in
 //! no preferred system is translated on the terminology server
 //! (`eehrxf::terminology::translation`), and the sections of every run are
-//! placed in the form's slots. A section the project feeds and no run filled
-//! is `nilknown`; a required section no openEHR content feeds is
-//! `unavailable`, and its narrative says the bridge does not supply it
-//! (FHIR R4 `list-empty-reason`). A term mapping the run wrote as no coding
+//! placed in the form's slots. A required section with no entry is
+//! `unavailable` (FHIR R4 `list-empty-reason`), and its narrative says that
+//! nothing is recorded, or that the bridge does not supply the section, and
+//! that neither means the patient has none. `nilknown` is a clinician's
+//! statement, so this server never writes it of its own accord. A term mapping the run wrote as no coding
 //! and every element it could not carry are written into the section's
 //! narrative. No specification governs these rules: our own design, against
 //! the `Composition.section` elements of the form's profile.
@@ -55,7 +56,7 @@ use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::run::Settings;
 
 /// The narrative of a section the record holds no entry for.
-const NOTHING_RECORDED: &str = "The record holds no entry for this section.";
+const NOTHING_RECORDED: &str = "Nothing is recorded for this section in the patient summaries this server reads. This does not mean that the patient has none.";
 
 /// The narrative of a required section no openEHR content feeds.
 const NOT_SUPPLIED: &str = "This server does not supply this section: no openEHR content it reads feeds it, so the section says nothing about whether the patient has any.";
@@ -272,12 +273,16 @@ fn written(
 /// `section` with the reason it holds no entry, in the code system of
 /// `form`: the record holds none when `fed`, and otherwise no content this
 /// server reads feeds the section.
+///
+/// Neither is a statement that the patient has none: a record that states one
+/// states it in an entry, or in the reason a run wrote, which is kept.
+// NOTE: FHIR R4 `list-empty-reason`: `nilknown` is "a positive statement by a clinical user"; IPS 2.0.1 "Empty
+// Sections and Missing Data" names `unavailable` for a source system without information about a section.
 // NOTE: HL7 Data Absent Reason has no "nil known"; `unknown` and `unsupported` are its codes for a value not
 // known and one the source cannot carry (codesystem-data-absent-reason.html), the binding of draft EEHRxF Annex IV.
 fn emptied(form: &Form, section: Section, fed: bool) -> Section {
     match (form.reasons, fed) {
-        (ReasonSystem::ListEmptyReason, true) => section.empty_because(EmptyReason::NilKnown),
-        (ReasonSystem::ListEmptyReason, false) => section.empty_because(EmptyReason::Unavailable),
+        (ReasonSystem::ListEmptyReason, _) => section.empty_because(EmptyReason::Unavailable),
         (ReasonSystem::DataAbsentReason, true) => section.absent_because(DataAbsentReason::Unknown),
         (ReasonSystem::DataAbsentReason, false) => {
             section.absent_because(DataAbsentReason::Unsupported)

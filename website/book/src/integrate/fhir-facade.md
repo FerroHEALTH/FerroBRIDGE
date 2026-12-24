@@ -11,6 +11,10 @@ of its own.
 **Audience:** integrators who connect a FHIR client to openEHR data through
 the facade.
 
+Bring a mapping and its template in the CDR; the sets in the image need steps
+that this book does not give yet
+([What works today](../evaluate/what-works-today.md)).
+
 The facade is off until `[facade] enabled` turns it on, and a disabled facade
 mounts no route, so a request answers `404`. This page covers the surface,
 reads and writes, identity, party resources, `$validate`, the status table

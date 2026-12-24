@@ -322,7 +322,7 @@ async fn record(
                 compositions(client, &ensured.id).await?
             }
             // NOTE: no specification governs this: our own design; a patient with no EHR has an
-            // empty record, so every section the project feeds is `nilknown`.
+            // empty record, which says nothing about what the patient has.
             Err(ehr::EhrError::Absent { .. }) => Vec::new(),
             Err(error) => {
                 return Err(Refusal::from(crate::facade::ingest::refusal::ehr_refusal(

@@ -13,9 +13,15 @@ use super::form::Slot;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum EmptyReason {
-    /// `nilknown`: there is nothing to record.
+    /// `nilknown`: a clinician states, after reasonable investigation, that
+    /// there are none. The code is "a positive statement by a clinical user,
+    /// and not a default position asserted by a computer system in the lack of
+    /// other information", so a section nobody recorded anything in takes
+    /// [`Self::Unavailable`].
     NilKnown,
-    /// `unavailable`: the information is not available.
+    /// `unavailable`: the information to populate the section cannot be
+    /// obtained, which the IPS guide 2.0.1 names for a source system that has
+    /// none about it.
     Unavailable,
 }
 
