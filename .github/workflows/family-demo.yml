@@ -30,7 +30,6 @@ on:
       - "crates/fhirconnect/src/**"
       - "docker/Dockerfile"
       - "e2e/family/**"
-      - "terminology/hl7v2-values/**"
 
 permissions: {}
 
