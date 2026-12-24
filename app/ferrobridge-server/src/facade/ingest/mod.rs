@@ -139,6 +139,8 @@ pub enum Cause {
     NumberReused,
     /// The identity source knows no patient by the identifier.
     PatientUnknown,
+    /// No loaded mapping takes any entry of the Bundle.
+    NothingMapped,
 }
 
 impl Refused {

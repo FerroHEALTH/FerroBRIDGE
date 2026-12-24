@@ -198,6 +198,12 @@ the patient with the identity source and ensure its one EHR
 - `AA` follows the store's commit. A store that cannot take the event
   answers `AE`, so the sender sends the message again; the message's
   clinical entries are not committed then.
+- A registration that carries nothing a mapping takes is still answered `AA`: its
+  patient is stored, and the entries nothing took are counted. With a result
+  (OBX) that no mapping takes it is answered `AE`, since an `AA` would lose the
+  result. The patient is registered in both cases.
+- With `[inbound]` off, a registration that carries nothing a mapping takes is
+  answered `AE` and listed as `patient-not-registered`, since it did nothing.
 
 ## Devices without TLS
 

@@ -33,6 +33,15 @@ pub enum Settled {
     Ingested(Box<Ingested>),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
+    /// The inbound intake stored the patient of the message, and no mapping
+    /// takes another entry of it.
+    Registered {
+        /// The entries nothing took.
+        untaken: usize,
+    },
+    /// A patient trigger reached a face with no inbound intake, and no mapping
+    /// takes an entry of it.
+    NoIntake,
     /// The v2-to-FHIR run refused the message.
     Unmapped(MapError),
     /// MSH-11 names no processing id, or this one that is not `P`.
@@ -175,7 +184,13 @@ pub struct Tally {
 #[must_use]
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
-        Settled::Ingested(_) => (Code::Accept, Vec::new()),
+        Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
+        Settled::NoIntake => one(
+            Code::Error,
+            None,
+            ErrorCode::Application,
+            String::from(NO_INTAKE),
+        ),
         Settled::Refused(refused) => of_refusal(refused),
         Settled::Unmapped(error) => of_map_error(error),
         Settled::Facility(facility) => one(
@@ -300,18 +315,20 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             },
             of_number(refusal.why).1,
         )),
+        Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::Lost(_) => Some((
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
         )),
-        Settled::Refused(refused) => refused.cause().map(|cause| match cause {
-            Cause::NumberReused => (
+        Settled::Refused(refused) => match refused.cause()? {
+            Cause::NumberReused => Some((
                 "message-number-reused",
                 "the sender used the MSH-10 of a committed message for another one, which is not stored",
-            ),
-            Cause::PatientUnknown => ("patient-unknown", UNKNOWN),
-        }),
+            )),
+            Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
+            Cause::NothingMapped => None,
+        },
         _ => None,
     }
 }
@@ -329,6 +346,9 @@ const fn of_number(why: Why) -> (ErrorCode, &'static str) {
         ),
     }
 }
+
+/// What a person has to do about a patient event nothing takes.
+const NO_INTAKE: &str = "the message registers a patient, and this receiver registers none: turn its inbound intake on ([inbound])";
 
 /// What a person has to do about a patient nobody knows.
 const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
