@@ -597,7 +597,7 @@ pub(super) fn checked(
 }
 
 /// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, and returns who is responsible for the message's compositions.
+/// subject, names who takes part in a vaccination, and returns who is responsible for the message's compositions.
 ///
 /// # Errors
 ///
@@ -609,6 +609,7 @@ pub(super) fn edited(
 ) -> Result<origin::Responsible, Settled> {
     edit::claim_profiles(bundle, &mllp.profiles);
     edit::link_subjects(bundle);
+    vaccination::name_parties(bundle);
     Face::responsible(message, mllp)
 }
 

@@ -270,12 +270,13 @@ accepts again; it never stops the bridge.
    performing organisation (OBX-23) is `originating_system_audit.provider`,
    never the facility or the composer.
    The composer is the clinician the message names, from the first of EVN-5,
-   OBX-16, ORC-12 and OBR-16 (`XCN`: the given and family name, XCN.1 as
-   the identifier in the namespace XCN.9), never the committer. With an
+   OBX-16, ORC-12, OBR-16 and RXA-10 (`XCN`: the given and family name, XCN.1
+   as the identifier in the namespace XCN.9), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
    for the professional finds one. A message
-   carrying a result (an `OBX`) that names no clinician is answered `AE`.
+   carrying a result (an `OBX`) that names no clinician is answered `AE`. An
+   `OBX` beside an RXA says something about a vaccination and is no result.
    A device sender's result is an act of the device: the composer is the
    equipment instance (OBX-18), or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The

@@ -33,8 +33,9 @@ mappings:
       openehr: "$archetype/ism_transition"
     fhirCondition:
       targetRoot: "$resource"
-      targetAttribute: "isSubpotent"
-      operator: "empty"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "not of"
+      criteria: "partial"
     manual:
       - name: "given"
         fhir:
@@ -92,7 +93,7 @@ mappings:
           criteria: "at0018"
 
   # The archetype on at0158: "An administration of a dose of the medication was started but was
-  # subsequently aborted". The face marks a dose given in part (RXA-20 `PA`) with isSubpotent.
+  # subsequently aborted". The face marks a dose given in part (RXA-20 `PA`) so.
   - name: "stepInPart"
     unidirectional: "fhir->openehr"
     with:
@@ -100,8 +101,9 @@ mappings:
       openehr: "$archetype/ism_transition"
     fhirCondition:
       targetRoot: "$resource"
-      targetAttribute: "isSubpotent"
-      operator: "not empty"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "one of"
+      criteria: "partial"
     manual:
       - name: "givenInPart"
         fhir:

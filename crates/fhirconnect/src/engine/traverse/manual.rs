@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
+use fhir_types::schema::ValueKind;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::absent_element;
@@ -287,12 +288,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
             } else if leaf == "valueCode" || leaf == "value[x]" {
                 reason.clone_from(&written);
             }
-            let text = Value::String(written);
+            let value = literal(target, written);
             self.write_at(
                 &format!("{}.{}", mapping.name(), entry.name()),
                 target,
                 &occurrence,
-                text,
+                value,
             )?;
         }
         if let Some(url) = absent {
@@ -332,5 +333,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
             indices.push(index);
         }
         Occurrence::new(indices)
+    }
+}
+
+/// Returns the FHIR value `written` spells at `target`.
+///
+/// A mapping file writes every value as text, and FHIR JSON has `true` and
+/// `false` as literals of their own (<https://hl7.org/fhir/R4/json.html>), so
+/// a boolean element takes one of them. Any other text stays a string, which
+/// the writer refuses where the element is none.
+fn literal(target: &FhirTarget, written: String) -> Value {
+    let boolean = *target.resolved().location()
+        == crate::tree::element::Location::Primitive(ValueKind::Boolean);
+    match written.as_str() {
+        "true" if boolean => Value::Bool(true),
+        "false" if boolean => Value::Bool(false),
+        _ => Value::String(written),
     }
 }

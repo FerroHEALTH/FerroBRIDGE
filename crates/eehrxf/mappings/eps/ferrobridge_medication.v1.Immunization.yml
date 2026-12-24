@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM ACTION.medication.v1 (revision
 # 1.6.0) to a FHIR R4 Immunization, the entry of a patient summary's
-# immunisations. A dose administered (careflow step at0006) is `completed`
-# and a dose administration aborted (at0158) `not-done`; every other step
-# records no administration, so no Immunization is written for it (no
-# specification governs the pairing: our own design).
+# immunisations. A dose administered (careflow step at0006) is `completed`, one
+# begun and aborted (at0158) `completed` as a partial dose, and one omitted
+# (at0018) `not-done`; every other step is about no single dose, so no
+# Immunization is written for it (no specification governs the pairing: our own
+# design).
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -27,6 +28,7 @@ preprocessor:
     operator: "one of"
     criteria:
       - "at0006"
+      - "at0018"
       - "at0158"
 
 mappings:
@@ -55,12 +57,36 @@ mappings:
       targetRoot: "$archetype"
       targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
       operator: "one of"
-      criteria: "at0158"
+      criteria: "at0018"
     manual:
       - name: "notDone"
         fhir:
           - path: "status"
             value: "not-done"
+
+  # NOTE: R4 event-status keeps not-done for an event ended "prior to any activity beyond
+  # preparation"; at0158 is a dose "started but ... subsequently aborted", so a partial one.
+  - name: "statusInPart"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0158"
+    manual:
+      - name: "inPart"
+        fhir:
+          - path: "status"
+            value: "completed"
+          - path: "isSubpotent"
+            value: "true"
+          - path: "subpotentReason.coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason"
+          - path: "subpotentReason.coding.code"
+            value: "partial"
 
   - name: "vaccineCode"
     with:
