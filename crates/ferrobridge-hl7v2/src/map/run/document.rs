@@ -51,7 +51,7 @@ const CONTENT: RowRef = RowRef {
     target: "content.attachment",
 };
 
-/// The rows the statuses of a document are written under.
+/// The rows the statuses and the type of a document are written under.
 const STATUS: RowRef = RowRef {
     map: "ferrobridge-mdm-content",
     source: "TXA",
@@ -64,6 +64,9 @@ const TIME: RowRef = RowRef {
     source: "TXA-4",
     target: "context.period.start",
 };
+
+/// The code system HL7 publishes for table 0270, Document Type.
+const TYPES: &str = "http://terminology.hl7.org/CodeSystem/v2-0270";
 
 /// The extension that keeps the code a message wrote beside FHIR's own.
 const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
@@ -170,10 +173,14 @@ impl Run<'_> {
             return;
         };
         if let Some(document) = self.resources.get_mut(resource) {
-            document.writes.retain(|write| {
-                write.row.source != "TXA-17"
-                    && !(write.row.source == "TXA-19" && write.slots.len() > 1)
-            });
+            document
+                .writes
+                .retain(|write| match write.slots.as_slice() {
+                    [first, rest @ ..] => {
+                        &*first.name != "docStatus" && (rest.is_empty() || &*first.name != "status")
+                    }
+                    [] => true,
+                });
         }
         let at = |field: usize| self.parsed.location(index).with_field(field);
         let (completion, availability) = (at(17), at(19));
@@ -212,6 +219,30 @@ impl Run<'_> {
                 vec!["status"],
                 Value::String(String::from("current")),
             ));
+        }
+        // NOTE: HL7 v2.5.1 §9.6.1.2: a code of TXA-2 is one of table 0270, whose system a sender
+        // leaves out; a coded text needs its system to be one.
+        let kind = header
+            .field(2)
+            .and_then(|field| field.repetitions().first());
+        let part =
+            |position: usize| kind.and_then(|kind| kind.component(position)?.subcomponent(1));
+        if let Some(code) = part(1).filter(|_code| part(3).is_none()) {
+            if let Some(document) = self.resources.get_mut(resource) {
+                document
+                    .writes
+                    .retain(|write| write.slots.first().is_none_or(|slot| &*slot.name != "type"));
+            }
+            for (member, value) in [
+                ("system", Some(TYPES)),
+                ("code", Some(code)),
+                ("display", part(2)),
+            ] {
+                if let Some(value) = value {
+                    let value = Value::String(String::from(value));
+                    writes.push((at(2), &STATUS, vec!["type", "coding", member], value));
+                }
+            }
         }
         // NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed; a
         // document without one has the time it was created, TXA-6.

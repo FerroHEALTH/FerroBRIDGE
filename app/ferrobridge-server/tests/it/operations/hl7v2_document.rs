@@ -178,11 +178,8 @@ fn every_status_is_stored_with_the_code_of_the_message() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn a_document_has_its_number_its_author_and_its_times() -> Result<(), Box<dyn Error>> {
-    let composition = stored(&bundle(
-        &letter(),
-        json!({"author": [{"display": "Synthetic Author"}]}),
-    ))?;
+fn a_document_has_its_number_and_its_times() -> Result<(), Box<dyn Error>> {
+    let composition = stored(&bundle(&letter(), json!({})))?;
     let number = composition["context"]["other_context"]["items"]
         .as_array()
         .ok_or("the context has items")?
@@ -190,10 +187,6 @@ fn a_document_has_its_number_its_author_and_its_times() -> Result<(), Box<dyn Er
         .find(|item| item["archetype_node_id"] == "at0002")
         .ok_or("the report has its number")?;
     assert_eq!(Some("DOC-0001"), number["value"]["value"].as_str());
-    assert_eq!(
-        Some("Synthetic Author"),
-        composition["composer"]["name"].as_str()
-    );
     assert_eq!(
         Some("2026-09-30T08:15:00+02:00"),
         composition["context"]["start_time"]["value"].as_str()

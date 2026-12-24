@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # A DocumentReference of the HL7 v2 face as one report (#3087). The CKM publishes
 # no entry archetype for a whole document, so its content stands as media files
-# in the report's open slot. Our own design over the published archetypes.
+# in the report's open slot. The face writes the composer itself, from the header
+# of the message, so `author` is not mapped here. Our own design over the published archetypes.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -30,11 +31,6 @@ mappings:
     with:
       fhir: "$resource.context.period.start"
       openehr: "$composition/context/start_time"
-
-  - name: "author"
-    with:
-      fhir: "$resource.author"
-      openehr: "$composition/composer"
 
   # The archetype allows several statuses "to represent different aspects or categories". FHIR's
   # own codes are fewer than HL7's, so the code of the message is the one that is stored.
