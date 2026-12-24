@@ -36,7 +36,7 @@ async fn a_text_result_is_taken() -> Result<(), Box<dyn Error>> {
 #[tokio::test]
 async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
 -> Result<(), Box<dyn Error>> {
-    // The guide gives OBX-11 `R` no Observation.status, and gates the rows of an ED by a judgement.
+    // The guide gives OBX-11 `R` no Observation.status, and writes an ED into an R5 extension alone.
     for result in [
         "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||R|||20260925130000+0200",
         "OBX|2|ED|2345-7^Glucose^LN||^application^pdf^Base64^SGVsbG8=||||||F|||20260925130000+0200",

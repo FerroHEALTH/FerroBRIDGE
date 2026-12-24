@@ -122,3 +122,12 @@ async fn a_result_that_holds_no_value_loses_none() {
         assert_eq!(lost(&mapped), Vec::<String>::new(), "{value:?}");
     }
 }
+
+// NOTE: `segment-obx-to-observation` writes a Base64 ED into the R5 extension
+// Observation.value[x] Attachment, which an R4 reader may ignore (#3072).
+#[tokio::test]
+async fn a_document_that_reaches_an_extension_alone_is_named_as_lost() {
+    let result = "OBX|1|ED|1^First^L||^application^pdf^Base64^SGVsbG8=||||||F";
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    assert_eq!(lost(&mapped), ["OBX[1]-5(1)"]);
+}
