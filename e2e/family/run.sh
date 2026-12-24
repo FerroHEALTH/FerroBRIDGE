@@ -182,7 +182,10 @@ make_keys() {
 take_shipped_files() {
   local container project
   container="$(docker create "$FAMILY_BRIDGE_IMAGE")"
-  docker cp -q "$container:/usr/share/ferrobridge/eehrxf" "$WORK/shipped"
+  # The image keeps its directories read-only, which tar sets last and
+  # `docker cp` into a directory does not.
+  mkdir -p "$WORK/shipped"
+  docker cp "$container:/usr/share/ferrobridge/eehrxf" - | tar -x -C "$WORK/shipped" --strip-components 1
   docker rm "$container" >/dev/null
   chmod -R u+w "$WORK/shipped"
   for project in ${PROJECTS[@]+"${PROJECTS[@]}"}; do
