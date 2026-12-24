@@ -7,12 +7,50 @@
 //! HL7 v2.5.1 §2.A.24 gives `ED` the type of its data (ED.2), its subtype
 //! (ED.3), its encoding (ED.4, table 0299) and the data (ED.5). The media type is
 //! what the message writes as `type/subtype`: no table here turns another name
-//! into one, so `PDF` alone is refused.
+//! into one, so `PDF` alone is refused unless the site names its type ([`MediaTypes`]).
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
+use std::collections::BTreeMap;
+
 use crate::parse::Repetition;
+
+/// The media types a site gives the names its sender writes in ED.2 and ED.3.
+///
+/// Many senders write a code of HL7 tables 0191 and 0291, such as `AP^PDF`, which is
+/// no media type. Which one it means is the site's to say, by the two components as
+/// the sender writes them, joined by `^`. No specification governs this: our own
+/// design.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MediaTypes(BTreeMap<String, String>);
+
+impl MediaTypes {
+    /// Creates the media types of `named`, each by the name a sender writes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first name whose value is no media type written `type/subtype`.
+    pub fn new(named: BTreeMap<String, String>) -> Result<Self, String> {
+        match named
+            .iter()
+            .find(|(_, value)| media_type(None, Some(value)).as_ref() != Some(value))
+        {
+            Some((name, _)) => Err(name.clone()),
+            None => Ok(Self(named)),
+        }
+    }
+
+    /// Returns the media type the site gives ED.2 `kind` and ED.3 `subtype`.
+    fn of(&self, kind: Option<&str>, subtype: Option<&str>) -> Option<String> {
+        let name = format!(
+            "{}^{}",
+            kind.unwrap_or_default(),
+            subtype.unwrap_or_default()
+        );
+        self.0.get(&name).cloned()
+    }
+}
 
 /// The top-level media types IANA registers (RFC 6838 §4.2), which ED.2 has to
 /// name for ED.2 and ED.3 to spell a media type.
@@ -65,17 +103,20 @@ impl Encapsulated {
     ///
     /// The bytes are the ones the sender encoded. `A` is no encoding: the data are
     /// the text as it stands once its escape sequences are read.
+    /// `types` holds what the site says of a name that is no media type.
     ///
     /// # Errors
     ///
     /// Returns an [`EncapsulatedError`] naming the component that cannot be read.
-    pub fn read(value: &Repetition) -> Result<Self, EncapsulatedError> {
+    pub fn read(value: &Repetition, types: &MediaTypes) -> Result<Self, EncapsulatedError> {
         let part = |position: usize| {
             value
                 .component(position)
                 .and_then(|component| component.subcomponent(1))
         };
-        let media_type = media_type(part(2), part(3)).ok_or(EncapsulatedError::MediaType)?;
+        let media_type = media_type(part(2), part(3))
+            .or_else(|| types.of(part(2), part(3)))
+            .ok_or(EncapsulatedError::MediaType)?;
         let data = part(5).ok_or(EncapsulatedError::Data)?;
         let bytes = match part(4) {
             Some(name) if name.eq_ignore_ascii_case("Base64") => {
@@ -196,7 +237,23 @@ fn formats(command: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{media_type, plain, unhex};
+    use std::collections::BTreeMap;
+
+    use super::{MediaTypes, media_type, plain, unhex};
+
+    #[test]
+    fn a_site_names_the_type_of_what_its_sender_writes() {
+        let named = |name: &str, value: &str| {
+            MediaTypes::new(BTreeMap::from([(name.to_owned(), value.to_owned())]))
+        };
+        let types = named("AP^PDF", "application/pdf").expect("a media type");
+        assert_eq!(
+            types.of(Some("AP"), Some("PDF")).as_deref(),
+            Some("application/pdf")
+        );
+        assert_eq!(types.of(None, Some("PDF")), None);
+        assert_eq!(named("AP^PDF", "PDF"), Err("AP^PDF".to_owned()));
+    }
 
     #[test]
     fn a_media_type_is_what_the_message_writes() {

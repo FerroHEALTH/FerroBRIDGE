@@ -33,6 +33,7 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 
 use crate::map::condition::{self, Operand, Probe};
+use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::{Maps, TableGroup};
 use crate::map::notation::Label;
 use crate::map::run::datum::Datum;
@@ -367,6 +368,8 @@ pub(in crate::map) struct Run<'a> {
     /// The lines of a document's text that stand in the attachment an earlier
     /// OBX began.
     joined: Vec<lost::Landed>,
+    /// The media types the site gives the names its sender writes.
+    types: MediaTypes,
 }
 
 impl<'a> Run<'a> {
@@ -387,9 +390,16 @@ impl<'a> Run<'a> {
             applied: BTreeSet::new(),
             pushed: 0,
             joined: Vec::new(),
+            types: MediaTypes::default(),
         };
         run.create("Bundle", Identity::Envelope);
         run
+    }
+
+    /// Returns this run reading files with the media types `types` names.
+    pub(in crate::map) fn with_media_types(mut self, types: &MediaTypes) -> Self {
+        self.types = types.clone();
+        self
     }
 
     /// Takes the id of every map the run applied so far.

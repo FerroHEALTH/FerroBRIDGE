@@ -6,6 +6,7 @@
 //!
 //! Every message, person, number and document here is invented.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
 use fhir_types::codec::Value;
 
@@ -40,6 +41,7 @@ async fn run_in(version: &str, header: &str, content: &[&str]) -> Mapped {
         &support::parsed(&fixtures::message(&bytes)),
         support::shipped(),
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps")

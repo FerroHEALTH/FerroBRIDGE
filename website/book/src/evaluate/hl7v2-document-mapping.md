@@ -57,7 +57,9 @@ A document is stored whole or not at all. The answer is `AE` with the place of t
 part when:
 
 - a file names no media type. The type is what the message writes as `type/subtype`,
-  such as `application` in ED.2 and `pdf` in ED.3. `PDF` alone is not enough;
+  such as `application` in ED.2 and `pdf` in ED.3. For a sender that writes a code,
+  such as `AP` and `PDF`, name the type in the `media_types` of its
+  [source](../operate/hl7v2-face.md#the-senders);
 - a file does not decode in the encoding it names (`Base64` or `Hex`);
 - a part is a pointer to a file elsewhere (`RP`), which the bridge does not fetch.
 

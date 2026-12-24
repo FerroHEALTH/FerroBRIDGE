@@ -316,6 +316,7 @@ impl Face {
     pub(super) async fn guided(
         &self,
         inbound: &Inbound,
+        mllp: &Mllp,
     ) -> Result<(MessageControlId, Mapped), Settled> {
         let message = inbound.parsed().message();
         let processing = message.processing_id();
@@ -332,10 +333,13 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
+        // A source is checked when it is saved, so one that fails here is a table that cannot be read.
+        let types = mllp.files().map_err(|_refused| Settled::Routes)?;
         let mapped = ferrobridge_hl7v2::map::map(
             inbound.parsed(),
             Maps::corrected(),
             self.terminology.as_ref(),
+            &types,
         )
         .await
         .map_err(Settled::Unmapped)?;
@@ -353,7 +357,7 @@ impl Face {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
         let message = inbound.parsed().message();
-        let (control, mapped) = match self.guided(inbound).await {
+        let (control, mapped) = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
             Err(settled) => return (settled, tally),
         };

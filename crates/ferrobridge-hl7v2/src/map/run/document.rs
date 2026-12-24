@@ -331,7 +331,7 @@ impl Run<'_> {
                 let mut at = self.parsed.location(index).with_field(5);
                 at.repetition = Some(repetition);
                 if segment.text(2) == Some("ED") {
-                    if let Ok(file) = Encapsulated::read(value) {
+                    if let Ok(file) = Encapsulated::read(value, &self.types) {
                         parts.push(Part {
                             at,
                             title: title(segment),
