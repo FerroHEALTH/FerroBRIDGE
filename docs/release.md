@@ -31,6 +31,9 @@ flowchart LR
   b3 --> record
   image --> record
   console --> record
+  image --> demo["family-demo<br/>a result in every lane"]
+  demo --> publish
+  demo --> tag
   record --> publish["finalize-release<br/>asset set, then publish"]
   record --> tag["scan-and-tag<br/>HIGH/CRITICAL gate, then tags"]
   publish --> crates["crates.io<br/>approval-gated"]
@@ -85,6 +88,11 @@ flowchart LR
   as `ferrobridge-vX.Y.Z-fhir-validation.tar.gz` with its checksum, the
   evidence the xShare Yellow Button self-assessment points at, and a
   document the validator refuses stops the release.
+- **family-demo** calls `family-demo.yml` with the pushed digest. It runs the
+  bridge beside the released FerroEHR, FerroPIX, FerroTERM and FerroSMART
+  (`e2e/family/run.sh`), one input and one query per lane, and a missing
+  result stops the tags and the release. A lane that `e2e/family/lanes.tsv`
+  says waits on an issue is reported as missing and stops nothing.
 - **scan-and-tag** calls `scan-and-tag.yml` once the record passes. It scans
   each pushed digest against `trivy.yaml` (HIGH and CRITICAL, fixed findings
   only, `.trivyignore.yaml`) and only then applies the tags, so a refused

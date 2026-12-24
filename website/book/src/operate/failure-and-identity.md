@@ -164,7 +164,9 @@ facade's own id in its `request.url`, and it updates that resource inside the
 Bundle's contribution. Its `UpdateVersion` names the composition's latest
 version as `preceding_version_uid` and its audit states a modification,
 beside the creations of the other entries; the entry answers `200 OK`, keeps
-its resource id, and its `Location` names the new version. An update of a
+its resource id, and its `Location` names the new version. The audit of the
+contribution itself states the change its versions share, and a modification when
+they differ (openEHR RM Common IM, Contributions). An update of a
 composition in another EHR than the Bundle's subject refuses the Bundle with
 `409`, and two entries that update one composition refuse it with `422`,
 since a contribution carries one version of a composition.
