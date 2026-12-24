@@ -1095,8 +1095,8 @@ jobs:
         run: |
           set -euo pipefail
           cargo run -p hl7v2-templates --locked
-          git add --intent-to-add crates/eehrxf/templates/hl7v2-document crates/eehrxf/templates/hl7v2-laboratory
-          git diff --binary -- crates/eehrxf/templates/hl7v2-document crates/eehrxf/templates/hl7v2-laboratory > hl7v2-templates.patch
+          git add --intent-to-add crates/eehrxf/templates/hl7v2-document crates/eehrxf/templates/hl7v2-laboratory crates/eehrxf/templates/hl7v2-vaccination
+          git diff --binary -- crates/eehrxf/templates/hl7v2-document crates/eehrxf/templates/hl7v2-laboratory crates/eehrxf/templates/hl7v2-vaccination > hl7v2-templates.patch
       - name: Keep the HL7 v2 templates' difference
         if: failure() && contains(matrix.packages, 'hl7v2-templates')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

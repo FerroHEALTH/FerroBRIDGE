@@ -4,7 +4,7 @@
 # scripts/vendor/ckm-hl7v2-xml.sh
 #
 # Vendors the published CKM archetypes of the templates for HL7 v2 messages
-# (#3079, #3087), in the CKM's own XML form (ITS-XML Archetype.xsd),
+# (#3079, #3087, #3088), in the CKM's own XML form (ITS-XML Archetype.xsd),
 # into crates/eehrxf/templates/ckm/hl7v2-xml/
 # (.claude/rules/vendored-inputs.md). The OPT 1.4 writer of openehr-its reads
 # this form; tools/hl7v2-templates writes the templates from it.
@@ -43,6 +43,9 @@ archetypes=(
   "1013.1.17 openEHR-EHR-CLUSTER.device.v1 1.1.6"
   "1013.1.1800 openEHR-EHR-CLUSTER.media_file.v1 1.0.6"
   "1013.1.677 openEHR-EHR-COMPOSITION.report.v1 1.3.1"
+  "1013.1.123 openEHR-EHR-ACTION.medication.v1 1.6.0"
+  "1013.1.5947 openEHR-EHR-CLUSTER.medication.v2 2.0.6"
+  "1013.1.5948 openEHR-EHR-CLUSTER.dosage.v2 2.0.3"
 )
 
 pin="$(corpus_pin_cell "$item")"
@@ -100,8 +103,9 @@ docs/VERSIONS.md, and re-run the script.
   \`LICENSE\` beside this file, from <$licence>
 - Copyright: openEHR Foundation, as each archetype states
 - Use: \`tools/hl7v2-templates\` writes the operational templates
-  \`ferrobridge_laboratory_report\` (#3079) and \`ferrobridge_document\` (#3087)
-  from them. Both are adapted from them, so they carry the same licence
+  \`ferrobridge_laboratory_report\` (#3079), \`ferrobridge_document\` (#3087) and
+  \`ferrobridge_vaccination\` (#3088) from them. Each is adapted from them, so it
+  carries the same licence
 
 Files:
 $listing

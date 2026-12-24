@@ -12,6 +12,7 @@ mod answers;
 mod display;
 mod hl7v2_document;
 mod hl7v2_laboratory;
+mod hl7v2_vaccination;
 mod laboratory;
 mod lane;
 mod refusals;

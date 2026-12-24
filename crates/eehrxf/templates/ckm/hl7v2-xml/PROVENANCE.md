@@ -3,7 +3,7 @@
 
 # Provenance: the CKM archetypes of the HL7 v2 templates in XML
 
-7 published archetypes of the international openEHR Clinical Knowledge
+10 published archetypes of the international openEHR Clinical Knowledge
 Manager, each in the CKM's own XML form, vendored verbatim by
 `scripts/vendor/ckm-hl7v2-xml.sh` (.claude/rules/vendored-inputs.md).
 Never edit a file here: change the revisions in the script and the pin in
@@ -12,15 +12,16 @@ docs/VERSIONS.md, and re-run the script.
 - Source: <https://ckm.openehr.org/ckm/rest/v1/archetypes>, the CKM's REST interface
 - Pin: the revision of each archetype below; the CKM serves only the current one
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `b3483705d71ed012fa0a481fb0e800a4727cf7baa5bf64938a945ca45947a976`
+  `PROVENANCE.md` excluded): `a2b983930739421a9bac9c1de1c22fb838908858ca6f52e29ba27e74b866741e`
 - Fetched: 2026-12-24
 - Upstream licence: Creative Commons Attribution-ShareAlike 4.0 International,
   which each archetype states in its own description; its text is
   `LICENSE` beside this file, from <https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt>
 - Copyright: openEHR Foundation, as each archetype states
 - Use: `tools/hl7v2-templates` writes the operational templates
-  `ferrobridge_laboratory_report` (#3079) and `ferrobridge_document` (#3087)
-  from them. Both are adapted from them, so they carry the same licence
+  `ferrobridge_laboratory_report` (#3079), `ferrobridge_document` (#3087) and
+  `ferrobridge_vaccination` (#3088) from them. Each is adapted from them, so it
+  carries the same licence
 
 Files:
 
@@ -31,3 +32,6 @@ Files:
 - `openEHR-EHR-CLUSTER.device.v1.xml` revision 1.1.6 from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.17/xml>, sha256 `62cac32a32eafe6508065315229130856608de572641c71bf0c6dc5584171670`
 - `openEHR-EHR-CLUSTER.media_file.v1.xml` revision 1.0.6 from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.1800/xml>, sha256 `129e6e06e1216df6b2c26cbe75f4fd48015dba143509329faedd224913920e30`
 - `openEHR-EHR-COMPOSITION.report.v1.xml` revision 1.3.1 from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.677/xml>, sha256 `0ffd9ea44410502e97209ca617df360cd7a860236655f3b37d2cabe8c50faa4c`
+- `openEHR-EHR-ACTION.medication.v1.xml` revision 1.6.0 from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.123/xml>, sha256 `17bc0a9e8cd79c3a492d40036b4c7e2025e4433bf8a00d95528d4b6d4b5c60a5`
+- `openEHR-EHR-CLUSTER.medication.v2.xml` revision 2.0.6 from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.5947/xml>, sha256 `0ac57c54626824a6a646009d998efd54f03c1cefd98450cb9575ac3dc7299609`
+- `openEHR-EHR-CLUSTER.dosage.v2.xml` revision 2.0.3 from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.5948/xml>, sha256 `ecb61a525eed6053a1ae6be11a258cf3b8f07e46c3f5500f3931141ef16d7920`
