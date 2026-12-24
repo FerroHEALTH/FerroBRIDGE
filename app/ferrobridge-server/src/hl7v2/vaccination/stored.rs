@@ -120,7 +120,7 @@ pub struct Settling<'f> {
     /// The rows.
     rows: Vec<Row>,
     /// The claim on the numbers, so no other message changes them meanwhile.
-    _claim: Option<Claim<'f>>,
+    claim: Option<Claim<'f>>,
 }
 
 /// The entries of `bundle` that hold an `Immunization`: the place and the
@@ -218,7 +218,7 @@ pub async fn settle<'f>(
         .collect();
     let first = found.first().map_or(1, |one| one.sequence);
     let claimed: BTreeSet<String> = keys.iter().flatten().map(claim_key).collect();
-    settling._claim = Some(
+    settling.claim = Some(
         facade
             .claims()
             .claim(claimed)
@@ -411,6 +411,8 @@ impl<'f> Settling<'f> {
     ///
     /// Returns [`StoreError`] when a row cannot be written.
     pub async fn record(self, facade: &Facade, ingested: &Ingested) -> Result<bool, StoreError> {
+        // The claim is held until the rows are written.
+        let _claim = self.claim;
         let stored: BTreeMap<&str, &FhirResourceId> = ingested
             .committed()
             .map(|entry| (entry.full_url.as_str(), &entry.id))

@@ -22,15 +22,16 @@ use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::vaccination::stored::{Settling, Unsettled, settle};
 use crate::hl7v2::{
     Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
     route_of, sending_facility, vaccination,
 };
 use crate::identity::message::MessageKey;
-use crate::sources::document::{Document, Mllp, Origin, Route};
+use crate::sources::document::{Document, Mllp, Origin};
 
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
@@ -437,42 +438,20 @@ impl Face {
         if let Some(composer) = composer {
             ingest = ingest.with_composer(composer);
         }
-        let vaccinations = match self
-            .vaccinations(&ingest, (message, &bundle), &routed.route)
-            .await
-        {
-            Ok(vaccinations) => vaccinations,
+        let carried = (message, &bundle, &provenance);
+        let (outcome, vaccinations) = match self.carry(ingest, carried, routed).await {
+            Ok(carried) => carried,
             Err(settled) => return (settled, tally),
-        };
-        let ingest = vaccinations.apply_to(ingest);
-        let outcome = ingest
-            .ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance)
-            .await;
-        let outcome = match (outcome, vaccinations.settled_in()) {
-            (Err(refused), Some(ehr)) if refused.cause() == Some(Cause::NothingMapped) => {
-                ingest.withdraw_alone(ehr).await
-            }
-            (outcome, _) => outcome,
         };
         match outcome {
             Ok(ingested) => {
-                match vaccinations.record(&self.facade, &ingested).await {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        tracing::warn!(
-                            "a committed message is not acknowledged: another replica changed one of its vaccinations meanwhile"
-                        );
-                        return (Settled::Unrecorded, tally);
-                    }
-                    Err(error) => {
-                        tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its vaccinations stand could not be stored");
-                        return (Settled::Unrecorded, tally);
-                    }
-                }
                 tally.committed = ingested.committed().count();
                 tally.skipped = ingested.skipped().count();
                 if let Err(error) = self.record(place, message, peer, &ingested).await {
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
+                    return (Settled::Unrecorded, tally);
+                }
+                if !self.placed(vaccinations, &ingested).await {
                     return (Settled::Unrecorded, tally);
                 }
                 (Settled::Ingested(Box::new(ingested)), tally)
@@ -487,24 +466,59 @@ impl Face {
         }
     }
 
-    /// Settles what `message`, whose maps wrote `bundle`, does to the
-    /// vaccinations stored before.
-    async fn vaccinations(
+    /// Hands `bundle`, which the maps wrote of `message`, to `ingest`, once it is
+    /// settled what the message does to the vaccinations stored before, and
+    /// returns what the ingest answered with those vaccinations.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the vaccinations; nothing is handed over then.
+    async fn carry(
         &self,
-        ingest: &Ingest<'_>,
-        (message, bundle): (&Message, &Value),
-        route: &Route,
-    ) -> Result<vaccination::stored::Settling<'_>, Settled> {
+        ingest: Ingest<'_>,
+        (message, bundle, provenance): (&Message, &Value, &Provenance),
+        routed: &Routed,
+    ) -> Result<(Result<Ingested, Refused>, Settling<'_>), Settled> {
         let sender = (
-            route.sending_application.as_str(),
-            route.sending_facility.as_str(),
+            routed.route.sending_application.as_str(),
+            routed.route.sending_facility.as_str(),
         );
-        vaccination::stored::settle(&self.facade, ingest, (message, bundle), sender)
+        let vaccinations = settle(&self.facade, &ingest, (message, bundle), sender)
             .await
             .map_err(|unsettled| match unsettled {
-                vaccination::stored::Unsettled::Refused(refusal) => Settled::Vaccination(refusal),
-                vaccination::stored::Unsettled::Upstream(refused) => Settled::Refused(refused),
-            })
+                Unsettled::Refused(refusal) => Settled::Vaccination(refusal),
+                Unsettled::Upstream(refused) => Settled::Refused(refused),
+            })?;
+        let ingest = vaccinations.apply_to(ingest);
+        let unmapped = routed.mllp().unmapped_entries.into();
+        let outcome = match (
+            ingest.ingest_bundle(bundle, unmapped, provenance).await,
+            vaccinations.settled_in(),
+        ) {
+            (Err(refused), Some(ehr)) if refused.cause() == Some(Cause::NothingMapped) => {
+                ingest.withdraw_alone(ehr).await
+            }
+            (outcome, _) => outcome,
+        };
+        Ok((outcome, vaccinations))
+    }
+
+    /// Records where `ingested` put `vaccinations`, answering `false` when the
+    /// message has to be sent again for it.
+    async fn placed(&self, vaccinations: Settling<'_>, ingested: &Ingested) -> bool {
+        match vaccinations.record(&self.facade, ingested).await {
+            Ok(true) => true,
+            Ok(false) => {
+                tracing::warn!(
+                    "a committed message is not acknowledged: another replica changed one of its vaccinations meanwhile"
+                );
+                false
+            }
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its vaccinations stand could not be stored");
+                false
+            }
+        }
     }
 
     /// Returns the key `message` is recognised by when it is sent again, once
@@ -570,7 +584,7 @@ impl Face {
         place: Option<Box<dyn ihe_atna::balp::Reserved>>,
         message: &Message,
         peer: Option<SocketAddr>,
-        ingested: &crate::facade::ingest::Ingested,
+        ingested: &Ingested,
     ) -> Result<(), ihe_atna::balp::AuditError> {
         let Some((log, listen)) = self.access_log.as_ref() else {
             return Ok(());
