@@ -319,7 +319,7 @@ impl Ingest<'_> {
             .claims
             .claim(claim_keys(&sources))
             .map_err(|contended| contended_entries(&partition.mapped, &sources, &contended))?;
-        let (known, committed) = self.standing(&sources).await?;
+        let (known, committed) = self.recorded_of(&sources).await?;
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
             return self.replay(partition, &known).await;
@@ -378,7 +378,7 @@ impl Ingest<'_> {
 
     /// Returns what the identity map records of each of `sources`, in order:
     /// what consumed it, and the contribution that committed it.
-    pub(super) async fn standing(
+    pub(super) async fn recorded_of(
         &self,
         sources: &[Option<SourceVersion>],
     ) -> Result<(Vec<Option<ConsumedSource>>, Vec<Option<CommittedSource>>), Refused> {

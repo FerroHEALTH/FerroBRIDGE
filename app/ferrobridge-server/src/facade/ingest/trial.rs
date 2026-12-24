@@ -209,7 +209,7 @@ impl Ingest<'_> {
             }));
         }
         let (asked, sources) = committable(partition, provenance, entries)?;
-        let (known, committed) = self.standing(&sources).await?;
+        let (known, committed) = self.recorded_of(&sources).await?;
         let consumed = known.iter().flatten().count();
         if (consumed > 0 && consumed == known.len()) || one_contribution(&committed).is_some() {
             trial.repeated = true;
