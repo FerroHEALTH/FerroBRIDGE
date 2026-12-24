@@ -160,9 +160,15 @@ pub async fn read(cx: Context<'_>, id: &str) -> Result<axum::response::Response,
         )
     };
     let (ehr, key) = parse_id(id).ok_or_else(not_found)?;
-    crate::facade::compartment::admit_ehr(cx.facade, cx.access, Permission::Read, CONSENT, &ehr)
-        .await?;
     let client = cx.facade.client_for(cx.headers, cx.access).await?;
+    crate::facade::compartment::admit_ehr(
+        (cx.facade, cx.access),
+        &cx.facade.patients(&client, cx.access),
+        Permission::Read,
+        CONSENT,
+        &ehr,
+    )
+    .await?;
     let State { current, policy } = state(cx.facade, &client, &ehr, settings).await?;
     let directive = current
         .directives()

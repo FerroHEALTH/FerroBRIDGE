@@ -9,7 +9,9 @@
 //! specification governs the shape: our own design.
 
 use ferrobridge_operator_api::operator::{Language, Listed};
-use ferrobridge_operator_api::templates::{OperationalTemplate, TemplateSource, TemplateState};
+use ferrobridge_operator_api::templates::{
+    Held, OperationalTemplate, TemplateSource, TemplateState,
+};
 use serde::Serialize;
 
 /// A mapping file that names a template: a FHIRconnect context or an OMOCL
@@ -57,6 +59,8 @@ pub struct Template {
     pub mappings: Vec<Naming>,
     /// How the load took it.
     pub state: TemplateState,
+    /// Why it waits for the CDR, and since when.
+    pub held: Option<Held>,
 }
 
 impl Template {
@@ -79,6 +83,7 @@ impl Template {
             file: template.file,
             archetypes: template.archetypes,
             state: template.state,
+            held: template.held,
         }
     }
 }

@@ -15,14 +15,27 @@ use crate::support;
 /// Maps an ORU^R01 of `version` holding `results` through `corpus`, its
 /// table values answered.
 async fn run(version: &str, results: &[&str], corpus: &Maps) -> Mapped {
+    mapped(version, None, results, corpus).await
+}
+
+/// Maps an ORU^R01 of `version` with the segment `visit` after its patient,
+/// through the shipped maps.
+async fn run_of(version: &str, visit: Option<&str>, results: &[&str]) -> Mapped {
+    mapped(version, visit, results, support::shipped()).await
+}
+
+/// Maps an ORU^R01 of `version` holding `visit` and `results` through
+/// `corpus`, its table values answered.
+async fn mapped(version: &str, visit: Option<&str>, results: &[&str], corpus: &Maps) -> Mapped {
     let header = format!(
         "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01|MSG00050|P|{version}"
     );
     let mut segments = vec![
         header.as_str(),
         "PID|1||PAT-0050^^^NORTHLAB^MR||Doe^Sam^^^^^L||19800101|M",
-        "OBR|1|PLC-1|FIL-1|600-7^Culture^LN",
     ];
+    segments.extend(visit);
+    segments.push("OBR|1|PLC-1|FIL-1|600-7^Culture^LN");
     segments.extend_from_slice(results);
     let bytes: Vec<&[u8]> = segments.iter().map(|segment| segment.as_bytes()).collect();
     let (_server, client) = tables().serve().await;
@@ -64,7 +77,7 @@ async fn a_text_result_is_the_value_of_its_observation() {
         "OBX|2|TX|2^Second^L||No growth after 48 hours||||||F",
         "OBX|3|FT|3^Third^L||See the note||||||F",
     ];
-    for version in ["2.3", "2.5.1", "2.9.1"] {
+    for version in ["2.3", "2.4", "2.5.1", "2.9.1"] {
         let mapped = run(version, &results, support::shipped()).await;
         assert_eq!(
             texts(&mapped),
@@ -124,20 +137,32 @@ async fn a_document_that_reaches_an_extension_alone_is_named_as_lost() {
     assert_eq!(lost(&mapped), ["OBX[1]-5(1)"]);
 }
 
-// NOTE: HL7 v2.4 §7.3.1 places the orders after the patient group. The definitions place them in the
-// visit (#3114), so no row reaches a 2.4 result, and the run has to name each one as lost.
+// NOTE: HL7 v2.4 §7.3.1: the orders follow the patient group, with and without a visit in it.
 #[tokio::test]
-async fn a_result_of_a_2_4_message_is_named_as_lost_and_never_dropped_in_silence() {
+async fn the_results_of_two_orders_of_a_2_4_message_map_like_those_of_2_5_1() {
     let results = [
         "OBX|1|ST|1^First^L||Reactive||||||F",
         "OBX|2|NM|2^Second^L||5.4|mmol/L|||||F",
+        "OBR|2|PLC-2|FIL-2|601-5^Other^LN",
+        "OBX|1|TX|3^Third^L||No growth after 48 hours||||||F",
     ];
-    let mapped = run("2.4", &results, support::shipped()).await;
-    assert_eq!(lost(&mapped), ["OBX[1]-5(1)", "OBX[2]-5(1)"]);
+    for visit in [None, Some("PV1|1|O")] {
+        let mut held = Vec::new();
+        for version in ["2.4", "2.5.1"] {
+            let mapped = run_of(version, visit, &results).await;
+            assert_eq!(lost(&mapped), Vec::<String>::new(), "{version} {visit:?}");
+            let observations: Vec<String> = resources(mapped.bundle(), "Observation")
+                .into_iter()
+                .map(|observation| serde_json::to_string(observation).expect("JSON"))
+                .collect();
+            assert_eq!(observations.len(), 3, "{version} {visit:?}");
+            held.push(observations);
+        }
+        assert_eq!(held.first(), held.get(1), "{visit:?}");
+    }
 }
 
 // Every version the parser reads, each result held as its text or named, and never neither.
-// Only 2.4 holds none, by its misplaced orders (#3114).
 #[tokio::test]
 async fn in_every_version_a_text_is_held_or_named_as_lost() {
     let results = [
@@ -164,5 +189,5 @@ async fn in_every_version_a_text_is_held_or_named_as_lost() {
         .filter(|(_, held, _)| *held == 0)
         .map(|(version, _, _)| *version)
         .collect();
-    assert_eq!(held_nowhere, ["2.4"], "{per_version:?}");
+    assert_eq!(held_nowhere, Vec::<&str>::new(), "{per_version:?}");
 }

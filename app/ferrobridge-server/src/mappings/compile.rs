@@ -11,11 +11,11 @@
 //! here. No specification governs the load path: our own design.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fhirconnect::engine::library::Library;
 use fhirconnect::model::ast::keyword::ContextScope;
 use fhirconnect::model::load::MappingSet;
 use fhirconnect::resolve::program::Program;
@@ -23,11 +23,14 @@ use http::StatusCode;
 use openehr_mapping_core::diagnostic::Diagnostic;
 use openehr_mapping_core::diagnostic::DiagnosticCode;
 use openehr_mapping_core::diagnostic::LanguageCode;
+use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::TemplateSource;
 
 use crate::mappings::Error;
 use crate::mappings::adl;
+use crate::mappings::shipped::Library;
+use crate::mappings::shipped::Template;
 
 /// The extension an operational template file carries.
 const TEMPLATE_EXTENSION: &str = "opt";
@@ -37,6 +40,9 @@ pub const UNKNOWN_TEMPLATE: &str = "fb-unknown-template";
 
 /// The code of a context that names no template identifier.
 pub const NO_TEMPLATE_ID: &str = "fb-no-template-id";
+
+/// The code of a context whose name another mapping set already has.
+pub const CONTEXT_NAME: &str = "fb-context-name";
 
 /// The code of a search declaration that does not bind to the set.
 pub const SEARCH_DECLARATION: &str = "fb-search-declaration";
@@ -59,6 +65,8 @@ pub enum TemplateOrigin {
     File(PathBuf),
     /// The CDR.
     Cdr,
+    /// The templates the server ships for its own mapping sets.
+    Shipped,
 }
 
 /// One template the contexts compiled against.
@@ -204,6 +212,25 @@ impl Templates {
             .insert(index.template_id().to_owned(), Arc::new(index));
     }
 
+    /// Serves the shipped template `template`.
+    fn serve_shipped(&mut self, template: &Template) {
+        self.entries.push(TemplateEntry {
+            id: template.id().to_owned(),
+            origin: TemplateOrigin::Shipped,
+        });
+        self.indexes
+            .insert(template.id().to_owned(), Arc::clone(template.index()));
+    }
+
+    /// Adds every template of `library` this source did not provide.
+    pub fn complete(&mut self, library: &Library) {
+        for template in library.iter() {
+            if !self.indexes.contains_key(template.id()) {
+                self.serve_shipped(template);
+            }
+        }
+    }
+
     /// Records that the file `path` did not build, and why.
     fn refuse_file(&mut self, path: &Path, error: &dyn core::error::Error) {
         self.diagnostics.push(Diagnostic::error(
@@ -214,10 +241,12 @@ impl Templates {
     }
 }
 
-/// Fetches every template a context of `set` names from the CDR `client`
+/// Fetches every template a context of `sets` names from the CDR `client`
 /// reaches, once each, in identifier order.
 ///
-/// A template the CDR does not hold, one that does not build and an
+/// A template `library` ships comes from there: a program that writes under it
+/// waits until the CDR serves it as shipped ([`crate::mappings::shipped::holds`]).
+/// Of the others, a template the CDR does not hold, one that does not build and an
 /// identifier the route cannot carry are refusals against the first
 /// context, in name order, that names it.
 ///
@@ -227,11 +256,12 @@ impl Templates {
 /// template nor a `404`, so an upstream failure never reads as a missing
 /// template.
 pub async fn cdr_templates(
-    set: &MappingSet,
+    sets: &[MappingSet],
     client: &crate::cdr::CdrClient,
+    library: &Library,
 ) -> Result<Templates, Error> {
     let mut wanted: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
-    for context in roots(set) {
+    for context in sets.iter().flat_map(roots) {
         if let Some(template) = template_of(context) {
             wanted.entry(template).or_insert_with(|| {
                 (
@@ -243,6 +273,10 @@ pub async fn cdr_templates(
     }
     let mut templates = Templates::default();
     for (template, (context, file)) in wanted {
+        if let Some(shipped) = library.get(&template) {
+            templates.serve_shipped(shipped);
+            continue;
+        }
         let cause = match crate::mappings::template_index(client, &template).await {
             Ok(index) => {
                 templates.entries.push(TemplateEntry {
@@ -285,21 +319,43 @@ pub async fn cdr_templates(
     Ok(templates)
 }
 
-/// Compiles every context of `set` against the template it names in
+/// Compiles every context of `sets` against the template it names in
 /// `indexes`.
+///
+/// Each set compiles on its own, so a context reaches the models of its own
+/// set alone. A context name is one program, so a set that names a context an
+/// earlier set already compiled is refused.
 ///
 /// A context whose template `skip` names was already refused where the
 /// template was resolved, so it is passed over without a second refusal.
 #[must_use]
 pub fn compile(
-    set: &MappingSet,
+    sets: &[MappingSet],
     indexes: &BTreeMap<String, Arc<WebTemplateIndex>>,
     skip: &[Refusal],
 ) -> Compiled {
     let mut compiled = Compiled::default();
-    for context in roots(set) {
+    let mut names = BTreeSet::new();
+    for (set, context) in sets
+        .iter()
+        .flat_map(|set| roots(set).map(move |context| (set, context)))
+    {
         let file = context.file();
         let name = context.header().name().value();
+        if !names.insert(name) {
+            compiled.diagnostics.push(
+                Diagnostic::error(
+                    file,
+                    language(CONTEXT_NAME),
+                    "another mapping set already has a context of this name",
+                )
+                .with_mapping_name(name.clone()),
+            );
+            compiled.refusals.push(Refusal::Compile {
+                context: name.as_str().to_owned(),
+            });
+            continue;
+        }
         let Some(template) = template_of(context) else {
             compiled.diagnostics.push(
                 Diagnostic::error(
@@ -341,7 +397,7 @@ pub fn compile(
             name,
             index,
             &fhir_types::r4::schema::SCHEMAS,
-            &Library,
+            &fhirconnect::engine::library::Library,
         ) {
             Ok(program) => {
                 compiled
@@ -358,6 +414,15 @@ pub fn compile(
         }
     }
     compiled
+}
+
+/// Returns the set of `sets` that holds the context called `name`.
+#[must_use]
+pub fn set_of<'s>(sets: &'s [MappingSet], name: &MappingName) -> Option<&'s MappingSet> {
+    sets.iter().find(|set| {
+        set.contexts()
+            .any(|context| context.header().name().value() == name)
+    })
 }
 
 /// Returns the root contexts of `set`: every context but a `scope: sub` one.

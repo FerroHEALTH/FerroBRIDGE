@@ -93,11 +93,12 @@ async fn a_device_added_in_one_call_is_accepted_by_both_replicas() -> Result<(),
         document: serde_json::json!({
             "routes": [route("LAB", "NORTHLAB", Some(NORTHLAB_SUBJECT), &[])],
             "profiles": { "Observation": PROFILE },
+            "patient_domains": [super::PATIENTS],
         }),
     };
     let document = one.validate(write.kind, &write.document)?;
     one.store()
-        .create(&write, &document, "operator-test")
+        .create(&write, &document, crate::inbound::store::COMMIT)
         .await?;
     assert!(
         one.listened()
