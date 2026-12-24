@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A patient number without an assigning authority: the source names its
-//! domain and its form, and anything else is refused before the identity
-//! source is asked. No specification governs this: our own design.
+//! domain, and the identity source alone says whether it knows it. No
+//! specification governs this: our own design.
 
 use std::error::Error;
 
@@ -21,54 +21,86 @@ fn of_patient(number: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(text.replacen(assigned, number, 1).into_bytes())
 }
 
-/// Starts the face whose source takes bare numbers of four to eight digits
-/// when `taken` holds, and none otherwise.
+/// Starts the face whose source names [`PATIENT_SYSTEM`] for a bare number
+/// when `named` holds, and none otherwise.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn start(taken: bool) -> Result<Running, Box<dyn Error>> {
+async fn start(named: bool) -> Result<Running, Box<dyn Error>> {
     let mut lane = face_settings(true);
-    if taken {
-        lane.source()["patient_number"] = serde_json::json!({
-            "system": PATIENT_SYSTEM, "min_length": 4, "max_length": 8, "check_digit": "M10",
-        });
+    if named {
+        lane.source()["patient_number_system"] = serde_json::json!(PATIENT_SYSTEM);
     }
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     Running::start_with(lane, lookup).await
 }
 
 #[tokio::test]
-async fn a_bare_number_is_asked_in_the_domain_of_its_source() -> Result<(), Box<dyn Error>> {
-    let running = start(true).await?;
-    let ack = running.send(&of_patient("123455")?).await?;
-    assert_eq!(
-        vec![format!("MSA|AA|{CONTROL_ID}")],
-        segments(&ack, "MSA"),
-        "{ack}"
-    );
-    assert_eq!(1, running.contributions().await);
-    let asked = running.requests("POST", PIX_PATH).await;
-    let asked = String::from_utf8(asked.concat())?;
-    assert!(
-        asked.contains("123455") && asked.contains(PATIENT_SYSTEM),
-        "the number is asked in its domain"
-    );
-    running.stop().await
+async fn a_bare_number_is_asked_as_it_came_in_the_domain_of_its_source()
+-> Result<(), Box<dyn Error>> {
+    for (number, sent) in [
+        ("7", "7"),
+        ("9434765919", "9434765919"),
+        ("AB-12", "AB-12"),
+        ("10234  ", "10234"),
+    ] {
+        let running = start(true).await?;
+        let ack = running.send(&of_patient(number)?).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{number:?}: {ack}"
+        );
+        assert_eq!(1, running.contributions().await, "{number:?}");
+        let asked = running.requests("POST", PIX_PATH).await;
+        let asked = String::from_utf8(asked.concat())?;
+        assert!(
+            asked.contains(&format!("{PATIENT_SYSTEM}|{sent}\"")),
+            "{number:?} is asked as it came: {asked}"
+        );
+        running.stop().await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]
-async fn what_is_no_number_of_the_source_never_reaches_the_identity_source()
+async fn a_result_of_nobody_or_of_no_domain_is_refused_and_never_asked()
 -> Result<(), Box<dyn Error>> {
-    for (number, taken, code) in [
-        ("123465", true, "102"),
-        ("Test patient", true, "102"),
-        ("123455 ", true, "102"),
+    for (number, named, code) in [
         ("  ", true, "101"),
         ("", true, "101"),
-        ("123455", false, "207"),
+        ("10234", false, "207"),
     ] {
-        let running = start(taken).await?;
+        let running = start(named).await?;
+        let ack = running.send(&of_patient(number)?).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{number:?}: {ack}"
+        );
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("PID^1^3") && error.contains(&format!("|{code}^"))),
+            "{number:?}: {ack}"
+        );
+        assert!(
+            running.requests("POST", PIX_PATH).await.is_empty(),
+            "{number:?} is never asked"
+        );
+        assert_eq!(0, running.contributions().await, "{number:?}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_the_identity_source_does_not_know_stores_nothing_until_it_does()
+-> Result<(), Box<dyn Error>> {
+    for number in ["10234", "Test patient"] {
+        let running = start(true).await?;
+        let unknown = running.unknown_patient().await;
         let ack = running.send(&of_patient(number)?).await?;
         assert_eq!(
             vec![format!("MSA|AE|{CONTROL_ID}")],
@@ -79,20 +111,26 @@ async fn what_is_no_number_of_the_source_never_reaches_the_identity_source()
         assert!(
             errors
                 .iter()
-                .any(|error| error.contains("PID^1^3") && error.contains(&format!("|{code}^"))),
+                .any(|error| error.contains("PID^1^3") && error.contains("|204^")),
             "{number:?}: {ack}"
         );
-        if !number.trim().is_empty() {
-            assert!(
-                errors.iter().all(|error| !error.contains(number)),
-                "the refusal repeats no number: {ack}"
-            );
-        }
         assert!(
-            running.requests("POST", PIX_PATH).await.is_empty(),
-            "{number:?} is never asked"
+            errors.iter().all(|error| !error.contains(number)),
+            "the refusal repeats no number: {ack}"
+        );
+        assert!(
+            running.requests("POST", "/ehr").await.is_empty(),
+            "no EHR is made for {number:?}"
         );
         assert_eq!(0, running.contributions().await, "{number:?}");
+        drop(unknown);
+        let again = running.send(&of_patient(number)?).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&again, "MSA"),
+            "the same message once the patient is registered: {again}"
+        );
+        assert_eq!(1, running.contributions().await, "{number:?}");
         running.stop().await?;
     }
     Ok(())

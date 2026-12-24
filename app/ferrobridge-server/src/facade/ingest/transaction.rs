@@ -33,6 +33,7 @@ use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
 use crate::identity::record::SourceVersion;
 
+use super::Cause;
 use super::Commit;
 use super::Committed;
 use super::EntryOutcome;
@@ -419,7 +420,7 @@ impl Ingest<'_> {
                 "this sender's earlier message with the same MSH-10 was committed and its content differs, so nothing of this one is committed",
             ),
         )
-        .with_number_reused())
+        .with_cause(Cause::NumberReused))
     }
 
     /// Returns the version each mapped entry's commit follows: the latest

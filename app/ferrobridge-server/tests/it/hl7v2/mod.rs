@@ -687,6 +687,28 @@ impl Running {
             .collect()
     }
 
+    /// Has the identity source know no patient until the guard is dropped
+    /// (PIXm 3.1.0 §2:3.83.4.2.2.2).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    pub(crate) async fn unknown_patient(&self) -> wiremock::MockGuard {
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(crate::support::PIX_PATH))
+            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+                "resourceType": "OperationOutcome",
+                "issue": [{
+                    "severity": "error",
+                    "code": "not-found",
+                    "diagnostics": "sourceIdentifier Patient Identifier not found",
+                }],
+            })))
+            .with_priority(1)
+            .mount_as_scoped(&self.cdr)
+            .await
+    }
+
     /// Signals the stop and waits for the listener to end.
     pub(crate) async fn stop(self) -> Result<(), Box<dyn Error>> {
         self.serving.stop().await

@@ -67,7 +67,8 @@ read and committed. Its document:
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
-| `patient_number` | none | What a patient number is that names no assigning authority ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one of `[identity_source] source_domains` ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -138,15 +139,8 @@ one that does not. TLS 1.2 has no post-quantum key exchange, so keep
 ## Patient numbers without an authority
 
 HL7 v2 lets a sender leave the assigning authority of PID-3 empty, and an
-analyser sends the bare number somebody typed or scanned. `patient_number` says
-what such a number is:
-
-| Field | Default | Meaning |
-|---|---|---|
-| `system` | required | The identifier system the numbers belong to, one of `[identity_source] source_domains` |
-| `min_length`, `max_length` | required | How long a number is |
-| `characters` | `digits` | `digits` or `letters_and_digits` |
-| `check_digit` | none | The scheme of the check digit a number ends with, `M10` or `M11` (HL7 table 0061), as HL7 v2.5.1 chapter 2A states them with `CX` |
+analyser sends the bare number somebody typed or scanned.
+`patient_number_system` names the identifier system such numbers belong to:
 
 ```json
 {
@@ -156,27 +150,29 @@ what such a number is:
   ],
   "origin": "device",
   "device_identifier_issuer": "urn:example:devices",
-  "patient_number": {
-    "system": "https://example.org/fhir/sid/mrn",
-    "min_length": 7, "max_length": 7, "check_digit": "M10"
-  }
+  "patient_number_system": "https://example.org/fhir/sid/mrn"
 }
 ```
 
-A number of that form is asked of the identity source in that system. Anything
-else is answered `AE` at PID-3 and is never asked: a free text, a space beside
-the number, another length or a wrong check digit
-(`patient-number-malformed`), and a result with no patient at all
-(`patient-number-missing`). Without the setting a bare number is refused as
-`patient-number-without-domain`. A number that names its authority is read as
-the message says, and the setting leaves it alone.
+The number is asked of the identity source in that system, as it came. Only
+trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
+blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
+message says, and the setting leaves it alone.
 
-**Nothing can check that a number is the right patient's.** The message carries
-no name and no birth date to compare, so a mistyped number that belongs to
-somebody else puts the result in that person's record. Scan the number from a
-wristband or a label, use long numbers with a check digit, and set the
-strictest form your numbers have. A form that admits numbers of one or two
-digits refuses next to nothing.
+| PID-3 | Answer | In the failures queue |
+|---|---|---|
+| A number the identity source knows | The result is stored in that patient's record | |
+| A number it does not know | `AE` at PID-3 | `patient-unknown` |
+| No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
+| A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
+
+A refused result is stored nowhere, and no patient and no EHR is made for it.
+Correct the number at the device or register the patient, and send the message
+again from the device.
+
+**The bridge does not judge a number, so a mistyped number that belongs to
+somebody else puts the result in that person's record.** The check belongs at the
+device: scan the bar code of the wristband or the label.
 
 ## Patient triggers and the inbound intake
 
@@ -529,8 +525,10 @@ patient's, is answered `AE` at that field and listed as
 no result of one patient. A blank role is a patient's (§4.5.3.15), so its result
 is taken.
 
-A sender that marks its controls anywhere else is not recognised. Have it send
-patient results only.
+A sender that marks its controls anywhere else is not recognised by itself. Name
+the place in the source's `control_marks`, such as
+`{ "segment": "OBR", "field": 15, "value": "Q" }`, or have it send patient results
+only.
 
 ### A repeated message
 

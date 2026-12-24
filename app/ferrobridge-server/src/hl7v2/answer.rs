@@ -21,7 +21,7 @@ use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use http::StatusCode;
 
-use crate::facade::ingest::{Ingested, Refused};
+use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
@@ -297,7 +297,6 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             match refusal.why {
                 Why::Missing => "patient-number-missing",
                 Why::NoSystem => "patient-number-without-domain",
-                Why::Malformed => "patient-number-malformed",
             },
             of_number(refusal.why).1,
         )),
@@ -306,10 +305,13 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
         )),
-        Settled::Refused(refused) if refused.number_reused() => Some((
-            "message-number-reused",
-            "the sender used the MSH-10 of a committed message for another one, which is not stored",
-        )),
+        Settled::Refused(refused) => refused.cause().map(|cause| match cause {
+            Cause::NumberReused => (
+                "message-number-reused",
+                "the sender used the MSH-10 of a committed message for another one, which is not stored",
+            ),
+            Cause::PatientUnknown => ("patient-unknown", UNKNOWN),
+        }),
         _ => None,
     }
 }
@@ -325,12 +327,11 @@ const fn of_number(why: Why) -> (ErrorCode, &'static str) {
             ErrorCode::Application,
             "the patient number names no assigning authority, and the source of this sender names no domain for it",
         ),
-        Why::Malformed => (
-            ErrorCode::DataType,
-            "the patient number has not the form the source of this sender gives, so it is no number of a patient",
-        ),
     }
 }
+
+/// What a person has to do about a patient nobody knows.
+const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
@@ -421,7 +422,15 @@ fn one(
 /// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
-    if refused.number_reused() {
+    if refused.cause() == Some(Cause::PatientUnknown) {
+        return one(
+            Code::Error,
+            Some(("PID", 3)),
+            ErrorCode::UnknownKeyIdentifier,
+            String::from(UNKNOWN),
+        );
+    }
+    if refused.cause() == Some(Cause::NumberReused) {
         let text = refused
             .issues()
             .iter()

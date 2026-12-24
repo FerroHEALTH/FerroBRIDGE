@@ -26,8 +26,8 @@ use crate::facade::ingest::Provenance;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
-    Face, Routed, answer, edit, failed, intake, message_type_of, number, origin, repeat, route_of,
-    sending_facility,
+    Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
+    route_of, sending_facility,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
@@ -316,13 +316,16 @@ impl Face {
     pub(super) async fn guided(
         &self,
         inbound: &Inbound,
+        mllp: &Mllp,
     ) -> Result<(MessageControlId, Mapped), Settled> {
         let message = inbound.parsed().message();
         let processing = message.processing_id();
         if processing != Some(PRODUCTION) {
             return Err(Settled::Processing(processing.map(str::to_owned)));
         }
-        if let Some(specimen) = origin::other_specimen(message) {
+        if let Some(specimen) = origin::other_specimen(message)
+            .or_else(|| control::marked(message, &mllp.control_marks))
+        {
             return Err(Settled::Specimen(specimen));
         }
         if let Some(sequence) = origin::withdrawal(message) {
@@ -353,7 +356,7 @@ impl Face {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
         let message = inbound.parsed().message();
-        let (control, mapped) = match self.guided(inbound).await {
+        let (control, mapped) = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
             Err(settled) => return (settled, tally),
         };
@@ -612,7 +615,7 @@ pub(super) fn checked(
     let lost = lost(mapped.outcomes());
     let mut bundle = mapped.into_bundle();
     let message = inbound.parsed().message();
-    number::identify(&mut bundle, message, mllp.patient_number.as_ref())
+    number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
     Ok(Checked {
         message_type,
