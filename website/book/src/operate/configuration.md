@@ -666,10 +666,14 @@ the templates of the named sets into the CDR before it reads any:
   ADL 2 template goes in as an operational template, so the CDR needs none of
   its archetypes. The credentials of `[cdr]` must be allowed to do this.
 - A template the CDR holds is compared with the shipped one and never
-  replaced. When its structure differs, the start stops and names the
-  template.
-- A CDR that refuses a template stops the start, with the status and the
-  answer of the CDR in the error.
+  replaced. A template of the same id with another structure holds the whole
+  server: it writes nothing, `/health/readiness` answers `503` with the
+  indicator `shipped_templates` down, and each attempt logs an error that
+  names the template. Take the set out of `shipped`, or give the CDR the
+  shipped template; in the second case the server comes up without a restart.
+- A CDR that refuses a template holds the server the same way, with the
+  status and the answer of the CDR in the log.
+- A CDR that does not answer yet is asked again until it does.
 
 `annex-x` maps patients, practitioners and organisations as well, so it needs
 `[cdr] demographic`.
@@ -1463,7 +1467,7 @@ and the register refuses an email address.
 
 The `$tofhir` and `$toopenehr` lane. Both operations are pure transformations
 and reach no CDR on a request, so they are served whenever `[mappings]
-directory` is set and its templates load, from `[mappings] templates` or from
+directory` or `shipped` is set and the templates load, from `[mappings] templates` or from
 the CDR at boot. Without a mapping directory the two routes answer `503`.
 
 The FHIRconnect engine chapter puts the composer and the context start time on

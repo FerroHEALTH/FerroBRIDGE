@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 
+use ferrobridge_server::boot::serve_settings;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::cdr::template::TemplateForm;
@@ -27,6 +28,7 @@ use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_server::mappings::shipped::Shipped;
 use ferrobridge_server::mappings::shipped::provision::provision;
 use ferrobridge_server::mappings::tree::Tree;
+use ferrobridge_server::retry::Backoff;
 use ferrobridge_testkit::containers;
 use http::StatusCode;
 use openehr_adl::assemble::parse_artefact;
@@ -36,6 +38,7 @@ use openehr_adl::validate::validate_source_integrity;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_mapping_core::index::WebTemplateIndex;
+use tokio::net::TcpListener;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -358,6 +361,108 @@ async fn a_cdr_that_refuses_a_template_is_named_with_its_answer() -> Result<(), 
     };
     assert_eq!(LABORATORY, template);
     assert_eq!(StatusCode::BAD_REQUEST, upstream.status());
+    Ok(())
+}
+
+/// Returns the state readiness answers for the indicator `name`, when it
+/// answers `503`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn unready_state(address: std::net::SocketAddr, name: &str) -> Option<String> {
+    let response = reqwest::get(format!("http://{address}/health/readiness"))
+        .await
+        .ok()?;
+    if response.status() != reqwest::StatusCode::SERVICE_UNAVAILABLE {
+        return None;
+    }
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
+    body["indicators"]
+        .as_array()?
+        .iter()
+        .find(|indicator| indicator["name"].as_str() == Some(name))?["state"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+#[tokio::test]
+async fn another_template_under_the_id_holds_the_server_until_the_cdr_is_put_right()
+-> Result<(), Box<dyn Error>> {
+    let library = library(&["laboratory"])?;
+    let template = library.get(LABORATORY).ok_or("the template is shipped")?;
+    let TemplateForm::Opt14(xml) = template.form() else {
+        return Err("the template is an OPT 1.4".into());
+    };
+    let cdr = MockServer::start().await;
+    let route = format!("/definition/template/adl1.4/{LABORATORY}");
+    let holding = |body: &str| {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(route.clone()))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Content-Type", "application/xml")
+                    .set_body_string(body),
+            )
+    };
+    // The CDR is down at first, then holds another template, then the shipped one.
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(route.clone()))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .mount(&cdr)
+        .await;
+    holding(ferrobridge_testkit::fixtures::DIAGNOSE_OPT)
+        .mount(&cdr)
+        .await;
+    let text = format!(
+        "[cdr]\nendpoint.url = \"{}/\"\n\n[cdr.endpoint.retry]\nmax_attempts = 1\n\n[auth]\nenabled = false\n\n[mappings]\nshipped = [\"laboratory\"]\n\n[usage_report]\nenabled = false\n",
+        cdr.uri()
+    );
+    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = Box::pin(serve_settings(
+        &settings,
+        move || async move { Ok(listener) },
+        Backoff {
+            initial: std::time::Duration::from_millis(20),
+            max: std::time::Duration::from_millis(50),
+        },
+        async move {
+            let _closed = stopped.await.is_err();
+        },
+    ));
+    let probing = async {
+        while unready_state(address, "shipped_templates").await.as_deref() != Some("down") {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let written = cdr.received_requests().await.unwrap_or_default();
+        assert!(
+            written
+                .iter()
+                .all(|request| request.method.as_str() == "GET"),
+            "nothing is written while the template differs"
+        );
+        cdr.reset().await;
+        holding(xml).mount(&cdr).await;
+        while reqwest::get(format!("http://{address}/health/liveness"))
+            .await
+            .is_err()
+            || unready_state(address, "shipped_templates").await.is_some()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        stop.send(()).map_err(|()| "the server is gone")?;
+        Ok::<(), Box<dyn Error>>(())
+    };
+    let (served, probed) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, probing)
+    })
+    .await?;
+    probed?;
+    served?;
     Ok(())
 }
 
