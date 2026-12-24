@@ -166,10 +166,21 @@ fn a_panel_is_one_report_with_every_result_in_its_order() -> Result<(), Box<dyn 
                 "code": "FILL"}]}, "value": "FILLED-1"}]}),
         &[],
     ))?;
-    assert_eq!(
-        "Synthetic panel",
-        text(&composition, "at0005", "/value/value")?
-    );
+    let events = composition["content"][0]["data"]["events"]
+        .as_array()
+        .ok_or("the report has its events")?;
+    let [event] = events.as_slice() else {
+        return Err(format!("{} events, not one", events.len()).into());
+    };
+    let test = event["data"]["items"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["archetype_node_id"] == "at0005")
+        })
+        .ok_or("the event names its test")?;
+    assert_eq!(json!("Synthetic panel"), test["value"]["value"], "{test}");
     assert_eq!("PLACED-1", text(&composition, "at0062", "/value/id")?);
     assert_eq!("FILLED-1", text(&composition, "at0063", "/value/id")?);
     let read: Vec<(&str, Option<f64>, &str)> = analytes(&composition)

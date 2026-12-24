@@ -120,11 +120,12 @@ pub(crate) fn using(id: &str) -> ArchetypeUse {
     })
 }
 
-/// The `value` of the element at `path` held to `classes`.
-///
-/// An `ELEMENT` with a null flavour has no value, so the value stays optional.
-pub(crate) fn valued(path: &str, classes: &[&str]) -> Narrowing {
-    let children = classes
+/// The classes of a text that may be coded.
+pub(crate) const TEXTS: [&str; 2] = ["DV_CODED_TEXT", "DV_TEXT"];
+
+/// One unconstrained object of each of `classes`.
+fn objects(classes: &[&str]) -> Vec<CObject> {
+    classes
         .iter()
         .map(|class| {
             CObject::CComplexObject(CComplexObject {
@@ -134,13 +135,30 @@ pub(crate) fn valued(path: &str, classes: &[&str]) -> Narrowing {
                 attributes: Vec::new(),
             })
         })
-        .collect();
+        .collect()
+}
+
+/// The `value` of the element at `path` held to `classes`.
+///
+/// An `ELEMENT` with a null flavour has no value, so the value stays optional.
+pub(crate) fn valued(path: &str, classes: &[&str]) -> Narrowing {
     Narrowing::Constrain {
         path: path.to_owned(),
         attribute: CAttribute::CSingleAttribute(CSingleAttribute {
             rm_attribute_name: "value".to_owned(),
             existence: between(0, 1),
-            children,
+            children: objects(classes),
         }),
+    }
+}
+
+/// The `value` of the element at `path`, a text in the archetype, coded or not.
+///
+/// A sender may name a code, which an application then finds as the `defining_code`
+/// of a `DV_CODED_TEXT`, a subtype of the archetype's `DV_TEXT`.
+pub(crate) fn coded_or_text(path: &str) -> Narrowing {
+    Narrowing::Redefine {
+        path: format!("{path}/value"),
+        objects: objects(&TEXTS),
     }
 }

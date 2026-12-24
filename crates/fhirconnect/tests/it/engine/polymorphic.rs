@@ -510,3 +510,37 @@ fn a_missing_value_of_several_types_is_a_null_flavour_and_back() -> Result<(), B
     );
     Ok(())
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_concept_is_a_coded_text_and_without_a_code_a_text() -> Result<(), Box<dyn Error>> {
+    // RM data_types §DV_CODED_TEXT: `defining_code` is mandatory. Beside a count the two texts are
+    // alternatives of their own; alone the Web Template joins them into one open coded node.
+    let coded = serde_json::json!({"coding": [{"system": "http://example.org/codes",
+        "code": "SYN-1", "display": "Synthetic"}]});
+    let named = serde_json::json!({"text": "Synthetic"});
+    for classes in [&["DV_CODED_TEXT"][..], &["DV_CODED_TEXT", "DV_COUNT"][..]] {
+        let index = admitting(classes)?;
+        for (code, class) in [(&coded, "DV_CODED_TEXT"), (&named, "DV_TEXT")] {
+            let composition = inbound(
+                "ferrobridge_open_code",
+                &index,
+                &condition_with(serde_json::json!({"code": code}))?,
+            )?;
+            let held: Vec<serde_json::Value> = index
+                .nodes()
+                .filter(|node| node.aql_path().as_str() == format!("{PROBLEM}/value"))
+                .filter_map(|node| index.read(&composition, node, &[]).transpose())
+                .collect::<Result<_, _>>()?;
+            let [value] = held.as_slice() else {
+                return Err(format!("{} values, not one", held.len()).into());
+            };
+            assert_eq!(value["_type"].as_str(), Some(class), "{classes:?}: {value}");
+            assert_eq!(value["value"].as_str(), Some("Synthetic"), "{value}");
+        }
+    }
+    Ok(())
+}
