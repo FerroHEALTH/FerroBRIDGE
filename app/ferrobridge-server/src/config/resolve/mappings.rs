@@ -50,7 +50,7 @@ pub(crate) fn shipped(names: &[String]) -> Result<Vec<Shipped>, Error> {
             name: name.clone(),
             reason,
             known: Shipped::all()
-                .map(|set| set.name())
+                .map(Shipped::name)
                 .collect::<Vec<_>>()
                 .join(", "),
         };

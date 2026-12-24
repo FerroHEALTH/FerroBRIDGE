@@ -80,19 +80,19 @@ impl Shipped {
 
     /// Returns the name `[mappings] shipped` takes.
     #[must_use]
-    pub const fn name(&self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         self.project.directory()
     }
 
     /// Returns the mapping files of the set.
     #[must_use]
-    pub fn mappings(&self) -> Tree {
+    pub fn mappings(self) -> Tree {
         self.tree(self.project.files())
     }
 
     /// Returns the search declarations of the set.
     #[must_use]
-    pub fn searches(&self) -> Tree {
+    pub fn searches(self) -> Tree {
         self.tree(self.project.searches())
     }
 

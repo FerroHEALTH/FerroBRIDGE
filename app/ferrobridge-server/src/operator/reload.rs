@@ -148,9 +148,9 @@ impl Reloader {
             return Err(ReloadError::Rejected(Box::new(report)));
         }
         let sets = report.fhirconnect_sets();
-        let mut searched = declarations.clone();
+        let mut bound = declarations.clone();
         for set in &self.shipped {
-            searched.append(set.searches());
+            bound.append(set.searches());
         }
         let facade = match self.facade.as_ref() {
             Some(facade) if !sets.is_empty() => {
@@ -173,7 +173,7 @@ impl Reloader {
                 .map_err(ReloadError::Facade)?;
                 crate::facade::programs::check_owned(&programs, &facade.owned_types())
                     .map_err(ReloadError::Facade)?;
-                let catalog = bind(&report, &searched, &programs)?;
+                let catalog = bind(&report, &bound, &programs)?;
                 Some((programs, catalog))
             }
             None if !sets.is_empty() && !declarations.is_empty() => {
@@ -181,7 +181,7 @@ impl Reloader {
                     report.programs().to_vec(),
                     report.indexes(),
                 );
-                bind(&report, &searched, &programs)?;
+                bind(&report, &bound, &programs)?;
                 None
             }
             _ => None,

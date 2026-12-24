@@ -66,7 +66,7 @@ pub(crate) fn mapping_templates_command(
     directory: &std::path::Path,
     names: &[String],
 ) -> std::process::ExitCode {
-    let written = crate::config::resolve::mappings::shipped(names)
+    let written = config::resolve::mappings::shipped(names)
         .map_err(|error| error.to_string())
         .and_then(|sets| {
             crate::mappings::shipped::library(&sets)

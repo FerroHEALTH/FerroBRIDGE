@@ -21,6 +21,7 @@ use ferrobridge_server::facade::programs;
 use ferrobridge_server::facade::search;
 use ferrobridge_server::mappings;
 use ferrobridge_server::mappings::Selection;
+use ferrobridge_server::mappings::compile::TemplateEntry;
 use ferrobridge_server::mappings::compile::TemplateOrigin;
 use ferrobridge_server::mappings::compile::directory_templates;
 use ferrobridge_server::mappings::shipped;
@@ -122,7 +123,7 @@ async fn mount_adl2(cdr: &MockServer, id: &str, text: &str) -> Result<(), Box<dy
 
 #[test]
 fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(), Box<dyn Error>> {
-    let names: Vec<&str> = Shipped::all().map(|set| set.name()).collect();
+    let names: Vec<&str> = Shipped::all().map(Shipped::name).collect();
     let library = library(&names)?;
     let built = directory_templates(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates"),
@@ -249,7 +250,7 @@ async fn a_check_before_the_first_start_compiles_against_the_shipped_template()
     assert_eq!(1, templates.len());
     assert_eq!(
         Some(&TemplateOrigin::Shipped),
-        templates.first().map(|template| template.origin())
+        templates.first().map(TemplateEntry::origin)
     );
     Ok(())
 }
@@ -541,7 +542,7 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
     }
     let cdr = containers::cdr().await?;
     let client = client(cdr.base_url())?;
-    let names: Vec<&str> = Shipped::all().map(|set| set.name()).collect();
+    let names: Vec<&str> = Shipped::all().map(Shipped::name).collect();
     let library = library(&names)?;
     provision(&library, &client, true)
         .await

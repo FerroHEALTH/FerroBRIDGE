@@ -247,9 +247,10 @@ pub async fn load_configured(
     .map(Some)
 }
 
-/// Loads every set `selection` names, compiled against the templates of its
-/// directory with the shipped templates beside them, or against the templates
-/// the CDR serves. The shipped sets alone need neither: their templates are
+/// Loads every set `selection` names, compiled against its templates.
+///
+/// The templates are those of its directory with the shipped ones beside them,
+/// or the ones the CDR serves. The shipped sets alone need neither: their templates are
 /// shipped too.
 ///
 /// The context files are read first, and every template identifier they name
