@@ -54,7 +54,12 @@ async fn app_over(cdr: &MockServer, authorization: &str) -> Result<axum::Router,
         .mount(cdr)
         .await;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client(cdr)).await?;
+    let templates = programs::fetch_templates(
+        std::slice::from_ref(&set),
+        &client(cdr),
+        &ferrobridge_server::mappings::shipped::Library::default(),
+    )
+    .await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let grant = ClientCredentials::new(
         Endpoint::Token(format!("{authorization}{TOKEN_PATH}").parse()?),

@@ -276,8 +276,12 @@ pub async fn load_selection(selection: Selection<'_>) -> Result<ProgramSet, Erro
     let mut templates = match (selection.templates, selection.cdr, selection.own) {
         (Some(directory), _, _) => template_directory(directory)?,
         (None, Some(client), _) => {
+            // NOTE: no specification governs this: our own design; the program set takes
+            // each index for its own, so the library is gone before it is built.
+            let library = Library::of(&sets)?;
             sets.extend(own);
-            let mut templates = compile::cdr_templates(&sets, client, None).await?;
+            let mut templates = compile::cdr_templates(&sets, client, &library).await?;
+            drop(library);
             if !templates.refusals.is_empty() {
                 return Err(refused(templates.refusals.swap_remove(0), ""));
             }

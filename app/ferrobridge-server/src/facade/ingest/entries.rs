@@ -232,6 +232,9 @@ impl Ingest<'_> {
                         partition.pending.push(Pending::Skipped(skipped));
                     }
                 },
+                Ok(Mapping::Held(refused)) => {
+                    partition.refused.get_or_insert(refused);
+                }
                 Err(issue) => partition.failures.push(issue),
             }
         }
@@ -316,6 +319,9 @@ impl Ingest<'_> {
                 };
             }
         };
+        if let Err(refused) = self.programs.ready(program) {
+            return Ok(Mapping::Held(refused));
+        }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {
             Some(local) => local.map_err(|error| chain(&error)),

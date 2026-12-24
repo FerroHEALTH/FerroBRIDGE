@@ -911,6 +911,14 @@ export const en = {
             warnings: 'Compiled with warnings',
             errors: 'A context does not compile',
             unavailable: 'Not read',
+            waiting: 'Waits for the CDR',
+        },
+        held: {
+            missing: (since: string) => `Not in the CDR since ${since}. The mappings that need it wait until it is loaded there.`,
+            differs: (since: string) =>
+                `The CDR has another template under this name since ${since}. The mappings that need it wait.`,
+            refused: (since: string) =>
+                `The CDR refuses this template since ${since}. The mappings that need it wait. The log has its answer.`,
         },
         caption: (count: string) => `${count} templates`,
         none: 'No template matches these filters.',

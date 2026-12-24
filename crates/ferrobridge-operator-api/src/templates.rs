@@ -34,6 +34,33 @@ pub enum TemplateState {
     Errors,
     /// A context names it and the load could not read it.
     Unavailable,
+    /// The server ships it and the CDR does not serve it as shipped yet, so
+    /// the contexts that name it wait.
+    Waiting,
+}
+
+/// What keeps a shipped template from use in the CDR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeldReason {
+    /// The CDR lacks it, and the server may not store it.
+    Missing,
+    /// The CDR holds another template under its id.
+    Differs,
+    /// The CDR did not take it.
+    Refused,
+}
+
+/// Why a shipped template waits, and since when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    /// The reason.
+    pub reason: HeldReason,
+    /// What was found and what to do.
+    pub detail: String,
+    /// When it was first found, RFC 3339.
+    pub since: String,
 }
 
 /// One template of the running set.
@@ -56,4 +83,7 @@ pub struct OperationalTemplate {
     pub mappings: Vec<String>,
     /// How the load took it.
     pub state: TemplateState,
+    /// Why it waits, for a template that does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
 }

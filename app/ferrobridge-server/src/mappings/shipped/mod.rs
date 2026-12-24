@@ -7,8 +7,8 @@
 //! FHIRconnect project of the `eehrxf` crate and loads on its own, so two
 //! sets, or a set and the site's own files, may each hold a mapping of the
 //! same name. [`Library`] holds the templates the sets map over, each in the
-//! form a published route of the CDR takes it in, and [`provision`] puts them
-//! into the CDR. No specification governs which mappings a server ships: our
+//! form a published route of the CDR takes it in, [`provision`] settles them in
+//! the CDR, and [`holds`] says which ones it does not serve yet. No specification governs which mappings a server ships: our
 //! own design.
 
 use std::collections::BTreeMap;
@@ -38,6 +38,7 @@ use crate::mappings::compile;
 use crate::mappings::tree::Tree;
 use crate::mappings::tree::fhirconnect_set;
 
+pub mod holds;
 pub mod provision;
 mod sources;
 
@@ -197,7 +198,9 @@ pub struct Template {
     id: String,
     /// The text the CDR stores.
     text: Text,
-    /// The index of the template as the CDR serves it once stored.
+    /// The template as the CDR serves it once stored.
+    source: TemplateSource,
+    /// The index of that template.
     index: Arc<WebTemplateIndex>,
 }
 
@@ -215,6 +218,12 @@ impl Template {
             Text::Opt14(xml) => TemplateForm::Opt14(xml),
             Text::Adl2(adl) => TemplateForm::Adl2(adl),
         }
+    }
+
+    /// Returns the template as the CDR serves it once stored.
+    #[must_use]
+    pub const fn source(&self) -> &TemplateSource {
+        &self.source
     }
 
     /// Returns the index of the template as the CDR serves it once stored.
@@ -255,8 +264,11 @@ impl Library {
             return Ok(Self { templates });
         }
         for &(file, xml) in sources::OPT14 {
-            let index = TemplateSource::opt14(xml)
-                .and_then(|source| WebTemplateIndex::build(&source))
+            let (source, index) = TemplateSource::opt14(xml)
+                .and_then(|source| {
+                    let index = WebTemplateIndex::build(&source)?;
+                    Ok((source, index))
+                })
                 .map_err(|source| LibraryError::Index {
                     template: file.to_owned(),
                     source: Box::new(source),
@@ -268,6 +280,7 @@ impl Library {
                     Template {
                         id,
                         text: Text::Opt14(xml),
+                        source,
                         index: Arc::new(index),
                     },
                 );
@@ -358,6 +371,7 @@ fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
     Ok(Template {
         id,
         text: Text::Adl2(text),
+        source: served,
         index: Arc::new(index),
     })
 }

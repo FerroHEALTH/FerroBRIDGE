@@ -244,9 +244,9 @@ impl Templates {
 /// Fetches every template a context of `sets` names from the CDR `client`
 /// reaches, once each, in identifier order.
 ///
-/// A template the CDR does not hold comes from `library` when that one ships
-/// it, for a check that runs before the start stores it. Otherwise a template
-/// the CDR does not hold, one that does not build and an
+/// A template `library` ships comes from there: a program that writes under it
+/// waits until the CDR serves it as shipped ([`crate::mappings::shipped::holds`]).
+/// Of the others, a template the CDR does not hold, one that does not build and an
 /// identifier the route cannot carry are refusals against the first
 /// context, in name order, that names it.
 ///
@@ -258,7 +258,7 @@ impl Templates {
 pub async fn cdr_templates(
     sets: &[MappingSet],
     client: &crate::cdr::CdrClient,
-    library: Option<&Library>,
+    library: &Library,
 ) -> Result<Templates, Error> {
     let mut wanted: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
     for context in sets.iter().flat_map(roots) {
@@ -273,6 +273,10 @@ pub async fn cdr_templates(
     }
     let mut templates = Templates::default();
     for (template, (context, file)) in wanted {
+        if let Some(shipped) = library.get(&template) {
+            templates.serve_shipped(shipped);
+            continue;
+        }
         let cause = match crate::mappings::template_index(client, &template).await {
             Ok(index) => {
                 templates.entries.push(TemplateEntry {
@@ -282,13 +286,7 @@ pub async fn cdr_templates(
                 templates.indexes.insert(template, Arc::new(index));
                 continue;
             }
-            Err(Error::TemplateNotHeld { status, .. }) => {
-                if let Some(shipped) = library.and_then(|library| library.get(&template)) {
-                    templates.serve_shipped(shipped);
-                    continue;
-                }
-                TemplateCause::NotHeld(status)
-            }
+            Err(Error::TemplateNotHeld { status, .. }) => TemplateCause::NotHeld(status),
             Err(error @ (Error::TemplateName { .. } | Error::CdrTemplate { .. })) => {
                 TemplateCause::Unusable(Box::new(error))
             }

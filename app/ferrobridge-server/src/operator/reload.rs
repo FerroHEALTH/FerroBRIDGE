@@ -25,7 +25,7 @@ use crate::facade::search::Catalog;
 use crate::mappings::files::Sources;
 use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Shipped;
-use crate::mappings::shipped::provision::provision;
+use crate::mappings::shipped::provision::Keeper;
 use crate::mappings::tree::Tree;
 use crate::operations::lane::OperationsLane;
 use crate::operator::snapshot::Snapshot;
@@ -49,8 +49,8 @@ pub enum ReloadError {
     /// The mapping directories could not be listed.
     #[error("a mapping directory could not be read")]
     Read(#[source] crate::walk::Error),
-    /// The CDR does not serve a shipped template as shipped.
-    #[error("the CDR does not serve the templates of the shipped mapping sets")]
+    /// The CDR did not answer for the shipped templates.
+    #[error("the templates of the shipped mapping sets could not be looked for in the CDR")]
     Templates(#[source] crate::mappings::Error),
     /// The operator API reloads nothing: no `[state]` is configured.
     #[error("the operator API has no reload configured")]
@@ -66,10 +66,8 @@ pub struct Reloader {
     pub fhirconnect: Option<PathBuf>,
     /// The sets the server ships that this deployment runs.
     pub shipped: Vec<Shipped>,
-    /// The templates of those sets, checked in the CDR on each reload.
-    pub library: Arc<Library>,
-    /// Whether the server stores a shipped template the CDR lacks.
-    pub store_templates: bool,
+    /// The keeper of their templates in the CDR, asked again on each reload.
+    pub keeper: Option<Arc<Keeper>>,
     /// The template directory, when one is configured.
     pub templates: Option<PathBuf>,
     /// The CDR the templates are fetched from otherwise.
@@ -127,11 +125,8 @@ impl Reloader {
             (None, Some(client)) => Some(Templates::Cdr(client)),
             (None, None) => None,
         };
-        let lane = self.operations.as_ref().and(self.cdr.as_ref());
-        if let Some(client) = self.facade.as_ref().map(|facade| facade.client()).or(lane) {
-            provision(&self.library, client, self.store_templates)
-                .await
-                .map_err(ReloadError::Templates)?;
+        if let Some(keeper) = self.keeper.as_ref() {
+            keeper.settle().await.map_err(ReloadError::Templates)?;
         }
         let report = crate::check::check_files(
             (
@@ -160,11 +155,21 @@ impl Reloader {
                         report.indexes(),
                     )
                 } else {
-                    let indexes = crate::facade::programs::fetch_templates(sets, facade.client())
-                        .await
-                        .map_err(ReloadError::Facade)?;
+                    let none = Library::default();
+                    let library = self
+                        .keeper
+                        .as_ref()
+                        .map_or(&none, |keeper| keeper.library());
+                    let indexes =
+                        crate::facade::programs::fetch_templates(sets, facade.client(), library)
+                            .await
+                            .map_err(ReloadError::Facade)?;
                     crate::facade::programs::compile_sets(sets, &indexes)
                         .map_err(ReloadError::Facade)?
+                };
+                let programs = match self.keeper.as_ref() {
+                    Some(keeper) => programs.with_holds(Arc::clone(keeper.holds())),
+                    None => programs,
                 };
                 crate::facade::programs::check_parties(
                     &programs,

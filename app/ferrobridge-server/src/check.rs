@@ -440,9 +440,9 @@ async fn check_fhirconnect(
             return Ok(());
         }
     };
-    let library = |sets: &[MappingSet]| {
-        Library::of(sets).map_err(|source| refused(crate::mappings::Error::Shipped(source)))
-    };
+    let library =
+        Library::of(&sets).map_err(|source| refused(crate::mappings::Error::Shipped(source)))?;
+    sets.extend(own_set);
     let mut resolved = match (templates, own) {
         (Some(Templates::Directory(directory)), _) => {
             let mut found =
@@ -453,25 +453,13 @@ async fn check_fhirconnect(
                         source: Box::new(other),
                     },
                 })?;
-            found.complete(&library(&sets)?);
-            sets.extend(own_set);
+            found.complete(&library);
             found
         }
-        (Some(Templates::Cdr(client)), _) => {
-            let shipped_sets = sets.len();
-            sets.extend(own_set);
-            let mut found = cdr_templates(&sets, client, None).await?;
-            // NOTE: no specification governs this: our own design; the start asks the CDR
-            // for the shipped templates itself, so a check before it compiles against them.
-            if shipped_sets > 0 && !found.refusals.is_empty() {
-                let shipped = library(sets.get(..shipped_sets).unwrap_or_default())?;
-                found = cdr_templates(&sets, client, Some(&shipped)).await?;
-            }
-            found
-        }
+        (Some(Templates::Cdr(client)), _) => cdr_templates(&sets, client, &library).await?,
         (None, None) => {
             let mut found = compile::Templates::default();
-            found.complete(&library(&sets)?);
+            found.complete(&library);
             found
         }
         (None, Some(tree)) => {
@@ -497,12 +485,12 @@ async fn check_fhirconnect(
     Ok(())
 }
 
-/// Returns the templates of `sets` the CDR `client` serves, `library`
-/// standing in for the ones it lacks.
+/// Returns the templates of `sets`: those `library` ships from there, the
+/// others from the CDR `client` reaches.
 async fn cdr_templates(
     sets: &[MappingSet],
     client: &crate::cdr::CdrClient,
-    library: Option<&Library>,
+    library: &Library,
 ) -> Result<compile::Templates, Error> {
     compile::cdr_templates(sets, client, library)
         .await

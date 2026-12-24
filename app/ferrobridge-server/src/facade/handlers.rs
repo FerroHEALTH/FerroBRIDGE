@@ -87,6 +87,9 @@ pub async fn create_route(
             .unwrap_or_else(Refusal::into_response);
     }
     if let Some(loaded) = cx.facade.programs().party(&resource_type) {
+        if let Err(refused) = cx.facade.programs().ready(loaded) {
+            return Refusal::from(refused).into_response();
+        }
         return crate::facade::party::write::create(
             crate::facade::party::Call::new(cx, loaded),
             &resource_type,
@@ -393,6 +396,9 @@ pub async fn party_only_route(
     let Some(loaded) = programs.party(&resource_type) else {
         return not_supported(&resource_type).into_response();
     };
+    if let Err(refused) = programs.ready(loaded) {
+        return Refusal::from(refused).into_response();
+    }
     let call = crate::facade::party::Call::new(cx, loaded);
     let instance = (resource_type.as_str(), id.as_str());
     if method == http::Method::DELETE {
@@ -433,6 +439,7 @@ pub(crate) async fn read(
     (resource_type, id): (&str, &str),
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
         return crate::facade::party::read::get(
             crate::facade::party::Call::new(cx, loaded),
             (resource_type, id),
@@ -458,6 +465,7 @@ pub(crate) async fn vread(
     (resource_type, id, vid): (&str, &str, &str),
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
         return crate::facade::party::read::vread(
             crate::facade::party::Call::new(cx, loaded),
             (resource_type, id, vid),
@@ -482,6 +490,7 @@ pub(crate) async fn update(
     body: &[u8],
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
         return crate::facade::party::write::update(
             crate::facade::party::Call::new(cx, loaded),
             (resource_type, id),

@@ -221,7 +221,12 @@ async fn face(
         ),
     ))?;
     let set = programs::read_set(Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client).await?;
+    let templates = programs::fetch_templates(
+        std::slice::from_ref(&set),
+        &client,
+        &ferrobridge_server::mappings::shipped::Library::default(),
+    )
+    .await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let pix = wiremock::MockServer::start().await;
     let mut facade_settings = crate::support::served_identity(&pix, settings()).await;

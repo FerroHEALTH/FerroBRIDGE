@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 
-use ferrobridge_server::boot::serve_settings;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::cdr::template::TemplateForm;
@@ -27,9 +26,9 @@ use ferrobridge_server::mappings::compile::directory_templates;
 use ferrobridge_server::mappings::shipped;
 use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_server::mappings::shipped::Shipped;
-use ferrobridge_server::mappings::shipped::provision::provision;
+use ferrobridge_server::mappings::shipped::holds::Fault;
+use ferrobridge_server::mappings::shipped::provision::Keeper;
 use ferrobridge_server::mappings::tree::Tree;
-use ferrobridge_server::retry::Backoff;
 use ferrobridge_testkit::containers;
 use http::StatusCode;
 use openehr_adl::assemble::parse_artefact;
@@ -39,7 +38,6 @@ use openehr_adl::validate::validate_source_integrity;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_mapping_core::index::WebTemplateIndex;
-use tokio::net::TcpListener;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -70,6 +68,17 @@ fn library(names: &[&str]) -> Result<Library, Box<dyn Error>> {
 /// Returns a client of the CDR at `base`.
 fn client(base: &str) -> Result<CdrClient, Box<dyn Error>> {
     Ok(CdrClient::new(&CdrConfig::new(base.parse()?))?)
+}
+
+/// Settles `library` in the CDR `cdr` once and returns the keeper.
+async fn settled(
+    library: Library,
+    cdr: &MockServer,
+    store: bool,
+) -> Result<Keeper, Box<dyn Error>> {
+    let keeper = Keeper::new(library, client(&format!("{}/", cdr.uri()))?, store);
+    keeper.settle().await?;
+    Ok(keeper)
 }
 
 /// Returns the Web Template tree of `index`.
@@ -273,7 +282,7 @@ async fn a_template_the_cdr_lacks_is_stored_on_the_adl2_route() -> Result<(), Bo
         .expect(1)
         .mount(&cdr)
         .await;
-    provision(&library, &client(&format!("{}/", cdr.uri()))?, true).await?;
+    settled(library, &cdr, true).await?;
     cdr.verify().await;
     Ok(())
 }
@@ -306,7 +315,7 @@ async fn an_opt_the_cdr_lacks_is_stored_on_the_adl14_route() -> Result<(), Box<d
         .expect(1)
         .mount(&cdr)
         .await;
-    provision(&library, &client(&format!("{}/", cdr.uri()))?, true).await?;
+    settled(library, &cdr, true).await?;
     cdr.verify().await;
     Ok(())
 }
@@ -331,14 +340,13 @@ async fn another_template_under_the_same_id_is_never_replaced() -> Result<(), Bo
         .expect(0)
         .mount(&cdr)
         .await;
-    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?, true)
-        .await
-        .err()
-        .ok_or("another template under the id refuses the start")?;
-    assert!(
-        matches!(&error, mappings::Error::TemplateDiffers { template } if template == LABORATORY),
-        "{error:?}"
-    );
+    let keeper = settled(library, &cdr, true).await?;
+    let held = keeper
+        .holds()
+        .of(LABORATORY)
+        .ok_or("the template is held")?;
+    assert_eq!(Fault::Differs, held.fault);
+    assert!(held.detail.contains(LABORATORY), "{}", held.detail);
     cdr.verify().await;
     Ok(())
 }
@@ -354,15 +362,13 @@ async fn a_missing_template_is_named_and_not_stored_unless_the_operator_allows_i
         .expect(0)
         .mount(&cdr)
         .await;
-    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?, false)
-        .await
-        .err()
-        .ok_or("a missing template refuses the start")?;
-    assert!(
-        matches!(&error, mappings::Error::TemplateMissing { template } if template == LABORATORY),
-        "{error:?}"
-    );
-    let rendered = error.to_string();
+    let keeper = settled(library, &cdr, false).await?;
+    let held = keeper
+        .holds()
+        .of(LABORATORY)
+        .ok_or("the template is held")?;
+    assert_eq!(Fault::Missing, held.fault);
+    let rendered = held.detail;
     assert!(
         rendered.contains("mapping templates") && rendered.contains("store_templates"),
         "the refusal says what to do: {rendered}"
@@ -402,117 +408,88 @@ async fn a_cdr_that_refuses_a_template_is_named_with_its_answer() -> Result<(), 
         .respond_with(ResponseTemplate::new(400))
         .mount(&cdr)
         .await;
-    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?, true)
-        .await
-        .err()
-        .ok_or("a refused upload refuses the start")?;
-    let mappings::Error::TemplateNotStored { template, upstream } = &error else {
-        return Err(format!("the refusal carries the CDR's answer: {error:?}").into());
-    };
-    assert_eq!(LABORATORY, template);
-    assert_eq!(StatusCode::BAD_REQUEST, upstream.status());
+    let keeper = settled(library, &cdr, true).await?;
+    let held = keeper
+        .holds()
+        .of(LABORATORY)
+        .ok_or("the template is held")?;
+    assert_eq!(Fault::Refused, held.fault);
+    assert!(held.detail.contains("400"), "{}", held.detail);
     Ok(())
 }
 
-/// Returns the state readiness answers for the indicator `name`, when it
-/// answers `503`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-async fn unready_state(address: std::net::SocketAddr, name: &str) -> Option<String> {
-    let response = reqwest::get(format!("http://{address}/health/readiness"))
-        .await
-        .ok()?;
-    if response.status() != StatusCode::SERVICE_UNAVAILABLE {
-        return None;
-    }
-    let body: serde_json::Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
-    body["indicators"]
-        .as_array()?
+#[tokio::test]
+async fn a_held_template_holds_back_its_own_programs_until_the_cdr_serves_it()
+-> Result<(), Box<dyn Error>> {
+    let sets = shipped::load(&named(&["mpd", "test-report"])?)?;
+    let library = Library::of(&sets)?;
+    let template = library.get(MEDICATION).ok_or("the template is shipped")?;
+    let TemplateForm::Adl2(medication) = template.form() else {
+        return Err("the template is an ADL 2 one".into());
+    };
+    let medication = medication.to_owned();
+    let report = library
         .iter()
-        .find(|indicator| indicator["name"].as_str() == Some(name))?["state"]
-        .as_str()
-        .map(str::to_owned)
+        .find(|template| template.id() != MEDICATION)
+        .ok_or("the report template is shipped")?;
+    let TemplateForm::Adl2(text) = report.form() else {
+        return Err("the template is an ADL 2 one".into());
+    };
+    let report_id = report.id().to_owned();
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, MEDICATION, 1).await;
+    mount_adl2(&cdr, &report_id, text).await?;
+    let keeper = Keeper::new(library, client(&format!("{}/", cdr.uri()))?, false);
+    let templates = programs::fetch_templates(
+        &sets,
+        &client(&format!("{}/", cdr.uri()))?,
+        keeper.library(),
+    )
+    .await?;
+    let compiled = programs::compile_sets(&sets, &templates)?
+        .with_holds(std::sync::Arc::clone(keeper.holds()));
+
+    keeper.settle().await?;
+    let refused = compiled
+        .template_ready(MEDICATION)
+        .err()
+        .ok_or("the medication programs wait")?;
+    assert_eq!(StatusCode::SERVICE_UNAVAILABLE, refused.status());
+    let waiting: Vec<&str> = compiled
+        .loaded()
+        .iter()
+        .filter(|loaded| compiled.ready(loaded).is_err())
+        .map(|loaded| loaded.program().template().id().as_str())
+        .collect();
+    assert_eq!(vec![MEDICATION, MEDICATION], waiting, "the reports run");
+
+    // Somebody loads the template into the CDR: the programs run, with no restart.
+    mount_adl2(&cdr, MEDICATION, &medication).await?;
+    keeper.settle().await?;
+    assert!(compiled.template_ready(MEDICATION).is_ok());
+    assert!(keeper.holds().all().is_empty());
+    Ok(())
 }
 
 #[tokio::test]
-async fn another_template_under_the_id_holds_the_server_until_the_cdr_is_put_right()
--> Result<(), Box<dyn Error>> {
-    let library = library(&["laboratory"])?;
-    let template = library.get(LABORATORY).ok_or("the template is shipped")?;
-    let TemplateForm::Opt14(xml) = template.form() else {
-        return Err("the template is an OPT 1.4".into());
-    };
+async fn a_cdr_that_is_down_holds_nothing_and_is_asked_again() -> Result<(), Box<dyn Error>> {
     let cdr = MockServer::start().await;
-    let route = format!("/definition/template/adl1.4/{LABORATORY}");
-    let holding = |body: &str| {
-        Mock::given(matchers::method("GET"))
-            .and(matchers::path(route.clone()))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("Content-Type", "application/xml")
-                    .set_body_string(body),
-            )
-    };
-    // The CDR is down at first, then holds another template, then the shipped one.
     Mock::given(matchers::method("GET"))
-        .and(matchers::path(route.clone()))
         .respond_with(ResponseTemplate::new(503))
-        .up_to_n_times(1)
         .mount(&cdr)
         .await;
-    holding(ferrobridge_testkit::fixtures::DIAGNOSE_OPT)
-        .mount(&cdr)
-        .await;
-    let text = format!(
-        "[cdr]\nendpoint.url = \"{}/\"\n\n[cdr.endpoint.retry]\nmax_attempts = 1\n\n[auth]\nenabled = false\n\n[mappings]\nshipped = [\"laboratory\"]\nstore_templates = true\n\n[usage_report]\nenabled = false\n",
-        cdr.uri()
+    let config = CdrConfig::new(format!("{}/", cdr.uri()).parse()?);
+    let keeper = Keeper::new(library(&["laboratory"])?, CdrClient::new(&config)?, true);
+    let error = keeper
+        .settle()
+        .await
+        .err()
+        .ok_or("a CDR that is down says nothing about its templates")?;
+    assert!(
+        ferrobridge_server::boot::not_ready(&anyhow::Error::new(error)),
+        "the start is tried again"
     );
-    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let serving = Box::pin(serve_settings(
-        &settings,
-        move || async move { Ok(listener) },
-        Backoff {
-            initial: std::time::Duration::from_millis(20),
-            max: std::time::Duration::from_millis(50),
-        },
-        async move {
-            let _closed = stopped.await.is_err();
-        },
-    ));
-    let probing = async {
-        while unready_state(address, "shipped_templates").await.as_deref() != Some("down") {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        let written = cdr.received_requests().await.unwrap_or_default();
-        assert!(
-            written
-                .iter()
-                .all(|request| request.method.as_str() == "GET"),
-            "nothing is written while the template differs"
-        );
-        cdr.reset().await;
-        holding(xml).mount(&cdr).await;
-        while reqwest::get(format!("http://{address}/health/liveness"))
-            .await
-            .is_err()
-            || unready_state(address, "shipped_templates").await.is_some()
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        stop.send(()).map_err(|()| "the server is gone")?;
-        Ok::<(), Box<dyn Error>>(())
-    };
-    let (served, probed) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::join!(serving, probing)
-    })
-    .await?;
-    probed?;
-    served?;
+    assert!(keeper.holds().all().is_empty());
     Ok(())
 }
 
@@ -544,17 +521,20 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
     let client = client(cdr.base_url())?;
     let names: Vec<&str> = Shipped::all().map(Shipped::name).collect();
     let library = library(&names)?;
-    provision(&library, &client, true)
-        .await
-        .map_err(|error| ferrohealth_server::run::chain(&error))?;
-    // A second start finds each template in the CDR and stores none.
-    provision(&library, &client, true)
-        .await
-        .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let keeper = Keeper::new(library, client.clone(), true);
+    // The second pass finds each template in the CDR and stores none.
+    for pass in ["first", "second"] {
+        keeper.settle().await?;
+        assert!(
+            keeper.holds().all().is_empty(),
+            "{pass}: {:?}",
+            keeper.holds().all()
+        );
+    }
 
     let annex_x = named(&["annex-x"])?;
     let sets = programs::read_sets(&annex_x, None)?;
-    let templates = programs::fetch_templates(&sets, &client).await?;
+    let templates = programs::fetch_templates(&sets, &client, keeper.library()).await?;
     let compiled = programs::compile_sets(&sets, &templates)?;
     let searches = search::load_sets(&annex_x, None, &compiled)?;
     for resource_type in [

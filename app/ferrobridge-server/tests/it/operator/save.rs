@@ -207,7 +207,12 @@ impl Case {
             .await;
         let client = crate::facade::client(&cdr);
         let set = programs::read_set(&provisioned)?;
-        let templates = programs::fetch_templates(std::slice::from_ref(&set), &client).await?;
+        let templates = programs::fetch_templates(
+            std::slice::from_ref(&set),
+            &client,
+            &ferrobridge_server::mappings::shipped::Library::default(),
+        )
+        .await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         let store = Arc::new(MemoryStore::default());
         let built = Facade::new(

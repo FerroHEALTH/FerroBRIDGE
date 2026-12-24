@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use crate::indicators;
+use crate::mappings::shipped::provision::Keeper;
 use crate::operations::lane::{OperationsLane, OperationsOff};
 use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::{HealthIndicator, Registry};
@@ -134,6 +135,9 @@ pub struct AppState {
     intake: Option<Arc<crate::inbound::intake::Intake>>,
     /// The identity source's pseudonym cache, when it runs.
     pseudonyms: Option<Arc<crate::identity_source::Running>>,
+    /// The templates of the shipped mapping sets in the CDR, when the facade
+    /// runs any.
+    shipped: Option<Arc<Keeper>>,
 }
 
 impl AppState {
@@ -170,6 +174,7 @@ impl AppState {
             access_log: None,
             links: None,
             pseudonyms: None,
+            shipped: None,
             store: None,
             registers: None,
             notifier: None,
@@ -550,6 +555,13 @@ impl AppState {
     #[must_use]
     pub const fn operations_handle(&self) -> Option<&Arc<OperationsLane>> {
         self.operations.as_ref()
+    }
+
+    /// Returns the keeper of the shipped templates in the CDR, when the facade
+    /// runs a shipped set.
+    #[must_use]
+    pub const fn shipped(&self) -> Option<&Arc<Keeper>> {
+        self.shipped.as_ref()
     }
 
     /// Returns the client of the `[cdr]` CDR, `None` when none is configured.

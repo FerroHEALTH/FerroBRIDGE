@@ -134,7 +134,7 @@ key that is unique per composition.
 
 | Parameter | What it does |
 |---|---|
-| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; `systems` translates a FHIR system URI into the openEHR terminology id, and an unlisted system compares as written |
+| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, and under the openEHR terminology id `systems` gives for that URI |
 | a declared `string` | starts-with by default, `:contains` and `:exact` |
 | a declared `date` | the range of the value's precision, with the prefixes `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa` and `eb` |
 | `patient`, `subject` (as declared) | `[id]`, `Patient/[id]`, an absolute URL on this server, or the `:Patient` modifier, resolved through the identity map to the EHR |

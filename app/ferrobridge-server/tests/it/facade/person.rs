@@ -62,7 +62,12 @@ async fn person_harness_with(
     let directory = tempfile::tempdir()?;
     crate::kds::write_person_mappings(directory.path())?;
     let set = programs::read_set(directory.path())?;
-    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr)).await?;
+    let templates = programs::fetch_templates(
+        std::slice::from_ref(&set),
+        &client(&cdr),
+        &ferrobridge_server::mappings::shipped::Library::default(),
+    )
+    .await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store = Arc::new(MemoryStore::default());
     let facade = Arc::new(Facade::new(

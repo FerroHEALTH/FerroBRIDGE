@@ -26,13 +26,16 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::response::Response;
-use ferrobridge_operator_api::templates::{OperationalTemplate, TemplateSource, TemplateState};
+use ferrobridge_operator_api::templates::{
+    Held, HeldReason, OperationalTemplate, TemplateSource, TemplateState,
+};
 use openehr_mapping_core::diagnostic::Severity;
 use openehr_mapping_core::header::archetype::ArchetypeId;
 use openehr_mapping_core::template::PathError;
 
 use super::refused::Refused;
 use crate::mappings::compile::TemplateOrigin;
+use crate::mappings::shipped::holds;
 use crate::operator::Operator;
 use crate::problem::Kind;
 
@@ -106,8 +109,10 @@ pub async fn list(State(operator): State<Arc<Operator>>) -> Response {
                 .find(|template| template.id() == id);
             let archetypes = archetypes_of(report, &id);
             let mappings = mappings_of(report, &archetypes);
+            let held = operator.holds.of(&id).map(held);
             let state = match loaded {
                 None => TemplateState::Unavailable,
+                Some(_) if held.is_some() => TemplateState::Waiting,
                 Some(_) => state_of(report, naming.iter().map(|(_, _, file)| *file)),
             };
             let (source, file) = match loaded.map(crate::mappings::compile::TemplateEntry::origin) {
@@ -127,10 +132,24 @@ pub async fn list(State(operator): State<Arc<Operator>>) -> Response {
                 contexts: naming.iter().map(|(_, name, _)| name.clone()).collect(),
                 mappings,
                 state,
+                held,
             }
         })
         .collect();
     axum::Json(templates).into_response()
+}
+
+/// Returns `held` as the document names it.
+fn held(held: holds::Held) -> Held {
+    Held {
+        reason: match held.fault {
+            holds::Fault::Missing => HeldReason::Missing,
+            holds::Fault::Differs => HeldReason::Differs,
+            holds::Fault::Refused => HeldReason::Refused,
+        },
+        detail: held.detail,
+        since: held.since.to_string(),
+    }
 }
 
 /// Returns the archetypes the template `id` of `report` holds, sorted.

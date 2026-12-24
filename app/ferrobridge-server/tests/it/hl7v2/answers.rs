@@ -419,7 +419,12 @@ async fn an_oru_r01_over_mllp_commits_a_composition_into_a_real_cdr() -> Result<
         &ferrobridge_server::cdr::config::CdrConfig::new(cdr.base_url().parse()?),
     )?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client).await?;
+    let templates = programs::fetch_templates(
+        std::slice::from_ref(&set),
+        &client,
+        &ferrobridge_server::mappings::shipped::Library::default(),
+    )
+    .await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let pix = wiremock::MockServer::start().await;
     let mut facade_settings = crate::support::served_identity(&pix, settings()).await;

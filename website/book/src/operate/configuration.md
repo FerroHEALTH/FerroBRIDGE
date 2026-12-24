@@ -680,15 +680,19 @@ An `.opt` file goes to the first route and an `.opt2` file to the second. An
 `.opt2` file is an operational template, so the CDR needs none of its
 archetypes.
 
-A template the CDR already holds is never replaced. When one is missing,
-differs from the shipped one or is refused by the CDR, the server waits:
+A template the CDR already holds is never replaced. While one is missing,
+differs from the shipped one or is refused by the CDR, the mappings that need it
+wait and everything else runs:
 
-- No lane runs. A FHIR request gets `503` and the HL7 v2 port is closed, so a
-  sender keeps its message and sends it again.
-- `/health/readiness` answers `503` with the indicator `shipped_templates`
-  down.
-- The log names the template and what to do, at every attempt.
-- Once the CDR serves the template, the server goes on without a restart.
+- A FHIR request that needs it gets `503`, and an HL7 v2 message the answer `AR`,
+  so the sender sends it again. Nothing of it is stored.
+- `/health/readiness` still answers `200` and names `shipped_templates` as
+  degraded.
+- The log names the template and what to do. The operator API's
+  `GET /operator/templates` and the console show it too, with the reason and
+  since when.
+- The server looks again every 15 seconds. Once the CDR serves the template, the
+  mappings run without a restart.
 
 `annex-x` maps patients, practitioners and organisations as well, so it needs
 `[cdr] demographic`.

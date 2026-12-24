@@ -235,14 +235,12 @@ fn token_condition(
         System::Absent => parts.push(aql::not(aql::exists(needs_system()?))),
         System::Is(uri) => {
             let path = needs_system()?;
-            // NOTE: no specification maps a FHIR system URI to an openEHR terminology id:
-            // our own design, the declaration's `systems` table, else the URI verbatim.
-            let terminology = systems.get(uri).map_or(uri, String::as_str);
-            parts.push(aql::compare(
-                path,
-                CompOp::Eq,
-                &conditions.bind(terminology),
-            ));
+            // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
+            // a record other systems wrote names its own, the declaration's `systems` table.
+            let named = [Some(uri), systems.get(uri).map(String::as_str)];
+            parts.extend(aql::any(named.into_iter().flatten().map(|terminology| {
+                aql::compare(path.clone(), CompOp::Eq, &conditions.bind(terminology))
+            })));
         }
     }
     if let Some(code) = token.code() {

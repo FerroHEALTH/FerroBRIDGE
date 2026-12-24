@@ -11,13 +11,7 @@
 //! generated client counts retryable (a `5xx` other than `501`), means the CDR
 //! is not ready yet, so the start is tried again after a delay that doubles up
 //! to a ceiling, and `/health/readiness` answers `503` with a `startup`
-//! indicator saying why.
-//!
-//! A shipped template the CDR lacks, holds in another form or does not take is
-//! waited for the same way, with the `shipped_templates` indicator down and an
-//! error in the log naming the template: no lane runs and nothing is written
-//! until the CDR or the configuration is put right. No specification governs
-//! this: our own design.
+//! indicator saying why. No specification governs this: our own design.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -38,16 +32,7 @@ use ferrohealth_health::registry::{Check, HealthIndicator, Outcome};
 #[derive(Debug, Clone, Default)]
 pub struct Status {
     /// Why the start is not finished, or `None` once it is.
-    waiting: Arc<Mutex<Option<Waiting>>>,
-}
-
-/// Why a start is not finished.
-#[derive(Debug, Clone)]
-struct Waiting {
-    /// The reason, for the operator.
-    reason: String,
-    /// Whether a shipped template holds the start.
-    template: bool,
+    waiting: Arc<Mutex<Option<String>>>,
 }
 
 impl Status {
@@ -55,27 +40,15 @@ impl Status {
     #[must_use]
     pub fn starting() -> Self {
         Self {
-            waiting: Arc::new(Mutex::new(Some(Waiting {
-                reason: String::from("the lanes are loading their mappings"),
-                template: false,
-            }))),
+            waiting: Arc::new(Mutex::new(Some(String::from(
+                "the lanes are loading their mappings",
+            )))),
         }
     }
 
     /// Records why the start is still waiting.
     pub fn waiting(&self, reason: String) {
-        *self.slot() = Some(Waiting {
-            reason,
-            template: false,
-        });
-    }
-
-    /// Records that a shipped template holds the start, and why.
-    pub fn held_by_template(&self, reason: String) {
-        *self.slot() = Some(Waiting {
-            reason,
-            template: true,
-        });
+        *self.slot() = Some(reason);
     }
 
     /// Records that the start finished.
@@ -86,20 +59,11 @@ impl Status {
     /// Returns why the start is still waiting, or `None` once it finished.
     #[must_use]
     pub fn reason(&self) -> Option<String> {
-        self.slot().as_ref().map(|waiting| waiting.reason.clone())
-    }
-
-    /// Returns why a shipped template holds the start, when one does.
-    #[must_use]
-    pub fn template(&self) -> Option<String> {
-        self.slot()
-            .as_ref()
-            .filter(|waiting| waiting.template)
-            .map(|waiting| waiting.reason.clone())
+        self.slot().clone()
     }
 
     /// Returns the guard of the shared slot.
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Waiting>> {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<String>> {
         // NOTE: no specification governs this: our own design; every write
         // replaces the slot whole, so a poisoned slot still holds a usable value.
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
@@ -131,53 +95,6 @@ impl HealthIndicator for Startup {
     }
 }
 
-/// The readiness indicator of the templates the server ships, while the start
-/// waits.
-#[derive(Debug, Clone)]
-pub struct ShippedTemplates {
-    /// The status the attempts write.
-    status: Status,
-}
-
-impl HealthIndicator for ShippedTemplates {
-    fn name(&self) -> &'static str {
-        "shipped_templates"
-    }
-
-    fn check(&self) -> Check<'_> {
-        Box::pin(async move {
-            self.status
-                .template()
-                .map_or_else(Outcome::up, Outcome::down)
-        })
-    }
-}
-
-/// Returns whether `error` means the CDR lacks a shipped template, holds
-/// another one under its id, or did not take it.
-#[must_use]
-pub fn held_by_template(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| {
-        cause
-            .downcast_ref::<crate::mappings::Error>()
-            .or_else(|| {
-                // A boxed `#[source]` is its own hop in the chain.
-                cause
-                    .downcast_ref::<Box<crate::mappings::Error>>()
-                    .map(AsRef::as_ref)
-            })
-            .is_some_and(|error| {
-                matches!(
-                    error,
-                    crate::mappings::Error::TemplateDiffers { .. }
-                        | crate::mappings::Error::TemplateMissing { .. }
-                        | crate::mappings::Error::TemplateNotStored { .. }
-                        | crate::mappings::Error::TemplateStore { .. }
-                )
-            })
-    })
-}
-
 /// Returns whether `error` means the CDR is not ready yet.
 ///
 /// It does when, somewhere in its cause chain, a CDR call reached no answer
@@ -202,7 +119,7 @@ pub fn not_ready(error: &anyhow::Error) -> bool {
 const HANDING_OVER: &str = "the lanes started and are taking over the listener";
 
 /// Runs `attempt` again after `first` failed, until it succeeds or fails with
-/// an error that is neither [`not_ready`] nor [`held_by_template`], waiting `backoff` before each attempt
+/// an error that is not [`not_ready`], waiting `backoff` before each attempt
 /// and recording each wait on `status`.
 ///
 /// A success leaves `status` waiting on the handover, never ready: the routes
@@ -211,8 +128,8 @@ const HANDING_OVER: &str = "the lanes started and are taking over the listener";
 /// readiness reports the start once they serve.
 ///
 /// # Errors
-/// Returns the first error, `first` included, that neither means the CDR is
-/// not ready yet nor names a shipped template that holds the start.
+/// Returns the first error, `first` included, that does not mean the CDR is
+/// not ready yet.
 pub async fn retry<T, F, Fut>(
     status: &Status,
     backoff: Backoff,
@@ -227,31 +144,20 @@ where
     let mut waits = Waits::new(backoff);
     let mut attempts: u32 = 1;
     loop {
-        let unready = not_ready(&error);
-        if !unready && !held_by_template(&error) {
+        if !not_ready(&error) {
             return Err(error);
         }
         let delay = waits.failed();
-        if unready {
-            tracing::warn!(
-                attempt = attempts,
-                retry_in_ms = delay.as_millis(),
-                error = format!("{error:#}"),
-                "the CDR is not ready; the start is tried again"
-            );
-            status.waiting(format!(
-                "attempt {attempts} found the CDR not ready, the next one runs in {} ms: {error:#}",
-                delay.as_millis()
-            ));
-        } else {
-            tracing::error!(
-                attempt = attempts,
-                retry_in_ms = delay.as_millis(),
-                error = format!("{error:#}"),
-                "a shipped template is not in the CDR as shipped; no lane runs until it is, and the start is tried again"
-            );
-            status.held_by_template(format!("{error:#}"));
-        }
+        tracing::warn!(
+            attempt = attempts,
+            retry_in_ms = delay.as_millis(),
+            error = format!("{error:#}"),
+            "the CDR is not ready; the start is tried again"
+        );
+        status.waiting(format!(
+            "attempt {attempts} found the CDR not ready, the next one runs in {} ms: {error:#}",
+            delay.as_millis()
+        ));
         tokio::time::sleep(delay).await;
         attempts = attempts.saturating_add(1);
         match attempt().await {
@@ -276,12 +182,8 @@ pub fn registry(
     settings: &Settings,
     status: &Status,
 ) -> Result<ferrohealth_health::registry::Registry, crate::cdr::error::CdrError> {
-    let mut indicators: Vec<Arc<dyn HealthIndicator>> = vec![
-        Arc::new(Startup::new(status.clone())),
-        Arc::new(ShippedTemplates {
-            status: status.clone(),
-        }),
-    ];
+    let mut indicators: Vec<Arc<dyn HealthIndicator>> =
+        vec![Arc::new(Startup::new(status.clone()))];
     if let Some(cdr) = settings.cdr.as_ref() {
         indicators.push(Arc::new(crate::indicators::Cdr::new(
             crate::cdr::CdrClient::new(cdr)?,
@@ -294,8 +196,7 @@ pub fn registry(
 /// `bind` returns until `shutdown` completes, then drains.
 ///
 /// The listener is bound once the lanes have started. When the first start
-/// finds the CDR not ready ([`not_ready`]) or a shipped template holds it
-/// ([`held_by_template`]), the listener is bound at
+/// finds the CDR not ready ([`not_ready`]), the listener is bound at
 /// once instead: liveness answers `200` and readiness `503` with a `startup`
 /// indicator while the start is tried again after each wait `backoff` sets,
 /// and the lanes join the same listener once they start. A `shutdown` during
@@ -304,7 +205,8 @@ pub fn registry(
 /// until serving ends ([`crate::usage_report::start`]).
 ///
 /// # Errors
-/// Returns the error of a start that fails for any reason other than those two, the error `bind` returns, and the I/O error from
+/// Returns the error of a start that fails for any reason other than a CDR
+/// that is not ready yet, the error `bind` returns, and the I/O error from
 /// serving.
 #[expect(
     clippy::disallowed_methods,
@@ -339,11 +241,11 @@ where
             tracing::info!(listen = %settings.server.listen, "listening");
             (started, listener)
         }
-        Err(error) if not_ready(&error) || held_by_template(&error) => {
+        Err(error) if not_ready(&error) => {
             let listener = bind().await?;
             tracing::info!(
                 listen = %settings.server.listen,
-                "listening for the health probes while the start waits for the CDR"
+                "listening for the health probes while the CDR is not ready"
             );
             let Some((started, listener)) =
                 wait_for_cdr(settings, listener, backoff, error, &stop).await?

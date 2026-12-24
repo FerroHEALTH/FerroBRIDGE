@@ -917,6 +917,15 @@ export const nl: ConsoleMessages = {
             warnings: 'Gecompileerd met waarschuwingen',
             errors: 'Een context compileert niet',
             unavailable: 'Niet gelezen',
+            waiting: 'Wacht op het CDR',
+        },
+        held: {
+            missing: (since: string) =>
+                `Staat sinds ${since} niet in het CDR. De mappings die hem nodig hebben, wachten tot hij daar geladen is.`,
+            differs: (since: string) =>
+                `Het CDR heeft sinds ${since} een andere template onder deze naam. De mappings die hem nodig hebben, wachten.`,
+            refused: (since: string) =>
+                `Het CDR weigert deze template sinds ${since}. De mappings die hem nodig hebben, wachten. Het antwoord staat in het log.`,
         },
         caption: (count: string) => `${count} templates`,
         none: 'Geen template past bij deze filters.',

@@ -156,10 +156,14 @@ async fn a_template_the_cdr_does_not_hold_names_the_context_and_the_status()
     // An unmatched route answers 404 on both definition routes of ITS-REST.
     let cdr = MockServer::start().await;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let error = programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr))
-        .await
-        .err()
-        .ok_or("a template the CDR does not hold refuses the load")?;
+    let error = programs::fetch_templates(
+        std::slice::from_ref(&set),
+        &client(&cdr),
+        &ferrobridge_server::mappings::shipped::Library::default(),
+    )
+    .await
+    .err()
+    .ok_or("a template the CDR does not hold refuses the load")?;
     match error {
         programs::LoadError::UnknownTemplate {
             ref template,
