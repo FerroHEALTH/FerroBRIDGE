@@ -689,7 +689,21 @@ async fn an_empty_record_answers_the_eps_medical_devices_with_a_data_absent_reas
         devices["emptyReason"]["coding"][0]["code"], "unknown",
         "the medical devices are fed by the project and empty in the record: {devices}"
     );
+    says_nothing_is_recorded(devices)?;
     assert_eq!(0, of_kind(&body, "DeviceUseStatement").len());
+    Ok(())
+}
+
+/// Holds the empty `section` to a narrative that says nothing is recorded and
+/// that this is no statement that the patient has none.
+fn says_nothing_is_recorded(section: &serde_json::Value) -> Result<(), Box<dyn Error>> {
+    let narrative = section["text"]["div"].as_str().ok_or("a narrative")?;
+    for words in [
+        "Nothing is recorded for this section",
+        "This does not mean that the patient has none.",
+    ] {
+        assert!(narrative.contains(words), "{words}: {narrative}");
+    }
     Ok(())
 }
 
@@ -709,14 +723,16 @@ async fn an_empty_record_answers_every_required_section_with_its_empty_reason()
     .await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let medications = section(&body, "10160-0").ok_or("the medication summary")?;
-    assert_eq!(medications["emptyReason"]["coding"][0]["code"], "nilknown");
     assert!(medications.get("entry").is_none(), "{medications}");
-    for code in ["11450-4", "48765-2"] {
+    // NOTE: FHIR R4 `list-empty-reason`: `nilknown` is "a positive statement by a clinical user", and IPS 2.0.1 "Empty
+    // Sections and Missing Data" names `unavailable` for a source with no information about a section.
+    for code in ["10160-0", "11450-4", "48765-2"] {
         let empty = section(&body, code).ok_or(code)?;
         assert_eq!(
-            empty["emptyReason"]["coding"][0]["code"], "nilknown",
-            "{code} is fed by the project and empty in the record: {empty}"
+            empty["emptyReason"]["coding"][0]["code"], "unavailable",
+            "nobody stated that the patient has none in {code}: {empty}"
         );
+        says_nothing_is_recorded(empty)?;
     }
     assert_eq!(0, of_kind(&body, "MedicationStatement").len());
     emit("server-summary-ips-empty", &body)?;
@@ -743,7 +759,12 @@ async fn a_patient_with_no_ehr_has_an_empty_record() -> Result<(), Box<dyn Error
     .await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let medications = section(&body, "10160-0").ok_or("the medication summary")?;
-    assert_eq!(medications["emptyReason"]["coding"][0]["code"], "nilknown");
+    // NOTE: FHIR R4 `list-empty-reason`: `nilknown` is a clinical user's statement, and nobody made one here.
+    assert_eq!(
+        medications["emptyReason"]["coding"][0]["code"],
+        "unavailable"
+    );
+    says_nothing_is_recorded(medications)?;
     Ok(())
 }
 
