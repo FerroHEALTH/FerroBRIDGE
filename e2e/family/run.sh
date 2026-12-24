@@ -59,8 +59,8 @@ readonly PACKAGES=(
 # The FHIRconnect projects under /usr/share/ferrobridge/eehrxf/mappings of the
 # image that the bridge runs, and the OPT 1.4 templates, below templates/, the
 # CDR needs for them. A lane that needs a shipped set names it here.
-readonly PROJECTS=()
-readonly TEMPLATES=()
+readonly PROJECTS=(hl7v2-vaccination)
+readonly TEMPLATES=(hl7v2-vaccination/ferrobridge_vaccination.opt)
 
 version="$(sed -nE 's/^version = "([0-9.]+)"$/\1/p' "$root/Cargo.toml" | head -n1)"
 export FAMILY_BRIDGE_IMAGE="${FAMILY_BRIDGE_IMAGE:-ghcr.io/ferrohealth/ferrobridge:$version}"
