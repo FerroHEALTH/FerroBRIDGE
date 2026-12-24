@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A report with its order numbers and the results of its own order.
+//!
+//! The group of an OBR holds the OBX segments of that order (HL7 v2.5.1
+//! §7.3.1). How the resources refer to each other is our own design, since the
+//! guide leaves it to the implementer.
+
+use ferrobridge_hl7v2::map::Mapped;
+use fhir_types::codec::Value;
+
+use crate::fixtures;
+use crate::map::{entries, resources};
+use crate::supplement::translated;
+use crate::support;
+
+/// Maps a message of `event` in `version` for one patient, with `segments`.
+async fn run(event: &str, version: &str, segments: &[&str]) -> Mapped {
+    let header = format!(
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||{event}|MSG00052|P|{version}"
+    );
+    let mut all = vec![
+        header.as_str(),
+        "PID|1||PAT-0052^^^NORTHLAB^MR||Doe^Sam^^^^^L||19800101|M",
+    ];
+    all.extend_from_slice(segments);
+    let bytes: Vec<&[u8]> = all.iter().map(|segment| segment.as_bytes()).collect();
+    translated(&fixtures::message(&bytes), support::shipped()).await
+}
+
+/// An OBR of the order `placer` and `filler` for the test `code`, final.
+fn order(placer: &str, filler: &str, code: &str) -> String {
+    format!("OBR|1|{placer}|{filler}|{code}^Panel^L{}F", "|".repeat(21))
+}
+
+/// The text of `value` at `name`.
+fn text<'v>(value: &'v Value, name: &str) -> Option<&'v str> {
+    value.get(name).and_then(Value::as_str)
+}
+
+/// The items of the array `name` of `value`.
+fn items<'v>(value: &'v Value, name: &str) -> &'v [Value] {
+    value
+        .get(name)
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+}
+
+/// The code of an Observation, its first coding's.
+fn code(observation: &Value) -> Option<&str> {
+    observation
+        .get("code")
+        .and_then(|code| items(code, "coding").first())
+        .and_then(|coding| text(coding, "code"))
+}
+
+/// Each report as the values of its identifiers and the codes of the
+/// Observations it refers to, in order.
+fn reports(mapped: &Mapped) -> Vec<(Vec<&str>, Vec<&str>)> {
+    resources(mapped.bundle(), "DiagnosticReport")
+        .into_iter()
+        .map(|report| {
+            let numbers = items(report, "identifier")
+                .iter()
+                .filter_map(|identifier| text(identifier, "value"))
+                .collect();
+            let results = items(report, "result")
+                .iter()
+                .map(|result| {
+                    let url = text(result, "reference").expect("a reference");
+                    let entry = entries(mapped.bundle())
+                        .iter()
+                        .find(|entry| text(entry, "fullUrl") == Some(url))
+                        .expect("the result is in the Bundle");
+                    entry
+                        .get("resource")
+                        .and_then(code)
+                        .expect("a coded result")
+                })
+                .collect();
+            (numbers, results)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn each_report_holds_the_results_of_its_own_order() {
+    let (first, second) = (order("PLC-1", "FIL-1", "A"), order("PLC-2", "FIL-2", "B"));
+    let segments = [
+        first.as_str(),
+        "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+        "OBX|2|NM|A2^Two^L||2|mmol/L|||||F",
+        second.as_str(),
+        "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+    ];
+    for version in ["2.3.1", "2.4", "2.5.1", "2.9.1"] {
+        let mapped = run("ORU^R01", version, &segments).await;
+        assert_eq!(
+            reports(&mapped),
+            [
+                (vec!["PLC-1", "FIL-1"], vec!["A1", "A2"]),
+                (vec!["PLC-2", "FIL-2"], vec!["B1"]),
+            ],
+            "{version}: {:?}",
+            mapped.outcomes()
+        );
+    }
+}
+
+// NOTE: HL7 v2.5.1 §4.5.3.3: a number the ORC of the order does not hold is in its OBR.
+#[tokio::test]
+async fn an_order_without_an_orc_keeps_its_own_numbers() {
+    let (first, second) = (order("PLC-1", "FIL-1", "A"), order("PLC-2", "FIL-2", "B"));
+    let mapped = run(
+        "ORU^R01",
+        "2.5.1",
+        &[
+            "ORC|RE|PLC-1|FIL-1",
+            &first,
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            &second,
+            "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+        ],
+    )
+    .await;
+    assert_eq!(
+        reports(&mapped),
+        [
+            (vec!["PLC-1", "FIL-1"], vec!["A1"]),
+            (vec!["PLC-2", "FIL-2"], vec!["B1"]),
+        ],
+        "{:?}",
+        mapped.outcomes()
+    );
+}
+
+#[tokio::test]
+async fn what_describes_a_specimen_is_no_result_of_the_report() {
+    let order = order("PLC-1", "FIL-1", "A");
+    let mapped = run(
+        "ORU^R01",
+        "2.5.1",
+        &[
+            &order,
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            "SPM|1|SPC-1||BLD^Whole blood^HL70487",
+            "OBX|1|NM|S1^Volume^L||4|mL|||||F",
+        ],
+    )
+    .await;
+    assert_eq!(
+        reports(&mapped),
+        [(vec!["PLC-1", "FIL-1"], vec!["A1"])],
+        "{:?}",
+        mapped.outcomes()
+    );
+}
+
+#[tokio::test]
+async fn the_orders_of_two_specimens_keep_their_results_apart() {
+    let (first, second) = (order("PLC-1", "FIL-1", "A"), order("PLC-2", "FIL-2", "B"));
+    let mapped = run(
+        "OUL^R22^OUL_R22",
+        "2.5.1",
+        &[
+            "SPM|1|SPC-1||BLD^Whole blood^HL70487",
+            &first,
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            "SPM|2|SPC-2||BLD^Whole blood^HL70487",
+            &second,
+            "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+        ],
+    )
+    .await;
+    assert_eq!(
+        reports(&mapped),
+        [
+            (vec!["PLC-1", "FIL-1"], vec!["A1"]),
+            (vec!["PLC-2", "FIL-2"], vec!["B1"]),
+        ],
+        "{:?}",
+        mapped.outcomes()
+    );
+}
