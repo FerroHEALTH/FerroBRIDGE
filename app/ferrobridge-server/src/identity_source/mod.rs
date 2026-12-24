@@ -69,7 +69,7 @@ pub struct CacheSettings {
     /// from.
     pub registry: url::Url,
     /// What records each received ITI-93 message under `[audit]`.
-    pub recorder: Option<std::sync::Arc<dyn ihe_atna::balp::AuditRecorder>>,
+    pub recorder: Option<Arc<dyn ihe_atna::balp::AuditRecorder>>,
 }
 
 /// The started cache: what the lanes run and the router mounts.
@@ -301,20 +301,20 @@ impl IdentitySource {
     /// §2:3.94.5.1), and every ITI-93 message the cache's receiver takes as
     /// the Consumer's feed profile does (§2:3.93.5.1).
     #[must_use]
-    pub fn audited(self, recorder: std::sync::Arc<dyn ihe_atna::balp::AuditRecorder>) -> Self {
+    pub fn audited(self, recorder: Arc<dyn ihe_atna::balp::AuditRecorder>) -> Self {
         let cache_settings = self.cache_settings.map(|settings| CacheSettings {
             subscription: subscription::Subscription {
                 subscriber: settings
                     .subscription
                     .subscriber
-                    .audited(std::sync::Arc::clone(&recorder)),
+                    .audited(Arc::clone(&recorder)),
                 ..settings.subscription
             },
-            recorder: Some(std::sync::Arc::clone(&recorder)),
+            recorder: Some(Arc::clone(&recorder)),
             ..settings
         });
         Self {
-            pixm: self.pixm.audited(std::sync::Arc::clone(&recorder)),
+            pixm: self.pixm.audited(Arc::clone(&recorder)),
             feed: self.feed.audited(recorder),
             cache_settings,
             ..self
