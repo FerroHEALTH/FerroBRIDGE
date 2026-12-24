@@ -552,8 +552,8 @@ pub(crate) async fn binding(
 
 /// Returns the program the identity map recorded for one binding.
 pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Result<Loaded, Refusal> {
-    facade
-        .programs()
+    let programs = facade.programs();
+    let loaded = programs
         .by_context(&binding.context)
         .cloned()
         .ok_or_else(|| {
@@ -564,7 +564,9 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
                     binding.context
                 )),
             )
-        })
+        })?;
+    programs.ready(&loaded)?;
+    Ok(loaded)
 }
 
 /// Returns the composition narrowed to the one entry `binding` names, so the

@@ -746,7 +746,8 @@ impl<'a> Ingest<'a> {
 ///
 /// Returns a `422` [`Refused`] located at `Resource.meta.profile` when no
 /// program, or more than one, answers; an ambiguous choice lists the
-/// candidates the `templateId` pin can name. A program that only reads
+/// candidates the `templateId` pin can name. A program whose template is held
+/// answers `503` ([`Programs::ready`]), and one that only reads
 /// ([`Loaded::read_only`]) answers `405`.
 pub fn select<'p>(
     programs: &'p Programs,
@@ -769,6 +770,7 @@ pub fn select<'p>(
             issue.at("Resource.meta.profile"),
         )
     })?;
+    programs.ready(selected)?;
     if selected.read_only() {
         return Err(Refused::new(
             StatusCode::METHOD_NOT_ALLOWED,

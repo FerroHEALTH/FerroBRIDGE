@@ -3306,8 +3306,8 @@ callers. No specification governs the split: our own design.
   inbound workers `inbound::worker`; the ETL `etl`; batch jobs `jobs`;
   backoff and the retry or park verdict `retry`.
 - **Configuration:** the typed tree `config`; checked AQL `aql`; the mapping
-  load path `mappings::compile`; the directory walk `walk`; the mapping
-  checker `check`.
+  load path `mappings::compile`; the sets the server ships and their upload
+  into the CDR `mappings::shipped`; the directory walk `walk`; the checker `check`.
 - **Audit and reporting:** the access record `audit`; the usage report
   `usage_report`; the startup summary `startup`; the boot banner `banner`.
 

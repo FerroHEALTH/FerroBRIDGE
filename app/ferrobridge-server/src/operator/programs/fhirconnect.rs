@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ferrobridge_operator_api::programs::{Operation, Step};
+use fhirconnect::model::load::MappingSet;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::condition::Condition;
 use fhirconnect::resolve::program::mapping::Mapping;
@@ -22,12 +23,17 @@ use fhirconnect::resolve::program::target::Target;
 
 use super::Described;
 use crate::check::Report;
+use crate::mappings::compile::set_of;
 
 /// Returns what the FHIRconnect file at `path` compiled to in `report`, or
 /// `None` when the running load compiled it into no program.
 pub(super) fn describe(report: &Report, path: &Path) -> Option<Described> {
-    let set = report.fhirconnect_set()?;
-    if let Some(context) = set.contexts().find(|context| context.file() == path) {
+    let sets = report.fhirconnect_sets();
+    if let Some(context) = sets
+        .iter()
+        .flat_map(MappingSet::contexts)
+        .find(|context| context.file() == path)
+    {
         let name = context.header().name().value().as_str().to_owned();
         let program = report
             .programs()
@@ -41,12 +47,18 @@ pub(super) fn describe(report: &Report, path: &Path) -> Option<Described> {
             steps: context_steps(program),
         });
     }
-    let model = set.models().find(|model| model.file() == path)?;
+    let (set, model) = sets
+        .iter()
+        .flat_map(|set| set.models().map(move |model| (set, model)))
+        .find(|(_, model)| model.file() == path)?;
     let name = model.header().name().value().as_str().to_owned();
     let running: Vec<&Arc<Program>> = report
         .programs()
         .iter()
-        .filter(|program| runs(program, &name))
+        .filter(|program| {
+            runs(program, &name)
+                && set_of(sets, program.context()).is_some_and(|of| std::ptr::eq(of, set))
+        })
         .collect();
     let first = running.first()?;
     let mut steps = Vec::new();

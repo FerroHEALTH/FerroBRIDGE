@@ -214,8 +214,9 @@ async fn compile(context: Context) -> Result<Compiled, Box<dyn Error>> {
         }
     };
     let set = programs::read_set(&mappings)?;
-    let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates =
+        programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     Ok(Compiled {
         context,
         loaded: compiled.loaded().to_vec(),

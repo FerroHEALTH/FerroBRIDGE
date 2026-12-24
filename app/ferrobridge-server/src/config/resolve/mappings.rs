@@ -7,7 +7,9 @@
 
 use crate::config::Config;
 use crate::config::MappingSettings;
+use crate::config::Settings;
 use crate::config::error::Error;
+use crate::mappings::shipped::Shipped;
 
 /// Returns the mapping-set paths `mappings` names, when it names both.
 ///
@@ -32,5 +34,40 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<MappingSettin
             key: String::from("mappings.directory"),
         }),
         _ => Ok(None),
+    }
+}
+
+/// Returns the shipped sets called `names`, in the order written.
+///
+/// # Errors
+///
+/// Returns [`Error::ShippedSet`] for a name the server ships no set under and
+/// for a name written twice.
+pub(crate) fn shipped(names: &[String]) -> Result<Vec<Shipped>, Error> {
+    let mut sets = Vec::with_capacity(names.len());
+    for name in names {
+        let refused = |reason| Error::ShippedSet {
+            name: name.clone(),
+            reason,
+            known: Shipped::all()
+                .map(Shipped::name)
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let set = Shipped::named(name).ok_or_else(|| refused("which is no set it ships"))?;
+        if sets.contains(&set) {
+            return Err(refused("which it already names"));
+        }
+        sets.push(set);
+    }
+    Ok(sets)
+}
+
+impl Settings {
+    /// Whether this deployment runs a FHIRconnect set: one the server ships
+    /// or the site's own.
+    #[must_use]
+    pub fn maps_fhir(&self) -> bool {
+        self.mapping_directory.is_some() || !self.shipped.is_empty()
     }
 }

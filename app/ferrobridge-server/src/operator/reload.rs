@@ -23,6 +23,8 @@ use crate::facade::Facade;
 use crate::facade::programs::Programs;
 use crate::facade::search::Catalog;
 use crate::mappings::files::Sources;
+use crate::mappings::shipped::Shipped;
+use crate::mappings::shipped::provision::Keeper;
 use crate::mappings::tree::Tree;
 use crate::operations::lane::OperationsLane;
 use crate::operator::snapshot::Snapshot;
@@ -46,6 +48,9 @@ pub enum ReloadError {
     /// The mapping directories could not be listed.
     #[error("a mapping directory could not be read")]
     Read(#[source] crate::walk::Error),
+    /// The CDR did not answer for the shipped templates.
+    #[error("the templates of the shipped mapping sets could not be looked for in the CDR")]
+    Templates(#[source] crate::mappings::Error),
     /// The operator API reloads nothing: no `[state]` is configured.
     #[error("the operator API has no reload configured")]
     Unconfigured,
@@ -58,6 +63,10 @@ pub struct Reloader {
     /// refusal. The console's FHIRconnect files are checked whenever there
     /// are any.
     pub fhirconnect: Option<PathBuf>,
+    /// The sets the server ships that this deployment runs.
+    pub shipped: Vec<Shipped>,
+    /// The keeper of their templates in the CDR, asked again on each reload.
+    pub keeper: Option<Arc<Keeper>>,
     /// The template directory, when one is configured.
     pub templates: Option<PathBuf>,
     /// The CDR the templates are fetched from otherwise.
@@ -115,8 +124,14 @@ impl Reloader {
             (None, Some(client)) => Some(Templates::Cdr(client)),
             (None, None) => None,
         };
+        if let Some(keeper) = self.keeper.as_ref() {
+            keeper.settle().await.map_err(ReloadError::Templates)?;
+        }
         let report = crate::check::check_files(
-            (self.fhirconnect.is_some() || !fhirconnect.is_empty()).then_some(fhirconnect),
+            (
+                (self.fhirconnect.is_some() || !fhirconnect.is_empty()).then_some(fhirconnect),
+                &self.shipped,
+            ),
             templates,
             (self.omocl || !omocl.is_empty()).then_some(omocl),
             (!structuremap.is_empty()).then_some(structuremap),
@@ -126,58 +141,40 @@ impl Reloader {
         if !report.is_clean() {
             return Err(ReloadError::Rejected(Box::new(report)));
         }
-        let facade = match (self.facade.as_ref(), report.fhirconnect_set()) {
-            (Some(facade), Some(set)) => {
-                let programs = if self.templates.is_none() {
-                    crate::facade::programs::from_compiled(
-                        report.programs().to_vec(),
-                        report.indexes(),
-                    )
-                } else {
-                    let indexes = crate::facade::programs::fetch_templates(set, facade.client())
-                        .await
-                        .map_err(ReloadError::Facade)?;
-                    crate::facade::programs::compile_set(set, &indexes)
-                        .map_err(ReloadError::Facade)?
-                };
-                crate::facade::programs::check_parties(
-                    &programs,
-                    facade.client().demographic().is_some(),
-                )
-                .map_err(ReloadError::Facade)?;
-                crate::facade::programs::check_owned(&programs, &facade.owned_types())
-                    .map_err(ReloadError::Facade)?;
-                let catalog = bind(&report, declarations, &programs)?;
-                Some((programs, catalog))
+        let sets = report.fhirconnect_sets();
+        let mut bound = declarations.clone();
+        for set in &self.shipped {
+            bound.append(set.searches());
+        }
+        let facade = match self.facade.as_ref() {
+            Some(facade) if !sets.is_empty() => {
+                Some(self.for_facade(facade, &report, &bound).await?)
             }
-            (None, Some(_set)) if !declarations.is_empty() => {
+            None if !sets.is_empty() && !declarations.is_empty() => {
                 let programs = crate::facade::programs::from_compiled(
                     report.programs().to_vec(),
                     report.indexes(),
                 );
-                bind(&report, declarations, &programs)?;
+                bind(&report, &bound, &programs)?;
                 None
             }
             _ => None,
         };
-        let operations = match (self.operations.as_ref(), self.fhirconnect.as_deref()) {
-            (Some(_lane), Some(directory)) => Some(
-                match (self.templates.as_deref(), self.cdr.as_ref()) {
-                    (Some(templates), _) => {
-                        crate::mappings::load_tree(directory, fhirconnect, templates)
-                    }
-                    (None, Some(client)) => {
-                        crate::mappings::load_tree_from_cdr(directory, fhirconnect, client).await
-                    }
-                    (None, None) => Err(crate::mappings::Error::NoTemplateSource(
-                        crate::config::error::NoTemplateSource {
-                            directory: directory.to_path_buf(),
-                        },
-                    )),
-                }
+        let operations = match self.operations.as_ref() {
+            Some(_lane) => Some(
+                crate::mappings::load_selection(crate::mappings::Selection {
+                    own: self
+                        .fhirconnect
+                        .as_deref()
+                        .map(|directory| (directory, fhirconnect)),
+                    shipped: &self.shipped,
+                    templates: self.templates.as_deref(),
+                    cdr: self.cdr.as_ref(),
+                })
+                .await
                 .map_err(ReloadError::Operations)?,
             ),
-            _ => None,
+            None => None,
         };
         let searches = facade
             .as_ref()
@@ -191,6 +188,33 @@ impl Reloader {
             operations,
             structuremaps,
         })
+    }
+
+    /// Returns the programs of `report` as `facade` runs them, with the search
+    /// declarations `declared` bound to them.
+    async fn for_facade(
+        &self,
+        facade: &Facade,
+        report: &Report,
+        declared: &Tree,
+    ) -> Result<(Programs, Catalog), ReloadError> {
+        let sets = report.fhirconnect_sets();
+        let programs = if self.templates.is_none() {
+            crate::facade::programs::from_compiled(report.programs().to_vec(), report.indexes())
+        } else {
+            let library = self.keeper.as_ref().map(|keeper| keeper.library());
+            let indexes = crate::facade::programs::fetch_templates(sets, facade.client(), library)
+                .await
+                .map_err(ReloadError::Facade)?;
+            crate::facade::programs::compile_sets(sets, &indexes).map_err(ReloadError::Facade)?
+        }
+        .kept_by(self.keeper.as_ref());
+        crate::facade::programs::check_parties(&programs, facade.client().demographic().is_some())
+            .map_err(ReloadError::Facade)?;
+        crate::facade::programs::check_owned(&programs, &facade.owned_types())
+            .map_err(ReloadError::Facade)?;
+        let catalog = bind(report, declared, &programs)?;
+        Ok((programs, catalog))
     }
 
     /// Swaps `prepared` in: the facade, the operations lane, then the
