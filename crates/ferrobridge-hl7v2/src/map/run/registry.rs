@@ -59,15 +59,8 @@ impl<'a> Run<'a> {
             });
             return Ok(());
         }
-        let Some(base) = self.instance(base, instance, &scope.at, reference) else {
+        let Some(leaf) = self.leaf(base, (instance, steps), &scope.at, reference) else {
             return Ok(());
-        };
-        let Some(slots) = self.slots(&base, steps, 0, &scope.at, reference) else {
-            return Ok(());
-        };
-        let leaf = Base {
-            resource: base.resource,
-            slots,
         };
         let lookup = self.lookups.len();
         self.lookups.push(Lookup {

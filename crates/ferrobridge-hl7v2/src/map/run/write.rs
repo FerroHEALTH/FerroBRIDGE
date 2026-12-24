@@ -109,6 +109,23 @@ impl Run<'_> {
         code.map(String::from)
     }
 
+    /// Returns the place `instance` and `steps` name under `base`, for the
+    /// first repetition of its source.
+    pub(super) fn leaf(
+        &mut self,
+        base: &Base,
+        (instance, steps): (Option<&Label>, &[Step]),
+        at: &Location,
+        reference: &RowRef,
+    ) -> Option<Base> {
+        let base = self.instance(base, instance, at, reference)?;
+        let slots = self.slots(&base, steps, 0, at, reference)?;
+        Some(Base {
+            resource: base.resource,
+            slots,
+        })
+    }
+
     /// Extends `base` by `steps`, giving each step its instance key: its label,
     /// and on the first repeating step the source repetition.
     pub(super) fn slots(

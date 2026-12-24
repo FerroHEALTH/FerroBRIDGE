@@ -60,18 +60,11 @@ impl<'a> Run<'a> {
         if !self.gate(scope, row, reference)? {
             return Ok(());
         }
-        let Some((instance, steps)) = self.target(scope, row, reference) else {
+        let Some(leaf) = self
+            .target(scope, row, reference)
+            .and_then(|target| self.leaf(base, target, &scope.at, reference))
+        else {
             return Ok(());
-        };
-        let Some(base) = self.instance(base, instance, &scope.at, reference) else {
-            return Ok(());
-        };
-        let Some(slots) = self.slots(&base, steps, 0, &scope.at, reference) else {
-            return Ok(());
-        };
-        let leaf = Base {
-            resource: base.resource,
-            slots,
         };
         let escape = self.parsed.message().delimiters().escape;
         let delimiters = self.parsed.message().delimiters();
