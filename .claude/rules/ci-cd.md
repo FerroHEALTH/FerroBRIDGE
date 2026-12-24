@@ -18,7 +18,7 @@ build.
 
 ## What runs today
 
-Fourteen workflows:
+Fifteen workflows:
 
 - `.github/workflows/ci.yml`: the two-tier gate. Tier 1 runs now (zizmor,
   actionlint, shellcheck, hadolint, the comment-style guard, the versions
@@ -77,6 +77,10 @@ Fourteen workflows:
   calls once the vulnerability record passes. It scans each pushed image
   digest with Trivy against `trivy.yaml` (fixable HIGH and CRITICAL) and only
   then applies the tags, so a refused image is never referencable by tag.
+- `.github/workflows/family-demo.yml`: the family's released images with one
+  FerroBRIDGE image, one input and one query per lane (`e2e/family/run.sh`).
+  The release calls it before it tags; a pull request that touches a lane
+  runs it with its own build (#3093).
 - `.github/workflows/image-scan.yml`: the weekly scan of the published images
   at `latest`, with every OpenVEX document under `security/vex/` applied. A
   finding files or comments on one tracking issue; the run is red only when

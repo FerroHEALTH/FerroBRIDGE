@@ -19,6 +19,7 @@ use std::net::IpAddr;
 
 use serde::Deserialize;
 
+use crate::hl7v2::control::ControlMark;
 use crate::identity_source::domains::Domains;
 
 /// A secret, by its name in the `[secrets]` directory.
@@ -278,6 +279,12 @@ pub struct Mllp {
     /// The `DV_IDENTIFIER.issuer` of a facility's namespace id; absent, the
     /// identifier names no issuer.
     pub facility_identifier_issuer: Option<String>,
+    /// The identifier system of a patient number that names no assigning
+    /// authority; absent, a message with one is refused.
+    pub patient_number_system: Option<String>,
+    /// The places this sender marks a quality control in, beside the
+    /// standard's.
+    pub control_marks: Vec<ControlMark>,
     /// Whether an `AE` or an `AR` also logs the counted outcomes.
     pub log_outcomes: bool,
 }
@@ -294,6 +301,8 @@ impl Default for Mllp {
             ehr_policy: None,
             default_charset: String::from("ASCII"),
             facility_identifier_issuer: None,
+            patient_number_system: None,
+            control_marks: Vec::new(),
             log_outcomes: false,
         }
     }
@@ -318,10 +327,17 @@ impl Mllp {
         }
     }
 
-    /// Returns the domains the senders may name a patient in.
+    /// Returns the domains the senders may name a patient in: the
+    /// `patient_domains`, then the domain of a number without an authority.
     #[must_use]
     pub fn domains(&self) -> Domains {
-        Domains::new(self.patient_domains.clone(), "the source's patient_domains")
+        let mut domains = self.patient_domains.clone();
+        if let Some(system) = &self.patient_number_system
+            && !domains.contains(system)
+        {
+            domains.push(system.clone());
+        }
+        Domains::new(domains, "the source's patient_domains")
     }
 
     /// Refuses a setting that does not read.
@@ -361,6 +377,18 @@ impl Mllp {
             return Err(Invalid(String::from(
                 "device_identifier_issuer is named with origin = device, and only then",
             )));
+        }
+        if self
+            .patient_number_system
+            .as_deref()
+            .is_some_and(|system| url::Url::parse(system).is_err())
+        {
+            return Err(Invalid(String::from(
+                "patient_number_system is no absolute URI",
+            )));
+        }
+        if let Some(fault) = self.control_marks.iter().find_map(ControlMark::fault) {
+            return Err(Invalid(String::from(fault)));
         }
         for (resource_type, profile) in &self.profiles {
             if !fhir_types::r4::schema::SCHEMAS.is_resource(resource_type) {
@@ -760,6 +788,16 @@ mod tests {
             (
                 Kind::Mllp,
                 json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.0/33"]}]}),
+            ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "patient_number_system": "mrn"}),
+            ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "control_marks": [{"segment": "OBR", "field": 15}]}),
             ),
         ] {
             assert!(Document::read(kind, &value).is_err(), "{value}");

@@ -21,6 +21,7 @@ use crate::identity::subject::Subject;
 use crate::identity::subject::SubjectLink;
 use ferrohealth_server::run::chain;
 
+use super::Cause;
 use super::Consumed;
 use super::Ingest;
 use super::Mapped;
@@ -137,7 +138,7 @@ pub(super) fn nothing_mapped(partition: &Partition) -> Refused {
             );
         }
     }
-    Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues)
+    Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues).with_cause(Cause::NothingMapped)
 }
 
 impl Ingest<'_> {

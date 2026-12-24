@@ -123,7 +123,9 @@ names no operand (`defective-condition`), a target outside `map::notation`,
 an assignment outside the concatenation grammar or joining two parts with no
 `+` (`defective-assignment`), a `Narrative-Condition`, a value a FHIR primitive cannot hold (a time with no
 offset is no `dateTime`), and a resource that does not decode as R4 are each
-a typed `Outcome`, counted and never dropped. Before a value is written,
+a typed `Outcome`, counted and never dropped. A run names each valued
+OBX-5 no value of the Bundle holds (`Run::lost`, `value-lost`), whatever took
+it out, so a consumer can refuse a message that would lose a result. Before a value is written,
 `map::constraint` checks it against its primitive's lexical form through the
 `fhir-types` primitive check (`r4::primitives::check_value`); after the writes, it drops every element and resource
 lacking an element the element table marks required, where a primitive
