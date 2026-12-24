@@ -192,7 +192,7 @@ in code is the matching constant in
 | RabbitMQ image | `rabbitmq:4.3.7@sha256:bd88985187aa73cd598fa0d8b31d49b2f814a6d9e58f6d5a89bae588669d946a` | the `RABBITMQ` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroEHR CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | the `CDR` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroEHR CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | the `CDR_POSTGRES` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
-| FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.6.1@sha256:897217b3df592cac626d2d69346e02d30bdb48fc499e8a393c43485bc6337578` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
+| FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.8.2@sha256:a772f9c80848f0532b494ff8955d86953b6b4870cf7b7dce24d91820d93e0389` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroSMART authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a` | the `FERROSMART` constant in `tools/ferrobridge-testkit/src/containers.rs` |
 | FerroPIX identity source image | `ghcr.io/ferrohealth/ferropix:0.0.62@sha256:32fdd4329693a462f28c1c8ab6c77de5507af5b5c9b5708c54a0870dfc1b6716` | `scripts/perf/gate.sh`, the head arm's ITI-83 identity source; the `FERROPIX` constant in `tools/ferrobridge-testkit/src/containers.rs` |
 | Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:6.1.5@sha256:d88e445d55c4ff6eed59b02d86adfece47d985233b1616fb712669b98328c8a2` | `scripts/perf/gate.sh`, the issuer of the identity source's tokens |
@@ -228,11 +228,12 @@ The terminology server needs no database. It reads the synthetic `CodeSystem`,
 `ValueSet` and `ConceptMap` under
 `tools/ferrobridge-testkit/fixtures/terminology` from a read-only bind mount
 named in `FERROTERM__TERMINOLOGY__CODE_SYSTEMS`, and serves each FHIR release
-under its own path prefix (`/r4`, `/r4b`). For the HL7 v2 face it reads HL7
-Terminology, the v2-to-FHIR guide and FerroBRIDGE's value package
-`terminology/hl7v2-values/`, packed by `scripts/terminology/pack-values.sh hl7v2-values` and
-unpacked, the same way (`containers::terminology_with_values`), and for the
-FHIR to OMOP route `terminology/omop-values/`.
+under its own path prefix (`/r4`, `/r4b`). For the HL7 v2 face it reads
+HL7's version 2 tables and their maps, which its own image carries at
+`/usr/share/ferroterm/hl7v2`. The maps the bridge writes HL7 v2 through
+(`terminology/hl7v2-values/`) and those of the FHIR to OMOP route
+(`terminology/omop-values/`) are packed by `scripts/terminology/pack-values.sh`,
+unpacked and mounted (`containers::terminology_with_values`).
 
 ## FHIR packages (the `fhir-types` generator input)
 

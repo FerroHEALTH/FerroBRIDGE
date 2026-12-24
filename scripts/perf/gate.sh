@@ -132,13 +132,6 @@ readonly TEMPLATES=(tools/ferrobridge-testkit/fixtures/opt/diagnoses.opt tools/f
 # The facade's mapping set and the HL7 v2 face's Observation context, under
 # each arm's own tree.
 readonly MAPPINGS=(app/ferrobridge-server/tests/it/repeated app/ferrobridge-server/tests/it/hl7v2_fixtures)
-# The v2-to-FHIR guide and FerroBRIDGE's value package, whose table
-# ConceptMaps the terminology server answers the HL7 v2 face from.
-readonly GUIDE_MAPS=tools/fhir-codegen/vendor/hl7.fhir.uv.v2mappings/package
-readonly VALUE_MAPS=terminology/hl7v2-values
-# HL7 Terminology, which holds the value sets the guide's table maps name as
-# their source.
-readonly THO=tools/fhir-codegen/vendor/hl7.terminology/package
 # Where a tree from before the maps were generated keeps the guide, which its
 # binary still reads through [hl7v2] concept_maps.
 readonly DIRECTORY_MAPS=crates/ferrobridge-hl7v2/vendor/hl7.fhir.uv.v2mappings/package
@@ -733,21 +726,12 @@ serve() {
   echo "$!"
 }
 
-# terminology IMAGE: starts FerroTERM over HL7 Terminology, the guide and the
-# value package, packed and unpacked as an operator loads it, whose table
-# ConceptMaps the HL7 v2 face translates every table value through.
+# terminology IMAGE: starts FerroTERM over the HL7 v2 tables and the maps its
+# image carries, which the HL7 v2 face translates every table value through.
 terminology() {
   local image="$1"
-  local packed="$root/$WORK/hl7v2-values" tarball
-  rm -rf "$packed"
-  mkdir -p "$packed/unpacked"
-  tarball="$(bash "$root/scripts/terminology/pack-values.sh" hl7v2-values "$packed/packed")"
-  tar -xzf "$tarball" -C "$packed/unpacked"
   "$engine" run --quiet --detach --name "$TERMINOLOGY_NAME" --publish 127.0.0.1:18100:8080 \
-    --volume "$root/$THO:/data/hl7.terminology:ro" \
-    --volume "$root/$GUIDE_MAPS:/data/hl7.fhir.uv.v2mappings:ro" \
-    --volume "$packed/unpacked/package:/data/hl7v2-values:ro" \
-    --env 'FERROTERM__TERMINOLOGY__CODE_SYSTEMS=["/data/hl7.terminology","/data/hl7.fhir.uv.v2mappings","/data/hl7v2-values"]' \
+    --env FERROTERM__TERMINOLOGY__CODE_SYSTEMS=/usr/share/ferroterm/hl7v2 \
     --env FERROTERM__USAGE_REPORT__ENABLED=false "$image" > /dev/null
 }
 
@@ -1277,10 +1261,6 @@ self_test() {
   for file in "${TEMPLATES[@]}" "$CONDITION" perf/messages/oru-r01.hl7; do
     check "$file exists" 1 "$([[ -f "$root/$file" ]] && echo 1 || echo 0)"
   done
-  check "the guide's table ConceptMaps are vendored" 1 \
-    "$(compgen -G "$root/$GUIDE_MAPS/ConceptMap-table-*.json" > /dev/null && echo 1 || echo 0)"
-  check "the value package holds table ConceptMaps" 1 \
-    "$(compgen -G "$root/$VALUE_MAPS/ConceptMap-table-*.json" > /dev/null && echo 1 || echo 0)"
   for file in "${MAPPINGS[@]}"; do
     check "$file holds mapping files" 1 "$(compgen -G "$root/$file/*.yml" > /dev/null && echo 1 || echo 0)"
   done

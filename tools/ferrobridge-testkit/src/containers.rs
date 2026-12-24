@@ -46,6 +46,11 @@ pub const TERMINOLOGY_FIXTURES: [(&str, &str); 1] = [(
     "/data/codesystems",
 )];
 
+/// Where the terminology server's image carries HL7's version 2 tables, their
+/// maps to FHIR and the corrections of both, which the HL7 v2 face translates
+/// through.
+pub const CARRIED_V2: &str = "/usr/share/ferroterm/hl7v2";
+
 /// The vendored packages a terminology server for the HL7 v2 face loads.
 ///
 /// HL7 Terminology holds the v2 tables and the value sets the guide's table
@@ -214,8 +219,8 @@ pub const FERROPIX: PinnedImage = PinnedImage {
 /// `/r5`, `/r6`), which is why [`Terminology::base_url`] takes the release.
 pub const TERMINOLOGY: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroterm",
-    tag: "0.6.1",
-    digest: "sha256:897217b3df592cac626d2d69346e02d30bdb48fc499e8a393c43485bc6337578",
+    tag: "0.8.2",
+    digest: "sha256:a772f9c80848f0532b494ff8955d86953b6b4870cf7b7dce24d91820d93e0389",
 };
 
 /// A container could not be started, or did not become usable.
@@ -422,6 +427,7 @@ impl Terminology {
 pub async fn terminology_with_values(
     package: &str,
     directories: &[(&str, &str)],
+    carried: &[&str],
 ) -> Result<Terminology, HarnessError> {
     let packed = tempfile::tempdir().map_err(|source| HarnessError::Pack {
         step: "make a scratch directory",
@@ -454,7 +460,7 @@ pub async fn terminology_with_values(
     let values = unpacked.join("package").display().to_string();
     let mut directories = directories.to_vec();
     directories.push((values.as_str(), VALUES_MOUNT));
-    let mut server = terminology(&directories).await?;
+    let mut server = terminology(&directories, carried).await?;
     server.packed = Some(packed);
     Ok(server)
 }
@@ -479,8 +485,8 @@ async fn run_pack_step(
 }
 
 /// Starts the reference terminology server over the host directories
-/// `directories`, each mounted read-only at its container path, and waits for
-/// its readiness endpoint.
+/// `directories`, each mounted read-only at its container path, and the paths
+/// `carried` of its own image, and waits for its readiness endpoint.
 ///
 /// The image reads each directory `terminology.code_systems` names as FHIR
 /// resources: [`TERMINOLOGY_FIXTURES`] serves the synthetic `CodeSystem`,
@@ -493,8 +499,11 @@ async fn run_pack_step(
 /// Returns [`HarnessError::Container`] when Docker refuses the container,
 /// [`HarnessError::Probe`] when the readiness probe cannot be sent, and
 /// [`HarnessError::NotReady`] when the server does not answer it in time.
-pub async fn terminology(directories: &[(&str, &str)]) -> Result<Terminology, HarnessError> {
-    let container = terminology_request(directories)
+pub async fn terminology(
+    directories: &[(&str, &str)],
+    carried: &[&str],
+) -> Result<Terminology, HarnessError> {
+    let container = terminology_request(directories, carried)
         .start()
         .await
         .map_err(|source| HarnessError::Container {
@@ -687,13 +696,19 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
 
 /// Returns the request that starts the reference terminology server over
 /// the host directories `directories`, each mounted read-only at its
-/// container path and named in `terminology.code_systems`.
+/// container path, and over `carried`, the paths of the image itself. Each is
+/// named in `terminology.code_systems`.
 ///
 /// The usage report is switched off for the reason [`cdr_request`] gives.
-fn terminology_request(directories: &[(&str, &str)]) -> ContainerRequest<GenericImage> {
+fn terminology_request(
+    directories: &[(&str, &str)],
+    carried: &[&str],
+) -> ContainerRequest<GenericImage> {
     let listed: Vec<String> = directories
         .iter()
-        .map(|(_, mounted)| format!("\"{mounted}\""))
+        .map(|(_, mounted)| mounted)
+        .chain(carried)
+        .map(|path| format!("\"{path}\""))
         .collect();
     let mut request = TERMINOLOGY
         .image()

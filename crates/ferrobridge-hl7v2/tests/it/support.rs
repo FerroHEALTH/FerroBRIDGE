@@ -51,6 +51,11 @@ pub(crate) fn values() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../terminology/hl7v2-values")
 }
 
+/// The guide's table maps FerroBRIDGE corrected, which `FerroTERM` serves.
+pub(crate) fn corrected_tables() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/fhir-codegen/overrides/tables")
+}
+
 /// The guide's maps alone.
 pub(crate) fn corpus() -> &'static Maps {
     Maps::guide()
@@ -62,15 +67,15 @@ pub(crate) fn shipped() -> &'static Maps {
     Maps::corrected()
 }
 
-/// A terminology stub loaded with the table maps of the guide and of the
-/// value package, and a client of it.
+/// A terminology stub loaded with the table maps of the guide, the corrected
+/// ones and those of the value package, and a client of it.
 pub(crate) async fn terminology() -> (MockServer, Terminology) {
     terminology_reversing(ReverseShape::Outcome).await
 }
 
 /// The stub of [`terminology`], reporting each `reverse` match in `shape`.
 pub(crate) async fn terminology_reversing(shape: ReverseShape) -> (MockServer, Terminology) {
-    let tables = PackageTables::load(&[&package(), &values()])
+    let tables = PackageTables::load(&[&package(), &corrected_tables(), &values()])
         .expect("the table maps load")
         .with_reverse_shape(shape);
     tables.serve().await.expect("the stub serves")

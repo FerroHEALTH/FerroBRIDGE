@@ -5,7 +5,7 @@
   "license": "BUSL-1.1",
   "canonical": "https://ferrobridge.eu/fhir/v2mappings",
   "title": "FerroBRIDGE HL7 v2 value maps",
-  "description": "The table ConceptMaps FerroBRIDGE adds to or corrects in hl7.fhir.uv.v2mappings 1.0.0, and the short names of HL7 table 0396 it adds to three code systems of HL7 Terminology 7.5.0. Load it into the terminology server beside that package; ferrobridge-hl7v2 translates every v2 table value through ConceptMap/$translate.",
+  "description": "The five table ConceptMaps FerroBRIDGE writes an HL7 v2 segment through, from FHIR codes to HL7 v2 tables, which hl7.fhir.uv.v2mappings 1.0.0 does not give one answer for. Only a site that writes HL7 v2 from FHIR loads it, beside HL7 Terminology and that guide, which FerroTERM carries.",
   "fhirVersions": ["4.0.1"],
   "dependencies": {
     "hl7.fhir.r4.core": "4.0.1",

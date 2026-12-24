@@ -37,7 +37,7 @@ async fn a_pid_maps_and_writes_back_through_the_reference_terminology_server()
         return Ok(());
     }
     let server =
-        containers::terminology_with_values("hl7v2-values", &containers::V2_PACKAGES).await?;
+        containers::terminology_with_values("hl7v2-values", &[], &[containers::CARRIED_V2]).await?;
     let client = Terminology::new(Client::new(Config::new(
         server.base_url("r4").parse()?,
         WireVersion::R4,
@@ -100,8 +100,7 @@ async fn a_glucose_names_loinc_and_ucum_by_their_uris_through_the_reference_term
     if !containers::e2e_enabled() {
         return Ok(());
     }
-    let server =
-        containers::terminology_with_values("hl7v2-values", &containers::V2_PACKAGES).await?;
+    let server = containers::terminology(&[], &[containers::CARRIED_V2]).await?;
     let client = Terminology::new(Client::new(Config::new(
         server.base_url("r4").parse()?,
         WireVersion::R4,

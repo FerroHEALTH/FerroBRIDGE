@@ -10,7 +10,7 @@
 # because a file named `package.json` is read as an npm manifest, and on npm
 # the names of the FHIR packages it depends on belong to other projects (#1797).
 # This script writes `<out>/package/` (the manifest as `package.json` and every
-# CodeSystem, ValueSet, ConceptMap and NamingSystem of the package) and
+# CodeSystem, ValueSet and ConceptMap of the package) and
 # `<out>/<name>-<version>.tgz` holding that directory. A terminology server
 # loads either. No specification governs where the manifest lives in the
 # source tree: our own design.
@@ -21,8 +21,6 @@
 #   scripts/terminology/pack-values.sh --self-test
 #       Packs every package under terminology/ into a scratch directory and
 #       checks each result.
-#       Holds each NamingSystem of hl7v2-values to HL7's own entry, too: the
-#       entry of the pinned HL7 Terminology with one short name added.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 readonly TERMINOLOGY="$root/terminology"
@@ -38,7 +36,6 @@ resources() {
   compgen -G "$source/CodeSystem-*.json" || true
   compgen -G "$source/ValueSet-*.json" || true
   compgen -G "$source/ConceptMap-*.json" || true
-  compgen -G "$source/NamingSystem-*.json" || true
 }
 
 # pack PACKAGE OUT: writes OUT/package/ and the tarball, and prints the tarball path.
@@ -52,7 +49,7 @@ pack() {
   version="$(jq --raw-output '.version // empty' "$source/fhir-package.json")"
   [[ -n "$name" && -n "$version" ]] || die "terminology/$package/fhir-package.json names no name and version"
   files="$(resources "$source")"
-  [[ -n "$files" ]] || die "terminology/$package holds no CodeSystem, ValueSet, ConceptMap or NamingSystem"
+  [[ -n "$files" ]] || die "terminology/$package holds no CodeSystem, ValueSet or ConceptMap"
   mkdir -p "$out/package"
   cp "$source/fhir-package.json" "$out/package/package.json"
   while IFS= read -r file; do cp "$file" "$out/package/"; done <<<"$files"
@@ -69,39 +66,13 @@ check() {
   listed="$(tar -tzf "$tarball")"
   grep -qx 'package/package.json' <<<"$listed" || die "self-test: the $package tarball holds no package/package.json"
   expected="$(resources "$TERMINOLOGY/$package" | wc -l | tr -d ' ')"
-  [[ "$(grep -cE '^package/(CodeSystem|ValueSet|ConceptMap|NamingSystem)-' <<<"$listed")" -eq "$expected" ]] \
+  [[ "$(grep -cE '^package/(CodeSystem|ValueSet|ConceptMap)-' <<<"$listed")" -eq "$expected" ]] \
     || die "self-test: the $package tarball does not hold every resource"
   if (pack "$package" "$work") > /dev/null 2>&1; then die "self-test: a second pack of $package into one directory is not refused"; fi
 }
 
-# corrections: checks that each NamingSystem of hl7v2-values is HL7's entry of
-# the pinned HL7 Terminology with the short name table 0396 gives the system
-# added, and nothing else (#3083).
-corrections() {
-  local file entry mnemonic
-  local published="$root/tools/fhir-codegen/vendor/hl7.terminology/package"
-  for file in "$TERMINOLOGY"/hl7v2-values/NamingSystem-*.json; do
-    mnemonic="$(jq --raw-output '[.uniqueId[] | select(.type == "other") | .value] | join(" ")' "$file")"
-    jq --exit-status --arg code "$mnemonic" 'any(.concept[]; .code == $code)' \
-      "$published/CodeSystem-v2-0396.json" > /dev/null \
-      || die "self-test: $file adds '$mnemonic', which is no one code of HL7 table 0396"
-    entry="$(grep -lE "\"url\": ?\"$(jq --raw-output '.description | capture("correction of (?<url>[^ ]+) of").url' "$file")\"" "$published"/NamingSystem-*.json)" \
-      || die "self-test: $file names no entry of the pinned HL7 Terminology"
-    # The type iri-stem is a code of FHIR R5 alone, and the package is R4.
-    jq --exit-status --slurp '
-      def kept: {name, status, kind, date, publisher, responsible,
-        ids: [.uniqueId[] | select(.type != "other" and .type != "iri-stem") | {type, value, preferred}]};
-      (.[0] | kept) == (.[1] | kept)' "$file" "$entry" > /dev/null \
-      || die "self-test: $file differs from $entry by more than the short name"
-    if jq --exit-status --arg code "$mnemonic" 'any(.uniqueId[]; .value == $code)' "$entry" > /dev/null; then
-      die "self-test: HL7 Terminology publishes '$mnemonic' now, so $file goes"
-    fi
-  done
-}
-
 self_test() {
   local work dir package count=0
-  corrections
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' RETURN
   for dir in "$TERMINOLOGY"/*/; do
