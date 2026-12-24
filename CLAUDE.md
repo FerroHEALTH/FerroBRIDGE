@@ -107,7 +107,7 @@ the testkit tool crate. Beside it:
   fixes, the subject link and the EHR resolution, which the facade, the
   HL7 v2 face, the outbound lane and the inbound engine share. `facade::summary` is `Patient/[id]/$summary` behind
   `[facade.summary]` (#2014): the IPS 2.0.1 or EPS document `eehrxf` writes
-  from the patient's summary compositions, validated by
+  from the entries of the patient's record, validated by
   `ferrobridge-validator` before it is served. `src/hl7v2/` is the HL7 v2
   face (#255), behind
   `[hl7v2]` and beside the facade: the MLLP listener under the same drain,
