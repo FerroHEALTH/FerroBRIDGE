@@ -16,7 +16,9 @@ it before the first vaccination.
   `crates/eehrxf/templates/ckm/hl7v2-xml/` with their revisions and sources in
   its `PROVENANCE.md`.
 - Changed: the action is the one entry of the report, the medication and dosage
-  clusters are placed in its slots, and only the English terms are kept. No node, code or meaning is changed.
+  clusters are placed in its slots, the vaccine, the comment, the reason, the
+  indication, the route and the body site may also be coded
+  (`DV_CODED_TEXT`), and only the English terms are kept. No node, code or meaning is changed.
 - Licence: Creative Commons Attribution-ShareAlike 4.0 International, the licence
   of the archetypes; its text is `LICENSE` beside this file. The mapping files are
   FerroBRIDGE's own work under MIT or Apache-2.0.

@@ -14,8 +14,6 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
-use super::hl7v2_laboratory::nodes;
-
 /// The shipped Annex X project.
 const PROJECT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -24,6 +22,17 @@ const PROJECT: &str = concat!(
 
 /// The templates that ship beside it.
 const TEMPLATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
+
+/// The first transition of an action at or below `node`.
+fn transition(node: &Value) -> Option<&Value> {
+    match node {
+        Value::Object(object) => object
+            .get("ism_transition")
+            .or_else(|| object.values().find_map(transition)),
+        Value::Array(items) => items.iter().find_map(transition),
+        _ => None,
+    }
+}
 
 /// The code of the careflow step the project stores `resource` under.
 fn step(resource: &Value) -> Result<String, Box<dyn Error>> {
@@ -34,19 +43,11 @@ fn step(resource: &Value) -> Result<String, Box<dyn Error>> {
          "resource": {"resourceType": "Patient"}}]});
     let mapped = super::laboratory::map_in(PROJECT, TEMPLATES, (&bundle, focus))?
         .map_err(|error| ferrohealth_server::run::chain(&error))?;
-    let mut found = Vec::new();
-    nodes(
-        &mapped.composition,
-        "openEHR-EHR-ACTION.medication.v1",
-        &mut found,
-    );
-    let action = found.first().ok_or("the action")?;
-    Ok(
-        action["ism_transition"]["careflow_step"]["defining_code"]["code_string"]
-            .as_str()
-            .ok_or("a careflow step")?
-            .to_owned(),
-    )
+    let transition = transition(&mapped.composition).ok_or("the action")?;
+    Ok(transition["careflow_step"]["defining_code"]["code_string"]
+        .as_str()
+        .ok_or("a careflow step")?
+        .to_owned())
 }
 
 #[test]

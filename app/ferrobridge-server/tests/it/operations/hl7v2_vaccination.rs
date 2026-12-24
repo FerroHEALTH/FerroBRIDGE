@@ -204,3 +204,16 @@ fn a_vaccination_entered_in_error_makes_no_composition() -> Result<(), Box<dyn E
     assert!(mapped.is_err(), "nothing says that a vaccine was given");
     Ok(())
 }
+
+#[test]
+fn a_vaccine_without_a_code_is_a_text() -> Result<(), Box<dyn Error>> {
+    let composition = stored(&bundle(
+        json!({"vaccineCode": {"text": "Synthetic vaccine"}, "note": [{"text": "Left arm sore"}]}),
+    ))?;
+    let action = action(&composition)?;
+    for (id, value) in [("at0020", "Synthetic vaccine"), ("at0024", "Left arm sore")] {
+        assert_eq!("DV_TEXT", text(action, id, "/value/_type")?, "{id}");
+        assert_eq!(value, text(action, id, "/value/value")?, "{id}");
+    }
+    Ok(())
+}

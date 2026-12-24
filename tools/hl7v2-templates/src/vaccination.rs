@@ -12,7 +12,7 @@
 
 use openehr_its::opt14_writer::{SlotFill, TemplateDefinition};
 
-use crate::parts::{About, between, placed, using};
+use crate::parts::{About, between, coded_or_text, placed, using};
 
 /// The report.
 const REPORT: &str = "openEHR-EHR-COMPOSITION.report.v1";
@@ -36,6 +36,17 @@ pub(crate) fn definition() -> TemplateDefinition {
         placed("/description[at0017]/items[at0104]", using(PRODUCT)),
         placed("/description[at0017]/items[at0131]", using(DOSAGE)),
     ];
+    // The vaccine, the comment, the reason, the indication, the route and the body site.
+    medication.narrowings = ["at0020", "at0024", "at0021", "at0156"]
+        .iter()
+        .map(|code| format!("/description[at0017]/items[{code}]"))
+        .chain(
+            ["at0147", "at0141"]
+                .iter()
+                .map(|code| format!("/description[at0017]/items[at0140]/items[{code}]")),
+        )
+        .map(|path| coded_or_text(&path))
+        .collect();
     let mut root = using(REPORT);
     root.fills = vec![SlotFill {
         path: "/content".to_owned(),
