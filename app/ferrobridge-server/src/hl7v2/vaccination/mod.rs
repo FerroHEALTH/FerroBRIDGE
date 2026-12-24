@@ -11,11 +11,14 @@
 
 pub mod plan;
 pub mod read;
+pub mod stored;
 
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
+
+use stored::{Refusal, Why};
 
 /// The segment of one administration.
 const RXA: &str = "RXA";
@@ -23,56 +26,32 @@ const RXA: &str = "RXA";
 /// The field of its action code.
 const ACTION_CODE: usize = 21;
 
-/// What a message does to a vaccination that was sent before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
-    /// It changes one (`U`).
-    Update,
-    /// It deletes one (`D`).
-    Delete,
-}
-
-/// An RXA that changes or deletes a vaccination sent before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Changed {
-    /// The place of the segment among the message's RXA segments, from one.
-    pub sequence: usize,
-    /// What it does.
-    pub change: Change,
-}
-
-impl Changed {
-    /// Returns the segment, its place and the field that says so.
-    #[must_use]
-    pub const fn at(self) -> (&'static str, usize, usize) {
-        (RXA, self.sequence, ACTION_CODE)
-    }
-}
-
-/// Returns the first RXA of `message` that changes or deletes a vaccination
-/// sent before.
+/// Whether `message` is one of vaccinations (`VXU`), which the maps write an
+/// `Immunization` of for each RXA.
 #[must_use]
-pub fn changed(message: &Message) -> Option<Changed> {
+pub fn is_vaccination_message(message: &Message) -> bool {
+    message.message_type(1) == Some("VXU")
+}
+
+/// Returns the refusal of the first RXA of `message` that changes or deletes
+/// one sent before, when the message is no vaccination message.
+///
+/// A medicine given is reported by other messages with an RXA of its own, and
+/// this receiver keeps no row for one, so its correction would stand beside
+/// what it corrects.
+#[must_use]
+pub fn foreign_change(message: &Message) -> Option<Refusal> {
+    if is_vaccination_message(message) {
+        return None;
+    }
     let administrations = message
         .segments()
         .iter()
         .filter(|segment| segment.id() == RXA);
     (1_usize..)
         .zip(administrations)
-        .find_map(|(sequence, segment)| {
-            let action = segment
-                .field(ACTION_CODE)?
-                .repetitions()
-                .first()?
-                .component(1)?
-                .subcomponent(1)?;
-            let change = match action {
-                "U" => Change::Update,
-                "D" => Change::Delete,
-                _ => return None,
-            };
-            Some(Changed { sequence, change })
-        })
+        .find(|(_, segment)| matches!(segment.text(ACTION_CODE), Some("U" | "D")))
+        .map(|(sequence, _)| Refusal::of(Why::NoVaccinationMessage, sequence, ACTION_CODE))
 }
 
 /// Names the maker of each vaccination of `bundle` and who takes part in it

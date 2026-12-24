@@ -25,7 +25,7 @@ use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
-use crate::hl7v2::vaccination;
+use crate::hl7v2::vaccination::stored;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -49,8 +49,8 @@ pub enum Settled {
     Processing(Option<String>),
     /// A specimen has a role other than a patient's.
     Specimen(OtherSpecimen),
-    /// An RXA changes or deletes a vaccination sent before.
-    Vaccination(vaccination::Changed),
+    /// The vaccinations of the message are refused.
+    Vaccination(stored::Refusal),
     /// MSH-10 is empty or holds a control character, so the message cannot key
     /// the identity map.
     Unkeyed,
@@ -280,7 +280,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
-        Settled::Vaccination(changed) => of_vaccination(*changed),
+        Settled::Vaccination(refusal) => of_vaccination(*refusal),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -322,10 +322,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
         )),
-        Settled::Vaccination(changed) => Some(match changed.change {
-            vaccination::Change::Update => ("vaccination-changed", VACCINATION_CHANGED),
-            vaccination::Change::Delete => ("vaccination-deleted", VACCINATION_DELETED),
-        }),
+        Settled::Vaccination(refusal) => Some(vaccination(refusal.why)),
         Settled::Refused(refused) => match refused.cause()? {
             Cause::NumberReused => Some((
                 "message-number-reused",
@@ -422,26 +419,69 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
     )
 }
 
-/// What a person has to do about a changed vaccination.
-const VACCINATION_CHANGED: &str = "the sender changes a vaccination it sent before, and the record still holds it as it was: correct the record by hand";
+/// Returns the reason code and the reason of vaccinations refused for `why`.
+const fn vaccination(why: stored::Why) -> (&'static str, &'static str) {
+    match why {
+        stored::Why::Incomplete => (
+            "vaccination-incomplete",
+            "a vaccination names no vaccine (RXA-5) or no time (RXA-3), so it cannot be stored and nothing of the message is",
+        ),
+        stored::Why::Unordered => (
+            "vaccination-unordered",
+            "MSH-7 names no time, so nothing says whether the message is newer than what the record holds",
+        ),
+        stored::Why::Unnumbered => (
+            "vaccination-unnumbered",
+            "the message changes or deletes a vaccination and its order has no filler number (ORC-3), so nothing says which one: correct the record by hand",
+        ),
+        stored::Why::Unknown => (
+            "vaccination-unknown",
+            "the sender deletes a vaccination this receiver does not know: look whether the record holds it, and correct it by hand",
+        ),
+        stored::Why::Ambiguous => (
+            "vaccination-ambiguous",
+            "the order number names several vaccinations and the message does not say which one it is about: correct the record by hand",
+        ),
+        stored::Why::OtherPatient => (
+            "vaccination-other-patient",
+            "the vaccination stands in the record of another patient than the message names, and nothing is changed in either",
+        ),
+        stored::Why::Gone => (
+            "vaccination-gone",
+            "the bridge stored the vaccination and no longer knows where: correct the record by hand",
+        ),
+        stored::Why::Busy => (
+            "vaccination-busy",
+            "another message about the same vaccination is being stored; send the message again",
+        ),
+        stored::Why::NoVaccinationMessage => (
+            "administration-changed",
+            "the message changes or deletes a medicine given that was sent before, which this receiver does for vaccinations (VXU) alone",
+        ),
+    }
+}
 
-/// What a person has to do about a deleted vaccination.
-const VACCINATION_DELETED: &str = "the sender deletes a vaccination it sent before, and the record still holds it: correct the record by hand";
-
-/// Returns the answer to a message with `changed`, an RXA that changes or
-/// deletes a vaccination sent before.
-fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
-    let (segment, sequence, field) = changed.at();
-    let text = match changed.change {
-        vaccination::Change::Update => VACCINATION_CHANGED,
-        vaccination::Change::Delete => VACCINATION_DELETED,
+/// Returns the answer to a message whose vaccinations are refused by
+/// `refusal`: `AR` for one that can be sent again as it is, `AE` for any other.
+fn of_vaccination(refusal: stored::Refusal) -> (Code, Vec<Error>) {
+    let (segment, sequence, field) = refusal.at;
+    let code = if refusal.why == stored::Why::Busy {
+        Code::Reject
+    } else {
+        Code::Error
     };
-    let location = Location::segment(segment, sequence).with_field(field);
+    let error = match refusal.why {
+        stored::Why::Incomplete | stored::Why::Unordered | stored::Why::Unnumbered => {
+            ErrorCode::RequiredFieldMissing
+        }
+        _ => ErrorCode::Application,
+    };
+    let (_, text) = vaccination(refusal.why);
     (
-        Code::Error,
+        code,
         vec![Error {
-            location: Some(location),
-            code: ErrorCode::Application,
+            location: Some(Location::segment(segment, sequence).with_field(field)),
+            code: error,
             text: String::from(text),
         }],
     )

@@ -11,13 +11,14 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_server::cdr::ids::EhrId;
+use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::record::{
     CompositionBinding, Identifier, IdentifierQuery, SourceVersion, SystemMatch,
 };
 use ferrobridge_server::identity::state::StateStore;
 use ferrobridge_server::identity::store::{EntryWrite, Store as _, StoreError};
 use ferrobridge_server::identity::visit::{
-    Holds, Issuer, Mark, Standing, TimeSource, VisitField, VisitKey, VisitRecord, Visits as _,
+    Holds, Mark, Standing, TimeSource, VisitField, VisitRecord,
 };
 use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId};
 use ferrobridge_server::store::listen::SESSION_NAME;
@@ -132,8 +133,8 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
         id: "VISITS",
         facility: "NORTHHOSP",
     };
-    let key = VisitKey::of(&first, issuer, "VISIT-0001");
-    assert_eq!(None, first.visit_of(&key).await?);
+    let key = Key::of::<VisitRecord>(&first, issuer, "VISIT-0001");
+    assert_eq!(None, placed::read::<VisitRecord>(&first, &key).await?);
     let at = "2026-03-01T09:00:00Z".parse()?;
     let open = VisitRecord {
         encounter: None,
@@ -153,28 +154,32 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
         ..open.clone()
     };
     let (one, two) = tokio::join!(
-        first.record_visit(&key, &open, None),
-        second.record_visit(&key, &open, None),
+        placed::write(&first, &key, &open, None),
+        placed::write(&second, &key, &open, None),
     );
     assert_eq!(
         1,
         [one?, two?].into_iter().filter(|written| *written).count(),
         "one replica is first"
     );
-    let same = VisitKey::of(&second, issuer, "VISIT-0001");
-    let read = second.visit_of(&same).await?.ok_or("the visit is known")?;
+    let same = Key::of::<VisitRecord>(&second, issuer, "VISIT-0001");
+    let read = placed::read::<VisitRecord>(&second, &same)
+        .await?
+        .ok_or("the visit is known")?;
     assert_eq!(open, read.record);
     let after = Some(read.revision);
-    assert!(first.record_visit(&key, &cancelled, after).await?);
+    assert!(placed::write(&first, &key, &cancelled, after).await?);
     assert!(
-        !second.record_visit(&key, &open, after).await?,
+        !placed::write(&second, &key, &open, after).await?,
         "a write that read an older revision changes nothing"
     );
-    let read = second.visit_of(&key).await?.ok_or("the visit is known")?;
+    let read = placed::read::<VisitRecord>(&second, &key)
+        .await?
+        .ok_or("the visit is known")?;
     assert_eq!(cancelled, read.record);
     let clear: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM placed_visit \
-         WHERE position(convert_to($1, 'UTF8') IN visit_hmac) > 0 OR state::text LIKE '%' || $1 || '%'",
+        "SELECT count(*) FROM placed \
+         WHERE position(convert_to($1, 'UTF8') IN number_hmac) > 0 OR state::text LIKE '%' || $1 || '%'",
     )
     .bind("VISIT-0001")
     .fetch_one(store.pool())

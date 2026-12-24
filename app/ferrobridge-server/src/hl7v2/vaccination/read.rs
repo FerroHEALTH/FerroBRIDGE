@@ -12,9 +12,9 @@ use ferrobridge_hl7v2::parse::{Message, Repetition, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Action, Said};
+use crate::identity::placed::Issuer;
 use crate::identity::store::Store;
 use crate::identity::vaccination::Digest;
-use crate::identity::visit::Issuer;
 
 /// What the digest of a vaccine and its day is taken for.
 const WHAT: &str = "placed.vaccination.what";

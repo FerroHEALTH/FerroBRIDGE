@@ -10,8 +10,8 @@ use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::{self, Message};
 use ferrobridge_server::hl7v2::vaccination::plan::Action;
 use ferrobridge_server::hl7v2::vaccination::read::{Administration, administrations};
+use ferrobridge_server::identity::placed::Issuer;
 use ferrobridge_server::identity::store::MemoryStore;
-use ferrobridge_server::identity::visit::Issuer;
 
 /// The sending application and facility of every message.
 const SENDER: (&str, &str) = ("VAX", "EAST");

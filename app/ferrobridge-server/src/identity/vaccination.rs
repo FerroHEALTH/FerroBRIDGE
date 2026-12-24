@@ -15,6 +15,8 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::placed::Record;
+
 /// A digest of a part of a message, in hexadecimal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -31,6 +33,12 @@ impl Digest {
             }
         }
         Self(spelled)
+    }
+}
+
+impl std::fmt::Display for Digest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -66,4 +74,8 @@ pub struct Dose {
 pub struct VaccinationRecord {
     /// The vaccinations, in the order the bridge met them.
     pub doses: Vec<Dose>,
+}
+
+impl Record for VaccinationRecord {
+    const KIND: &'static str = "vaccination";
 }
