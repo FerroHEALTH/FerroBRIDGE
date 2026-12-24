@@ -45,7 +45,7 @@ use crate::config::EtlSettings;
 use crate::etl::deletions::{CheckError, Sweep};
 use crate::etl::report::{Persons, RunReport};
 use crate::etl::tie::{Tie, Windows};
-use ferrobridge_operator_api::etl::SweepMode;
+use ferrobridge_operator_api::etl::{Stop, SweepMode};
 use futures_util::StreamExt;
 use omop_cdm::derived;
 use omop_cdm::graph::{RecordGraph, key::Source, key::VisitKey, report::Refusal};
@@ -201,6 +201,28 @@ pub enum RunError {
     /// connection closed.
     #[error("the CDM database stopped the run")]
     Database(#[source] WriteError),
+}
+
+impl RunError {
+    /// Returns what stopped the run, as the run history names it.
+    #[must_use]
+    pub const fn stop(&self) -> Stop {
+        match self {
+            Self::Compositions(_)
+            | Self::Visits(_)
+            | Self::Template(_)
+            | Self::Deletion { .. }
+            | Self::Presence(_) => Stop::Cdr,
+            Self::Database(_) => Stop::Cdm,
+            Self::Value(_) => Stop::Terminology,
+            Self::Since(_)
+            | Self::Narrowed(_)
+            | Self::NoQuery
+            | Self::EarlierKeys
+            | Self::NoSource
+            | Self::TimeZone { .. } => Stop::Settings,
+        }
+    }
 }
 
 /// Returns the request for `query`, with `$since` bound when given.

@@ -42,14 +42,14 @@ pub(super) fn routes(cdm: Option<Arc<Store>>) -> Router {
         .with_state(cdm)
 }
 
-/// Reads the catalogue of `cdm`, and the newest run when `with_run` asks.
+/// Reads the catalogue of `cdm`, and the newest finished run when `with_run` asks.
 async fn read(store: &Store, with_run: bool) -> Result<(Catalogue, Option<Run>), Refused> {
     let catalogue = store.catalogue().await.map_err(|error| {
         tracing::warn!(reason = %crate::indicators::reason(&error), "the OMOP CDM catalogue could not be read");
         UNREADABLE
     })?;
     let newest = if with_run {
-        match store.newest().await {
+        match store.newest_finished().await {
             Ok(newest) => newest,
             Err(error) => return Err(history_unavailable(&error)),
         }
@@ -83,13 +83,15 @@ async fn overview(Lane(store): Lane<Store>) -> Result<Response, Refused> {
                 .count(),
         )
         .unwrap_or(u64::MAX),
-        last_run: newest.map(|run| LastRun {
-            rows: run
-                .rows
-                .values()
-                .fold(0_u64, |sum, rows| sum.saturating_add(*rows)),
-            id: run.id,
-            finished: run.finished,
+        last_run: newest.and_then(|run| {
+            Some(LastRun {
+                rows: run
+                    .rows
+                    .values()
+                    .fold(0_u64, |sum, rows| sum.saturating_add(*rows)),
+                id: run.id,
+                finished: run.finished?,
+            })
         }),
         release: catalogue.release.clone(),
         concepts: concepts(&catalogue),

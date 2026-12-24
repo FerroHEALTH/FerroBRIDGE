@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use ferrobridge_operator_api::etl::{Run, RunSummary};
+use ferrobridge_operator_api::etl::{Progress, Run, RunSummary};
 use ferrobridge_operator_api::overview::{
     Attention, AttentionKind, AttentionState, ChangeFeed, Connections, LaneTraffic, Mappings,
     Overview, TrafficLane,
@@ -82,10 +82,14 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
         change_feed = Some(consumers(&events));
     }
     if let Some(history) = &sources.etl_history {
-        let (newest, finished) =
-            tokio::try_join!(history.newest(), history.finished_since(at - COUNTED))
-                .map_err(|error| super::etl::history_unavailable(&error).into_response())?;
-        attention.extend(newest.as_ref().and_then(refusing_run));
+        let (newest, last, finished) = tokio::try_join!(
+            history.newest(),
+            history.newest_finished(),
+            history.finished_since(at - COUNTED)
+        )
+        .map_err(|error| super::etl::history_unavailable(&error).into_response())?;
+        attention.extend(newest.as_ref().and_then(stopped_run));
+        attention.extend(last.as_ref().and_then(refusing_run));
         counted.extend(run_counts(&finished)?);
     }
     match super::revisions::routes::listing(Arc::clone(&sources.operator)).await {
@@ -236,7 +240,19 @@ fn parked(events: &ferrobridge_operator_api::events::Events) -> Vec<Attention> {
         .collect()
 }
 
-/// An item for the newest run `run` when it refused records.
+/// An item for the newest run `run` when something stopped it or it never ended.
+fn stopped_run(run: &Run) -> Option<Attention> {
+    matches!(run.progress, Progress::BrokenOff | Progress::NeverEnded).then(|| Attention {
+        kind: AttentionKind::Run,
+        state: AttentionState::BrokenOff,
+        subject: run.id.clone(),
+        count: 1,
+        since: run.finished.clone().or_else(|| Some(run.started.clone())),
+        resource: format!("/operator/etl/runs/{}", run.id),
+    })
+}
+
+/// An item for the newest finished run `run` when it refused records.
 fn refusing_run(run: &Run) -> Option<Attention> {
     let refusals = summary(run).refusals;
     (refusals > 0).then(|| Attention {
@@ -244,17 +260,20 @@ fn refusing_run(run: &Run) -> Option<Attention> {
         state: AttentionState::Refusals,
         subject: run.id.clone(),
         count: refusals,
-        since: Some(run.finished.clone()),
+        since: run.finished.clone(),
         resource: format!("/operator/etl/runs/{}", run.id),
     })
 }
 
 /// The records each run of `runs` mapped and refused, at the instant it
-/// finished; a run whose finish is no instant refuses the overview.
+/// ended; a run whose end is no instant refuses the overview.
 fn run_counts(runs: &[RunSummary]) -> Result<Vec<Counted>, Response> {
     let mut counted = Vec::with_capacity(runs.len().saturating_mul(2));
     for run in runs {
-        let finished = run.finished.parse::<jiff::Timestamp>().map_err(|error| {
+        let Some(ended) = run.finished.as_deref() else {
+            continue;
+        };
+        let finished = ended.parse::<jiff::Timestamp>().map_err(|error| {
             tracing::error!(%error, "the run history holds a run whose finish is no instant");
             Refused::Problem(
                 Kind::RunHistoryUnavailable,
