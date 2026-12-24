@@ -7,7 +7,498 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`DFT_P11`], one `static` so a structure with the same tree links to it.
-pub static DFT_P11_NODES: [Node; 10] = [Node::Segment(SegmentRef { id: "DFT_P11.1-MSH", position: 1, segment: &crate::legacy::v2_4::segment::msh::MSH, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.2-EVN", position: 2, segment: &crate::legacy::v2_4::segment::evn::EVN, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.3-PID", position: 3, segment: &crate::legacy::v2_4::segment::pid::PID, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.4-PD1", position: 4, segment: &crate::legacy::v2_4::segment::pd1::PD1, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.5-ROL", position: 5, segment: &crate::legacy::v2_4::segment::rol::ROL, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.6-PV1", position: 6, segment: &crate::legacy::v2_4::segment::pv1::PV1, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.7-PV2", position: 7, segment: &crate::legacy::v2_4::segment::pv2::PV2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.8-ROL", position: 8, segment: &crate::legacy::v2_4::segment::rol::ROL, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.9-DB1", position: 9, segment: &crate::legacy::v2_4::segment::db1::DB1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER", position: 10, name: "COMMON_ORDER", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.1-ORC", position: 1, segment: &crate::legacy::v2_4::segment::orc::ORC, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER", position: 2, name: "ORDER", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.1-OBR", position: 1, segment: &crate::legacy::v2_4::segment::obr::OBR, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION", position: 3, name: "OBSERVATION", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.1-OBX", position: 1, segment: &crate::legacy::v2_4::segment::obx::OBX, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.3-DG1", position: 3, segment: &crate::legacy::v2_4::segment::dg1::DG1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.4-DRG", position: 4, segment: &crate::legacy::v2_4::segment::drg::DRG, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.5-GT1", position: 5, segment: &crate::legacy::v2_4::segment::gt1::GT1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE", position: 6, name: "INSURANCE", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.1-IN1", position: 1, segment: &crate::legacy::v2_4::segment::in1::IN1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.2-IN2", position: 2, segment: &crate::legacy::v2_4::segment::in2::IN2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.3-IN3", position: 3, segment: &crate::legacy::v2_4::segment::in3::IN3, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.4-ROL", position: 4, segment: &crate::legacy::v2_4::segment::rol::ROL, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.5-ACC", position: 5, segment: &crate::legacy::v2_4::segment::acc::ACC, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL", position: 6, name: "FINANCIAL", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.1-FT1", position: 1, segment: &crate::legacy::v2_4::segment::ft1::FT1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE", position: 2, name: "FINANCIAL_PROCEDURE", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.1-PR1", position: 1, segment: &crate::legacy::v2_4::segment::pr1::PR1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.2-ROL", position: 2, segment: &crate::legacy::v2_4::segment::rol::ROL, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER", position: 3, name: "FINANCIAL_COMMON_ORDER", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.1-ORC", position: 1, segment: &crate::legacy::v2_4::segment::orc::ORC, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER", position: 2, name: "FINANCIAL_ORDER", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.1-OBR", position: 1, segment: &crate::legacy::v2_4::segment::obr::OBR, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION", position: 3, name: "FINANCIAL_OBSERVATION", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.1-OBX", position: 1, segment: &crate::legacy::v2_4::segment::obx::OBX, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.2-NTE", position: 2, segment: &crate::legacy::v2_4::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.3-DG1", position: 3, segment: &crate::legacy::v2_4::segment::dg1::DG1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.4-DRG", position: 4, segment: &crate::legacy::v2_4::segment::drg::DRG, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.5-GT1", position: 5, segment: &crate::legacy::v2_4::segment::gt1::GT1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.6-FINANCIAL_INSURANCE", position: 6, name: "FINANCIAL_INSURANCE", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.6-FINANCIAL_INSURANCE.1-IN1", position: 1, segment: &crate::legacy::v2_4::segment::in1::IN1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.6-FINANCIAL_INSURANCE.2-IN2", position: 2, segment: &crate::legacy::v2_4::segment::in2::IN2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.6-FINANCIAL_INSURANCE.3-IN3", position: 3, segment: &crate::legacy::v2_4::segment::in3::IN3, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "DFT_P11.10-COMMON_ORDER.2-ORDER.3-OBSERVATION.6-INSURANCE.6-FINANCIAL.2-FINANCIAL_PROCEDURE.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.3-FINANCIAL_OBSERVATION.6-FINANCIAL_INSURANCE.4-ROL", position: 4, segment: &crate::legacy::v2_4::segment::rol::ROL, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),] }),] }),] }),] }),] }),] }),] }),] }),] }),] }),];
+pub static DFT_P11_NODES: [Node; 16] = [
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.1-MSH",
+        position: 1,
+        segment: &crate::legacy::v2_4::segment::msh::MSH,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.2-EVN",
+        position: 2,
+        segment: &crate::legacy::v2_4::segment::evn::EVN,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.3-PID",
+        position: 3,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.4-PD1",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::pd1::PD1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.5-ROL",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::rol::ROL,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.6-PV1",
+        position: 6,
+        segment: &crate::legacy::v2_4::segment::pv1::PV1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.7-PV2",
+        position: 7,
+        segment: &crate::legacy::v2_4::segment::pv2::PV2,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.8-ROL",
+        position: 8,
+        segment: &crate::legacy::v2_4::segment::rol::ROL,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.9-DB1",
+        position: 9,
+        segment: &crate::legacy::v2_4::segment::db1::DB1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "DFT_P11.10-COMMON_ORDER",
+        position: 10,
+        name: "COMMON_ORDER",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.10-COMMON_ORDER.1-ORC",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::orc::ORC,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "DFT_P11.10-COMMON_ORDER.2-ORDER",
+                position: 2,
+                name: "ORDER",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.10-COMMON_ORDER.2-ORDER.1-OBR",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::obr::OBR,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.10-COMMON_ORDER.2-ORDER.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "DFT_P11.10-COMMON_ORDER.3-OBSERVATION",
+                position: 3,
+                name: "OBSERVATION",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.10-COMMON_ORDER.3-OBSERVATION.1-OBX",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::obx::OBX,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.10-COMMON_ORDER.3-OBSERVATION.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.11-DG1",
+        position: 11,
+        segment: &crate::legacy::v2_4::segment::dg1::DG1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.12-DRG",
+        position: 12,
+        segment: &crate::legacy::v2_4::segment::drg::DRG,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.13-GT1",
+        position: 13,
+        segment: &crate::legacy::v2_4::segment::gt1::GT1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "DFT_P11.14-INSURANCE",
+        position: 14,
+        name: "INSURANCE",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.14-INSURANCE.1-IN1",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::in1::IN1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.14-INSURANCE.2-IN2",
+                position: 2,
+                segment: &crate::legacy::v2_4::segment::in2::IN2,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.14-INSURANCE.3-IN3",
+                position: 3,
+                segment: &crate::legacy::v2_4::segment::in3::IN3,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.14-INSURANCE.4-ROL",
+                position: 4,
+                segment: &crate::legacy::v2_4::segment::rol::ROL,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "DFT_P11.15-ACC",
+        position: 15,
+        segment: &crate::legacy::v2_4::segment::acc::ACC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "DFT_P11.16-FINANCIAL",
+        position: 16,
+        name: "FINANCIAL",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.16-FINANCIAL.1-FT1",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::ft1::FT1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "DFT_P11.16-FINANCIAL.2-FINANCIAL_PROCEDURE",
+                position: 2,
+                name: "FINANCIAL_PROCEDURE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.2-FINANCIAL_PROCEDURE.1-PR1",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::pr1::PR1,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.2-FINANCIAL_PROCEDURE.2-ROL",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::rol::ROL,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER",
+                position: 3,
+                name: "FINANCIAL_COMMON_ORDER",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER",
+                        position: 2,
+                        name: "FINANCIAL_ORDER",
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.1-OBR",
+                                position: 1,
+                                segment: &crate::legacy::v2_4::segment::obr::OBR,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.2-FINANCIAL_ORDER.2-NTE",
+                                position: 2,
+                                segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                    Node::Group(Group {
+                        id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.3-FINANCIAL_OBSERVATION",
+                        position: 3,
+                        name: "FINANCIAL_OBSERVATION",
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.3-FINANCIAL_OBSERVATION.1-OBX",
+                                position: 1,
+                                segment: &crate::legacy::v2_4::segment::obx::OBX,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "DFT_P11.16-FINANCIAL.3-FINANCIAL_COMMON_ORDER.3-FINANCIAL_OBSERVATION.2-NTE",
+                                position: 2,
+                                segment: &crate::legacy::v2_4::segment::nte::NTE,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                ],
+            }),
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.16-FINANCIAL.4-DG1",
+                position: 4,
+                segment: &crate::legacy::v2_4::segment::dg1::DG1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.16-FINANCIAL.5-DRG",
+                position: 5,
+                segment: &crate::legacy::v2_4::segment::drg::DRG,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "DFT_P11.16-FINANCIAL.6-GT1",
+                position: 6,
+                segment: &crate::legacy::v2_4::segment::gt1::GT1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "DFT_P11.16-FINANCIAL.7-FINANCIAL_INSURANCE",
+                position: 7,
+                name: "FINANCIAL_INSURANCE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.7-FINANCIAL_INSURANCE.1-IN1",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::in1::IN1,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.7-FINANCIAL_INSURANCE.2-IN2",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::in2::IN2,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.7-FINANCIAL_INSURANCE.3-IN3",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::in3::IN3,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "DFT_P11.16-FINANCIAL.7-FINANCIAL_INSURANCE.4-ROL",
+                        position: 4,
+                        segment: &crate::legacy::v2_4::segment::rol::ROL,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
+    }),
+];
 
 /// The `DFT_P11` message structure of the 2.4 tables.
 pub static DFT_P11: Structure = Structure {
