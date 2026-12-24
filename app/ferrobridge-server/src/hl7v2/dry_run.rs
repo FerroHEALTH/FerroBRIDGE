@@ -21,7 +21,7 @@ use ferrobridge_operator_api::hl7v2::{AckError, Acknowledgment, Refused, Transfo
 use fhir_types::codec::Value;
 
 use crate::hl7v2::answer::{self, Settled, Tally};
-use crate::hl7v2::exchange::{charset_of, checked, edited, printable};
+use crate::hl7v2::exchange::{Checked, charset_of, checked, edited, printable};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{Face, Routed};
 
@@ -110,8 +110,14 @@ impl Face {
             Err(()) => return Err(Settled::Routes),
         };
         let (_control, mapped) = self.guided(inbound).await?;
-        let (_message_type, mut bundle) = checked(inbound, mapped, tally)?;
-        edited(&mut bundle, inbound.parsed().message(), routed.mllp())?;
+        let Checked {
+            mut bundle, lost, ..
+        } = checked(inbound, mapped, tally)?;
+        edited(
+            (&mut bundle, lost),
+            inbound.parsed().message(),
+            routed.mllp(),
+        )?;
         Ok(bundle)
     }
 }
