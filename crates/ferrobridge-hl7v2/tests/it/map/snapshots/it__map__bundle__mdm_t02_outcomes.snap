@@ -31,4 +31,5 @@ expression: summary(&mapped)
     "missing-required: Provenance lacks Provenance.target",
     "missing-required: Provenance lacks Provenance.target",
     "missing-required: DocumentReference lacks DocumentReference.status",
+    "value-lost: OBX[1]-5(1)",
 ]
