@@ -38,7 +38,7 @@ fn mllp() -> Write {
         document: json!({"routes": [{
             "sending_application": "ADMIT", "sending_facility": "NORTHHOSP",
             "source_cidrs": ["127.0.0.0/8"]
-        }]}),
+        }], "patient_domains": [SYSTEM]}),
     }
 }
 

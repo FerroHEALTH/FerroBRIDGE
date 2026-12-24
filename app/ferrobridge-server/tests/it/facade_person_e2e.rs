@@ -42,8 +42,8 @@ async fn the_facade_round_trips_the_kds_patient_through_a_real_cdr() -> Result<(
     let directory = tempfile::tempdir()?;
     crate::kds::write_person_mappings(directory.path())?;
     let set = programs::read_set(directory.path())?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let programs = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let programs = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(Facade::new(
