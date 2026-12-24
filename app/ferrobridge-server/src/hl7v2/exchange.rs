@@ -22,18 +22,29 @@ use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::Provenance;
+use crate::facade::ingest::{Cause, Provenance, Refused};
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
-    Face, Routed, answer, edit, failed, intake, message_type_of, origin, repeat, route_of,
-    sending_facility,
+    Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
+    route_of, sending_facility,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
 
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
+
+/// What became of the patient event of a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Registration {
+    /// The message is no patient trigger.
+    None,
+    /// The message is a patient trigger, and the face has no intake.
+    NoIntake,
+    /// The intake stored the event.
+    Stored,
+}
 
 /// What the face answers one message.
 struct Answered {
@@ -323,7 +334,9 @@ impl Face {
         if processing != Some(PRODUCTION) {
             return Err(Settled::Processing(processing.map(str::to_owned)));
         }
-        if let Some(specimen) = origin::other_specimen(message) {
+        if let Some(specimen) = origin::other_specimen(message)
+            .or_else(|| control::marked(message, &mllp.control_marks))
+        {
             return Err(Settled::Specimen(specimen));
         }
         if let Some(sequence) = origin::withdrawal(message) {
@@ -366,15 +379,15 @@ impl Face {
             message_type,
             mut bundle,
             lost,
-        } = match checked(inbound, mapped, &mut tally) {
+        } = match checked(inbound, mapped, mllp, &mut tally) {
             Ok(checked) => checked,
             Err(settled) => return (settled, tally),
         };
-        let key = match self
+        let (key, event) = match self
             .admitted(message, (&message_type, &control), &bundle, routed)
             .await
         {
-            Ok(key) => key,
+            Ok(admitted) => admitted,
             Err(settled) => return (settled, tally),
         };
         let origin::Responsible {
@@ -436,26 +449,32 @@ impl Face {
                 }
                 (Settled::Ingested(Box::new(ingested)), tally)
             }
-            Err(refused) => (Settled::Refused(refused), tally),
+            Err(refused) => {
+                let settled = registered(refused, message, event);
+                if let Settled::Registered { untaken } = settled {
+                    tally.skipped = untaken;
+                }
+                (settled, tally)
+            }
         }
     }
 
     /// Returns the key `message` is recognised by when it is sent again, once
-    /// its patient events are stored.
+    /// its patient events are stored, with what became of them.
     async fn admitted(
         &self,
         message: &Message,
         (message_type, control): (&MessageType, &MessageControlId),
         bundle: &Value,
         routed: &Routed,
-    ) -> Result<MessageKey, Settled> {
+    ) -> Result<(MessageKey, Registration), Settled> {
         let named = (message_type.as_str(), control.as_str());
         // NOTE: no specification governs this: our own design; a control character is the
         // one thing a part of the key refuses, so the message has no usable number.
         let key = repeat::key_of(message, named, &routed.route, self.facade.store())
             .map_err(|_control_character| Settled::Unkeyed)?;
-        self.store_patient(message, bundle, routed, &key).await?;
-        Ok(key)
+        let event = self.store_patient(message, bundle, routed, &key).await?;
+        Ok((key, event))
     }
 
     /// Stores the patient events of `message`, an ADT patient trigger whose
@@ -467,9 +486,12 @@ impl Face {
         bundle: &Value,
         routed: &Routed,
         key: &MessageKey,
-    ) -> Result<(), Settled> {
-        let (Some(inbox), Some(trigger)) = (self.inbox.as_ref(), intake::trigger(message)) else {
-            return Ok(());
+    ) -> Result<Registration, Settled> {
+        let Some(trigger) = intake::trigger(message) else {
+            return Ok(Registration::None);
+        };
+        let Some(inbox) = self.inbox.as_ref() else {
+            return Ok(Registration::NoIntake);
         };
         let events =
             intake::events(message, bundle, trigger, key).map_err(Settled::Unidentified)?;
@@ -487,7 +509,7 @@ impl Face {
                 return Err(Settled::Unstored);
             }
         }
-        Ok(())
+        Ok(Registration::Stored)
     }
 
     /// Records the import of `message` from `peer`, which committed
@@ -582,7 +604,7 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
     }
 }
 
-/// A mapped message whose patient identifier is settled.
+/// A mapped message whose patient identifiers each name their system.
 pub(super) struct Checked {
     /// The message type.
     pub(super) message_type: MessageType,
@@ -598,11 +620,13 @@ pub(super) struct Checked {
 /// # Errors
 ///
 /// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, and [`Settled::Unkeyed`] for a
-/// message whose type cannot be read.
+/// identifier registry left unsettled, [`Settled::PatientNumber`]
+/// for a patient number the source does not take, and [`Settled::Unkeyed`]
+/// for a message whose type cannot be read.
 pub(super) fn checked(
     inbound: &Inbound,
     mapped: Mapped,
+    mllp: &Mllp,
     tally: &mut Tally,
 ) -> Result<Checked, Settled> {
     tally.outcomes = mapped.counts();
@@ -611,10 +635,15 @@ pub(super) fn checked(
         return Err(Settled::Unregistered(unsettled));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
+    let lost = lost(mapped.outcomes());
+    let mut bundle = mapped.into_bundle();
+    let message = inbound.parsed().message();
+    number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
+        .map_err(Settled::PatientNumber)?;
     Ok(Checked {
         message_type,
-        lost: lost(mapped.outcomes()),
-        bundle: mapped.into_bundle(),
+        bundle,
+        lost,
     })
 }
 
@@ -650,6 +679,27 @@ pub(super) fn printable(text: &str) -> String {
             }
         })
         .collect()
+}
+
+/// Returns how a message settles that the ingest `refused`, given its patient
+/// `event`.
+///
+/// A patient trigger is about its patient. With that patient stored and no
+/// result beside it, a Bundle no mapping takes anything of is no error of the
+/// message, and HL7 v2.5.1 §2.9.2.2 keeps `AE` for one. A result that nothing
+/// takes stays refused, since an `AA` would lose it. No specification governs
+/// what a receiver leaves out: our own design.
+fn registered(refused: Refused, message: &Message, event: Registration) -> Settled {
+    if refused.cause() != Some(Cause::NothingMapped) || origin::carries_results(message) {
+        return Settled::Refused(refused);
+    }
+    match event {
+        Registration::Stored => Settled::Registered {
+            untaken: refused.issues().len().saturating_sub(1),
+        },
+        Registration::NoIntake => Settled::NoIntake,
+        Registration::None => Settled::Refused(refused),
+    }
 }
 
 #[cfg(test)]

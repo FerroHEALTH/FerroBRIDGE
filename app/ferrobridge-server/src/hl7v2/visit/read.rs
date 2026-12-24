@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What one ADT message states about its visit.
+
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::map::convert;
+use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use jiff::Timestamp;
+
+use crate::identity::visit::{Issuer, TimeSource, VisitField};
+
+/// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    /// A01 and A04: the patient was admitted, or arrived.
+    Open,
+    /// A02: the patient was moved.
+    Transfer,
+    /// A03: the visit ended.
+    Discharge,
+    /// A08: something about the patient or the visit changed.
+    Update,
+    /// A11: the A01 or A04 is cancelled.
+    CancelOpen,
+    /// A12: the A02 is cancelled.
+    CancelTransfer,
+    /// A13: the A03 is cancelled.
+    CancelDischarge,
+}
+
+/// What a message does to one part of a visit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Edit {
+    /// The part takes the value the message's `Encounter` holds.
+    Take,
+    /// The part takes this time, a FHIR `dateTime`.
+    Time {
+        /// The time.
+        text: String,
+        /// Where it was read from.
+        source: TimeSource,
+    },
+    /// The part holds nothing from now on.
+    Clear,
+}
+
+/// What one message states about its visit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    /// What the message does.
+    pub trigger: Trigger,
+    /// When its event was recorded, which orders the messages of one visit.
+    pub at: Timestamp,
+    /// What it does to each part it names.
+    pub edits: BTreeMap<VisitField, Edit>,
+}
+
+/// Why a message of a visit trigger tells of no visit to store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NoVisit {
+    /// The message has no PV1, or one that is there for its form alone
+    /// (PV1-2 `N`, "Not Applicable").
+    #[error("the message carries no visit")]
+    Absent,
+    /// The visit is planned (PV1-2 `P`, "Preadmit").
+    #[error("PV1-2 says that the visit is planned")]
+    Planned,
+    /// The message does not number its visit.
+    #[error("PV1-19 names no visit number, so no later message could find the visit")]
+    Unnumbered,
+}
+
+/// Why what a message states about its visit cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unreadable {
+    /// Neither EVN-2 nor MSH-7 names an instant.
+    #[error(
+        "neither EVN-2 nor MSH-7 names an instant, so the message has no place among the others of its visit"
+    )]
+    Unordered,
+    /// A time of the visit is no time.
+    #[error("{segment}-{field} holds no time the visit could take")]
+    Time {
+        /// The segment.
+        segment: &'static str,
+        /// The field.
+        field: usize,
+    },
+}
+
+/// The field each part of a visit is read from, but its two times.
+const FIELDS: [(VisitField, &str, usize); 8] = [
+    (VisitField::Class, "PV1", 2),
+    (VisitField::Place, "PV1", 3),
+    (VisitField::AdmissionType, "PV1", 4),
+    (VisitField::Attending, "PV1", 7),
+    (VisitField::Referring, "PV1", 8),
+    (VisitField::Consulting, "PV1", 9),
+    (VisitField::Facility, "PV1", 39),
+    (VisitField::Reason, "PV2", 3),
+];
+
+/// Returns what `message` does to a visit, `None` for a message that is no
+/// visit trigger.
+#[must_use]
+pub fn trigger(message: &Message) -> Option<Trigger> {
+    if message.message_type(1) != Some("ADT") {
+        return None;
+    }
+    match message.message_type(2)? {
+        "A01" | "A04" => Some(Trigger::Open),
+        "A02" => Some(Trigger::Transfer),
+        "A03" => Some(Trigger::Discharge),
+        "A08" => Some(Trigger::Update),
+        "A11" => Some(Trigger::CancelOpen),
+        "A12" => Some(Trigger::CancelTransfer),
+        "A13" => Some(Trigger::CancelDischarge),
+        _ => None,
+    }
+}
+
+/// Returns the visit number of `message` with who assigned it.
+///
+/// `application` and `facility` name the sender, as the message's route does.
+///
+/// # Errors
+///
+/// Returns [`NoVisit`] for a message that carries no visit, plans one or does
+/// not number it.
+pub fn number<'a>(
+    message: &'a Message,
+    (application, facility): (&'a str, &'a str),
+) -> Result<(Issuer<'a>, &'a str), NoVisit> {
+    let visit = segment(message, "PV1").ok_or(NoVisit::Absent)?;
+    // NOTE: HL7 v2.4 table 0004: `N` "is used only in cases where the PV1 segment itself is not
+    // applicable", and `P` is Preadmit, which the v2-to-FHIR guide maps to a planned encounter.
+    match visit.text(2) {
+        Some("N") => return Err(NoVisit::Absent),
+        Some("P") => return Err(NoVisit::Planned),
+        _ => {}
+    }
+    let number = visit
+        .field(19)
+        .and_then(|field| field.repetitions().first())
+        .ok_or(NoVisit::Unnumbered)?;
+    let part = |component: usize, subcomponent: usize| {
+        number
+            .component(component)
+            .and_then(|component| component.subcomponent(subcomponent))
+    };
+    let id = part(1, 1).ok_or(NoVisit::Unnumbered)?;
+    let issuer = match (part(4, 1), part(4, 2)) {
+        (_, Some(id)) => Issuer::Universal {
+            id,
+            kind: part(4, 3).unwrap_or_default(),
+        },
+        (Some(id), None) => Issuer::Namespace { id, facility },
+        (None, None) => Issuer::Sender {
+            application,
+            facility,
+        },
+    };
+    Ok((issuer, id))
+}
+
+/// Returns what `message`, whose trigger is `trigger`, states about its
+/// visit.
+///
+/// # Errors
+///
+/// Returns [`Unreadable`] when the message names no instant to order it by,
+/// or an admit or discharge time that is none.
+pub fn said(message: &Message, trigger: Trigger) -> Result<Said, Unreadable> {
+    let recorded = segment(message, "EVN").and_then(|event| event.text(2));
+    let made = message.header().and_then(|header| header.text(7));
+    let at = recorded
+        .or(made)
+        .and_then(instant)
+        .ok_or(Unreadable::Unordered)?;
+    let mut edits = BTreeMap::new();
+    for (part, id, position) in FIELDS {
+        let field = segment(message, id).and_then(|segment| segment.field(position));
+        if let Some(edit) = field.and_then(edit) {
+            edits.insert(part, edit);
+        }
+    }
+    if let Some(start) = start(message, trigger)? {
+        edits.insert(VisitField::Start, start);
+    }
+    if let Some(end) = end(message, trigger)? {
+        edits.insert(VisitField::End, end);
+    }
+    Ok(Said { trigger, at, edits })
+}
+
+/// Returns the first segment of `message` with id `id`.
+fn segment<'a>(message: &'a Message, id: &str) -> Option<&'a Segment> {
+    message.segments().iter().find(|segment| segment.id() == id)
+}
+
+/// Returns what a field does to the part it holds, `None` when it was not
+/// sent.
+// NOTE: HL7 v2.4 §2.7: "If no value is sent, (i.e., it is omitted) the old value should remain
+// unchanged. If the null value is sent, the old value should be changed to null."
+fn edit(field: &Field) -> Option<Edit> {
+    if field.is_valued() {
+        Some(Edit::Take)
+    } else {
+        (field.written() == "\"\"").then_some(Edit::Clear)
+    }
+}
+
+/// Returns the instant `text`, a v2 time stamp, names.
+fn instant(text: &str) -> Option<Timestamp> {
+    let converted = convert::primitive("dateTime", text).ok()?;
+    converted.as_str()?.parse().ok()
+}
+
+/// Returns the time `text` states, read from `segment`-`field`.
+fn time(
+    text: &str,
+    source: TimeSource,
+    (segment, field): (&'static str, usize),
+) -> Result<Edit, Unreadable> {
+    let refused = Unreadable::Time { segment, field };
+    let converted = convert::primitive("dateTime", text).map_err(|_no_time| refused)?;
+    let text = converted.as_str().ok_or(refused)?.to_owned();
+    Ok(Edit::Time { text, source })
+}
+
+/// Returns the time the event of `message` took place: EVN-6, or EVN-2
+/// without it.
+// NOTE: HL7 v2.4 §3.4.3.44 and §3.4.3.45: PV1-44 and PV1-45 are "to be used if the event
+// date/time is different", and the A01 of §3.5.1 has its admission in EVN-2 alone.
+fn event_time(message: &Message) -> Result<Option<Edit>, Unreadable> {
+    let Some(event) = segment(message, "EVN") else {
+        return Ok(None);
+    };
+    match (event.text(6), event.text(2)) {
+        (Some(occurred), _) => time(occurred, TimeSource::Occurred, ("EVN", 6)).map(Some),
+        (None, Some(recorded)) => time(recorded, TimeSource::Recorded, ("EVN", 2)).map(Some),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Returns what `message` says of the start of the visit.
+///
+/// A null PV1-44 is passed over, since a visit without a start cannot stand
+/// (RM EHR IM, `EVENT_CONTEXT.start_time`, `1..1`).
+fn start(message: &Message, trigger: Trigger) -> Result<Option<Edit>, Unreadable> {
+    let stated = segment(message, "PV1").and_then(|visit| visit.text(44));
+    match (stated, trigger) {
+        (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 44)).map(Some),
+        (None, Trigger::Open) => event_time(message),
+        (None, _) => Ok(None),
+    }
+}
+
+/// Returns what `message` says of the end of the visit.
+fn end(message: &Message, trigger: Trigger) -> Result<Option<Edit>, Unreadable> {
+    if trigger == Trigger::CancelDischarge {
+        return Ok(Some(Edit::Clear));
+    }
+    let field = segment(message, "PV1").and_then(|visit| visit.field(45));
+    let stated = field.and_then(Field::text);
+    match (stated, trigger) {
+        (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 45)).map(Some),
+        (None, Trigger::Discharge) => event_time(message),
+        (None, _) => Ok(field.and_then(edit)),
+    }
+}

@@ -151,20 +151,20 @@ async fn in_every_version_a_text_is_held_or_named_as_lost() {
         "2.1", "2.2", "2.3", "2.3.1", "2.4", "2.5", "2.5.1", "2.6", "2.7", "2.7.1", "2.8", "2.8.1",
         "2.8.2", "2.9", "2.9.1",
     ];
-    let mut accounts = Vec::new();
+    let mut per_version = Vec::new();
     for version in versions {
         let mapped = run(version, &results, support::shipped()).await;
-        accounts.push((version, texts(&mapped).len(), lost(&mapped).len()));
+        per_version.push((version, texts(&mapped).len(), lost(&mapped).len()));
     }
-    let unaccounted: Vec<_> = accounts
+    let neither: Vec<_> = per_version
         .iter()
         .filter(|(_, held, lost)| held.saturating_add(*lost) != results.len())
         .collect();
-    assert!(unaccounted.is_empty(), "{unaccounted:?} of {accounts:?}");
-    let held_nowhere: Vec<&str> = accounts
+    assert!(neither.is_empty(), "{neither:?} of {per_version:?}");
+    let held_nowhere: Vec<&str> = per_version
         .iter()
         .filter(|(_, held, _)| *held == 0)
         .map(|(version, _, _)| *version)
         .collect();
-    assert_eq!(held_nowhere, ["2.4"], "{accounts:?}");
+    assert_eq!(held_nowhere, ["2.4"], "{per_version:?}");
 }

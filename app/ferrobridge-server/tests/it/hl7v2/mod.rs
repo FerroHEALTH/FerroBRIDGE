@@ -39,6 +39,7 @@ use std::error::Error;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -704,6 +705,35 @@ impl Running {
             .collect()
     }
 
+    /// Has the identity source know no patient until the returned switch is
+    /// on (`PIXm` 3.1.0 §2:3.83.4.2.2.2).
+    ///
+    /// A switch, since the guard of a scoped `wiremock` 0.6.5 mock ends another
+    /// mock once a request has sorted them by priority.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    pub(crate) async fn unknown_patient(&self) -> Arc<AtomicBool> {
+        let registered = Arc::new(AtomicBool::new(false));
+        let asked = Arc::clone(&registered);
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(crate::support::PIX_PATH))
+            .and(move |_: &Request| !asked.load(Ordering::SeqCst))
+            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+                "resourceType": "OperationOutcome",
+                "issue": [{
+                    "severity": "error",
+                    "code": "not-found",
+                    "diagnostics": "sourceIdentifier Patient Identifier not found",
+                }],
+            })))
+            .with_priority(1)
+            .mount(&self.cdr)
+            .await;
+        registered
+    }
+
     /// Signals the stop and waits for the listener to end.
     pub(crate) async fn stop(self) -> Result<(), Box<dyn Error>> {
         self.serving.stop().await
@@ -740,6 +770,7 @@ mod facility;
 mod feeder_audit;
 mod intake;
 mod lost;
+mod number;
 mod plain;
 mod processing;
 mod proofs;
@@ -747,3 +778,5 @@ mod registry;
 mod relay;
 mod repeats;
 mod routes;
+mod visit;
+mod visit_encounter;
