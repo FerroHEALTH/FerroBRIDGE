@@ -231,7 +231,8 @@ async fn start_hl7v2(
         .with_inbox(settings.inbound.and(state.store()).map(|store| {
             crate::inbound::store::InboxStore::new(store.pool().clone())
                 .with_seal(store.seal().cloned())
-        }));
+        }))
+        .with_registration_wait(lane.registration_wait);
     let plain = match lane.plain {
         Some(bind) => Some(hl7v2::plain::bind(bind, &face).await?),
         None => None,

@@ -503,6 +503,9 @@ pub struct Hl7v2Settings {
     /// How long an assigning authority's registry answer is held across
     /// messages (`[hl7v2] authority_max_age`).
     pub authority_max_age: std::time::Duration,
+    /// How long a message waits for a registration of its patient that is on
+    /// its way (`[hl7v2] registration_wait`).
+    pub registration_wait: std::time::Duration,
     /// The TLS the listener serves, requiring a client certificate; `None`
     /// when no TLS listener runs.
     pub tls: Option<hl7v2::Tls>,

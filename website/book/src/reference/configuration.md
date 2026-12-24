@@ -1082,6 +1082,7 @@ The HL7 v2 face, off until its section turns it on.
 | `idle_timeout` | string | `"5min"` | `FERROBRIDGE__HL7V2__IDLE_TIMEOUT` | How long a connection may sit between frames before it is closed; `0` never closes it. |
 | `listen` | string | `"127.0.0.1:2575"` | `FERROBRIDGE__HL7V2__LISTEN` | The socket address the TLS listener binds, when `[hl7v2.tls]` is set. |
 | `max_connections` | integer | `256` | `FERROBRIDGE__HL7V2__MAX_CONNECTIONS` | How many MLLP connections may be open at once, across the TLS and the plain listener; one accepted past it is closed at once. |
+| `registration_wait` | string | `"5s"` | `FERROBRIDGE__HL7V2__REGISTRATION_WAIT` | How long a message whose patient is unknown waits for a registration of that patient that is on its way through `[inbound]`; then it is answered `AR`. Keep it under the time your senders wait for an answer; `0` never waits. |
 
 ## `[hl7v2.plain]`
 

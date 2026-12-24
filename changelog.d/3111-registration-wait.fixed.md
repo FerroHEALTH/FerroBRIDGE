@@ -1,0 +1,2 @@
+- **A result or a visit that follows its patient's registration waits for it.** The bridge answers a registration once it holds it and applies it a moment later. A message that arrived in between was refused as `patient-unknown`, although the patient was on the way. It now waits for that registration, 5 seconds at most (`[hl7v2] registration_wait`), and is then stored, or answered `AR` so the sender sends it again. A registration that failed for good refuses the message with its reason.
+  - The state store gains an index (`0019`). Nothing is asked of you.

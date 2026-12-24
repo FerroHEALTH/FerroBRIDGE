@@ -22,12 +22,13 @@ use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::{Cause, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
-    route_of, sending_facility,
+    route_of, sending_facility, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
@@ -88,6 +89,7 @@ impl Face {
             "hl7v2_message",
             control_id = header.as_ref().and_then(Header::control_id),
             message_type = header.as_ref().and_then(Header::type_code),
+            waited_ms = tracing::field::Empty,
         );
         let started = Instant::now();
         let answered = async {
@@ -433,9 +435,12 @@ impl Face {
         if let Some(composer) = composer {
             ingest = ingest.with_composer(composer);
         }
-        let outcome = ingest
-            .ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance)
-            .await;
+        let run = || ingest.ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance);
+        let outcome = match self.once_registered(&bundle, run().await).await {
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => run().await,
+            Err(settled) => return (settled, tally),
+        };
         match outcome {
             Ok(ingested) => {
                 tally.committed = ingested.committed().count();
@@ -452,6 +457,43 @@ impl Face {
                     tally.skipped = untaken;
                 }
                 (settled, tally)
+            }
+        }
+    }
+
+    /// Returns `outcome` for the message of `bundle`, or nothing when its
+    /// patient was unknown and is registered now, so the message is to be
+    /// taken again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Registering`] when the registration did not arrive in
+    /// time or the intake could not be read, and
+    /// [`Settled::RegistrationParked`] when it failed for good.
+    async fn once_registered(
+        &self,
+        bundle: &Value,
+        outcome: Result<Ingested, Refused>,
+    ) -> Result<Option<Result<Ingested, Refused>>, Settled> {
+        let unknown = outcome
+            .as_ref()
+            .is_err_and(|refused| refused.cause() == Some(Cause::PatientUnknown));
+        let Some(inbox) = self.inbox.as_ref().filter(|_| unknown) else {
+            return Ok(Some(outcome));
+        };
+        let patient = wait::identifiers(bundle);
+        let started = Instant::now();
+        let arrival = wait::arrival(self.registration_wait, || inbox.standing(&patient)).await;
+        let waited = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        tracing::Span::current().record("waited_ms", waited);
+        match arrival {
+            Ok(Arrival::Nobody) => Ok(Some(outcome)),
+            Ok(Arrival::Arrived) => Ok(None),
+            Ok(Arrival::Late) => Err(Settled::Registering),
+            Ok(Arrival::Parked(reason)) => Err(Settled::RegistrationParked(reason)),
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the inbound intake could not be read for the patient of a message");
+                Err(Settled::Registering)
             }
         }
     }
