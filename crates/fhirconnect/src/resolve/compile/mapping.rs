@@ -9,9 +9,11 @@ use openehr_mapping_core::diagnostic::Diagnostic;
 use openehr_mapping_core::diagnostic::ModelPath;
 use openehr_mapping_core::header::archetype::ArchetypeId;
 use openehr_mapping_core::header::metadata::MappingType;
+use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::position::Located;
 use openehr_mapping_core::position::Position;
 
+use crate::engine::rm::carried::Carried;
 use crate::model::ast::Condition;
 use crate::model::ast::ModelMappingFile;
 use crate::model::ast::keyword::DataType;
@@ -22,6 +24,7 @@ use crate::resolve::extensions::diagnostic;
 use crate::resolve::program::condition;
 use crate::resolve::program::condition::ConditionParts;
 use crate::resolve::program::manual::Manual;
+use crate::resolve::program::manual::ManualValue;
 use crate::resolve::program::mapping::Derived;
 use crate::resolve::program::mapping::LinkSide;
 use crate::resolve::program::mapping::Mapping;
@@ -296,6 +299,7 @@ impl<'a> Compiler<'a> {
             openehr: openehr
                 .as_ref()
                 .map_or_else(|| scope.openehr.clone(), |target| target.path().clone()),
+            value: self.value_of(fhir.as_ref(), openehr.as_ref(), scope),
             direction,
             file: file.file().to_path_buf(),
             conceptmap: conceptmap.clone(),
@@ -342,7 +346,7 @@ impl<'a> Compiler<'a> {
                 file,
                 &name,
                 target,
-                false,
+                None,
                 method.position,
                 &path.field("with").field("openehr"),
             );
@@ -370,6 +374,49 @@ impl<'a> Compiler<'a> {
         })
     }
 
+    /// Returns the value node the children of a mapping stand on: the alternative
+    /// its own FHIR element converts into, else the one of the enclosing method
+    /// while the mapping stays on the same `ELEMENT`.
+    fn value_of(
+        &self,
+        fhir: Option<&FhirTarget>,
+        openehr: Option<&OpenehrTarget>,
+        scope: &Scope,
+    ) -> Option<FlatId> {
+        let Some(openehr) = openehr else {
+            return scope.value.clone();
+        };
+        fhir.and_then(|fhir| self.value_alternative(fhir, openehr))
+            .map(|(node, _code)| node.flat_id().clone())
+            .or_else(|| self.proportion_of(fhir?, openehr))
+            .or_else(|| {
+                scope
+                    .value
+                    .clone()
+                    .filter(|_value| *openehr.path() == scope.openehr)
+            })
+    }
+
+    /// Returns the `DV_PROPORTION` alternative the parts of a `Ratio` stand on.
+    ///
+    /// `DV_PROPORTION.adoc` pairs the two and leaves `type` to a `manual`, so no
+    /// cell converts a `Ratio` whole and its parts are written one by one.
+    fn proportion_of(&self, fhir: &FhirTarget, openehr: &OpenehrTarget) -> Option<FlatId> {
+        if fhir.resolved().type_code() != Some("Ratio") {
+            return None;
+        }
+        openehr
+            .node()
+            .children()
+            .iter()
+            .find(|flat_id| {
+                self.template
+                    .node_by_flat_id(flat_id)
+                    .is_ok_and(|node| node.rm_type() == "DV_PROPORTION")
+            })
+            .cloned()
+    }
+
     /// Refuses an openEHR tail the engine cannot carry to the wire.
     ///
     /// A value reaches the wire whole under `|raw`, so a tail is carried when
@@ -377,16 +424,17 @@ impl<'a> Compiler<'a> {
     /// `Set` or `Hash`, ends on no container and sits below a data value or a
     /// FLAT family
     /// (`engine::rm::carried`); the crate refuses any other tail at load,
-    /// never on the request that first reaches it. A `manual` path writes text,
-    /// so an empty one writes the node's `value` and a tail that ends on no
-    /// string attribute is refused. No specification governs the walk below a
+    /// never on the request that first reaches it. A `manual` path writes its
+    /// fixed text, so an empty one writes the node's `value`, and its tail ends on a
+    /// string, or on an integer the text spells: `DV_PROPORTION.adoc` leaves the
+    /// class's `type` to a `manual`. No specification governs the walk below a
     /// node beyond the RM attribute model: our own design.
     pub(super) fn carried_tail(
         &mut self,
         file: &'a ModelMappingFile,
         mapping: &str,
         target: &OpenehrTarget,
-        manual: bool,
+        manual: Option<&ManualValue>,
         position: Position,
         path: &ModelPath,
     ) {
@@ -397,17 +445,25 @@ impl<'a> Compiler<'a> {
             .map(|segment| segment.attribute.as_str())
             .collect();
         let written: &[&str] = match (segments.is_empty(), manual) {
-            (true, false) => return,
-            (true, true) => &["value"],
+            (true, None) => return,
+            (true, Some(_)) => &["value"],
             (false, _) => &segments,
         };
         let class = target.tail_class();
-        let carried = crate::engine::rm::carried::carried(class, written)
-            .is_some_and(|(_, held)| !manual || held == crate::engine::rm::carried::Carried::Text);
+        let carried =
+            crate::engine::rm::carried::carried(class, written).is_some_and(|(_, held)| {
+                match (manual, held) {
+                    (None, _) | (Some(_), Carried::Text) => true,
+                    (Some(ManualValue::Literal(text)), Carried::Integer) => {
+                        text.parse::<i64>().is_ok()
+                    }
+                    (Some(_), _) => false,
+                }
+            });
         if carried {
             return;
         }
-        let message = if target.ends_on_list() && !manual {
+        let message = if target.ends_on_list() && manual.is_none() {
             format!(
                 "`{mapping}` names the list `{}` below the {class} node `{}` and no child that \
                  fills one of its elements, so no element would reach the wire",
