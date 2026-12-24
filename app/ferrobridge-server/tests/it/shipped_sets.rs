@@ -46,6 +46,7 @@ use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_am::v2_4::aom2::constraint_model::c_complex_object::CComplexObject;
 use openehr_am::v2_4::aom2::constraint_model::c_object::CObject;
 use openehr_am::v2_4::aom2::terminology::archetype_terminology::ArchetypeTerminology;
+use openehr_rm::v1_2::composition::composition::Composition;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -56,6 +57,9 @@ const SITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures");
 
 /// The template the `mpd` set maps over.
 const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0";
+
+/// The template of the `hdr` set, whose context holds a comment.
+const DISCHARGE: &str = "openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.1.0";
 
 /// The template of the `laboratory` set, an OPT 1.4.
 const LABORATORY: &str = "ferrobridge_laborbericht.v1.0.0";
@@ -678,6 +682,30 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
             keeper.holds().all()
         );
     }
+
+    // A document under a template the CDR holds in ADL 2 comes back whole, its context included.
+    let discharge = keeper.library().get(DISCHARGE).ok_or("it is shipped")?;
+    let example = discharge.index().example_composition()?;
+    let mut written =
+        openehr_its::json::from_canonical_json::<Composition>(&example.value().to_string())?;
+    written.uid = None;
+    assert!(
+        written
+            .context
+            .as_ref()
+            .is_some_and(|context| context.other_context.is_some()),
+        "the example has an other_context"
+    );
+    let read = crate::cdr::end_to_end::written_and_read(
+        &client,
+        &written,
+        &ferrobridge_server::cdr::ids::template_id(DISCHARGE)?,
+    )
+    .await?;
+    assert_eq!(
+        written, read,
+        "the document read back is not the one written"
+    );
 
     let annex_x = named(&["annex-x"])?;
     let sets = programs::read_sets(&annex_x, None)?;
