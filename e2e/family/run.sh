@@ -536,6 +536,11 @@ lane_merge_undone() {
     { say "FerroPIX did not undo the merge"; return 1; }
   eventually two_persons || { say "FerroPIX still answers one person"; tell_persons; return 1; }
   say "FerroPIX answers each number with its own person again"
+}
+
+lane_merge_undone_results() {
+  [[ -s "$WORK/second.person" ]] || { say "run the lane merge first"; return 1; }
+  two_persons || { say "FerroPIX still answers one person"; return 1; }
   results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
 
