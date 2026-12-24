@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RCI_I05`], one `static` so a structure with the same tree links to it.
-pub static RCI_I05_NODES: [Node; 5] = [
+pub static RCI_I05_NODES: [Node; 11] = [
     Node::Segment(SegmentRef {
         id: "RCI_I05.1-MSH",
         position: 1,
@@ -78,10 +78,62 @@ pub static RCI_I05_NODES: [Node; 5] = [
                 },
                 status: None,
             }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCI_I05.6-PID",
+        position: 6,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCI_I05.7-DG1",
+        position: 7,
+        segment: &crate::legacy::v2_4::segment::dg1::DG1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCI_I05.8-DRG",
+        position: 8,
+        segment: &crate::legacy::v2_4::segment::drg::DRG,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCI_I05.9-AL1",
+        position: 9,
+        segment: &crate::legacy::v2_4::segment::al1::AL1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "RCI_I05.10-OBSERVATION",
+        position: 10,
+        name: "OBSERVATION",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
             Node::Segment(SegmentRef {
-                id: "RCI_I05.5-PROVIDER.3-PID",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::pid::PID,
+                id: "RCI_I05.10-OBSERVATION.1-OBR",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::obr::OBR,
                 cardinality: Cardinality {
                     min: 1,
                     max: Max::Bounded(1),
@@ -89,29 +141,9 @@ pub static RCI_I05_NODES: [Node; 5] = [
                 status: None,
             }),
             Node::Segment(SegmentRef {
-                id: "RCI_I05.5-PROVIDER.4-DG1",
-                position: 4,
-                segment: &crate::legacy::v2_4::segment::dg1::DG1,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCI_I05.5-PROVIDER.5-DRG",
-                position: 5,
-                segment: &crate::legacy::v2_4::segment::drg::DRG,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCI_I05.5-PROVIDER.6-AL1",
-                position: 6,
-                segment: &crate::legacy::v2_4::segment::al1::AL1,
+                id: "RCI_I05.10-OBSERVATION.2-NTE",
+                position: 2,
+                segment: &crate::legacy::v2_4::segment::nte::NTE,
                 cardinality: Cardinality {
                     min: 0,
                     max: Max::Unbounded,
@@ -119,9 +151,9 @@ pub static RCI_I05_NODES: [Node; 5] = [
                 status: None,
             }),
             Node::Group(Group {
-                id: "RCI_I05.5-PROVIDER.7-OBSERVATION",
-                position: 7,
-                name: "OBSERVATION",
+                id: "RCI_I05.10-OBSERVATION.3-RESULTS",
+                position: 3,
+                name: "RESULTS",
                 cardinality: Cardinality {
                     min: 0,
                     max: Max::Unbounded,
@@ -129,9 +161,9 @@ pub static RCI_I05_NODES: [Node; 5] = [
                 kind: GroupKind::Sequence,
                 children: &[
                     Node::Segment(SegmentRef {
-                        id: "RCI_I05.5-PROVIDER.7-OBSERVATION.1-OBR",
+                        id: "RCI_I05.10-OBSERVATION.3-RESULTS.1-OBX",
                         position: 1,
-                        segment: &crate::legacy::v2_4::segment::obr::OBR,
+                        segment: &crate::legacy::v2_4::segment::obx::OBX,
                         cardinality: Cardinality {
                             min: 1,
                             max: Max::Bounded(1),
@@ -139,7 +171,7 @@ pub static RCI_I05_NODES: [Node; 5] = [
                         status: None,
                     }),
                     Node::Segment(SegmentRef {
-                        id: "RCI_I05.5-PROVIDER.7-OBSERVATION.2-NTE",
+                        id: "RCI_I05.10-OBSERVATION.3-RESULTS.2-NTE",
                         position: 2,
                         segment: &crate::legacy::v2_4::segment::nte::NTE,
                         cardinality: Cardinality {
@@ -148,51 +180,19 @@ pub static RCI_I05_NODES: [Node; 5] = [
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "RCI_I05.5-PROVIDER.7-OBSERVATION.3-RESULTS",
-                        position: 3,
-                        name: "RESULTS",
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Unbounded,
-                        },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "RCI_I05.5-PROVIDER.7-OBSERVATION.3-RESULTS.1-OBX",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::obx::OBX,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "RCI_I05.5-PROVIDER.7-OBSERVATION.3-RESULTS.2-NTE",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "RCI_I05.5-PROVIDER.7-OBSERVATION.3-RESULTS.3-NTE",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                        ],
-                    }),
                 ],
             }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCI_I05.11-NTE",
+        position: 11,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
     }),
 ];
 
