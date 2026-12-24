@@ -223,7 +223,6 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some((openehr, view)) = found else {
             return Ok(());
         };
-        let node = openehr.node();
         let Some(view) = self.translated(mapping, view, Output::openehr(openehr, input))? else {
             return Ok(());
         };
