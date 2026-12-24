@@ -208,7 +208,7 @@ mod tests {
             paths: paths.to_vec(),
             values,
         };
-        whole(&result.parse::<Value>().expect("JSON"), &held)
+        whole(&serde_json::from_str::<Value>(result).expect("JSON"), &held)
     }
 
     #[test]
