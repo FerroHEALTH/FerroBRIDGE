@@ -76,6 +76,7 @@
   - [Receiving a document](evaluate/receiving-documents.md)
   - [Prescriptions and dispensations from openEHR](evaluate/prescription-mapping.md)
   - [Laboratory reports from openEHR](evaluate/laboratory-mapping.md)
+  - [Laboratory results over HL7 v2](evaluate/hl7v2-laboratory-mapping.md)
   - [Imaging reports from openEHR](evaluate/imaging-mapping.md)
   - [Discharge reports from openEHR](evaluate/discharge-mapping.md)
 - [CRA information for users](evaluate/cra-user-information.md)

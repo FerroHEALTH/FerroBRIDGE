@@ -196,6 +196,38 @@ impl<T: Table + ?Sized> Run<'_, T> {
             })
     }
 
+    /// Returns the place a concept with no code goes to instead of the coded text
+    /// at `target`, and `None` where it stays.
+    ///
+    /// The openEHR RM makes the `defining_code` of a `DV_CODED_TEXT` mandatory, so such
+    /// a concept is a `DV_TEXT`. An open coded node holds one itself (Simplified
+    /// Formats, §Open Value-Sets), and an element of several types has it as an
+    /// alternative of its own. Anywhere else the cell refuses the concept.
+    pub(super) fn text_place(
+        &self,
+        target: &OpenehrTarget,
+        view: &FhirValue,
+    ) -> Option<OpenehrTarget> {
+        let node = target.node();
+        if node.rm_type() != CODED_TEXT || !uncoded(view) {
+            return None;
+        }
+        if node.list_open() {
+            return Some(target.clone().with_value_class(TEXT));
+        }
+        let text = self
+            .index
+            .all_at_rm_path(node.rm_path())
+            .into_iter()
+            .find(|other| other.rm_type() == TEXT)?;
+        Some(OpenehrTarget::new(
+            text.rm_path().clone(),
+            text.clone(),
+            target.tail().clone(),
+            target.occurrences().to_vec(),
+        ))
+    }
+
     /// Writes one openEHR value at `target`, overwriting what the same place
     /// holds.
     pub(super) fn put_openehr_at(
@@ -538,6 +570,24 @@ fn render(indices: &[usize]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<String>>()
         .join(".")
+}
+
+/// The class of a coded text.
+const CODED_TEXT: &str = "DV_CODED_TEXT";
+
+/// The class of a free text.
+const TEXT: &str = "DV_TEXT";
+
+/// Whether `view` is a concept that names no code, only its text.
+fn uncoded(view: &FhirValue) -> bool {
+    matches!(
+        *view,
+        FhirValue::CodeableConcept(ref concept)
+            if concept
+                .coding
+                .iter()
+                .all(|coding| coding.code.as_ref().is_none_or(|code| code.value.is_none()))
+    )
 }
 
 #[cfg(test)]
