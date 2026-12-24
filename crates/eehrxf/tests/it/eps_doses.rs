@@ -8,6 +8,7 @@
     clippy::panic_in_result_fn,
     reason = "a test asserts, and returns its setup errors"
 )]
+#![expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
 
 use std::error::Error;
 
