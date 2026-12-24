@@ -210,8 +210,8 @@ fn an_admission_takes_its_time_from_the_best_field_that_names_one() -> Result<()
         ("", "", ("2026-03-01T11:00:00+00:00", TimeSource::Recorded)),
     ] {
         let said = Adt {
-            admitted,
             occurred,
+            admitted,
             ..at(ELEVEN, "W1")
         }
         .said("A01")?;
