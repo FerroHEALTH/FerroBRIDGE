@@ -162,51 +162,48 @@ impl<'a> Run<'a> {
                     ..row.clone()
                 })
             };
-            let kind = segment.text(2).unwrap_or_default();
-            if id == "OBX"
-                && path == [5]
-                && row.target_type.as_deref() == Some("string")
-                && row.assignment.is_none()
-                && text::is_text(kind, field)
-            {
-                self.text(&once, row, &reference, (kind, field), base)?;
-                continue;
-            }
-            if position != SPREAD_FIELD && row.spread {
-                self.spread(
-                    &once,
-                    &typed,
-                    &reference,
-                    (segment, field, components),
-                    base,
-                )?;
-                continue;
-            }
-            self.repetitions(
+            self.valued(
                 &once,
                 (&typed, own),
                 &reference,
-                (position, field, components),
+                (segment, position, components),
                 base,
             )?;
         }
         Ok(())
     }
 
-    /// Applies a row to each repetition of its field, reading the repetition
-    /// mapped in the row's condition.
+    /// Applies a row to its valued field: the text of a result as one value
+    /// ([`Run::text`]), a row that spreads to each instance it makes
+    /// ([`Run::spread`]), and any other to each repetition, reading the
+    /// repetition mapped in the row's condition.
     ///
     /// # Errors
     ///
     /// Returns what the row's condition returns.
-    fn repetitions(
+    fn valued(
         &mut self,
         once: &Scope<'a>,
         (row, own): (&Row, impl Fn() -> Operand + Copy),
         reference: &RowRef,
-        (position, field, components): (usize, &'a Field, &[usize]),
+        (segment, position, components): (&'a Segment, usize, &[usize]),
         base: &Base,
     ) -> Result<(), MapError> {
+        let Some(field) = segment.field(position) else {
+            return Ok(());
+        };
+        let kind = segment.text(2).unwrap_or_default();
+        if segment.id() == "OBX"
+            && (position, components) == (SPREAD_FIELD, &[][..])
+            && row.target_type.as_deref() == Some("string")
+            && row.assignment.is_none()
+            && text::is_text(kind, field)
+        {
+            return self.text(once, row, reference, (kind, field), base);
+        }
+        if position != SPREAD_FIELD && row.spread {
+            return self.spread(once, row, reference, (segment, field, components), base);
+        }
         let computable = matches!(row.condition, Condition::Computable(_));
         for (repetition, value) in field.repetitions().iter().enumerate() {
             let datum = Datum::Repetition(value).at(components);
