@@ -1123,16 +1123,17 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **`Patient/$summary` answers the patient summary, validated before it is
   served.** `GET [base]/Patient/[id]/$summary` (HL7 IPS 2.0.1,
   `OperationDefinition/summary`) reads the patient through the `Patient`
-  party context and every patient summary composition of the patient's EHR
+  party context and every current composition of the patient's EHR that can
+  hold an entry of the summary, whatever its template (`eehrxf::record`),
   as the caller (the onward exchange carries a patient's token to the CDR),
   maps them through the `eehrxf` EPS project, translates each code in no
   preferred system on the terminology server, and writes the IPS 2.0.1 form,
   or the HL7 Europe Patient Summary form that `profile` names. The document
   is validated in process by `ferrobridge-validator` over the configured
   packages and an invalid one answers `422`, never served. In the IPS form a
-  section the project feeds and the record leaves empty is `nilknown`, a
-  required section no openEHR content feeds `unavailable`; the HL7 Europe
-  form writes the HL7 Data Absent Reason codes `unknown` and `unsupported`,
+  section with no entry is `unavailable`, and `nilknown` only where the record
+  states it; the HL7 Europe
+  form writes the HL7 Data Absent Reason codes `unknown`, `unsupported` and `as-text`,
   the code system draft EEHRxF Annex IV binds a patient summary section's
   `emptyReason` to. A `patient/` token launched for another patient answers
   `404` with no CDR call. Apart from the Annex IV binding, all of it is our

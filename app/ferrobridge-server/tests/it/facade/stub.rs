@@ -340,6 +340,9 @@ impl wiremock::Respond for ReadCommitted {
             *version == wanted || version.split("::").next() == Some(wanted.as_str())
         });
         match found {
+            // NOTE: ITS-REST 1.1.0 `composition_get`, `204_deleted`: a version with no data is
+            // the deletion of its composition.
+            Some((_, composition)) if composition.is_null() => ResponseTemplate::new(204),
             Some((version, composition)) => ResponseTemplate::new(200)
                 .insert_header("ETag", format!("W/\"{version}\""))
                 .insert_header("Content-Type", "application/json")

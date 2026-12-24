@@ -137,7 +137,7 @@ pub(crate) const ENTRY: &str = r#""language": { "_type": "CODE_PHRASE", "termino
   "subject": { "_type": "PARTY_SELF" }"#;
 
 /// A medication order of the medicine `code`.
-fn order(code: &str) -> String {
+pub(crate) fn order(code: &str) -> String {
     format!(
         r#"{{
   "_type": "INSTRUCTION",

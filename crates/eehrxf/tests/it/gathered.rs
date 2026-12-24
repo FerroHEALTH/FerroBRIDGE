@@ -1,0 +1,348 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The entries of a patient summary gathered from every composition of a
+//! record, whatever its template: where each is placed, what is named and
+//! not listed, and when two are one (no specification governs the gathering:
+//! our own design).
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "a test asserts, and returns its setup errors"
+)]
+
+use std::error::Error;
+
+use eehrxf::crosswalk::patient_summary::SOURCES;
+use eehrxf::record::{Gathered, Why, gather, lines};
+use serde_json::{Value, json};
+
+use super::eps_mapped::{administered, call, composition, order, run, section_entries, summary};
+use super::eps_sections::{
+    ALLERGIES_CODE, APPENDECTOMY, DEVICES_CODE, HYPERTENSION, PACEMAKER, PAST_PROBLEMS_CODE,
+    PENICILLIN, PNEUMONIA, PROBLEM_LIST, PROBLEMS_CODE, PROCEDURES_CODE, allergy, device, problem,
+    procedure,
+};
+
+/// A composition of another template, named "Consultation", whose content
+/// is `content`.
+fn consultation(content: &[Value]) -> Result<Value, Box<dyn Error>> {
+    let mut whole: Value = serde_json::from_str(&composition(&[]))?;
+    whole["name"]["value"] = json!("Consultation");
+    whole["archetype_node_id"] = json!("openEHR-EHR-COMPOSITION.encounter.v1");
+    whole["archetype_details"]["archetype_id"]["value"] =
+        json!("openEHR-EHR-COMPOSITION.encounter.v1");
+    whole["archetype_details"]["template_id"]["value"] = json!("synthetic_consultation.v1");
+    whole["uid"]["value"] = json!("5a1c3e20-0000-4000-8000-000000003106::ferrobridge.example::1");
+    whole["content"] = json!(content);
+    Ok(whole)
+}
+
+/// The patient summary composition holding `entry` in its problem list.
+fn own(entry: &Value) -> Result<Value, Box<dyn Error>> {
+    Ok(serde_json::from_str(&composition(&[
+        super::eps_mapped::section(PROBLEM_LIST, &[entry.to_string()]),
+    ]))?)
+}
+
+/// `entry` as JSON.
+fn parsed(entry: &str) -> Result<Value, Box<dyn Error>> {
+    Ok(serde_json::from_str(entry)?)
+}
+
+/// The JSON of each entry the one run of `gathered` lists under the LOINC
+/// code `code`.
+fn listed(gathered: &Gathered, code: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let [held] = gathered.runs.as_slice() else {
+        return Err(format!("{} runs", gathered.runs.len()).into());
+    };
+    let resources = run(
+        &summary()?,
+        &held.composition(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    section_entries(&resources, code)?
+        .into_iter()
+        .map(|entry| Ok(serde_json::to_value(entry)?))
+        .collect()
+}
+
+/// What `gathered` names and does not list, by section and reason.
+fn named(gathered: &Gathered) -> Vec<(&'static str, Why)> {
+    gathered
+        .unplaced
+        .iter()
+        .map(|held| (held.slice, held.why))
+        .collect()
+}
+
+#[test]
+fn an_entry_under_no_section_of_another_template_is_listed() -> Result<(), Box<dyn Error>> {
+    for (entry, code, kind) in [
+        (problem(HYPERTENSION), PROBLEMS_CODE, "Condition"),
+        (allergy(PENICILLIN), ALLERGIES_CODE, "AllergyIntolerance"),
+        (order("N02BE01"), "10160-0", "MedicationStatement"),
+        (procedure(APPENDECTOMY), PROCEDURES_CODE, "Procedure"),
+        (device(PACEMAKER), DEVICES_CODE, "DeviceUseStatement"),
+    ] {
+        let gathered = gather(&[consultation(&[parsed(&entry)?])?]);
+        assert!(gathered.unplaced.is_empty(), "{kind}: {gathered:?}");
+        let entries = listed(&gathered, code)?;
+        let [entry] = entries.as_slice() else {
+            return Err(format!("{} {kind} entries", entries.len()).into());
+        };
+        assert_eq!(entry["resourceType"], kind);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_entry_under_a_section_of_its_own_template_is_listed() -> Result<(), Box<dyn Error>> {
+    let nested = json!({
+        "_type": "SECTION",
+        "name": { "_type": "DV_TEXT", "value": "Assessment" },
+        "archetype_node_id": "openEHR-EHR-SECTION.soap.v0",
+        "items": [{
+            "_type": "SECTION",
+            "name": { "_type": "DV_TEXT", "value": "Diagnoses" },
+            "archetype_node_id": "openEHR-EHR-SECTION.adhoc.v1",
+            "items": [parsed(&problem(HYPERTENSION))?]
+        }]
+    });
+    let entries = listed(&gather(&[consultation(&[nested])?]), PROBLEMS_CODE)?;
+    let [entry] = entries.as_slice() else {
+        return Err(format!("{} entries", entries.len()).into());
+    };
+    assert_eq!(entry["code"]["coding"][0]["code"], HYPERTENSION);
+    Ok(())
+}
+
+#[test]
+fn a_problem_with_a_date_of_resolution_is_a_past_problem() -> Result<(), Box<dyn Error>> {
+    let mut resolved = parsed(&problem(PNEUMONIA))?;
+    resolved["data"]["items"]
+        .as_array_mut()
+        .ok_or("the items")?
+        .push(json!({
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "Date/time of resolution" },
+            "archetype_node_id": "at0030",
+            "value": { "_type": "DV_DATE_TIME", "value": "2021-04-01T00:00:00Z" }
+        }));
+    let gathered = gather(&[consultation(&[resolved])?]);
+    assert_eq!(1, listed(&gathered, PAST_PROBLEMS_CODE)?.len());
+    assert_eq!(0, listed(&gathered, PROBLEMS_CODE)?.len());
+    Ok(())
+}
+
+#[test]
+fn a_medication_action_outside_the_known_sections_is_named_in_both() -> Result<(), Box<dyn Error>> {
+    let gathered = gather(&[consultation(&[parsed(&administered("836398006"))?])?]);
+    assert!(gathered.runs.is_empty(), "nothing says what it is");
+    assert_eq!(
+        vec![
+            ("sectionMedications", Why::MedicineOrVaccine),
+            ("sectionImmunizations", Why::MedicineOrVaccine)
+        ],
+        named(&gathered)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_medication_action_of_the_vaccination_template_is_an_immunisation() -> Result<(), Box<dyn Error>>
+{
+    let mut received = consultation(&[parsed(&administered("836398006"))?])?;
+    received["archetype_details"]["template_id"]["value"] = json!("ferrobridge_vaccination.v1.0.0");
+    let gathered = gather(&[received]);
+    assert!(gathered.unplaced.is_empty(), "{gathered:?}");
+    assert_eq!(1, listed(&gathered, "11369-6")?.len());
+    Ok(())
+}
+
+#[test]
+fn a_medication_action_under_a_vaccination_list_is_an_immunisation() -> Result<(), Box<dyn Error>> {
+    let section = json!({
+        "_type": "SECTION",
+        "name": { "_type": "DV_TEXT", "value": "Vaccinations" },
+        "archetype_node_id": "openEHR-EHR-SECTION.immunisation_list.v0",
+        "items": [parsed(&administered("836398006"))?]
+    });
+    let gathered = gather(&[consultation(&[section])?]);
+    assert!(gathered.unplaced.is_empty(), "{gathered:?}");
+    assert_eq!(1, listed(&gathered, "11369-6")?.len());
+    Ok(())
+}
+
+#[test]
+fn another_version_and_a_specialisation_are_named_by_archetype() -> Result<(), Box<dyn Error>> {
+    let mut older = parsed(&allergy(PENICILLIN))?;
+    older["archetype_node_id"] = json!("openEHR-EHR-EVALUATION.adverse_reaction_risk.v1");
+    let mut special = parsed(&problem(HYPERTENSION))?;
+    special["archetype_node_id"] = json!("openEHR-EHR-EVALUATION.problem_diagnosis-synthetic.v1");
+    let gathered = gather(&[consultation(&[older, special])?]);
+    assert!(gathered.runs.is_empty(), "no mapping reads either");
+    assert_eq!(
+        vec![
+            ("sectionAllergies", Why::Unmapped),
+            ("sectionProblems", Why::Unmapped)
+        ],
+        named(&gathered)
+    );
+    let allergies: Vec<_> = gathered.unplaced.iter().take(1).cloned().collect();
+    assert_eq!(
+        vec![
+            "1 more entry is in the record and not in this summary: 1 of \
+             openEHR-EHR-EVALUATION.adverse_reaction_risk.v1."
+        ],
+        lines(&allergies)
+    );
+    Ok(())
+}
+
+// NOTE: RM Release-1.1.0 ENTRY.subject: the "id of human subject of this ENTRY", such as a relative.
+#[test]
+fn an_entry_about_another_person_is_named_and_not_listed() -> Result<(), Box<dyn Error>> {
+    let mut relative = parsed(&problem(HYPERTENSION))?;
+    relative["subject"] = json!({
+        "_type": "PARTY_RELATED",
+        "relationship": { "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+            "code_string": "10"
+        } }
+    });
+    let gathered = gather(&[consultation(&[relative])?]);
+    assert!(gathered.runs.is_empty(), "the patient does not have it");
+    assert_eq!(
+        vec![("sectionProblems", Why::OtherSubject)],
+        named(&gathered)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_entry_with_one_uid_in_a_summary_and_its_source_is_listed_once() -> Result<(), Box<dyn Error>>
+{
+    let mut entry = parsed(&problem(HYPERTENSION))?;
+    entry["uid"] =
+        json!({ "_type": "HIER_OBJECT_ID", "value": "5a1c3e20-0000-4000-8000-00000000e001" });
+    let gathered = gather(&[consultation(std::slice::from_ref(&entry))?, own(&entry)?]);
+    let [held] = gathered.runs.as_slice() else {
+        return Err(format!("{} runs", gathered.runs.len()).into());
+    };
+    assert!(held.is_own(), "the summary's own entry is the one listed");
+    Ok(())
+}
+
+// NOTE: RM Release-1.1.0 FEEDER_AUDIT.originating_system_item_ids: "Identifiers used for the item in the
+// originating system".
+#[test]
+fn an_entry_with_one_identifier_of_its_system_is_listed_once() -> Result<(), Box<dyn Error>> {
+    let from = |system: &str| -> Result<Value, Box<dyn Error>> {
+        let mut entry = parsed(&problem(HYPERTENSION))?;
+        entry["feeder_audit"] = json!({
+            "_type": "FEEDER_AUDIT",
+            "originating_system_audit": { "_type": "FEEDER_AUDIT_DETAILS", "system_id": system },
+            "originating_system_item_ids": [
+                { "_type": "DV_IDENTIFIER", "issuer": "synthetic", "id": "SYN-ITEM-1", "type": "problem" }
+            ]
+        });
+        Ok(entry)
+    };
+    let one = gather(&[
+        own(&from("synthetic.a")?)?,
+        consultation(&[from("synthetic.a")?])?,
+    ]);
+    assert_eq!(1, one.runs.len());
+    let two = gather(&[
+        own(&from("synthetic.a")?)?,
+        consultation(&[from("synthetic.b")?])?,
+    ]);
+    assert_eq!(
+        2,
+        two.runs.len(),
+        "another system's identifier proves nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_entry_nothing_proves_to_be_the_same_is_listed_twice() -> Result<(), Box<dyn Error>> {
+    let entry = parsed(&problem(HYPERTENSION))?;
+    let alike = gather(&[own(&entry)?, consultation(std::slice::from_ref(&entry))?]);
+    assert_eq!(2, alike.runs.len(), "neither carries an identity");
+    let mut first = entry;
+    first["uid"] =
+        json!({ "_type": "HIER_OBJECT_ID", "value": "5a1c3e20-0000-4000-8000-00000000e001" });
+    let mut changed = first.clone();
+    changed["data"]["items"][1]["value"]["value"] = json!("2021-03-01T00:00:00Z");
+    let other = gather(&[own(&first)?, consultation(&[changed])?]);
+    assert_eq!(
+        2,
+        other.runs.len(),
+        "one uid with other content is shown as both"
+    );
+    Ok(())
+}
+
+/// A global exclusion of what the code `code` of its name says.
+fn exclusion(code: &str) -> Result<Value, Box<dyn Error>> {
+    let mut entry = parsed(&allergy(PENICILLIN))?;
+    entry["archetype_node_id"] = json!("openEHR-EHR-EVALUATION.exclusion_global.v1");
+    entry["data"]["items"] = json!([{
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_CODED_TEXT", "value": "Global exclusion", "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+            "code_string": code
+        } },
+        "archetype_node_id": "at0002",
+        "value": { "_type": "DV_TEXT", "value": "No known history of adverse reactions" }
+    }]);
+    Ok(entry)
+}
+
+#[test]
+fn a_global_exclusion_is_read_for_its_own_section() -> Result<(), Box<dyn Error>> {
+    let gathered = gather(&[consultation(&[exclusion("at0007")?])?]);
+    let [stated] = gathered.exclusions.as_slice() else {
+        return Err(format!("{} statements", gathered.exclusions.len()).into());
+    };
+    assert_eq!("sectionAllergies", stated.slice);
+    assert_eq!(
+        "The record states: \u{201c}No known history of adverse reactions\u{201d} (Consultation, \
+         2026-10-01).",
+        stated.line()
+    );
+    assert_eq!(0, gathered.unplaced.len());
+    let family = gather(&[consultation(&[exclusion("at0004")?])?]);
+    assert!(family.exclusions.is_empty() && family.unplaced.is_empty());
+    let unread = gather(&[consultation(&[exclusion("at9999")?])?]);
+    assert_eq!(0, unread.exclusions.len());
+    assert_eq!(
+        4,
+        unread.unplaced.len(),
+        "named in every section it can be about"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
+    for source in SOURCES {
+        let mut entry = parsed(&problem(HYPERTENSION))?;
+        entry["archetype_node_id"] = json!(source.archetype);
+        let gathered = gather(&[consultation(&[entry])?]);
+        assert!(
+            !gathered.runs.is_empty() || !gathered.unplaced.is_empty(),
+            "{} is listed or named",
+            source.archetype
+        );
+    }
+    Ok(())
+}

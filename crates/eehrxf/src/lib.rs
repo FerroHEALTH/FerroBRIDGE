@@ -102,6 +102,8 @@ pub mod mappings;
 pub mod medication;
 #[cfg(feature = "fhir-r4")]
 pub mod receive;
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
+pub mod record;
 #[cfg(feature = "fhir-r4")]
 pub mod terminology;
 #[cfg(feature = "fhir-r4")]
