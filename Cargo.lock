@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",

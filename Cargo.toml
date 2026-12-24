@@ -98,7 +98,7 @@ ferrobridge-term = { path = "crates/ferrobridge-term", version = "=0.39.1", defa
 ferrobridge-fhirpath = { path = "crates/ferrobridge-fhirpath", version = "=0.13.0" }
 # Published from this workspace and consumed by the published eehrxf, so the
 # requirement carries both a path and a version.
-ferrobridge-validator = { path = "crates/ferrobridge-validator", version = "=0.40.0" }
+ferrobridge-validator = { path = "crates/ferrobridge-validator", version = "=0.40.1" }
 # The FHIR R4 search value grammar, published from this workspace for the
 # facade and the family's FHIR servers, so the requirement carries both a path
 # and a version.
