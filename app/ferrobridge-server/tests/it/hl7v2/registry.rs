@@ -9,7 +9,9 @@
 use std::error::Error;
 use std::time::Duration;
 
-use super::{CONTROL_ID, REGISTERED, Running, oru_r01, segments};
+use wiremock::ResponseTemplate;
+
+use super::{CONTROL_ID, REGISTERED, Running, face_settings, oru_r01, segments};
 
 /// The ORU^R01 fixture with PID-3 assigned by `authority`.
 fn assigned_by(authority: &str) -> Vec<u8> {
@@ -20,9 +22,16 @@ fn assigned_by(authority: &str) -> Vec<u8> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_registered_assigning_authority_names_the_system_the_identity_source_is_asked_in()
 -> Result<(), Box<dyn Error>> {
-    let running = Running::start(true, Duration::ZERO).await?;
+    let mut lane = face_settings(true);
+    lane.source()["patient_domains"] = serde_json::json!([crate::support::PATIENT_SYSTEM]);
+    let lookup = ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
     let ack = running.send(&assigned_by(REGISTERED)).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],
