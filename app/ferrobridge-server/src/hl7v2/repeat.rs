@@ -6,14 +6,12 @@
 //! No specification governs how a receiver recognises a repeat: our own
 //! design.
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Field, Message};
 
 use crate::identity::IdError;
 use crate::identity::message::{MessageKey, MessageSender};
 use crate::identity::store::Store;
 use crate::sources::document::Route;
-
-use super::origin;
 
 /// What the digest of a message's content is taken for, so it meets no other
 /// digest under the same key.
@@ -43,11 +41,24 @@ pub(super) fn key_of(
         MessageSender {
             application: &route.sending_application,
             facility: &route.sending_facility,
-            device: origin::equipment(message),
+            device: device(message),
         },
         control,
         &store.digest(CONTENT, &content(message)),
     )
+}
+
+/// Returns the device the first result that names one came from, its OBX-18 as
+/// written: IHE's analyser profile gives the model in its first repetition and
+/// the serial number in a later one (PaLM TF-2b §B.2).
+fn device(message: &Message) -> Option<&str> {
+    message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX")
+        .filter_map(|segment| segment.field(18))
+        .find(|field| field.is_valued())
+        .map(Field::written)
 }
 
 /// Returns the content of `message` as its sender wrote it, without the

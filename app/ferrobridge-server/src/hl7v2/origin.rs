@@ -408,18 +408,6 @@ pub fn other_specimen(message: &Message) -> Option<(usize, &str)> {
     })
 }
 
-/// Returns the equipment instance (OBX-18, `EI`) of the first result of
-/// `message` that names one.
-#[must_use]
-pub fn equipment(message: &Message) -> Option<&str> {
-    message
-        .segments()
-        .iter()
-        .filter(|segment| segment.id() == "OBX")
-        .filter_map(|segment| segment.field(18)?.repetitions().first())
-        .find_map(|ei| ei.component(1)?.subcomponent(1))
-}
-
 /// Returns the device a device sender's result is an act of: the equipment
 /// instance (OBX-18, `EI`) of its first result, or the sending application
 /// (MSH-3) when none names one.
@@ -427,9 +415,17 @@ pub fn equipment(message: &Message) -> Option<&str> {
 /// The device is identified in `issuer`, which issues its identifier.
 #[must_use]
 pub fn device(message: &Message, issuer: &str) -> Option<Composer> {
-    let id = equipment(message)
-        .map(str::to_owned)
-        .or_else(|| sending_system(message))?;
+    let equipment = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX")
+        .filter_map(|segment| segment.field(18)?.repetitions().first())
+        .find_map(|ei| {
+            ei.component(1)
+                .and_then(|component| component.subcomponent(1))
+        })
+        .map(str::to_owned);
+    let id = equipment.or_else(|| sending_system(message))?;
     Some(Composer {
         name: id.clone(),
         identifiers: vec![ItemId {
