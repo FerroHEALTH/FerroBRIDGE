@@ -13,6 +13,8 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod record;
+
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -196,7 +198,7 @@ async fn mount_person_template(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
 }
 
 /// The router over `facade`.
-pub(super) fn summary_app(facade: &Arc<Facade>) -> axum::Router {
+fn summary_app(facade: &Arc<Facade>) -> axum::Router {
     let state = ferrobridge_server::state::AppState::with_health(
         ferrohealth_health::registry::Registry::default(),
     )
@@ -398,12 +400,12 @@ pub(crate) fn composition() -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 /// `GET` of the summary of `path`.
-pub(super) fn get(path: &str) -> Result<Request<Body>, Box<dyn Error>> {
+fn get(path: &str) -> Result<Request<Body>, Box<dyn Error>> {
     Ok(Request::get(path).body(Body::empty())?)
 }
 
 /// The entries of `bundle` whose resource is of `kind`.
-pub(super) fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
     bundle["entry"]
         .as_array()
         .into_iter()
@@ -414,10 +416,7 @@ pub(super) fn of_kind<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a 
 }
 
 /// The section of `bundle`'s composition coded `code`.
-pub(super) fn section<'a>(
-    bundle: &'a serde_json::Value,
-    code: &str,
-) -> Option<&'a serde_json::Value> {
+fn section<'a>(bundle: &'a serde_json::Value, code: &str) -> Option<&'a serde_json::Value> {
     bundle["entry"][0]["resource"]["section"]
         .as_array()?
         .iter()

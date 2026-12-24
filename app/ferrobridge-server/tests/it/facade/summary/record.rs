@@ -17,16 +17,16 @@ use eehrxf::crosswalk::patient_summary::EPS_COMPOSITION;
 use http::StatusCode;
 use wiremock::MockServer;
 
-use super::call;
-use super::summary::UID;
-use super::summary::composition;
-use super::summary::get;
-use super::summary::harness;
-use super::summary::mount_record;
-use super::summary::mount_terminology;
-use super::summary::of_kind;
-use super::summary::section;
-use super::summary::summary_app;
+use super::UID;
+use super::composition;
+use super::get;
+use super::harness;
+use super::mount_record;
+use super::mount_terminology;
+use super::of_kind;
+use super::section;
+use super::summary_app;
+use crate::facade::call;
 
 /// The entry of the archetype `archetype` the synthetic patient summary
 /// holds.
@@ -106,7 +106,7 @@ async fn a_diagnosis_recorded_outside_the_summary_template_is_in_the_summary()
         narrative.contains("1 entry from: Consultation, 2026-10-01."),
         "{narrative}"
     );
-    super::summary::emit("server-summary-ips-elsewhere", &body)?;
+    super::emit("server-summary-ips-elsewhere", &body)?;
     Ok(())
 }
 
