@@ -24,6 +24,7 @@ import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { checkTones, connectionPage } from '@/lib/connections';
+import { named } from '@/lib/phone';
 import type { ConnectionRow } from '@/types/connections';
 
 /** Check all: runs every check of the bridge, which goes back to the list with a notice. */
@@ -91,8 +92,8 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                                 under={[
                                                     { label: t.direction, value: t.directions[row.direction] },
                                                     { label: t.usedBy, value: lanes },
-                                                    { label: t.today, value: today },
-                                                    { label: t.checked, value: checked },
+                                                    named(t.today, today),
+                                                    named(t.checked, checked),
                                                 ]}
                                             >
                                                 <AppLink href={href} className="flex flex-col gap-0.5">

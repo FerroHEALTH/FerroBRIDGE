@@ -21,6 +21,7 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { named } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
 import type { Facts } from '@/types/connections';
 import type { Capability, Facade } from '@/types/fhir';
@@ -130,9 +131,9 @@ export default function FhirOverview({
                                                     <TableCell
                                                         under={[
                                                             { label: t.interactions, value: interactions },
-                                                            { label: t.search, value: search },
-                                                            { label: t.operations, value: operations },
-                                                            { label: t.mappings, value: mappings },
+                                                            named(t.search, search),
+                                                            named(t.operations, operations),
+                                                            named(t.mappings, mappings),
                                                         ]}
                                                     >
                                                         <span className="font-medium">{resource.type}</span>

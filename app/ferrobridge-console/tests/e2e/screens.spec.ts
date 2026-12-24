@@ -512,6 +512,20 @@ for (const path of LISTS) {
             .evaluateAll((values) => values.filter((value) => value.textContent?.trim() === '').length);
         expect(blank, 'parts that are drawn and say nothing').toBe(0);
     });
+
+    test(`every figure in a phone line of ${path} has its name`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(path);
+        await expect(page.getByRole('table').first()).toBeVisible();
+        const bare = await page
+            .locator('[data-slot="table-under-value"]:not(:empty)')
+            .evaluateAll((values) =>
+                values
+                    .map((value) => value.textContent?.trim() ?? '')
+                    .filter((text) => /^[\d\s.,:%()]+(ms)?$/.test(text)),
+            );
+        expect(bare, 'figures that stand with no name').toEqual([]);
+    });
 }
 
 test('a sign-in the bridge no longer accepts leads to signing in again', async ({ page }) => {

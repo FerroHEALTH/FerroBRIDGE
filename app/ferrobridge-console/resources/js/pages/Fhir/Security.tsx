@@ -18,6 +18,7 @@ import {
 
 import { useConsoleMessages } from '@/lang';
 import { ConfigFacts } from '@/lib/connections';
+import { named } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
 import type { Facts } from '@/types/connections';
 import type { Security } from '@/types/fhir';
@@ -83,9 +84,7 @@ export default function FhirSecurity({ security, facts }: Readonly<{ security: S
                                     <TableBody>
                                         {security.scopes.map((scope) => (
                                             <TableRow key={scope.scope}>
-                                                <TableCell
-                                                    under={[{ label: t.clients, value: format.number(scope.clients) }]}
-                                                >
+                                                <TableCell under={[named(t.clients, format.number(scope.clients))]}>
                                                     <span className="font-mono [overflow-wrap:anywhere]">
                                                         {scope.scope}
                                                     </span>
