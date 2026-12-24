@@ -22,10 +22,6 @@ fn assigned_by(authority: &str) -> Vec<u8> {
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_registered_assigning_authority_names_the_system_the_identity_source_is_asked_in()
 -> Result<(), Box<dyn Error>> {
     let mut lane = face_settings(true);
