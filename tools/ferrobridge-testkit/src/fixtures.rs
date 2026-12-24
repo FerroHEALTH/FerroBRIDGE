@@ -425,12 +425,13 @@ pub const CKM_DISCHARGE_ARCHETYPES: [(&str, &str); 3] = [
 ///
 /// Each is `(file name, ADL 1.4 source)` from the vendored trees of
 /// [`CKM_DISCHARGE_ARCHETYPES`] and [`CKM_LIBRARY_ARCHETYPES`]: the problem or
-/// diagnosis evaluation, the adverse reaction risk evaluation, the procedure
-/// action and the medical device summary evaluation that
+/// diagnosis evaluation and its qualifier, the adverse reaction risk
+/// evaluation, the procedure action and the medical device summary evaluation that
 /// [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`]'s problem list, allergies and
 /// intolerances, history of procedures and medical devices sections hold.
-pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 4] = [
+pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 5] = [
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.adverse_reaction_risk.v2.adl"),
     ckm_discharge!("openEHR-EHR-ACTION.procedure.v1.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.device_summary.v0.adl"),
