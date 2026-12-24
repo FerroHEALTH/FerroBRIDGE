@@ -9,7 +9,7 @@ profile = "production"
 public_base_url = "http://localhost:8070"
 
 [db]
-url = "postgres://ferropix@127.0.0.1:5403/ferropix?sslmode=disable"
+url_file = "/run/demo/db-url"
 data_key_file = "/run/demo/data-key"
 
 [auth.issuer.ferrosmart]

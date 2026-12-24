@@ -143,6 +143,8 @@ make_keys() {
   mkdir -p "$WORK/smart" "$WORK/pix" "$WORK/bridge/mappings" "$WORK/demo"
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$WORK/smart/signing.pem" 2>/dev/null
   openssl rand -base64 32 >"$WORK/pix/data-key"
+  # The production profile reads its database URL from a file alone.
+  printf "%s" "postgres://ferropix@127.0.0.1:5403/ferropix?sslmode=disable" >"$WORK/pix/db-url"
   openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/lookup-key"
   openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/seal-key"
 
