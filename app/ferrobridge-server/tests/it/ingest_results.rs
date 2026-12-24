@@ -177,13 +177,24 @@ async fn one_result_that_is_not_reached_refuses_the_whole_message() -> Result<()
 }
 
 #[tokio::test]
-async fn a_component_whose_value_is_not_stored_refuses_the_message() -> Result<(), Box<dyn Error>> {
-    let parts = json!({"component": [{
-        "code": {"text": "Synthetic part"},
-        "valueQuantity": {"value": 1.5, "unit": "mmol/L",
-            "system": "http://unitsofmeasure.org", "code": "mmol/L"}}]});
-    let refused = refused(&bundle(&[2], &[result(5.4, &parts)]), true).await?;
-    assert_eq!(1, refused.issues().len());
+async fn each_of_several_answers_to_one_test_is_stored() -> Result<(), Box<dyn Error>> {
+    let answer = |code: &str, name: &str| {
+        json!({"code": {"text": "Synthetic question"}, "valueCodeableConcept": {"coding": [
+            {"system": "http://example.org/fhir/CodeSystem/answers", "code": code, "display": name}]}})
+    };
+    let mut several = result(
+        0.0,
+        &json!({"component": [answer("A", "First"), answer("B", "Second")]}),
+    );
+    if let Some(result) = several.as_object_mut() {
+        result.remove("valueQuantity");
+    }
+    let (cdr, answer) = ingested(&bundle(&[2], &[several]), true).await?;
+    answer.map_err(|refused| format!("{refused:?}"))?;
+    let stored = stored(&cdr).await?;
+    for value in ["\"code_string\":\"A\"", "\"code_string\":\"B\""] {
+        assert!(stored.contains(value), "{value}: {stored}");
+    }
     Ok(())
 }
 

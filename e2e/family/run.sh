@@ -416,6 +416,15 @@ lane_registration_answer() {
   grep -q '^MSA|AA|' "$WORK/registration.ack"
 }
 
+# tell_compositions: prints what the asking client can read, each composition as the
+# archetypes in it, so a missing result says where it stopped.
+tell_compositions() {
+  aql "SELECT c FROM EHR e CONTAINS COMPOSITION c" || return 0
+  say "  the client reads $(jq ".rows | length" "$WORK/answer") compositions"
+  jq -r '.rows[][0] | [.. | .archetype_node_id? // empty | select(startswith("openEHR-"))] | join(", ")' \
+    "$WORK/answer" | sed 's/^/family:     /'
+}
+
 # FerroPIX tells the pseudonym of a person to the bridge alone, so the record is
 # known by being the one record there is: the one the registration opened.
 lane_laboratory() {
@@ -423,7 +432,9 @@ lane_laboratory() {
   patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
   aql "$RESULTS_QUERY" || return 1
   say "  $(jq -c .rows "$WORK/answer")"
-  jq -e '.rows == [["2026-12-01T10:00:00+01:00", "2345-7", "http://loinc.org", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null
+  jq -e '.rows == [["2026-12-01T10:00:00+01:00", "2345-7", "http://loinc.org", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null && return 0
+  tell_compositions
+  return 1
 }
 
 # The admission, a transfer, the discharge and its cancel are one visit: one
