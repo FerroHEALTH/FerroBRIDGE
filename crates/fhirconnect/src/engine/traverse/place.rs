@@ -139,18 +139,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
             })
             .ok_or_else(unknown)?;
         let kind = FhirKind::of_code(pairing.alternative().code()).ok_or_else(unknown)?;
-        let view = FhirValue::read(kind, element, value).map_err(|source| EngineError::Fhir {
-            mapping: String::from(mapping.name()),
-            element: String::from(element),
-            source: Box::new(source),
-        })?;
-        // NOTE: openEHR RM data_types §DV_CODED_TEXT: `defining_code` is mandatory, so a concept
-        // with no code takes the element's DV_TEXT alternative.
-        let text = pairings
-            .iter()
-            .find(|other| other.suffix() == suffix && other.target().node().rm_type() == TEXT)
-            .filter(|_text| uncoded(&view));
-        Ok(Some((text.unwrap_or(pairing).target(), view)))
+        FhirValue::read(kind, element, value)
+            .map(|view| Some((pairing.target(), view)))
+            .map_err(|source| EngineError::Fhir {
+                mapping: String::from(mapping.name()),
+                element: String::from(element),
+                source: Box::new(source),
+            })
     }
 
     /// Reads the FHIR element one input occurrence names.
@@ -199,6 +194,38 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 Held::Value(ref value) => Some(value.clone()),
                 Held::Partial(_) | Held::Canonical(_) => None,
             })
+    }
+
+    /// Returns the place a concept with no code goes to instead of the coded text
+    /// at `target`, and `None` where it stays.
+    ///
+    /// openEHR RM data_types §DV_CODED_TEXT makes `defining_code` mandatory, so such a
+    /// concept is a `DV_TEXT`. An open coded node holds one itself (Simplified
+    /// Formats, §Open Value-Sets), and an element of several types has it as an
+    /// alternative of its own. Anywhere else the cell refuses the concept.
+    pub(super) fn text_place(
+        &self,
+        target: &OpenehrTarget,
+        view: &FhirValue,
+    ) -> Option<OpenehrTarget> {
+        let node = target.node();
+        if node.rm_type() != CODED_TEXT || !uncoded(view) {
+            return None;
+        }
+        if node.list_open() {
+            return Some(target.clone().with_value_class(TEXT));
+        }
+        let text = self
+            .index
+            .all_at_rm_path(node.rm_path())
+            .into_iter()
+            .find(|other| other.rm_type() == TEXT)?;
+        Some(OpenehrTarget::new(
+            text.rm_path().clone(),
+            text.clone(),
+            target.tail().clone(),
+            target.occurrences().to_vec(),
+        ))
     }
 
     /// Writes one openEHR value at `target`, overwriting what the same place
@@ -551,11 +578,14 @@ fn render(indices: &[usize]) -> String {
         .join(".")
 }
 
+/// The class of a coded text.
+const CODED_TEXT: &str = "DV_CODED_TEXT";
+
 /// The class of a free text.
-pub(super) const TEXT: &str = "DV_TEXT";
+const TEXT: &str = "DV_TEXT";
 
 /// Whether `view` is a concept that names no code, only its text.
-pub(super) fn uncoded(view: &FhirValue) -> bool {
+fn uncoded(view: &FhirValue) -> bool {
     matches!(
         *view,
         FhirValue::CodeableConcept(ref concept)
