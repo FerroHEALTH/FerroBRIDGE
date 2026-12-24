@@ -402,12 +402,7 @@ const NO_INTAKE: &str = "the message registers a patient, and this receiver regi
 /// Returns the answer to a message that needs the inbound intake a face lacks,
 /// `at` naming the field it is about.
 fn without_intake(at: Option<(&str, usize)>, text: &str) -> (Code, Vec<Error>) {
-    one(
-        Code::Error,
-        at,
-        ErrorCode::Application,
-        String::from(text),
-    )
+    one(Code::Error, at, ErrorCode::Application, String::from(text))
 }
 
 /// What a person has to do about a patient nobody knows.
