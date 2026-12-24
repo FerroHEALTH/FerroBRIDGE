@@ -36,6 +36,17 @@ use crate::sources::document::{Document, Mllp, Origin};
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
 
+/// Returns the span of the message `header` opens, which names its MSH-10, its
+/// type and how long it waited for its patient, and nothing else of it.
+fn span_of(header: Option<&Header>) -> tracing::Span {
+    tracing::info_span!(
+        "hl7v2_message",
+        control_id = header.and_then(Header::control_id),
+        message_type = header.and_then(Header::type_code),
+        waited_ms = tracing::field::Empty,
+    )
+}
+
 /// What became of the patient event of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Registration {
@@ -85,12 +96,7 @@ impl Face {
         connection: &Connection,
     ) -> Option<Vec<u8>> {
         let header = Header::from_bytes(message);
-        let span = tracing::info_span!(
-            "hl7v2_message",
-            control_id = header.as_ref().and_then(Header::control_id),
-            message_type = header.as_ref().and_then(Header::type_code),
-            waited_ms = tracing::field::Empty,
-        );
+        let span = span_of(header.as_ref());
         let started = Instant::now();
         let answered = async {
             let stamped = Stamped::now();
@@ -561,7 +567,7 @@ impl Face {
         place: Option<Box<dyn ihe_atna::balp::Reserved>>,
         message: &Message,
         peer: Option<SocketAddr>,
-        ingested: &crate::facade::ingest::Ingested,
+        ingested: &Ingested,
     ) -> Result<(), ihe_atna::balp::AuditError> {
         let Some((log, listen)) = self.access_log.as_ref() else {
             return Ok(());

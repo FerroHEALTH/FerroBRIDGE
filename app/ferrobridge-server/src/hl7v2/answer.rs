@@ -259,20 +259,8 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: a registration that is not applied yet is a reason unrelated
-        // to the content, so AR, and the sender sends the message again.
-        Settled::Registering => one(
-            Code::Reject,
-            Some(("PID", 3)),
-            ErrorCode::UnknownKeyIdentifier,
-            String::from(REGISTERING),
-        ),
-        Settled::RegistrationParked(reason) => one(
-            Code::Error,
-            Some(("PID", 3)),
-            ErrorCode::UnknownKeyIdentifier,
-            format!("{PARKED} ({reason})"),
-        ),
+        Settled::Registering => of_registration(None),
+        Settled::RegistrationParked(reason) => of_registration(Some(reason)),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -298,6 +286,23 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns the answer to a message whose patient is unknown: their
+/// registration is on its way, or was `parked` for a reason.
+fn of_registration(parked: Option<&str>) -> (Code, Vec<Error>) {
+    // NOTE: HL7 v2.5.1 §2.9.2.2: a registration that is not applied yet is a reason unrelated
+    // to the content, so AR, and the sender sends the message again.
+    let (code, text) = match parked {
+        None => (Code::Reject, String::from(REGISTERING)),
+        Some(reason) => (Code::Error, format!("{PARKED} ({reason})")),
+    };
+    one(
+        code,
+        Some(("PID", 3)),
+        ErrorCode::UnknownKeyIdentifier,
+        text,
+    )
 }
 
 /// Returns the answer to a message that names `facility`, which no listed
