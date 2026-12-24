@@ -512,8 +512,10 @@ lane_fhir_in() {
 }
 
 lane_fhir_out() {
-  [[ "$(bridge_fhir GET "Condition?code=J45.9" system/Condition.crs)" == 200 ]] &&
-    jq -e '[.entry[]?.resource | select(.resourceType == "Condition")] | length > 0' "$WORK/answer" >/dev/null
+  [[ "$(bridge_fhir GET "Condition?code=http://hl7.org/fhir/sid/icd-10%7CJ45.9" system/Condition.crs)" == 200 ]] &&
+    jq -e '[.entry[]?.resource | select(.resourceType == "Condition")
+      | select(any(.code.coding[]?; .system == "http://hl7.org/fhir/sid/icd-10" and .code == "J45.9"))
+      | select(.onsetDateTime == "2026-12-01")] | length > 0' "$WORK/answer" >/dev/null
 }
 
 lane_summary() {

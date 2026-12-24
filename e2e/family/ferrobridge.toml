@@ -4,6 +4,11 @@
 # FerroBRIDGE in the family demo. Every key is on
 # <https://ferrobridge.eu/docs/operate/configuration.html>.
 
+# `annex-x` maps patients and practitioners beside the clinical resources, over
+# the CDR's Demographic API.
+[cdr]
+demographic = true
+
 [cdr.endpoint]
 url = "http://localhost:8081/ferroehr/rest/openehr/v1"
 
@@ -20,8 +25,12 @@ resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
 [terminology.endpoint]
 url = "http://localhost:8083/r4"
 
-# The shipped projects run.sh copies out of the image.
+# The shipped set of single FHIR resources, by its name, whose templates the
+# bridge puts into FerroEHR itself; and the shipped projects run.sh copies out of
+# the image.
 [mappings]
+shipped = ["annex-x"]
+store_templates = true
 directory = "/run/demo/mappings"
 
 [operations]
