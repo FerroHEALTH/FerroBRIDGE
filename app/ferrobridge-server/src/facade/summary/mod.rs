@@ -274,11 +274,17 @@ pub(crate) async fn document(
             "this server serves no patient summary; GET /fhir/metadata names its operations",
         )));
     };
+    // NOTE: no specification governs this: our own design; a patient's token for somebody else is
+    // refused as an unknown patient before any call, the token exchange of the CDR lane included.
+    if let Subject::Patient(id) = subject {
+        party::admit(access, Permission::Read, PATIENT, Some(id))
+            .map_err(|_refused| unknown(id))?;
+    }
     facade.programs().template_ready(Summary::template_id())?;
     let client = facade.client_for(headers, access).await?;
     let patients = facade.patients(&client, access);
     let (mut patient, person) = match subject {
-        Subject::Patient(id) => Box::pin(by_id(facade, &client, (&patients, access), id)).await?,
+        Subject::Patient(id) => Box::pin(by_id(facade, &client, &patients, id)).await?,
         Subject::Identified(source) => Box::pin(by_identifier(&patients, access, source)).await?,
     };
     let gathered = gathered(facade, &client, &person).await?;
@@ -347,14 +353,13 @@ pub(crate) async fn document(
 }
 
 /// Returns the patient `id` names, as the `Patient` party context renders it,
-/// and the person it is.
+/// and the person it is; the caller is admitted to `id` already.
 async fn by_id(
     facade: &Facade,
     client: &CdrClient,
-    (patients, access): (&Patients<'_>, &Access),
+    patients: &Patients<'_>,
     id: &str,
 ) -> Result<(Patient, PersonId), Refusal> {
-    party::admit(access, Permission::Read, PATIENT, Some(id)).map_err(|_refused| unknown(id))?;
     let loaded = facade.programs().party(PATIENT).cloned().ok_or_else(|| {
         unsupported(String::from(
             "this server serves no Patient by its logical id; name the patient with \

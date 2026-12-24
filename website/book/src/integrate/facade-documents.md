@@ -226,6 +226,23 @@ healthcare professional `PERSON` definitions, FerroBRIDGE's related person
 and an `ORGANISATION` template; each party resource claims the profile its context names, as an
 entry's resource does.
 
+A create of these resources through the set is checked value by value against
+the reference CDR. These values are not kept yet, and the answer does not say
+so:
+
+- **A status that takes the content back.** A `Condition` sent with a
+  `verificationStatus` is stored without it, `refuted` included. The `status` of
+  a `MedicationStatement` reads back as `unknown`, and that of a body weight as
+  `final`
+  ([#3157](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3157)). Do not send
+  a refuted diagnosis, a stopped medicine or a measurement entered in error.
+- **A `BodyStructure`** is refused with `422`, since the template asks for a
+  diagnosis beside it
+  ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
+- **The system of a `DiagnosticReport`'s identifier**, and the identifier of who
+  collected the specimen of a `ServiceRequest`, are left out
+  ([#3164](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3164)).
+
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|
 | EHDSAllergyIntolerance | `AllergyIntolerance` | `allergyIntolerance-eu-core` | `patient` (2:3.44.4.1.2.2) |
