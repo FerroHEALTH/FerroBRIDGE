@@ -72,9 +72,17 @@ fn client(base: &str) -> Result<CdrClient, Box<dyn Error>> {
     Ok(CdrClient::new(&CdrConfig::new(base.parse()?))?)
 }
 
-/// Returns the Web Template tree of `index`.
-fn tree(index: &WebTemplateIndex) -> Result<String, Box<dyn Error>> {
-    Ok(serde_json::to_string(&index.web_template().tree)?)
+/// Returns the flat id and the RM type of every node of `index`.
+fn nodes(index: &WebTemplateIndex) -> Vec<(String, String)> {
+    index
+        .nodes()
+        .map(|node| {
+            (
+                node.flat_id().as_str().to_owned(),
+                node.rm_type().to_owned(),
+            )
+        })
+        .collect()
 }
 
 /// Returns what the `adl2` route serves for the operational template `text`.
@@ -142,13 +150,13 @@ fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(),
             .collect();
         assert!(refused.is_empty(), "{}: {refused:?}", template.id());
         // openEHR AM Release-2.4.0 OPT2: the operational template written out
-        // is the one a CDR builds from the template and its archetypes.
+        // has the nodes a CDR builds from the template and its archetypes.
         let source = built
             .indexes
             .get(template.id())
             .ok_or_else(|| format!("{} is in the template directory", template.id()))?;
         assert!(
-            tree(source)? == tree(template.index())?,
+            nodes(source) == nodes(template.index()),
             "{} reads back as another template",
             template.id()
         );

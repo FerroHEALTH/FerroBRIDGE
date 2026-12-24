@@ -32,6 +32,7 @@ use openehr_mapping_core::template::TemplateSource;
 
 use crate::cdr::template::TemplateForm;
 use crate::mappings::Error;
+use crate::mappings::adl::ADL14_EXTENSION;
 use crate::mappings::adl::AdlError;
 use crate::mappings::adl::AdlTree;
 use crate::mappings::compile;
@@ -276,11 +277,16 @@ impl Library {
         if !wanted.is_empty() {
             let mut tree = AdlTree::default();
             for &(file, text) in sources::ADL {
-                tree.insert(file.as_ref(), text)
-                    .map_err(|source| LibraryError::Adl {
-                        file: file.to_owned(),
-                        source,
-                    })?;
+                let path: &Path = file.as_ref();
+                let inserted = if crate::walk::has_extension(path, &[ADL14_EXTENSION]) {
+                    tree.insert_converted(text)
+                } else {
+                    tree.insert(path, text)
+                };
+                inserted.map_err(|source| LibraryError::Adl {
+                    file: file.to_owned(),
+                    source,
+                })?;
             }
             for (path, built) in tree.build_only(&wanted) {
                 let built = built.map_err(|source| LibraryError::Adl {
@@ -340,6 +346,7 @@ impl Library {
 /// the CDR serves for that text.
 fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
     let id = built.archetype_id.physical_id();
+    let parent = built.parent_archetype_id.clone();
     let artefact = Archetype::AuthoredArchetype(Box::new(AuthoredArchetype::OperationalTemplate(
         Box::new(built),
     )));
@@ -347,6 +354,10 @@ fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
         template: id.clone(),
         source,
     })?;
+    let text = match parent {
+        Some(parent) => with_parent(&text, &id, &parent),
+        None => text,
+    };
     let served = served(&text).map_err(|report| LibraryError::ReadBack {
         template: id.clone(),
         report,
@@ -360,6 +371,27 @@ fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
         text: Text::Adl2(text),
         index: Arc::new(index),
     })
+}
+
+/// Returns `text` naming `parent` as the artefact `id` specialises.
+///
+/// `openehr-adl` prints an operational template without its parent, and
+/// refuses one whose root code is specialised and names none (VACSD). The
+/// example of `definition_template_adl2_upload` (ITS-REST 1.1.0) names it, and
+/// a CDR reads the lineage of a template from it (FerroHEALTH/FerroEHR#8344).
+fn with_parent(text: &str, id: &str, parent: &str) -> String {
+    let mut out = String::with_capacity(text.len() + parent.len() + 16);
+    let mut named = false;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        if !named && line.trim() == id {
+            out.push_str("\nspecialize\n\t");
+            out.push_str(parent);
+            out.push('\n');
+            named = true;
+        }
+    }
+    out
 }
 
 /// Returns the operational template `text` holds, as the `adl2` route serves

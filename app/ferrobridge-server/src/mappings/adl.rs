@@ -17,6 +17,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
+use openehr_adl::adl14::convert::ConvertConfig;
+use openehr_adl::adl14::convert::parse_and_convert;
+use openehr_adl::adl14::log::ConversionLog;
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
 use openehr_adl::meta::summarize;
@@ -44,6 +47,13 @@ pub enum AdlError {
         dialect: &'static str,
         /// Every syntax error, one per line.
         errors: String,
+    },
+    /// An ADL 1.4 archetype does not convert into ADL 2.
+    #[error("the archetype does not convert into ADL 2")]
+    Convert {
+        /// Why `openehr-adl` refused it.
+        #[source]
+        source: Box<openehr_adl::adl14::convert::ConvertError>,
     },
     /// The artefact does not build into an operational template.
     #[error("the operational template does not build")]
@@ -88,6 +98,26 @@ impl AdlTree {
             self.roots.push((path.to_path_buf(), archetype.clone()));
         }
         self.repository.insert(archetype);
+        Ok(())
+    }
+
+    /// Adds the ADL 1.4 archetype `text` at `path` in its ADL 2 form, whose
+    /// every object node has an identifier, as AOM2 asks (VCOID, openEHR AM
+    /// Release-2.4.0 AOM2 `master04.5`). The ADL 1.4 codes stay as written.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdlError::Convert`] when the archetype does not convert.
+    pub(super) fn insert_converted(&mut self, text: &str) -> Result<(), AdlError> {
+        let converted = parse_and_convert(
+            text,
+            &ConvertConfig::default(),
+            &mut ConversionLog::default(),
+        )
+        .map_err(|source| AdlError::Convert {
+            source: Box::new(source),
+        })?;
+        self.repository.insert(converted);
         Ok(())
     }
 
