@@ -71,7 +71,7 @@ The book's upgrade page has the steps in full.
 
 **Known problems**
 
-- With what this release ships, no HL7 v2 laboratory result reaches the record: the shipped laboratory mapping cannot read an HL7 v2 report. You need a mapping project of your own (#3052). A ready set is planned (#3079).
+- With what FerroBRIDGE ships, a laboratory report over HL7 v2 is refused and does not reach the record: a site needs a mapping and a template of its own (#3052). A ready set is planned for 0.0.45 (#3079).
 - A corrected or withdrawn HL7 v2 result (OBX-11 `C`, `D` or `W`) is stored beside the result it replaces and does not change it (#3073).
 - An HL7 v2 result sent as text (OBX-2 `ST`, `FT` or `TX`) can lose its value, and one with status `R` can be dropped, while the sender is answered `AA`. The repair is planned for 0.0.45 (#3050).
 
