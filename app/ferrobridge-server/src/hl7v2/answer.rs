@@ -23,6 +23,7 @@ use http::StatusCode;
 
 use crate::facade::ingest::{Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 
 /// How one parsed message settled.
@@ -68,6 +69,9 @@ pub enum Settled {
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
+    /// The patient number of the message is missing, or is one its source does
+    /// not take.
+    PatientNumber(number::Refusal),
     /// The patient event could not be stored in the inbound intake, so the
     /// message may be sent again.
     Unstored,
@@ -235,6 +239,10 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
                 .collect(),
         ),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
+        Settled::PatientNumber(refusal) => {
+            let (error, text) = of_number(refusal.why);
+            one(Code::Error, Some(refusal.at), error, String::from(text))
+        }
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -279,6 +287,14 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
+        Settled::PatientNumber(refusal) => Some((
+            match refusal.why {
+                Why::Missing => "patient-number-missing",
+                Why::NoSystem => "patient-number-without-domain",
+                Why::Malformed => "patient-number-malformed",
+            },
+            of_number(refusal.why).1,
+        )),
         Settled::Lost(_) => Some((
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
@@ -288,6 +304,24 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "the sender used the MSH-10 of a committed message for another one, which is not stored",
         )),
         _ => None,
+    }
+}
+
+/// Returns the error code and the words of a patient number refused for `why`.
+const fn of_number(why: Why) -> (ErrorCode, &'static str) {
+    match why {
+        Why::Missing => (
+            ErrorCode::RequiredFieldMissing,
+            "the message carries a result and names no patient",
+        ),
+        Why::NoSystem => (
+            ErrorCode::Application,
+            "the patient number names no assigning authority, and the source of this sender names no domain for it",
+        ),
+        Why::Malformed => (
+            ErrorCode::DataType,
+            "the patient number has not the form the source of this sender gives, so it is no number of a patient",
+        ),
     }
 }
 

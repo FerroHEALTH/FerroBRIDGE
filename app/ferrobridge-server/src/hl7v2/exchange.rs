@@ -26,7 +26,7 @@ use crate::facade::ingest::Provenance;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
-    Face, Routed, answer, edit, failed, intake, message_type_of, origin, repeat, route_of,
+    Face, Routed, answer, edit, failed, intake, message_type_of, number, origin, repeat, route_of,
     sending_facility,
 };
 use crate::identity::message::MessageKey;
@@ -358,7 +358,7 @@ impl Face {
             message_type,
             mut bundle,
             lost,
-        } = match checked(inbound, mapped, &mut tally) {
+        } = match checked(inbound, mapped, mllp, &mut tally) {
             Ok(checked) => checked,
             Err(settled) => return (settled, tally),
         };
@@ -574,7 +574,7 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
     }
 }
 
-/// A mapped message whose patient identifier is settled.
+/// A mapped message whose patient identifiers each name their system.
 pub(super) struct Checked {
     /// The message type.
     pub(super) message_type: MessageType,
@@ -590,11 +590,13 @@ pub(super) struct Checked {
 /// # Errors
 ///
 /// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, and [`Settled::Unkeyed`] for a
-/// message whose type cannot be read.
+/// identifier registry left unsettled, [`Settled::PatientNumber`]
+/// for a patient number the source does not take, and [`Settled::Unkeyed`]
+/// for a message whose type cannot be read.
 pub(super) fn checked(
     inbound: &Inbound,
     mapped: Mapped,
+    mllp: &Mllp,
     tally: &mut Tally,
 ) -> Result<Checked, Settled> {
     tally.outcomes = mapped.counts();
@@ -603,10 +605,15 @@ pub(super) fn checked(
         return Err(Settled::Unregistered(unsettled));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
+    let lost = lost(mapped.outcomes());
+    let mut bundle = mapped.into_bundle();
+    let message = inbound.parsed().message();
+    number::identify(&mut bundle, message, mllp.patient_number.as_ref())
+        .map_err(Settled::PatientNumber)?;
     Ok(Checked {
         message_type,
-        lost: lost(mapped.outcomes()),
-        bundle: mapped.into_bundle(),
+        bundle,
+        lost,
     })
 }
 

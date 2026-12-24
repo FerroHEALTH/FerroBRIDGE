@@ -37,6 +37,7 @@ mod exchange;
 mod failed;
 pub mod intake;
 pub mod messages;
+pub mod number;
 pub mod origin;
 pub mod plain;
 mod repeat;

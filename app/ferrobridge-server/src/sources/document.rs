@@ -19,6 +19,8 @@ use std::net::IpAddr;
 
 use serde::Deserialize;
 
+use crate::hl7v2::number::PatientNumber;
+
 /// A secret, by its name in the `[secrets]` directory.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -272,6 +274,9 @@ pub struct Mllp {
     /// The `DV_IDENTIFIER.issuer` of a facility's namespace id; absent, the
     /// identifier names no issuer.
     pub facility_identifier_issuer: Option<String>,
+    /// What a patient number is that names no assigning authority; absent, a
+    /// message with one is refused.
+    pub patient_number: Option<PatientNumber>,
     /// Whether an `AE` or an `AR` also logs the counted outcomes.
     pub log_outcomes: bool,
 }
@@ -287,6 +292,7 @@ impl Default for Mllp {
             ehr_policy: None,
             default_charset: String::from("ASCII"),
             facility_identifier_issuer: None,
+            patient_number: None,
             log_outcomes: false,
         }
     }
@@ -333,6 +339,9 @@ impl Mllp {
             return Err(Invalid(String::from(
                 "device_identifier_issuer is named with origin = device, and only then",
             )));
+        }
+        if let Some(fault) = self.patient_number.as_ref().and_then(PatientNumber::fault) {
+            return Err(Invalid(String::from(fault)));
         }
         for (resource_type, profile) in &self.profiles {
             if !fhir_types::r4::schema::SCHEMAS.is_resource(resource_type) {
@@ -732,6 +741,16 @@ mod tests {
             (
                 Kind::Mllp,
                 json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.0/33"]}]}),
+            ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "patient_number": {"system": "mrn", "min_length": 4, "max_length": 8}}),
+            ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "patient_number": {"system": "urn:oid:2.999.1", "min_length": 4, "max_length": 8, "check_digit": "BSN"}}),
             ),
         ] {
             assert!(Document::read(kind, &value).is_err(), "{value}");

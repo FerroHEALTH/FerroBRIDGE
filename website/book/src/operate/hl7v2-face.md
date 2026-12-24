@@ -67,6 +67,7 @@ read and committed. Its document:
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
+| `patient_number` | none | What a patient number is that names no assigning authority ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -133,6 +134,49 @@ The listener then serves TLS 1.3 to a sender that offers it and TLS 1.2 to
 one that does not. TLS 1.2 has no post-quantum key exchange, so keep
 `"1.3"` once every sender speaks it
 ([post-quantum inventory](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/docs/post-quantum.md)).
+
+## Patient numbers without an authority
+
+HL7 v2 lets a sender leave the assigning authority of PID-3 empty, and an
+analyser sends the bare number somebody typed or scanned. `patient_number` says
+what such a number is:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `system` | required | The identifier system the numbers belong to, one of `[identity_source] source_domains` |
+| `min_length`, `max_length` | required | How long a number is |
+| `characters` | `digits` | `digits` or `letters_and_digits` |
+| `check_digit` | none | The scheme of the check digit a number ends with, `M10` or `M11` (HL7 table 0061), as HL7 v2.5.1 chapter 2A states them with `CX` |
+
+```json
+{
+  "routes": [
+    { "sending_application": "ANALYSER", "sending_facility": "WARD-1",
+      "source_cidrs": ["10.20.0.21/32"] }
+  ],
+  "origin": "device",
+  "device_identifier_issuer": "urn:example:devices",
+  "patient_number": {
+    "system": "https://example.org/fhir/sid/mrn",
+    "min_length": 7, "max_length": 7, "check_digit": "M10"
+  }
+}
+```
+
+A number of that form is asked of the identity source in that system. Anything
+else is answered `AE` at PID-3 and is never asked: a free text, a space beside
+the number, another length or a wrong check digit
+(`patient-number-malformed`), and a result with no patient at all
+(`patient-number-missing`). Without the setting a bare number is refused as
+`patient-number-without-domain`. A number that names its authority is read as
+the message says, and the setting leaves it alone.
+
+**Nothing can check that a number is the right patient's.** The message carries
+no name and no birth date to compare, so a mistyped number that belongs to
+somebody else puts the result in that person's record. Scan the number from a
+wristband or a label, use long numbers with a check digit, and set the
+strictest form your numbers have. A form that admits numbers of one or two
+digits refuses next to nothing.
 
 ## Patient triggers and the inbound intake
 
