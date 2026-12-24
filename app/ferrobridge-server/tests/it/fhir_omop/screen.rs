@@ -262,6 +262,52 @@ fn a_subpotent_vaccine_dose_is_refused_and_a_potent_one_is_not() {
     assert_eq!(Verdict::Admitted, screen(&dose, "Immunization"));
 }
 
+// NOTE: FHIR R4 Observation.focus: "The actual focus of an observation when it is not the patient of
+// record"; the extension observation-focusCode says the same with a code.
+#[test]
+fn an_observation_about_someone_else_is_excluded() {
+    let mut observation = with_status("Observation", "final");
+    observation["subject"] = json!({"reference": "Patient/p-1"});
+    observation["focus"] = json!([{"reference": "Patient/p-1"}]);
+    assert_eq!(Verdict::Admitted, screen(&observation, "Observation"));
+    for other in ["Patient/p-2", "RelatedPerson/r-1", "BodyStructure/b-1"] {
+        observation["focus"] = json!([{"reference": other}]);
+        assert!(
+            matches!(screen(&observation, "Observation"), Verdict::Excluded(_)),
+            "{other}"
+        );
+    }
+    let mut coded = with_status("Observation", "final");
+    coded["extension"] = json!([{
+        "url": "http://hl7.org/fhir/StructureDefinition/observation-focusCode",
+        "valueCodeableConcept": {"text": "foetus"}}]);
+    assert!(matches!(
+        screen(&coded, "Observation"),
+        Verdict::Excluded(_)
+    ));
+}
+
+#[test]
+fn a_resource_whose_subject_is_no_patient_is_excluded() {
+    for kind in ["Observation", "Condition", "Procedure"] {
+        let status = if kind == "Observation" {
+            "final"
+        } else {
+            "completed"
+        };
+        let mut resource = with_status(kind, status);
+        resource["subject"] = json!({"reference": "Patient/p-1"});
+        assert_eq!(Verdict::Admitted, screen(&resource, kind), "{kind}");
+        for other in ["Group/p-1", "Device/p-1", "Location/p-1"] {
+            resource["subject"] = json!({"reference": other});
+            assert!(
+                matches!(screen(&resource, kind), Verdict::Excluded(_)),
+                "{kind} {other}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_vaccine_dose_with_a_comparator_is_refused() {
     let mut dose = with_status("Immunization", "completed");

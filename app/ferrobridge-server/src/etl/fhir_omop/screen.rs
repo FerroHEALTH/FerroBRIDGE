@@ -25,6 +25,10 @@ const CONDITION_VERIFICATION: &str = "http://terminology.hl7.org/CodeSystem/cond
 const ALLERGY_VERIFICATION: &str =
     "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification";
 
+/// The extension that codes the focus of an observation
+/// (<https://hl7.org/fhir/R4/extension-observation-focuscode.html>).
+const FOCUS_CODE: &str = "http://hl7.org/fhir/StructureDefinition/observation-focusCode";
+
 /// What the rules decide for one resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -73,6 +77,11 @@ pub fn screen(resource: &Value, kind: &str) -> Verdict {
     if kind == "Patient" && replaced(resource) {
         return Verdict::Refused("another patient record replaces this one");
     }
+    if kind != "Patient"
+        && let Some(reason) = another(resource)
+    {
+        return Verdict::Excluded(reason);
+    }
     let excluded = match kind {
         "Procedure" | "Immunization" => status(resource, &["completed"]),
         "MedicationStatement" => status(resource, &["active", "completed"]),
@@ -91,6 +100,56 @@ pub fn screen(resource: &Value, kind: &str) -> Verdict {
         _ => None,
     };
     excluded.map_or(Verdict::Admitted, Verdict::Excluded)
+}
+
+/// Returns the reason `resource` writes no row when it is about someone or
+/// something other than the patient of the record.
+fn another(resource: &Value) -> Option<&'static str> {
+    let subject = ["/subject/reference", "/patient/reference"]
+        .into_iter()
+        .find_map(|pointer| resource.pointer(pointer))
+        .and_then(Value::as_str);
+    // NOTE: FHIR R4 Observation.subject may be a Group, a Device or a Location; an absolute URL
+    // ends in the type and the id too (references.html, "Literal References").
+    let kind = subject.and_then(|reference| reference.rsplit('/').nth(1));
+    if matches!(kind, Some("Group" | "Device" | "Location")) {
+        return Some("its subject is no patient");
+    }
+    // NOTE: FHIR R4 Observation.focus: "The actual focus of an observation when it is not the
+    // patient of record"; the extension observation-focusCode says it with a code.
+    let focused = resource
+        .get("focus")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|focus| focus.get("reference").and_then(Value::as_str) != subject);
+    let coded = resource
+        .get("extension")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|extension| extension.get("url").and_then(Value::as_str) == Some(FOCUS_CODE));
+    (focused || coded).then_some("it is about someone or something other than the patient")
+}
+
+/// Returns `resource` without the components whose value is absent for a
+/// stated reason, `None` when it has none.
+///
+/// The guide excludes an observation with a `dataAbsentReason` ("Observation to
+/// measurement or observation"); leaving out such a component is the same rule
+/// on one value of several, our own design.
+pub(super) fn present(resource: &Value) -> Option<Value> {
+    let absent = |component: &Value| component.get("dataAbsentReason").is_some();
+    let components = resource.get("component")?.as_array()?;
+    if !components.iter().any(absent) {
+        return None;
+    }
+    let mut resource = resource.clone();
+    resource
+        .get_mut("component")?
+        .as_array_mut()?
+        .retain(|component| !absent(component));
+    Some(resource)
 }
 
 /// Returns `true` when `patient` links to the record that replaces it.

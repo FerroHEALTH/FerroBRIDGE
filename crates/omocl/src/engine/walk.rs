@@ -32,6 +32,7 @@ use crate::engine::datum;
 use crate::engine::datum::Datum;
 use crate::engine::datum::DatumError;
 use crate::engine::datum::Number;
+use crate::engine::happened;
 use crate::engine::navigate::Instance;
 use crate::engine::navigate::follow;
 use crate::model::ast::AtCode;
@@ -385,6 +386,9 @@ impl<'p, 'c> Walk<'p, 'c> {
             [] => Ok(None),
             [only] => {
                 let at = only.path();
+                if let Some(reason) = happened::left_out(only.nodes(), self.zone) {
+                    return Err(Refused::new(RefusalKind::LeftOut, Some(key), at, reason));
+                }
                 match datum::read(only.value(), self.zone) {
                     Ok(Some(datum)) => Ok(Some((datum, at))),
                     Ok(None) => Ok(None),

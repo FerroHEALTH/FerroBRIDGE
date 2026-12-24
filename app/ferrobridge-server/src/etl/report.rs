@@ -185,6 +185,10 @@ pub struct RunReport {
     /// its commit are kept under.
     #[serde(skip)]
     pub reading: Option<String>,
+    /// The records left out by reason, since what they say did not happen to the
+    /// person: an entry about someone else, a summary, an action not performed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<String, u64>,
     /// Every source field no mapping wrote.
     pub unmapped_fields: Vec<UnmappedEntry>,
     /// The rows of each CDM table whose ids the writer assigns that no entry
@@ -271,6 +275,9 @@ impl RunReport {
         }
         for refusal in report.refusals() {
             self.refusal(source, refusal);
+        }
+        for ((_mapping, reason), count) in report.left_out() {
+            add(self.left_out.entry(reason.clone()).or_default(), *count);
         }
     }
 
@@ -383,6 +390,9 @@ impl RunReport {
                 f,
                 "warning: {table} holds {rows} rows the bridge did not write"
             )?;
+        }
+        for (reason, count) in &self.left_out {
+            writeln!(f, "left out, {reason}: {count}")?;
         }
         for (why, vocabularies) in &self.vocabulary_misses {
             write!(f, "codes with no standard concept, {why}:")?;

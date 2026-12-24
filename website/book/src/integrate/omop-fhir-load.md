@@ -178,6 +178,10 @@ Choose `UTC` when that order matters more to you than the local day.
   finding or a circumstance often to `OBSERVATION`. The run report counts the
   rows that moved and every column their new table has no place for, such as the
   status of a condition.
+- **Only the patient.** An observation about a foetus, a donor or a relative
+  (`Observation.focus`), and a resource whose subject is a group, a device or a
+  location, is excluded and counted by reason. A component whose value is absent for a
+  stated reason writes no row, and is counted too.
 - **The wrong row is never written.** A vaccine dose marked as subpotent and a
   patient record that another one replaces are refused. The run report counts
   them by resource type and reason, and lists each one.
