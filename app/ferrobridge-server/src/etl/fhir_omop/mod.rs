@@ -258,10 +258,9 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         extracted,
         visited: None,
     };
-    let name = zone.iana_name().unwrap_or_default();
     let mut counts = Resources {
         source: system.name().to_owned(),
-        time_zone: name.to_owned(),
+        time_zone: zone.iana_name().unwrap_or_default().to_owned(),
         ..Resources::default()
     };
     let mut tally = Tally::default();
