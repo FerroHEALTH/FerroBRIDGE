@@ -160,7 +160,8 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 
 /// A terminology server loaded with the two table values a result needs: `F` in
 /// OBX-11 through `table-hl70085-to-observation-status`, and in OBR-25 through
-/// `table-hl70123-queries-to-diagnostic-report-status`, alone or in a `batch`. Every other translation states no match.
+/// `table-hl70123-queries-to-diagnostic-report-status`, alone or in a `batch`. Every
+/// other translation states no match.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -789,6 +790,7 @@ mod proofs;
 mod registry;
 mod relay;
 mod repeats;
+mod reports;
 mod routes;
 mod visit;
 mod visit_encounter;
