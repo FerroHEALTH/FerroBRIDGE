@@ -31,7 +31,8 @@ pub(super) type Landed = (String, usize, usize);
 /// carries nothing of the value.
 pub(super) fn landed(resource: &Resource, write: &Write) -> Option<Landed> {
     let of_value = write.at.segment == "OBX" && write.at.field == Some(VALUE_FIELD);
-    (of_value && !write.row.target.ends_with(".url")).then(|| {
+    let names_extension = write.row.target.rsplit('.').next() == Some("url");
+    (of_value && !names_extension).then(|| {
         (
             resource.full_url.clone(),
             write.at.sequence,
