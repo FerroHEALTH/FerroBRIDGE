@@ -8,7 +8,9 @@
 use std::error::Error;
 use std::time::Duration;
 
-use super::{CONTROL_ID, Running, adt_a01, assert_counted, oru_r01, segments};
+use wiremock::ResponseTemplate;
+
+use super::{CONTROL_ID, Running, adt_a01, assert_counted, face_settings, oru_r01, segments};
 
 /// Returns `message` with `id` in MSH-11.
 fn processed(message: Vec<u8>, id: &str) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -187,6 +189,39 @@ async fn a_control_named_in_the_container_s_specimen_source_is_never_stored()
         segments(&ack, "ERR")
             .iter()
             .any(|error| error.contains("SAC^1^6")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+// NOTE: no specification names OBR-15.1 for a control; a published interface of a point-of-care
+// analyser does, so its source says so.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_control_marked_where_its_source_says_is_never_stored() -> Result<(), Box<dyn Error>> {
+    let ordered = "+0200|||||||||DR-1^";
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    assert!(text.contains(ordered), "the fixture's OBR");
+    let control = text.replacen(ordered, "+0200||||||||Q|DR-1^", 1);
+    let mut lane = face_settings(true);
+    lane.source()["control_marks"] =
+        serde_json::json!([{"segment": "OBR", "field": 15, "value": "Q"}]);
+    let lookup = ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    let ack = running.send(control.as_bytes()).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("OBR^1^15")),
         "{ack}"
     );
     assert_eq!(0, running.contributions().await);

@@ -1,0 +1,360 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# An Observation of the HL7 v2 face as one analyte of the test: its name, its
+# value of any type or why it has none, its unit, bound, range and flag, its
+# status and times, its method and the device that gave it (#3079). Our own
+# design over the published archetype.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: CLUSTER.laboratory_test_analyte.v1
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-CLUSTER.laboratory_test_analyte.v1
+    revision: 1.2.3
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Observation
+
+mappings:
+  - name: "name"
+    with:
+      fhir: "$resource.code"
+      openehr: "$archetype/items[at0024]"
+
+  - name: "value"
+    with:
+      fhir: "$resource.value"
+      openehr: "$archetype/items[at0001]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "value.as(Ratio)"
+      operator: "empty"
+    followedBy:
+      mappings:
+        # NOTE: openEHR RM data_types §DV_ORDERED: `normal_range` is the one normal range of the
+        # quantity, and R4 Observation.referenceRange.type assumes the normal range when absent.
+        - name: "quantityRange"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.value.as(Quantity)"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "range"
+                with:
+                  fhir: "$resource.referenceRange"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$resource.referenceRange"
+                  targetAttribute: "type"
+                  operator: "empty"
+                followedBy:
+                  mappings:
+                    - name: "low"
+                      with:
+                        fhir: "low"
+                        openehr: "value/normal_range/lower"
+                    - name: "high"
+                      with:
+                        fhir: "high"
+                        openehr: "value/normal_range/upper"
+
+  # NOTE: FHIRconnect DV_PROPORTION.adoc pairs the two numbers of a Ratio and leaves `type` to a
+  # manual; RM data_types PROPORTION_KIND: 0 is pk_ratio, "numerator and denominator may be any
+  # value".
+  - name: "ratio"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.value.as(Ratio)"
+      openehr: "$archetype/items[at0001]"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.value.as(Ratio)"
+      targetAttributes:
+        - "numerator.unit"
+        - "denominator.unit"
+        - "denominator.comparator"
+      operator: "empty"
+    followedBy:
+      mappings:
+        - name: "numerator"
+          with:
+            fhir: "numerator.value"
+            openehr: "value/numerator"
+        - name: "denominator"
+          with:
+            fhir: "denominator.value"
+            openehr: "value/denominator"
+        # NOTE: the v2-to-FHIR guide keeps the sign of "<1:80" (SN.1) on the numerator.
+        - name: "bound"
+          with:
+            fhir: "numerator.comparator"
+            openehr: "value/magnitude_status"
+        - name: "kind"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+          manual:
+            - name: "ratio"
+              openehr:
+                - path: "value/type"
+                  value: "0"
+
+  # A ratio of two units, such as 5 mg to 100 ml, has no place in a DV_PROPORTION. No class pairs with
+  # it here either, so the run refuses the report and drops no unit.
+  - name: "ratioOfUnits"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.value"
+      openehr: "$archetype/items[at0001]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttributes:
+        - "value.as(Ratio).numerator.unit"
+        - "value.as(Ratio).denominator.unit"
+        - "value.as(Ratio).denominator.comparator"
+      operator: "not empty"
+
+  # NOTE: FHIRconnect NULL_FLAVOUR.adoc: a data-absent-reason code is the null flavour of an ELEMENT.
+  - name: "absent"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.dataAbsentReason.coding.code"
+      openehr: "$archetype/items[at0001]/null_flavour"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "value"
+      operator: "empty"
+
+  # A range the sender wrote as a text stays that text; at0004 occurs once and holds the flag.
+  - name: "rangeText"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.referenceRange.text"
+      openehr: "$archetype/items[at0003]"
+
+  - name: "flag"
+    with:
+      fhir: "$resource.interpretation"
+      openehr: "$archetype/items[at0004]"
+
+  - name: "method"
+    with:
+      fhir: "$resource.method"
+      openehr: "$archetype/items[at0028]"
+
+  - name: "comment"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/items[at0003]"
+
+  # NOTE: at0006 is when the result "was issued for the recorded 'Result status'", which is issued.
+  - name: "issued"
+    with:
+      fhir: "$resource.issued"
+      openehr: "$archetype/items[at0006]"
+
+  # NOTE: HL7 v2.5.1 §7.4.2.19 OBX-19 "Date/Time of the Analysis", which the HL7 v2-to-FHIR guide
+  # keeps in HL7's extension; at0031 is "the actual analysis timestamp".
+  - name: "analysed"
+    with:
+      fhir: "$resource.extension('http://hl7.org/fhir/StructureDefinition/observation-analysis-date-time').value.as(DateTime)"
+      openehr: "$archetype/items[at0031]"
+
+  # OBX-18 names the device of this one result, so the device stands with it and not with the test.
+  - name: "device"
+    with:
+      fhir: "$resource.device"
+      openehr: "$archetype/items[openEHR-EHR-CLUSTER.device.v1]"
+    followedBy:
+      mappings:
+        - name: "deviceReference"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$reference"
+          reference:
+            resourceType: "Device"
+            mappings:
+              - name: "deviceHeld"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                slotArchetype: "CLUSTER.device.v1"
+
+  # NOTE: the archetype on at0005: "The values have been specifically chosen to match those in the
+  # HL7 FHIR Diagnostic report". R4 observation-status `preliminary` is "an initial or interim
+  # observation: data may be incomplete or unverified", which is at0016 Partial, never at0017.
+  - name: "status"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/items[at0005]"
+    manual:
+      - name: "registered"
+        fhir:
+          - path: "status"
+            value: "registered"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0015"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0015"
+          - path: "value"
+            value: "Registered"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "registered"
+      - name: "preliminary"
+        fhir:
+          - path: "status"
+            value: "preliminary"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0016"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0016"
+          - path: "value"
+            value: "Partial"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "preliminary"
+      - name: "final"
+        fhir:
+          - path: "status"
+            value: "final"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0018"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0018"
+          - path: "value"
+            value: "Final"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "final"
+      - name: "amended"
+        fhir:
+          - path: "status"
+            value: "amended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0020"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0020"
+          - path: "value"
+            value: "Amended"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "amended"
+      - name: "corrected"
+        fhir:
+          - path: "status"
+            value: "corrected"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0019"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0019"
+          - path: "value"
+            value: "Corrected"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "corrected"
+      - name: "cancelled"
+        fhir:
+          - path: "status"
+            value: "cancelled"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0023"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0023"
+          - path: "value"
+            value: "Cancelled"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "cancelled"
+      - name: "entered-in-error"
+        fhir:
+          - path: "status"
+            value: "entered-in-error"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0022"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0022"
+          - path: "value"
+            value: "Entered in error"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "entered-in-error"
+
+  # R4 observation-status `unknown` says no status applies, and the archetype has no at-code for it;
+  # it takes "Other local codes/terms" as a text, so the code stands there as sent.
+  - name: "statusUnknown"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/items[at0005]"
+    manual:
+      - name: "unknown"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "unknown"
+        openehr:
+          - path: "value"
+            value: "unknown"

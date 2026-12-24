@@ -140,6 +140,9 @@ struct Scope {
     archetype: RmPath,
     /// The path `$openehrRoot` names.
     openehr: RmPath,
+    /// The value node of the polymorphic `ELEMENT` at `openehr` that an enclosing
+    /// method converts into, which a path below the value means.
+    value: Option<FlatId>,
     /// The direction the enclosing file or method pinned.
     direction: Option<Direction>,
     /// The resources a `^` climbs into once it leaves this one, innermost
@@ -369,6 +372,7 @@ impl<'a> Compiler<'a> {
                 archetype: archetype.clone(),
                 entered_at: vec![archetype.clone()],
                 openehr: archetype,
+                value: None,
                 direction: start.spec().unidirectional.as_ref().map(|d| *d.value()),
                 enclosing: Vec::new(),
                 file: start.file().to_path_buf(),

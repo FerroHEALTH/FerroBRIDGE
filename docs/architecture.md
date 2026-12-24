@@ -1117,16 +1117,17 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **`Patient/$summary` answers the patient summary, validated before it is
   served.** `GET [base]/Patient/[id]/$summary` (HL7 IPS 2.0.1,
   `OperationDefinition/summary`) reads the patient through the `Patient`
-  party context and every patient summary composition of the patient's EHR
+  party context and every current composition of the patient's EHR that can
+  hold an entry of the summary, whatever its template (`eehrxf::record`),
   as the caller (the onward exchange carries a patient's token to the CDR),
   maps them through the `eehrxf` EPS project, translates each code in no
   preferred system on the terminology server, and writes the IPS 2.0.1 form,
   or the HL7 Europe Patient Summary form that `profile` names. The document
   is validated in process by `ferrobridge-validator` over the configured
   packages and an invalid one answers `422`, never served. In the IPS form a
-  section the project feeds and the record leaves empty is `nilknown`, a
-  required section no openEHR content feeds `unavailable`; the HL7 Europe
-  form writes the HL7 Data Absent Reason codes `unknown` and `unsupported`,
+  section with no entry is `unavailable`, and `nilknown` only where the record
+  states it; the HL7 Europe
+  form writes the HL7 Data Absent Reason codes `unknown`, `unsupported` and `as-text`,
   the code system draft EEHRxF Annex IV binds a patient summary section's
   `emptyReason` to. A `patient/` token launched for another patient answers
   `404` with no CDR call. Apart from the Annex IV binding, all of it is our
@@ -3021,6 +3022,16 @@ waits on is stored as superseded, with no body, and moves no item. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
+A laboratory report of an HL7 v2 sender is mapped by the project
+`hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
+for each report. `tools/laboratory-template` writes the template from six
+published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
+and it requires nothing a device beside the patient leaves out. The mapping
+holds no list of codes: a code is stored as sent, with its published system, and
+a translation is the terminology server's. The status alone becomes an at-code,
+since the archetypes fix it, by the definitions of FHIR R4 `observation-status`
+and `diagnostic-report-status`. The device stands with its result, as OBX-18
+names it there. No specification governs the set: our own design (#3079).
 Recovery is the receiver's job for a webhook source that retries nothing on
 its own: a source declares a `redeliver` call, made when a replica first
 leads the source and after a run of `503` answers, and `reconcile` polls
@@ -3333,6 +3344,14 @@ callers. No specification governs the split: our own design.
   `Ingested` or `Refused` (no specification governs the hand-off: our own
   design). The face and the FHIR facade are two faces over one ingest path,
   one identity map and one set of in-flight claims.
+- `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
+  states (`read`) and what the earlier ones left (`plan`), reaching neither the
+  store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
+  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  message, by EVN-2, last set each part, so a late message changes only what an
+  older one set. A stated admit time (PV1-44) stands over one read from EVN-6
+  or EVN-2, and the composition names the field a time was read from (no
+  specification governs a late message: our own design, #3086).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

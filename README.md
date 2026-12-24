@@ -207,6 +207,17 @@ add an OMOP database and the operator console.
 [Configuring the server](https://ferrobridge.eu/docs/operate/configuration.html)
 continues from here.
 
+To see it work with the released FerroEHR, FerroPIX, FerroTERM and FerroSMART
+and one made-up patient, run the family demo. It says per lane whether the
+result is there, and which issue a missing one waits on
+([`e2e/family/lanes.tsv`](e2e/family/lanes.tsv)):
+
+```sh
+git clone --depth 1 https://github.com/FerroHEALTH/FerroBRIDGE
+cd FerroBRIDGE
+e2e/family/run.sh
+```
+
 ## Deploy it
 
 Every release publishes, from one tag:

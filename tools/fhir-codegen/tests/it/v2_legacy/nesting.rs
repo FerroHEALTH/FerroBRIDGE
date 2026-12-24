@@ -17,7 +17,7 @@ use crate::v2_legacy::{LEGACY, MODEL};
 /// The trees that nest otherwise, with why.
 ///
 /// The structures `P??_PC?` hold a choice, whose brackets the rule on the
-/// row ids does not read (#3114). The rest differ between the versions, or
+/// row ids does not read (#3135). The rest differ between the versions, or
 /// by a group's name, and are not compared with their chapters yet.
 const OTHERWISE: &[(&str, &str)] = &[
     ("2.3.1", "PGL_PC6"),
@@ -38,6 +38,7 @@ const OTHERWISE: &[(&str, &str)] = &[
     ("2.5", "PPR_PC1"),
     ("2.5.1", "ORL_O34"),
     ("2.7.1", "ORU_R01"),
+    ("2.8.2", "DPR_O48"),
 ];
 
 /// Every pair of a group and a group it holds, at any depth.

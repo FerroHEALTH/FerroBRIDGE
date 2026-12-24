@@ -267,25 +267,50 @@ fn the_orders_of_a_2_4_result_follow_the_patient() {
     );
 }
 
+/// The structures whose orders stand in the visit, which the published
+/// syntax places after it.
+///
+/// Each holds a choice in its orders, and the rule on the row ids reads no
+/// structure with one (#3135).
+const ORDERS_IN_A_VISIT: &[&str] = &[
+    "2.3.1 PGL_PC6",
+    "2.3.1 PPG_PCG",
+    "2.3.1 PPP_PCB",
+    "2.3.1 PPR_PC1",
+    "2.4 ORM_O01",
+    "2.4 PGL_PC6",
+    "2.4 PPG_PCG",
+    "2.4 PPP_PCB",
+    "2.4 PPR_PC1",
+    "2.4 PPT_PCL",
+    "2.4 PPV_PCA",
+    "2.4 PRR_PC5",
+    "2.4 PTR_PCF",
+];
+
 #[test]
-fn no_order_and_no_specimen_stands_in_a_visit() {
-    let inside: Vec<String> = LEGACY
+fn an_order_or_a_specimen_stands_in_a_visit_only_where_it_is_listed() {
+    let below_a_visit = |path: &String| {
+        path.split_once("VISIT.").is_some_and(|(_, below)| {
+            below
+                .split('.')
+                .any(|group| group.contains("ORDER") || group.contains("SPECIMEN"))
+        })
+    };
+    let inside: BTreeSet<String> = LEGACY
         .versions
         .iter()
         .flat_map(|version| {
-            version.structures.values().flat_map(|structure| {
-                group_paths(structure)
-                    .into_iter()
-                    .map(|path| format!("{} {}.{path}", version.version, structure.id))
-            })
-        })
-        .filter(|path| {
-            path.split_once("VISIT.").is_some_and(|(_, below)| {
-                below
-                    .split('.')
-                    .any(|group| group.contains("ORDER") || group.contains("SPECIMEN"))
-            })
+            version
+                .structures
+                .values()
+                .filter(|structure| group_paths(structure).iter().any(below_a_visit))
+                .map(|structure| format!("{} {}", version.version, structure.id))
         })
         .collect();
-    assert_eq!(inside, Vec::<String>::new());
+    let listed: BTreeSet<String> = ORDERS_IN_A_VISIT
+        .iter()
+        .map(|&structure| structure.to_owned())
+        .collect();
+    assert_eq!(inside, listed);
 }

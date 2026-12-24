@@ -29,6 +29,7 @@
 
 pub mod answer;
 pub mod authorities;
+pub mod control;
 pub mod directory;
 pub mod dry_run;
 pub mod edit;
@@ -37,10 +38,12 @@ mod exchange;
 mod failed;
 pub mod intake;
 pub mod messages;
+pub mod number;
 pub mod origin;
 pub mod plain;
 mod repeat;
 mod stamped;
+pub mod visit;
 
 use std::future::Future;
 use std::net::SocketAddr;

@@ -77,6 +77,8 @@ read and committed. Its document:
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
+| `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one of `[identity_source] source_domains` ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
 ```json
@@ -144,6 +146,44 @@ one that does not. TLS 1.2 has no post-quantum key exchange, so keep
 `"1.3"` once every sender speaks it
 ([post-quantum inventory](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/docs/post-quantum.md)).
 
+## Patient numbers without an authority
+
+HL7 v2 lets a sender leave the assigning authority of PID-3 empty, and an
+analyser sends the bare number somebody typed or scanned.
+`patient_number_system` names the identifier system such numbers belong to:
+
+```json
+{
+  "routes": [
+    { "sending_application": "ANALYSER", "sending_facility": "WARD-1",
+      "source_cidrs": ["10.20.0.21/32"] }
+  ],
+  "origin": "device",
+  "device_identifier_issuer": "urn:example:devices",
+  "patient_number_system": "https://example.org/fhir/sid/mrn"
+}
+```
+
+The number is asked of the identity source in that system, as it came. Only
+trailing blanks are left out, since they say nothing in HL7 v2 (`ST`, "trailing
+blanks optional", v2.5.1 §2.A.1.74). A number that names its authority is read as the
+message says, and the setting leaves it alone.
+
+| PID-3 | Answer | In the failures queue |
+|---|---|---|
+| A number the identity source knows | The result is stored in that patient's record | |
+| A number it does not know | `AE` at PID-3 | `patient-unknown` |
+| No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
+| A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
+
+A refused result is stored nowhere, and no patient and no EHR is made for it.
+Correct the number at the device or register the patient, and send the message
+again from the device.
+
+**The bridge does not judge a number, so a mistyped number that belongs to
+somebody else puts the result in that person's record.** The check belongs at the
+device: scan the bar code of the wristband or the label.
+
 ## Patient triggers and the inbound intake
 
 With `[inbound]` on, the face stores the patient of an ADT patient trigger
@@ -168,6 +208,12 @@ the patient with the identity source and ensure its one EHR
 - `AA` follows the store's commit. A store that cannot take the event
   answers `AE`, so the sender sends the message again; the message's
   clinical entries are not committed then.
+- A registration that carries nothing a mapping takes is still answered `AA`: its
+  patient is stored, and the entries nothing took are counted. With a result
+  (OBX) that no mapping takes it is answered `AE`, since an `AA` would lose the
+  result. The patient is registered in both cases.
+- With `[inbound]` off, a registration that carries nothing a mapping takes is
+  answered `AE` and listed as `patient-not-registered`, since it did nothing.
 
 ## Devices without TLS
 
@@ -450,7 +496,8 @@ ERR-3 and the text in ERR-8.
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
-| A specimen has a role other than `P` | `AE` | `207` at the SPM-11, OBR-15 or SAC-6 that says so |
+| A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
+| The identity source knows no patient by the number | `AE` | `204` at PID-3 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -495,8 +542,10 @@ patient's, is answered `AE` at that field and listed as
 no result of one patient. A blank role is a patient's (§4.5.3.15), so its result
 is taken.
 
-A sender that marks its controls anywhere else is not recognised. Have it send
-patient results only.
+A sender that marks its controls anywhere else is not recognised by itself. Name
+the place in the source's `control_marks`, such as
+`{ "segment": "OBR", "field": 15, "value": "Q" }`, or have it send patient results
+only.
 
 ### A repeated message
 
@@ -548,6 +597,11 @@ out.
 
 A sender that writes each line in an OBX of its own sends as many results, and
 each is stored as one.
+
+An OBX-5 that repeats a coded answer (`CE`, `CWE`) becomes one Observation with a
+component for each answer. The laboratory mapping FerroBRIDGE ships has no place
+for components yet. A message with such a result is refused whole, nothing of it
+is stored, and it can be sent again once a later version holds them.
 
 ### Corrected and withdrawn results
 
