@@ -28,6 +28,7 @@ mod sender;
 mod supplement;
 mod support;
 mod tables;
+mod text_values;
 mod tls;
 mod vaccination;
 mod wire;

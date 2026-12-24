@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::ack::{Code, Error};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
-use ferrobridge_hl7v2::parse::ErrorCode;
+use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use http::StatusCode;
 
 use crate::facade::ingest::{Ingested, Refused};
@@ -68,6 +68,12 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
+    /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
+    /// among the OBX segments.
+    Withdrawn(usize),
+    /// The value of each result named reached no value of the Bundle, so an
+    /// accepted message would lose it.
+    Lost(Vec<Location>),
     /// The patient event could not be stored in the inbound intake, so the
     /// message may be sent again.
     Unstored,
@@ -112,6 +118,19 @@ pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
         }
     }
     found
+}
+
+/// Returns where each result is whose value a run carried into no value, from
+/// its `outcomes`.
+#[must_use]
+pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
+    outcomes
+        .iter()
+        .filter_map(|outcome| match outcome {
+            Outcome::ValueLost { at } => Some(at.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 impl Unsettled {
@@ -215,14 +234,14 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             unsettled
                 .iter()
                 .map(|authority| Error {
-                    location: Some(
-                        ferrobridge_hl7v2::parse::Location::segment("PID", 1).with_field(3),
-                    ),
+                    location: Some(Location::segment("PID", 1).with_field(3)),
                     code: ErrorCode::Application,
                     text: authority.text(),
                 })
                 .collect(),
         ),
+        Settled::Withdrawn(sequence) => withdrawn(*sequence),
+        Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -268,6 +287,11 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
+        Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
+        Settled::Lost(_) => Some((
+            "value-lost",
+            "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
+        )),
         Settled::Vaccination(changed) => Some(match changed.change {
             vaccination::Change::Update => ("vaccination-changed", VACCINATION_CHANGED),
             vaccination::Change::Delete => ("vaccination-deleted", VACCINATION_DELETED),
@@ -277,6 +301,30 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "the sender used the MSH-10 of a committed message for another one, which is not stored",
         )),
         _ => None,
+    }
+}
+
+/// What a person has to do about a withdrawn result.
+const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
+
+/// Returns the answer to a message whose OBX at `sequence` withdraws a result.
+fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
+    let error = Error {
+        location: Some(Location::segment("OBX", sequence).with_field(11)),
+        code: ErrorCode::Application,
+        text: String::from(WITHDRAWN),
+    };
+    (Code::Error, vec![error])
+}
+
+/// Returns the `ERR` of the result at `at`, whose value the run lost.
+fn value_lost(at: &Location) -> Error {
+    Error {
+        location: Some(at.clone()),
+        code: ErrorCode::Application,
+        text: String::from(
+            "the value of this result cannot be stored, so nothing of the message is",
+        ),
     }
 }
 
@@ -300,7 +348,7 @@ fn of_processing(id: Option<&str>) -> (Code, Vec<Error>) {
 /// Returns the answer to a message with `specimen`, which is not a patient's.
 fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
     let (segment, sequence, field) = specimen.at;
-    let location = ferrobridge_hl7v2::parse::Location::segment(segment, sequence).with_field(field);
+    let location = Location::segment(segment, sequence).with_field(field);
     (
         Code::Error,
         vec![Error {
@@ -328,7 +376,7 @@ fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
         vaccination::Change::Update => VACCINATION_CHANGED,
         vaccination::Change::Delete => VACCINATION_DELETED,
     };
-    let location = ferrobridge_hl7v2::parse::Location::segment(segment, sequence).with_field(field);
+    let location = Location::segment(segment, sequence).with_field(field);
     (
         Code::Error,
         vec![Error {
@@ -351,9 +399,7 @@ fn one(
     (
         code,
         vec![Error {
-            location: at.map(|(segment, field)| {
-                ferrobridge_hl7v2::parse::Location::segment(segment, 1).with_field(field)
-            }),
+            location: at.map(|(segment, field)| Location::segment(segment, 1).with_field(field)),
             code: error,
             text,
         }],

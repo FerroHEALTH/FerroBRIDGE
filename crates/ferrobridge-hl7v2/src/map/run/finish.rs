@@ -16,6 +16,7 @@ use fhirconnect::tree::write::write;
 
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
+use crate::map::run::lost::{Landed, landed};
 use crate::map::run::patient;
 use crate::map::run::resource::document_of;
 use crate::map::run::write::{path_of, repeats};
@@ -102,9 +103,10 @@ impl Run<'_> {
     fn documents(&mut self) -> (Option<Value>, Vec<(String, String, Value)>) {
         self.siblings();
         let mut documents = Vec::new();
+        let mut values = BTreeSet::new();
         let resources = core::mem::take(&mut self.resources);
         for resource in resources.iter().filter(|resource| !resource.omitted) {
-            let document = self.build(resource);
+            let document = self.build(resource, &mut values);
             documents.push((resource, document));
         }
         patient::refer(&mut documents);
@@ -136,6 +138,7 @@ impl Run<'_> {
             entries.push((resource, document));
         }
         self.unlink(&resources, &mut entries);
+        self.lost(&values, &entries);
         let entries = entries
             .into_iter()
             .map(|(resource, document)| {
@@ -308,8 +311,9 @@ impl Run<'_> {
         false
     }
 
-    /// Applies one resource's writes in order.
-    fn build(&mut self, resource: &Resource) -> Value {
+    /// Applies one resource's writes in order, and adds each value of a
+    /// result it holds then to `values`.
+    fn build(&mut self, resource: &Resource, values: &mut BTreeSet<Landed>) -> Value {
         let mut document = document_of(&resource.type_name);
         let mut indices: BTreeMap<(Vec<usize>, String, String), usize> = BTreeMap::new();
         let mut lengths: BTreeMap<(Vec<usize>, String), usize> = BTreeMap::new();
@@ -378,6 +382,7 @@ impl Run<'_> {
                     }
                     written.insert(leaf);
                     chosen.extend(taken);
+                    values.extend(landed(resource, pending));
                 }
                 Err(error) => self.outcomes.push(Outcome::Unwritable {
                     at: pending.at.clone(),

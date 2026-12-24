@@ -15,15 +15,15 @@ use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
-use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_hl7v2::parse::structure::structure_for;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::Provenance;
-use crate::hl7v2::answer::{Settled, Tally, unsettled};
+use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
     Face, Routed, answer, edit, failed, intake, message_type_of, origin, repeat, route_of,
@@ -310,6 +310,7 @@ impl Face {
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
+    /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
@@ -327,6 +328,9 @@ impl Face {
         }
         if let Some(changed) = vaccination::changed(message) {
             return Err(Settled::Vaccination(changed));
+        }
+        if let Some(sequence) = origin::withdrawal(message) {
+            return Err(Settled::Withdrawn(sequence));
         }
         let control = message
             .control_id()
@@ -358,7 +362,11 @@ impl Face {
             Err(settled) => return (settled, tally),
         };
         self.directory.served(mapped.applied());
-        let (message_type, mut bundle) = match checked(inbound, mapped, &mut tally) {
+        let Checked {
+            message_type,
+            mut bundle,
+            lost,
+        } = match checked(inbound, mapped, &mut tally) {
             Ok(checked) => checked,
             Err(settled) => return (settled, tally),
         };
@@ -373,7 +381,7 @@ impl Face {
             facility,
             composer,
             device_id,
-        } = match edited(&mut bundle, message, mllp) {
+        } = match edited((&mut bundle, lost), message, mllp) {
             Ok(found) => found,
             Err(settled) => return (settled, tally),
         };
@@ -574,8 +582,18 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
     }
 }
 
+/// A mapped message whose patient identifier is settled.
+pub(super) struct Checked {
+    /// The message type.
+    pub(super) message_type: MessageType,
+    /// The message Bundle.
+    pub(super) bundle: Value,
+    /// Where each result is whose value the run lost.
+    pub(super) lost: Vec<Location>,
+}
+
 /// Counts the outcomes of the guide's run over `inbound` in `tally` and
-/// returns the message type and the message Bundle.
+/// returns what the message holds.
 ///
 /// # Errors
 ///
@@ -586,14 +604,18 @@ pub(super) fn checked(
     inbound: &Inbound,
     mapped: Mapped,
     tally: &mut Tally,
-) -> Result<(MessageType, Value), Settled> {
+) -> Result<Checked, Settled> {
     tally.outcomes = mapped.counts();
     let unsettled = unsettled(mapped.outcomes());
     if !unsettled.is_empty() {
         return Err(Settled::Unregistered(unsettled));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
-    Ok((message_type, mapped.into_bundle()))
+    Ok(Checked {
+        message_type,
+        lost: lost(mapped.outcomes()),
+        bundle: mapped.into_bundle(),
+    })
 }
 
 /// Claims the source's profiles in `bundle`, links each resource to its
@@ -601,12 +623,16 @@ pub(super) fn checked(
 ///
 /// # Errors
 ///
-/// Returns the refusal of [`Face::responsible`].
+/// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
+/// naming each, and the refusal of [`Face::responsible`].
 pub(super) fn edited(
-    bundle: &mut Value,
+    (bundle, lost): (&mut Value, Vec<Location>),
     message: &Message,
     mllp: &Mllp,
 ) -> Result<origin::Responsible, Settled> {
+    if !lost.is_empty() {
+        return Err(Settled::Lost(lost));
+    }
     edit::claim_profiles(bundle, &mllp.profiles);
     edit::link_subjects(bundle);
     vaccination::name_parties(bundle);
