@@ -545,6 +545,11 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
             ErrorCode::RequiredFieldMissing,
             Some(at.as_ref().clone()),
         ),
+        MapError::Untranslated { at, .. } => (
+            Code::Error,
+            ErrorCode::TableValue,
+            Some(at.as_ref().clone()),
+        ),
         MapError::NoMessageHeader { .. } => (Code::Error, ErrorCode::Application, None),
     };
     (

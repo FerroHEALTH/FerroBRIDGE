@@ -23,6 +23,7 @@ mod report;
 mod resource;
 mod segment;
 mod sibling;
+mod table;
 mod value;
 mod walk;
 mod write;
@@ -232,6 +233,31 @@ enum Part {
     Code,
     System,
     Display,
+    /// A part of what the message wrote, when no map translates it.
+    Sent(SentPart),
+}
+
+/// Which part of what the message wrote a write takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SentPart {
+    /// The url of the extension that keeps it.
+    Url,
+    System,
+    Code,
+    Display,
+    /// Its text, or its code without one.
+    Text,
+}
+
+/// Where a code without a translation is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// In the coded element itself.
+    InPlace,
+    /// Beside an element whose codes are FHIR's own.
+    Beside,
+    /// Nowhere: the message is refused.
+    Never,
 }
 
 /// The value a write carries.
@@ -317,6 +343,12 @@ struct Resource {
 #[derive(Debug, Clone)]
 struct Request {
     code: String,
+    /// The text the message has beside the code.
+    text: Option<String>,
+    /// The name the message gives the code's system.
+    system: Option<String>,
+    /// Where the code is kept when nothing translates it.
+    kept: Kept,
     url: String,
     groups: Vec<TableGroup>,
     at: Location,
