@@ -43,14 +43,14 @@ holds the list per lane, and a lane that starts to work proves its own row.
 ## At the authorization server
 
 Register the bridge with `client_credentials`, the CDR's openEHR base among its
-resources, and the scopes of your lanes. In FerroSMART:
+resources, its public key, and the scopes of your lanes. In FerroSMART:
 
 ```json
 {
   "client_id": "ferrobridge",
   "client_name": "FerroBRIDGE",
   "token_endpoint_auth_method": "private_key_jwt",
-  "jwks_uri": "https://bridge.example.org/jwks.json",
+  "jwks": { "keys": [{ "kty": "EC", "crv": "P-384", "kid": "ferrobridge", "use": "sig", "x": "…", "y": "…" }] },
   "scope": "system/template-*.r system/composition-*.cr",
   "resources": ["https://ehr.example.org/ferroehr/rest/openehr/v1"],
   "grant_types": ["client_credentials"]
