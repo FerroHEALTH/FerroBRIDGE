@@ -31,7 +31,7 @@ use omop_cdm::value::{CdmDate, CdmDatetime};
 use serde_json::{Map, Value};
 
 use super::answers::{Placed, answer};
-use super::bounded;
+use super::bounded::{self, Bounds};
 use super::ends;
 use super::guide::{Guide, Route};
 use super::keys::{self, System};
@@ -82,6 +82,8 @@ pub struct Mapped {
     pub graph: RecordGraph,
     /// The codes of the value sets that no concept answered.
     pub untranslated: Vec<Untranslated>,
+    /// The operator of each bounded number the vocabulary has no concept for.
+    pub no_operator: Vec<&'static str>,
     /// The code system of each code the vocabulary was not asked for.
     pub unread: Vec<String>,
     /// What each text that stands in for a code is counted under.
@@ -110,6 +112,7 @@ impl Mapped {
         Self {
             graph: RecordGraph::new(source.clone()),
             untranslated: Vec::new(),
+            no_operator: Vec::new(),
             unread: Vec::new(),
             uncoded: Vec::new(),
             notes: 0,
@@ -195,6 +198,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         one_value_per_column(&output, &written, route)?;
         mapped.unread.extend(unread_systems(&output));
         let mut placed = Vec::new();
+        let mut bounds = Bounds::new();
         if !output.questions.is_empty() {
             let date = written
                 .iter()
@@ -208,6 +212,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
             let left = answer((concepts, values), &mut output, &date, route).await?;
             mapped.untranslated.extend(left.untranslated);
             placed = left.placed;
+            bounds = left.bounds;
         }
         let target = serde_json::to_value(&output.target)
             .map_err(|error| format!("{} wrote no JSON: {error}", route.name))?;
@@ -224,6 +229,12 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
                 mapped.derived_ends.extend(end);
                 let field = values.key_field(moved.table.name);
                 let text = note::split((moved.table, field), &mut moved.columns);
+                let from = (row.table.name, row.occurrence.as_str());
+                let number = (moved.table.name, &mut moved.columns);
+                let missing = bounded::keep(concepts, (resource, &bounds), from, number)
+                    .await
+                    .map_err(|error| format!("{}: {error}", route.name))?;
+                mapped.no_operator.extend(missing);
                 let beside = beside(values, resource, clock, (&mut moved, &mut mapped)).await?;
                 let mut rows = vec![(moved.table, moved.columns, entry)];
                 rows.extend(beside);
@@ -280,7 +291,6 @@ async fn beside<V: ValueSource>(
     clock: Clock<'_>,
     (moved, mapped): (&mut Moved, &mut Mapped),
 ) -> Result<Vec<Beside>, Stop> {
-    bounded::keep(resource, moved.table.name, &mut moved.columns);
     let stated = stated::read(resource, moved.table.name, &mut moved.columns);
     mapped.stated.extend(stated.counted);
     let mut rows = Vec::new();

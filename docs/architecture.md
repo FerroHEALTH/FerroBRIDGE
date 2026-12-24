@@ -2469,12 +2469,14 @@ The shape:
 - **A result with a bound.** `Quantity.comparator` is a modifier element, and no map of
   the guide reads it, so "< 5 mg/L" would be written as 5. A patch (an
   `upstream-report` issue) writes it through `translate` into
-  `measurement.operator_concept_id`, and the loaded vocabulary gives the concept by the
-  operator's name in the domain `Meas Value Operator`. `OBSERVATION` has no operator
-  column, so the value stands in `value_as_string` as `<5` and `value_as_number` stays
-  empty, on this route as on that of section 5.4. A vaccine dose with a comparator,
-  which FHIR R4 does not admit, is refused. That `OBSERVATION` takes text is our own
-  design.
+  `measurement.operator_concept_id`. The route then writes the operator of every row
+  whose table is `MEASUREMENT`, also of one the domain of its concept moved there, and
+  the loaded vocabulary gives the concept by the operator's name in the domain
+  `Meas Value Operator`. An operator the vocabulary lacks writes concept 0 and is
+  counted under `quantity-comparator`. `OBSERVATION` has no operator column, so the
+  value stands in `value_as_string` as `<5` and `value_as_number` stays empty, on this
+  route as on that of section 5.4. A vaccine dose with a comparator, which FHIR R4 does
+  not admit, is refused. That `OBSERVATION` takes text is our own design.
 - **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
   since its row would count a dose that does not protect as a full one, and so
   is a `Patient` with a `link` of type `replaced-by`, a record that "must no

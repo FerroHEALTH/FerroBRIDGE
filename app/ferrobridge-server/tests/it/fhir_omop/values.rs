@@ -388,6 +388,7 @@ async fn a_name_typed_into_a_code_element_is_counted_and_never_shown() -> Result
     let untold = format!("{codes:?}");
     let mut tally = Tally::default();
     tally.add(codes);
+    tally.add_operators(&["<", "<", NOT_A_CODE]);
     let untold = format!("{untold}{tally:?}");
     let (no_equivalent, not_standard) = tally.counts(&values).await;
     client
@@ -428,6 +429,10 @@ async fn a_name_typed_into_a_code_element_is_counted_and_never_shown() -> Result
             (
                 String::from("patient-gender"),
                 counted(&[("other", 1), (NOT_A_CODE, 1)])
+            ),
+            (
+                String::from("quantity-comparator"),
+                counted(&[("<", 2), (NOT_A_CODE, 1)])
             ),
         ]),
         no_equivalent

@@ -12,12 +12,12 @@
 use std::collections::BTreeSet;
 
 use fhir_types::codec;
-use omocl::engine::concept::{ConceptSource, LookupError, Operator};
+use omocl::engine::concept::ConceptSource;
 use omop_cdm::graph::row::cdm_table;
 use omop_cdm::value::CdmDate;
 use omop_cdm::vocabulary::{ConceptId, ResolveError};
 
-use super::bounded;
+use super::bounded::{Bounds, COMPARATOR};
 use super::guide::Route;
 use super::priority::{self, Candidate, Choice, Hierarchy};
 use super::rows::Stop;
@@ -48,6 +48,8 @@ pub(super) struct Left {
     pub(super) untranslated: Vec<Untranslated>,
     /// The concepts of each row's event.
     pub(super) placed: Vec<Placed>,
+    /// The comparator of each row whose map read one.
+    pub(super) bounds: Bounds,
 }
 
 /// One code a `translate` read, and what answered it.
@@ -90,6 +92,17 @@ pub(super) async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
         if answers.get(index).is_some_and(Option::is_some) {
             continue;
         }
+        if question.map() == COMPARATOR {
+            // The operator is written once the row is in its table (`bounded::keep`).
+            if let Some(asked) = question.codes().first() {
+                left.bounds
+                    .insert(question.occurrence(), asked.code.clone());
+            }
+            if let Some(slot) = answers.get_mut(index) {
+                *slot = Some(ConceptId::NO_MATCHING_CONCEPT.into());
+            }
+            continue;
+        }
         let mut codes = Vec::new();
         let mut unanswered = Vec::new();
         for asked in questions.iter().filter(|other| other.writes_with(question)) {
@@ -97,9 +110,6 @@ pub(super) async fn answer<C: ConceptSource + Hierarchy, V: ValueSource>(
                 Some(map) => {
                     translate(values, map, asked, (&mut codes, &mut unanswered)).await?;
                 }
-                None if asked.map() == bounded::COMPARATOR => compare(concepts, asked, &mut codes)
-                    .await
-                    .map_err(|error| format!("{}: {error}", route.name))?,
                 None => resolve(concepts, asked, date, &mut codes)
                     .await
                     .map_err(|error| format!("{}: {error}", route.name))?,
@@ -221,33 +231,6 @@ async fn translate<V: ValueSource>(
             standard,
             source: None,
             vocabulary: map.name().to_owned(),
-            selected: asked.selected,
-        });
-    }
-    Ok(())
-}
-
-/// Adds the comparators of `question` with the operator concept the vocabulary
-/// holds for each, which the CDM finds by its name in the domain
-/// `Meas Value Operator` (CDM v5.4 `measurement.operator_concept_id`).
-async fn compare<C: ConceptSource>(
-    concepts: &C,
-    question: &Question,
-    codes: &mut Vec<Coded>,
-) -> Result<(), LookupError> {
-    for asked in question.codes() {
-        let concept = match Operator::from_status(&asked.code) {
-            Some(operator) => concepts.operator(operator).await?,
-            None => None,
-        };
-        codes.push(Coded {
-            code: asked.code.clone(),
-            standard: concept
-                .map(|concept| (concept.get(), None))
-                .into_iter()
-                .collect(),
-            source: None,
-            vocabulary: String::new(),
             selected: asked.selected,
         });
     }

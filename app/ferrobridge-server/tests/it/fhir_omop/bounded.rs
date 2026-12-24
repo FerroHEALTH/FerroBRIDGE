@@ -29,7 +29,7 @@ const COMPARATORS: [&str; 4] = ["<", "<=", ">=", ">"];
 
 /// A synthetic `Observation` of `category` with `code`, of 5 mg/dL bounded by
 /// `comparator`.
-fn observation(id: &str, (category, code): (&str, &str), comparator: &str) -> Value {
+pub(super) fn observation(id: &str, (category, code): (&str, &str), comparator: &str) -> Value {
     json!({
         "resourceType": "Observation", "id": id, "status": "final",
         "category": [{"coding": [{
@@ -57,7 +57,11 @@ async fn a_bounded_result_is_never_an_exact_number() -> Result<(), Box<dyn Error
                                 "birthDate": "1970-03-14"}),
     ];
     for (index, comparator) in COMPARATORS.into_iter().enumerate() {
-        for (kind, coded) in [("m", ("laboratory", "2339-0")), ("o", ("exam", "9843-4"))] {
+        for (kind, coded) in [
+            ("m", ("laboratory", "2339-0")),
+            ("e", ("exam", "2339-0")),
+            ("o", ("exam", "9843-4")),
+        ] {
             input.push(observation(&format!("{kind}-{index}"), coded, comparator));
         }
     }
@@ -70,7 +74,12 @@ async fn a_bounded_result_is_never_an_exact_number() -> Result<(), Box<dyn Error
         &RunId::new("bounded")?,
     )
     .await?;
-    let mut expected: Vec<String> = COMPARATORS.map(String::from).to_vec();
+    // One row of the laboratory map and one the domain of its code moved there.
+    let mut expected: Vec<String> = [COMPARATORS, COMPARATORS]
+        .concat()
+        .into_iter()
+        .map(String::from)
+        .collect();
     expected.sort();
     let operators: Vec<String> = sqlx::query_scalar(
         "SELECT c.concept_name::text FROM measurement m

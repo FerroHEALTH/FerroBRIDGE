@@ -107,8 +107,9 @@ Choose `UTC` when that order matters more to you than the local day.
   substance the same way.
 - **Results below or above a limit.** "< 5 mg/L" is never written as 5. In
   `MEASUREMENT` the number stands beside its operator in `operator_concept_id`, so read
-  that column before you average. `OBSERVATION` has no operator column: there the value
-  is the text `<5` in `value_as_string`, and `value_as_number` is empty.
+  that column before you average. The run report counts an operator your vocabulary
+  lacks. `OBSERVATION` has no operator column: there the value is the text `<5` in
+  `value_as_string`, and `value_as_number` is empty.
 - **Long text results.** A text result that does not fit its column goes whole to a
   `NOTE` row of the same person, visit and time, and the value column stays
   empty. No result is ever cut. The note names its row in

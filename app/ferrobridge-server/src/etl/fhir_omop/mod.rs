@@ -336,6 +336,7 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         match writer.commit(graph, run_id, Some(&origin)).await {
             Ok(written) => {
                 counts.add(&mapped);
+                tally.add_operators(&mapped.no_operator);
                 tally.add(mapped.untranslated);
                 report.committed(&source, &written);
             }

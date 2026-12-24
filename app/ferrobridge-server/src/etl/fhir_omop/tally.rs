@@ -20,6 +20,9 @@ pub const NOT_A_CODE: &str = "not a known code";
 /// What the report counts a code system under that HL7 does not list.
 pub const OTHER_SYSTEM: &str = "other code system";
 
+/// The value set the report counts the operators of bounded numbers under.
+const OPERATORS: &str = "quantity-comparator";
+
 /// The code systems HL7 publishes a URI for (the `NamingSystem`s of
 /// `hl7.terminology`) that OHDSI loads no vocabulary from, so the report may
 /// name them.
@@ -77,6 +80,8 @@ impl fmt::Debug for Untranslated {
 pub struct Tally {
     no_equivalent: Texts,
     not_standard: Texts,
+    /// The operators of bounded numbers that no concept answered.
+    operators: BTreeMap<&'static str, u64>,
 }
 
 /// The texts of each value set, by the set's name.
@@ -105,14 +110,31 @@ impl Tally {
         }
     }
 
+    /// Counts the operators the vocabulary has no concept for, each a symbol of
+    /// the value set or [`NOT_A_CODE`].
+    pub fn add_operators(&mut self, symbols: &[&'static str]) {
+        for &symbol in symbols {
+            let count = self.operators.entry(symbol).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
     /// Returns the counts of the codes with no equivalent concept, and of the
     /// codes whose concept is not Standard, naming each code `values` knows
     /// and counting every other text under [`NOT_A_CODE`]. It asks `values`
     /// once for each text of a value set.
     pub async fn counts<V: ValueSource>(self, values: &V) -> (Counts, Counts) {
         let mut known = Known::new();
+        let mut no_equivalent = named(self.no_equivalent, values, &mut known).await;
+        if !self.operators.is_empty() {
+            let operators = self
+                .operators
+                .into_iter()
+                .map(|(symbol, count)| (symbol.to_owned(), count));
+            no_equivalent.insert(OPERATORS.to_owned(), operators.collect());
+        }
         (
-            named(self.no_equivalent, values, &mut known).await,
+            no_equivalent,
             named(self.not_standard, values, &mut known).await,
         )
     }

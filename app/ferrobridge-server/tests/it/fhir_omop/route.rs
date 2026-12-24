@@ -27,6 +27,7 @@ use omop_cdm::graph::row::{Cell, Reference, Value};
 use omop_cdm::value::{CdmDate, Varchar};
 use omop_cdm::vocabulary::{Resolution, ResolveError, SourceKey};
 
+use super::bounded::observation;
 use super::read_cases;
 use super::values::Package;
 use crate::structuremap::omop_guide::patched;
@@ -155,6 +156,12 @@ impl Fixture {
             .ok_or("a concept of the vocabulary")?
             .concept_id = id;
         Ok(())
+    }
+
+    /// Drops the concept of `code` in `vocabulary`.
+    pub(super) fn forget(&mut self, (vocabulary, code): (&str, &str)) {
+        self.concepts
+            .remove(&(vocabulary.to_owned(), code.to_owned()));
     }
 
     /// Adds the concept `id` of `code` below the concept of `broader`.
@@ -514,5 +521,44 @@ fn the_guide_names_its_package_and_version() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
     let guide = Guide::load(&patched(scratch.path())?)?;
     assert_eq!("hl7.fhir.uv.omop 2.0.0", guide.version());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_bound_whose_operator_the_vocabulary_lacks_is_counted() -> Result<(), Box<dyn Error>> {
+    let scratch = tempfile::tempdir()?;
+    let guide = Guide::load(&patched(scratch.path())?)?;
+    let mut vocabulary = Fixture::load()?;
+    vocabulary.forget(("FB-STANDARD", "OP-LT"));
+    let system = System::new("clinic-a");
+    // The first reaches MEASUREMENT through its own map, the second by the domain of its code.
+    for (category, comparator, counted) in [
+        ("laboratory", "<", vec!["<"]),
+        ("exam", "<", vec!["<"]),
+        ("exam", ">", Vec::new()),
+    ] {
+        let resource = observation("o-1", (category, "2339-0"), comparator);
+        let source = keys::source_of(&system, &resource, "Observation")?;
+        let mapped = rows::graph(
+            &guide,
+            (&vocabulary, &Package::load()?),
+            (&resource, "Observation"),
+            (&system, &source),
+            Clock {
+                zone: &TimeZone::UTC,
+                extracted: date(2026, 10, 2),
+                visited: None,
+            },
+        )
+        .await?;
+        assert_eq!(counted, mapped.no_operator, "{category} {comparator}");
+        let tables: Vec<&str> = mapped
+            .graph
+            .rows()
+            .iter()
+            .map(|row| row.table().name)
+            .collect();
+        assert_eq!(vec!["measurement"], tables, "{category} {comparator}");
+    }
     Ok(())
 }
