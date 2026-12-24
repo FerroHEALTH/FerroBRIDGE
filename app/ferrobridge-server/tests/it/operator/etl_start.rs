@@ -167,6 +167,7 @@ async fn starting_a_run_needs_the_operator_scope() -> Result<(), Box<dyn Error>>
 fn refusal(composition: Option<&str>) -> RefusalEntry {
     RefusalEntry {
         composition: composition.map(str::to_owned),
+        resource: None,
         version: None,
         mapping: None,
         table: None,

@@ -249,6 +249,7 @@ pub enum OutcomeKind {
     /// The lane keeps no copy of the record, so only its sender can send it
     /// again; nothing changes.
     SenderResends,
-    /// Nothing names the record, so no run can read it again; nothing changes.
-    Unnamed,
+    /// No run can read the record again, since nothing names it or it was in a file
+    /// a load was given; nothing changes.
+    NotReadable,
 }

@@ -84,7 +84,13 @@ export default function FailuresShow({
     setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
     const lane = f.lanes[failure.lane];
     const live = isOpen(failure.state);
-    const named = failure.reason_code !== 'record-unnamed';
+    // No run can read these again: nothing names the record, or it was in a file a load was given.
+    const unreadable =
+        failure.reason_code === 'record-unnamed'
+            ? t.unnamed
+            : failure.reason_code === 'resource-refused'
+              ? t.fromFile
+              : null;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -128,7 +134,7 @@ export default function FailuresShow({
                 title={failure.reason}
                 description={failure.run ? t.refusedIn(label, lane, shortId(failure.run)) : t.refused(label, lane)}
                 primary={
-                    live && named ? (
+                    live && unreadable === null ? (
                         <Button onClick={() => setOpen('retry')}>
                             <RotateCcwIcon aria-hidden="true" />
                             {f.retry}
@@ -170,7 +176,7 @@ export default function FailuresShow({
             <Alert variant={failure.state === 'needs-mapping-change' ? 'destructive' : 'default'}>
                 <CircleAlertIcon aria-hidden="true" />
                 <AlertTitle>{f.states[failure.state]}</AlertTitle>
-                <AlertDescription>{live && !named ? t.unnamed : t.fix[failure.state]}</AlertDescription>
+                <AlertDescription>{live && unreadable ? unreadable : t.fix[failure.state]}</AlertDescription>
             </Alert>
             {failure.not_seen ? (
                 <Alert>

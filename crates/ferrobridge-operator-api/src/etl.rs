@@ -191,6 +191,10 @@ pub struct Compositions {
 pub struct Refusal {
     /// The versioned composition, when the refusal belongs to one.
     pub composition: Option<String>,
+    /// The FHIR resource an `etl fhir` run refused, as `type/id`, or its place in
+    /// the input when it has no id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// The mapping.
     pub mapping: Option<String>,
     /// The CDM table.
@@ -265,6 +269,7 @@ mod tests {
             concept_zero: 1,
             refusals: vec![Refusal {
                 composition: Some(String::from("8849182c-82ad-4088-a07f-48ead4180515")),
+                resource: None,
                 mapping: None,
                 table: None,
                 column: None,

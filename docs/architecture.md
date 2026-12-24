@@ -3061,7 +3061,10 @@ its refusals once a run is recorded, so the queue never says what the lane
 does not. A refusal that names no composition (a row of the query that cannot be
 read, a visit, also one of the load after the change feed) is one failure per
 mapping and reason under its newest run: the next run counts one more try, and
-no retry can read it. A failure is open (needs a mapping change, waiting to retry,
+no retry can read it. A FHIR resource `etl fhir` refuses is named by its system and
+its `type/id`, or its place in the input: a later load that takes it resolves it, and
+no retry can read the file again. A resource id may point at a person, so it is in the
+queue and the report and never in the log. A failure is open (needs a mapping change, waiting to retry,
 parked), resolved when a later run of its lane takes the record (an ETL run
 that committed the composition or found it committed, a replay, an applied work
 item) or dismissed by an operator. A full run or a retry that would have read the

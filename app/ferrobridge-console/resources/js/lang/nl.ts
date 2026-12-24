@@ -244,6 +244,7 @@ export const nl: ConsoleMessages = {
         refusals: 'Geweigerde records',
         reason: 'Reden',
         composition: 'Compositie',
+        resource: 'FHIR-resource',
         mapping: 'Mapping',
         column: 'Kolom',
         element: 'Element',
@@ -358,6 +359,8 @@ export const nl: ConsoleMessages = {
             'Het kan verwijderd zijn, verplaatst naar een ander dossier of buiten de query vallen. Zoek het op in het CDR en wijs de fout af als er niets meer te doen is.',
         unnamed:
             'De weigering noemt geen record, dus geen nieuwe poging kan het opnieuw lezen. Bekijk de run en de bron, en wijs de fout af zodra de oorzaak is opgelost.',
+        fromFile:
+            'De resource stond in een bestand dat de run kreeg, dus geen nieuwe poging kan haar opnieuw lezen. Verbeter haar bij de bron of pas de mapping aan, en laad het bestand opnieuw: een run die de resource neemt, lost deze fout op.',
         where: 'Waar het misging',
         mapping: 'Mapping',
         openMapping: 'Mapping openen',

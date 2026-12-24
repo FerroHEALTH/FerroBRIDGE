@@ -1,0 +1,1 @@
+- A FHIR resource that `etl fhir` refuses is in the failures queue, and the report and the run's page name it by its `type/id`, or by its place in the input when it has no id. They named it by a derived UUID, and the queue did not hold it. The report counts the refused resources by type (#3040).

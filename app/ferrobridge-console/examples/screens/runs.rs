@@ -135,6 +135,7 @@ pub(super) fn run() -> Run {
     let refusal =
         |reason: &str, composition: &str, mapping: &str, column: &str, element: &str| Refusal {
             composition: Some(composition.to_owned()),
+            resource: None,
             mapping: Some(mapping.to_owned()),
             table: Some(String::from(if column == "condition_concept_id" {
                 "condition_occurrence"

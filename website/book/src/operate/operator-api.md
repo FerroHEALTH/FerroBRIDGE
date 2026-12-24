@@ -249,8 +249,8 @@ database does not answer, or holds no run table yet, answers `503`
 
 One run whole: the facts of the listing, the `rows` it wrote by CDM table,
 its `concept_zero` assignments, every refused record in `refusals` (its
-`composition`, `mapping`, `table`, `column`, openEHR `element` and
-`reason`), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
+`composition`, or the FHIR `resource` of an `etl fhir` run, its `mapping`, `table`,
+`column`, openEHR `element` and `reason`), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
 and `unknown` compositions by versioned object id, and the `rows` removed by
 table). A run the history does not hold answers `404`. A run names
 compositions by their versioned object id and never carries a clinical
@@ -292,7 +292,8 @@ operator, the run and the run it retries.
 
 The failures queue: one entry per record a lane could not map or deliver,
 newest seen first. An OMOP ETL run adds each composition it refused, and each
-refusal that names no composition once per mapping and reason, a
+refusal that names no composition once per mapping and reason, an `etl fhir` each
+resource it refused by its system and `type/id`, a
 change-feed consumer each event it parked, the inbound engine each work
 item it parked, the FHIR facade each write its mapping refused (by
 `Type/id`, or by type, mapping and cause when the resource has no id), and
@@ -300,7 +301,7 @@ the HL7 v2 face each message it answered `AE` or `AR` (by sender and
 MSH-10), once per record: a lane that fails the record again counts one
 more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`), the `record` by id, the `mapping`, a
-`reason_code` (`mapping-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
+`reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
@@ -349,9 +350,10 @@ letter for a retry, and an inbound failure its work item. Each retried
 failure waits to retry until its lane runs it. The facade and the HL7 v2
 face keep no copy of a record, so only its sender can send it again: such
 a failure answers `sender-resends` and nothing changes. A `record-unnamed` failure
-names nothing to read again and answers `unnamed`. The answer names what became of
+names nothing to read again, and a `resource-refused` one was in a file a load was
+given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
-`sender-resends` or `unnamed`) and the started `run`. A
+`sender-resends` or `not-readable`) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 

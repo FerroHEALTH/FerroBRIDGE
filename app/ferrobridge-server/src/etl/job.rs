@@ -32,8 +32,9 @@ pub enum JobError {
     /// The OMOCL mapping set does not load.
     #[error("reading the OMOCL mapping set")]
     Mappings(#[source] MapperError),
-    /// The state store the console's files are read from did not open.
-    #[error("opening the state store the console's mapping files are read from")]
+    /// The state store, which holds the console's files and the failures queue, did
+    /// not open.
+    #[error("opening the state store")]
     State(#[source] crate::store::StoreError),
     /// The running revision of the console's files could not be read.
     #[error("reading the running revision of the console's mapping files")]
@@ -265,14 +266,7 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
     ) else {
         return Err(missing());
     };
-    let store = match settings.state.as_deref() {
-        Some(state) => Some(
-            Box::pin(crate::store::Store::open(state))
-                .await
-                .map_err(JobError::State)?,
-        ),
-        None => None,
-    };
+    let store = opened(settings).await?;
     let set = omocl_set(settings, store.as_ref()).await?;
     let client = crate::cdr::CdrClient::new(cdr).map_err(JobError::Client)?;
     let report = Box::pin(execute(
@@ -282,12 +276,27 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
         Start::now(run_id()?),
     ))
     .await?;
-    queued(store.as_ref(), report, options).await
+    queued(store.as_ref(), report, Some(options)).await
 }
 
-/// Keeps the refusals of the finished run `report`, read as `options` says,
-/// in the failures queue of `store`, when the bridge keeps one, and returns
-/// the report.
+/// Opens the state store of `settings`, `None` without `[state]`.
+///
+/// # Errors
+///
+/// Returns [`JobError::State`] when the store does not open.
+async fn opened(settings: &Settings) -> Result<Option<crate::store::Store>, JobError> {
+    match settings.state.as_deref() {
+        Some(state) => Box::pin(crate::store::Store::open(state))
+            .await
+            .map(Some)
+            .map_err(JobError::State),
+        None => Ok(None),
+    }
+}
+
+/// Keeps the refusals of the finished run `report`, read as `options` says or, with
+/// none, from the files it was given, in the failures queue of `store`, when the
+/// bridge keeps one, and returns the report.
 ///
 /// # Errors
 ///
@@ -296,12 +305,16 @@ pub async fn run(settings: &Settings, options: &RunOptions) -> Result<RunReport,
 pub async fn queued(
     store: Option<&crate::store::Store>,
     report: RunReport,
-    options: &RunOptions,
+    options: Option<&RunOptions>,
 ) -> Result<RunReport, JobError> {
     let Some(store) = store else {
         return Ok(report);
     };
-    match crate::failures::ran(store.pool(), &report, options).await {
+    let kept = match options {
+        Some(options) => crate::failures::ran(store.pool(), &report, options).await,
+        None => crate::failures::loaded(store.pool(), &report).await,
+    };
+    match kept {
         Ok(()) => Ok(report),
         Err(source) => Err(JobError::Failures {
             report: Box::new(report),
@@ -697,6 +710,7 @@ pub async fn run_fhir(
         vocabulary: resolver.clone(),
     };
     let concepts = CdmVocabulary::new(resolver);
+    let store = opened(settings).await?;
     let mut start = Start::now(run_id()?);
     let kind = RunKind::Fhir;
     let (mut writer, run) = begin((etl, cdm), (kind, None), &mut start).await?;
@@ -715,5 +729,6 @@ pub async fn run_fhir(
         close_run(&writer, (etl, &pool), report, (kind, start.started)).await
     })
     .await;
-    ended((etl, cdm), writer, run, outcome).await
+    let report = ended((etl, cdm), writer, run, outcome).await?;
+    queued(store.as_ref(), report, None).await
 }

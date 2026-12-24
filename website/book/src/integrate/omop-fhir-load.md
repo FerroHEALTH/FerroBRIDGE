@@ -203,6 +203,23 @@ Choose `UTC` when that order matters more to you than the local day.
   WHERE o.resource_type = 'Condition' AND o.resource_id = 'c-1';
   ```
 
+## Resources that are refused
+
+A load that refuses a resource goes on with the others. Each refused resource is in
+three places, named by its `type/id`, or by its place in the input when it has no id:
+
+- in the report the command prints, with the reason and the counts by type;
+- on the run's page in the operator console;
+- in the [failures queue](../operate/operator-console.md), with `[state]` configured,
+  where you can assign, note or dismiss it.
+
+A retry cannot read a file again. Correct the resource at its source, or fix the
+mapping, and load the file again: a load that takes the resource resolves its
+failure. A load that was not given the resource leaves the failure open.
+
+A resource id may point at a person, so the server's log never names one. The
+report on standard output does name it: keep that output where you keep patient data.
+
 ## What this route does not do yet
 
 Check these limits against your own data before you use the load for real

@@ -78,6 +78,7 @@ fn report(run_id: &str, refused: &[&str]) -> RunReport {
             .iter()
             .map(|composition| RefusalEntry {
                 composition: Some((*composition).to_owned()),
+                resource: None,
                 version: Some(format!("{composition}::cdr.test::1")),
                 mapping: Some(String::from("body_temperature")),
                 table: Some(String::from("measurement")),
@@ -441,6 +442,7 @@ async fn a_refusal_that_names_no_composition_is_one_failure_however_often_it_com
     let unnamed = |run: &str| {
         let refusal = |reason: &str| RefusalEntry {
             composition: None,
+            resource: None,
             version: None,
             mapping: None,
             table: None,
@@ -474,7 +476,7 @@ async fn a_refusal_that_names_no_composition_is_one_failure_however_often_it_com
         );
         let targets = queue.targets(&[failure.id]).await?;
         let target = targets.first().ok_or("the failure is a target")?;
-        assert!(!target.is_named(), "no run can read it again");
+        assert!(!target.can_retry(), "no run can read it again");
         let kept = queue.one(failure.id).await?.ok_or("the failure is kept")?;
         assert_eq!(Some("run-2"), kept.run.as_deref());
     }

@@ -100,7 +100,7 @@ impl Execute for Job {
         let report =
             crate::etl::job::execute((&self.etl, &self.cdm, &self.cdr), set, options, start)
                 .await?;
-        crate::etl::job::queued(self.failures.as_ref(), report, options).await
+        crate::etl::job::queued(self.failures.as_ref(), report, Some(options)).await
     }
 
     async fn lost(&self, options: &RunOptions, run_id: &RunId, started: jiff::Timestamp) {

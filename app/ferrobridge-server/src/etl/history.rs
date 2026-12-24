@@ -133,6 +133,7 @@ pub fn document(
             .iter()
             .map(|refusal| Refusal {
                 composition: refusal.composition.clone(),
+                resource: refusal.resource.clone(),
                 mapping: refusal.mapping.clone(),
                 table: refusal.table.clone(),
                 column: refusal.column.clone(),

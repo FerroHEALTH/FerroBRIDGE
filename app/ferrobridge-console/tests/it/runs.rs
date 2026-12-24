@@ -60,6 +60,7 @@ fn run() -> Run {
             composition: Some(String::from(
                 "8c1f02aa-0000-4000-8000-000000000001::bridge::1",
             )),
+            resource: None,
             mapping: Some(String::from("body-temperature.omocl")),
             table: Some(String::from("measurement")),
             column: Some(String::from("unit_concept_id")),

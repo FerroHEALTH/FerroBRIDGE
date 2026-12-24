@@ -31,6 +31,9 @@ pub const MAPPING_REFUSED: &str = "mapping-refused";
 /// The reason code of a refusal that names no record.
 pub const UNNAMED: &str = "record-unnamed";
 
+/// The reason code of a FHIR resource a load of files refused.
+pub const RESOURCE_REFUSED: &str = "resource-refused";
+
 /// The reason code of an event or an item a lane parked after its bound.
 pub const PARKED: &str = "parked";
 
@@ -349,10 +352,20 @@ async fn not_seen(
 /// composition id does, since an openEHR identifier holds no slash.
 const UNNAMED_KEY: &str = "unnamed/";
 
-/// Whether the ETL failure `record_key` names no record a run could read again.
+/// What the keys of the FHIR resources a load of files refused begin with.
+const RESOURCE_KEY: &str = "fhir/";
+
+/// Whether a run can read the record of the ETL failure `record_key` again: not
+/// for a refusal that names none, and not for a FHIR resource, which was in a
+/// file.
 #[must_use]
-pub fn is_unnamed(record_key: &str) -> bool {
-    record_key.starts_with(UNNAMED_KEY)
+pub fn can_retry(record_key: &str) -> bool {
+    !record_key.starts_with(UNNAMED_KEY) && !record_key.starts_with(RESOURCE_KEY)
+}
+
+/// Returns the record key of the FHIR resource `name` of the system `source`.
+fn resource_key(source: &str, name: &str) -> String {
+    format!("{RESOURCE_KEY}{source}/{name}")
 }
 
 /// Returns the record key of a refusal that names no record: one for each
@@ -363,21 +376,39 @@ fn unnamed_key(refusal: &RefusalEntry) -> String {
     format!("{UNNAMED_KEY}{digest}")
 }
 
+/// Returns the name of the system the FHIR resources of `report` were read from.
+fn source_of(report: &RunReport) -> &str {
+    report
+        .resources
+        .as_ref()
+        .map_or("", |resources| resources.source.as_str())
+}
+
 /// Keeps the refusals of the ETL run `report` on `connection`, and returns their
 /// record keys.
 ///
-/// A refusal that names no composition is kept under its run and its reason,
-/// once for a run however many records it refused so.
+/// A FHIR resource is kept by its system and its own name. A refusal that names no
+/// record is kept under its run and its reason, once for a run however many
+/// records it refused so.
 async fn refused(
     connection: &mut PgConnection,
     report: &RunReport,
 ) -> Result<BTreeSet<String>, sqlx::Error> {
     let mut keys = BTreeSet::new();
     let run = format!("run {}", report.run_id);
+    let source = source_of(report);
     for refusal in &report.refusals {
-        let named = refusal.composition.as_deref();
-        let key = named.map_or_else(|| unnamed_key(refusal), str::to_owned);
-        if !keys.insert(key.clone()) && named.is_none() {
+        let composition = refusal.composition.as_deref();
+        let (key, record, reason_code) = match (composition, refusal.resource.as_deref()) {
+            (Some(id), _) => (id.to_owned(), id.to_owned(), MAPPING_REFUSED),
+            (None, Some(name)) => (
+                resource_key(source, name),
+                format!("{source} {name}"),
+                RESOURCE_REFUSED,
+            ),
+            (None, None) => (unnamed_key(refusal), run.clone(), UNNAMED),
+        };
+        if !keys.insert(key.clone()) && composition.is_none() {
             continue;
         }
         failed(
@@ -385,12 +416,8 @@ async fn refused(
             &Failed {
                 lane: Lane::OmopEtl,
                 record_key: &key,
-                record: named.unwrap_or(&run),
-                reason_code: if named.is_some() {
-                    MAPPING_REFUSED
-                } else {
-                    UNNAMED
-                },
+                record: &record,
+                reason_code,
                 reason: &refusal.reason,
                 mapping: refusal.mapping.as_deref(),
                 place: [
@@ -424,6 +451,31 @@ pub async fn kept(pool: &sqlx::PgPool, report: &RunReport) -> Result<(), sqlx::E
     tx.commit().await
 }
 
+/// Keeps the refusals of the `etl fhir` run `report` in the queue on `pool`, and
+/// resolves the open failures of the resources it committed. A resource it was
+/// not given is left as it stands, since a load reads the files it is given.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub async fn loaded(pool: &sqlx::PgPool, report: &RunReport) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let refused = refused(&mut tx, report).await?;
+    let source = source_of(report);
+    let taken: Vec<String> = report
+        .taken
+        .iter()
+        .map(|name| resource_key(source, name))
+        .filter(|key| !refused.contains(key))
+        .collect();
+    resolved(&mut tx, Lane::OmopEtl, &taken, &mapped_by(report)).await?;
+    tx.commit().await
+}
+
+/// Returns how the run `report` resolved a failure, for its history.
+fn mapped_by(report: &RunReport) -> String {
+    format!("mapped by run {}", report.run_id)
+}
+
 /// Keeps the refusals of the ETL run `report` in the queue on `pool`, and
 /// resolves the open failures whose record the run took.
 ///
@@ -446,19 +498,17 @@ pub async fn ran(
         .into_iter()
         .filter(|key| !refused.contains(key))
         .partition(|key| report.taken.contains(key));
-    resolved(
-        &mut tx,
-        Lane::OmopEtl,
-        &taken,
-        &format!("mapped by run {}", report.run_id),
-    )
-    .await?;
+    resolved(&mut tx, Lane::OmopEtl, &taken, &mapped_by(report)).await?;
     let missed: Vec<String> = match (&options.retry, &options.since) {
         (Some(retry), _) => missed
             .into_iter()
             .filter(|key| retry.compositions.contains(key))
             .collect(),
-        (None, None) => missed,
+        // A run over the CDR reads no FHIR resource.
+        (None, None) => missed
+            .into_iter()
+            .filter(|key| !key.starts_with(RESOURCE_KEY))
+            .collect(),
         (None, Some(_)) => Vec::new(),
     };
     not_seen(&mut tx, Lane::OmopEtl, &missed, &report.run_id).await?;

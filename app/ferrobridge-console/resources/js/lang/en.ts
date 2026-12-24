@@ -243,6 +243,7 @@ export const en = {
         refusals: 'Refused records',
         reason: 'Reason',
         composition: 'Composition',
+        resource: 'FHIR resource',
         mapping: 'Mapping',
         column: 'Column',
         element: 'Element',
@@ -356,6 +357,8 @@ export const en = {
             'It may be deleted, moved to another record or outside the query. Look it up in the CDR, and dismiss the failure if nothing is left to do.',
         unnamed:
             'The refusal names no record, so no retry can read it again. Look at the run and at the source, and dismiss the failure once the cause is fixed.',
+        fromFile:
+            'The resource was in a file the load was given, so no retry can read it again. Correct it at its source or fix the mapping, and load the file again: a load that takes the resource resolves this failure.',
         where: 'Where it failed',
         mapping: 'Mapping',
         openMapping: 'Open mapping',

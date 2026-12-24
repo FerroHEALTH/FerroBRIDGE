@@ -54,6 +54,8 @@ export type Run = {
     concept_zero: number;
     refusals: {
         composition: string | null;
+        /** The FHIR resource an `etl fhir` run refused, as `type/id` or its place in the input. */
+        resource?: string | null;
         mapping: string | null;
         table: string | null;
         column: string | null;

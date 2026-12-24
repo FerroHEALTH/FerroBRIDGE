@@ -40,6 +40,7 @@ fn report(run_id: &str) -> RunReport {
     report.rows.insert(String::from("measurement"), 4);
     report.refusals.push(RefusalEntry {
         composition: Some(String::from("8849182c-82ad-4088-a07f-48ead4180515")),
+        resource: None,
         version: None,
         mapping: None,
         table: None,

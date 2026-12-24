@@ -113,10 +113,11 @@ pub struct Target {
 }
 
 impl Target {
-    /// Whether the failure names a record its lane can read again.
+    /// Whether an ETL run can read the record again; another lane answers a retry
+    /// itself.
     #[must_use]
-    pub fn is_named(&self) -> bool {
-        self.lane != Lane::OmopEtl || !super::is_unnamed(&self.record_key)
+    pub fn can_retry(&self) -> bool {
+        self.lane != Lane::OmopEtl || super::can_retry(&self.record_key)
     }
 }
 

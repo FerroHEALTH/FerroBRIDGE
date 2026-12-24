@@ -53,6 +53,7 @@ function Retry({ run }: Readonly<{ run: Run }>) {
 /** What a finished run reports: the records it refused, the rows per table and the deletion check. */
 function Report({ run }: Readonly<{ run: Run }>) {
     const r = useConsoleMessages().run;
+    const record = run.kind === 'fhir' ? r.resource : r.composition;
     const n = useFormat().number;
     const tables = [...new Set([...Object.keys(run.rows), ...Object.keys(run.deletions.rows)])].sort();
     return (
@@ -69,7 +70,7 @@ function Report({ run }: Readonly<{ run: Run }>) {
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{r.reason}</TableHead>
-                                    <TableHead phone="under">{r.composition}</TableHead>
+                                    <TableHead phone="under">{record}</TableHead>
                                     <TableHead phone="under">{r.mapping}</TableHead>
                                     <TableHead phone="under">{r.column}</TableHead>
                                     <TableHead phone="under">{r.element}</TableHead>
@@ -77,10 +78,13 @@ function Report({ run }: Readonly<{ run: Run }>) {
                             </TableHeader>
                             <TableBody>
                                 {run.refusals.map((refusal, index) => (
-                                    <TableRow key={`${refusal.composition ?? ''}-${index}`}>
+                                    <TableRow key={`${refusal.composition ?? refusal.resource ?? ''}-${index}`}>
                                         <TableCell
                                             under={[
-                                                { label: r.composition, value: refusal.composition ?? null },
+                                                {
+                                                    label: record,
+                                                    value: refusal.composition ?? refusal.resource ?? null,
+                                                },
                                                 { label: r.mapping, value: refusal.mapping ?? null },
                                                 {
                                                     label: r.column,
@@ -190,7 +194,7 @@ export default function RunsShow({ run }: Readonly<{ run: Run }>) {
                         ? r.description(t.runs.kinds[run.kind], format.moment(run.started), format.time(run.finished))
                         : r.since(t.runs.kinds[run.kind], format.moment(run.started))
                 }
-                primary={run.compositions.refused > 0 ? <Retry run={run} /> : undefined}
+                primary={run.kind === 'compositions' && run.compositions.refused > 0 ? <Retry run={run} /> : undefined}
                 secondary={
                     run.progress === 'finished' ? (
                         <a href={`/runs/${run.id}/report`} className={buttonVariants({ variant: 'outline' })} download>
