@@ -41,7 +41,7 @@ impl<'a> Run<'a> {
                 kept.extend(set);
                 continue;
             }
-            set.sort_by_key(|map| (map.components().first().copied(), map.id.clone()));
+            set.sort_by_key(|map| (map.components().first().copied(), map.id));
             let read: BTreeSet<usize> = set.iter().flat_map(|map| map.components()).collect();
             let chosen = place
                 .filter(|(_, count)| *count == set.len())
@@ -57,12 +57,12 @@ impl<'a> Run<'a> {
             self.outcomes.push(Outcome::DatatypeHalf {
                 at: scope.at.clone(),
                 row: reference.clone(),
-                map: chosen.id.clone(),
-                halves: set.iter().map(|map| map.id.clone()).collect(),
+                map: String::from(chosen.id),
+                halves: set.iter().map(|map| String::from(map.id)).collect(),
             });
             kept.push(chosen);
         }
-        kept.sort_by(|a, b| a.id.cmp(&b.id));
+        kept.sort_by(|a, b| a.id.cmp(b.id));
         (kept, also)
     }
 
@@ -70,8 +70,8 @@ impl<'a> Run<'a> {
     /// whose targets differ from its own only in their labels, with their
     /// count.
     fn place(&self, row: &Row, reference: &RowRef) -> Option<(usize, usize)> {
-        let map = self.corpus.get(&reference.map)?;
-        let shape = unlabelled(&row.target_code);
+        let map = self.corpus.get(reference.map)?;
+        let shape = unlabelled(row.target_code);
         let siblings: Vec<&Row> = map
             .rows
             .iter()
@@ -79,7 +79,7 @@ impl<'a> Run<'a> {
                 other.source == row.source
                     && other.assignment.is_none()
                     && other.mapped_via.is_none()
-                    && unlabelled(&other.target_code) == shape
+                    && unlabelled(other.target_code) == shape
             })
             .collect();
         let index = siblings
@@ -119,7 +119,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
-        chosen.sort_by(|a, b| a.id.cmp(&b.id));
+        chosen.sort_by(|a, b| a.id.cmp(b.id));
         Ok(chosen)
     }
 
@@ -149,17 +149,18 @@ impl<'a> Run<'a> {
             .split_first()
             .is_some_and(|((_, _, first), rest)| rest.iter().all(|(_, _, other)| other == first));
         if agree {
-            return Ok(trials.iter().map(|(map, _, _)| *map).min_by(|a, b| {
-                a.rows
-                    .len()
-                    .cmp(&b.rows.len())
-                    .then_with(|| a.id.cmp(&b.id))
-            }));
+            return Ok(trials
+                .iter()
+                .map(|(map, _, _)| *map)
+                .min_by(|a, b| a.rows.len().cmp(&b.rows.len()).then_with(|| a.id.cmp(b.id))));
         }
         self.outcomes.push(Outcome::DatatypeAmbiguous {
             at: scope.at.clone(),
             row: reference.clone(),
-            candidates: trials.iter().map(|(map, _, _)| map.id.clone()).collect(),
+            candidates: trials
+                .iter()
+                .map(|(map, _, _)| String::from(map.id))
+                .collect(),
         });
         Ok(None)
     }
@@ -241,7 +242,7 @@ pub(super) fn group<'m>(maps: Vec<&'m Map>, related: fn(&Map, &Map) -> bool) -> 
             .partition(|set| set.iter().any(|other| related(other, map)));
         let mut merged: Vec<&'m Map> = joined.into_iter().flatten().collect();
         merged.push(map);
-        merged.sort_by(|a, b| a.id.cmp(&b.id));
+        merged.sort_by(|a, b| a.id.cmp(b.id));
         apart.push(merged);
         sets = apart;
     }
@@ -394,7 +395,7 @@ mod tests {
             .filter_map(|outcome| match outcome {
                 Outcome::DatatypeAmbiguous {
                     row, candidates, ..
-                } => Some((row.source.as_str(), candidates.as_slice())),
+                } => Some((row.source, candidates.as_slice())),
                 _ => None,
             })
             .collect();
@@ -459,9 +460,11 @@ mod tests {
         run.outcomes
             .iter()
             .filter_map(|outcome| match outcome {
-                Outcome::DatatypeHalf { row, map, .. } => {
-                    Some((row.source.clone(), row.target.clone(), map.clone()))
-                }
+                Outcome::DatatypeHalf { row, map, .. } => Some((
+                    String::from(row.source),
+                    String::from(row.target),
+                    map.clone(),
+                )),
                 _ => None,
             })
             .collect()

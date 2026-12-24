@@ -163,10 +163,7 @@ fn the_cf_map_reads_the_cf_components_with_an_ungated_code() {
         .iter()
         .find(|row| row.target_code == "coding[1].code")
         .expect("the code row");
-    assert_eq!(
-        (code.source.as_str(), &code.condition),
-        ("CF.1", &Condition::Always)
-    );
+    assert_eq!((code.source, &code.condition), ("CF.1", &Condition::Always));
 }
 
 // NOTE: `datatype-cwe-to-quantity` names its targets `Quantity.code`, `.unit` and `.system`;

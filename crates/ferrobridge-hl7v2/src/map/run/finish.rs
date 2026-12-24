@@ -17,9 +17,9 @@ use fhirconnect::tree::write::write;
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
 use crate::map::run::resource::document_of;
-use crate::map::run::write::repeating;
+use crate::map::run::write::{path_of, repeats};
 use crate::map::run::{Identity, Part, Pending, Resource, Run, Write};
-use crate::map::{MapError, Outcome};
+use crate::map::{ElementError, MapError, Outcome};
 use ferrobridge_term::client::Client;
 
 impl Run<'_> {
@@ -282,7 +282,7 @@ impl Run<'_> {
     fn admits(
         &mut self,
         pending: &Write,
-        resolved: Option<&fhirconnect::tree::element::Resolved>,
+        resolved: &fhirconnect::tree::element::Resolved,
         value: &Value,
         superseded: bool,
     ) -> bool {
@@ -293,9 +293,7 @@ impl Run<'_> {
             });
             return false;
         }
-        let Some((element, fhir_type, error)) =
-            resolved.and_then(|resolved| refusal(resolved, value))
-        else {
+        let Some((element, fhir_type, error)) = refusal(resolved, value) else {
             return true;
         };
         self.outcomes.push(Outcome::InvalidValue {
@@ -319,13 +317,13 @@ impl Run<'_> {
             let Some(value) = self.settle(&pending.value) else {
                 continue;
             };
-            let names: Vec<&str> = pending
-                .slots
-                .iter()
-                .map(|slot| slot.name.as_str())
-                .collect();
-            let flags = match repeating(&resource.type_name, &names) {
-                Ok(flags) => flags,
+            let names: Vec<&str> = pending.slots.iter().map(|slot| &*slot.name).collect();
+            let resolved = path_of(&names).and_then(|path| -> Result<_, ElementError> {
+                let resolved = resolve(&SCHEMAS, &resource.type_name, &path)?;
+                Ok((path, resolved))
+            });
+            let (path, resolved) = match resolved {
+                Ok(resolved) => resolved,
                 Err(error) => {
                     self.outcomes.push(Outcome::UnknownElement {
                         at: pending.at.clone(),
@@ -338,7 +336,7 @@ impl Run<'_> {
             let mut occurrence = Vec::new();
             let mut fresh = Vec::new();
             let mut prefix = String::new();
-            for (slot, repeats) in pending.slots.iter().zip(flags) {
+            for (slot, repeats) in pending.slots.iter().zip(repeats(&resolved, names.len())) {
                 prefix.push('.');
                 prefix.push_str(&slot.name);
                 if !repeats {
@@ -355,22 +353,13 @@ impl Run<'_> {
                 };
                 occurrence.push(index);
             }
-            let path = format!("$resource{prefix}");
-            let Ok(path) = path.parse::<FhirPath>() else {
-                continue;
-            };
-            // NOTE: no specification governs this: our own design; a path that does not
-            // resolve is left to `write`, which counts its refusal as `unwritable`.
-            let resolved = resolve(&SCHEMAS, &resource.type_name, &path).ok();
             let leaf = (prefix.clone(), occurrence.clone());
-            let taken = resolved
-                .as_ref()
-                .map_or_default(|resolved| alternatives(resolved, &occurrence));
+            let taken = alternatives(&resolved, &occurrence);
             let superseded = written.contains(&leaf)
                 || taken
                     .iter()
                     .any(|(choice, key)| chosen.get(choice).is_some_and(|earlier| earlier != key));
-            if !self.admits(pending, resolved.as_ref(), &value, superseded) {
+            if !self.admits(pending, &resolved, &value, superseded) {
                 continue;
             }
             match write(

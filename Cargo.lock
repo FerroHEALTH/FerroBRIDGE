@@ -1945,8 +1945,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
+ "allocation-counter",
  "bytes",
  "chumsky",
  "encoding_rs",

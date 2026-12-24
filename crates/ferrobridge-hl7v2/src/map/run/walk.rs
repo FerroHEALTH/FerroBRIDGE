@@ -5,6 +5,7 @@
 //! message map.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use hl7v2_types::model::Max;
 
@@ -24,9 +25,7 @@ impl<'a> Run<'a> {
     /// No specification governs this: our own design; once per map and
     /// message keeps the count a record of which supplements a message used.
     pub(super) fn applied(&mut self, map: &Map, at: &Location) {
-        if !self.applied.contains(&map.id) {
-            self.applied.insert(map.id.clone());
-        }
+        self.applied.insert(map.id);
         let Origin::Supplement { overrides } = map.origin else {
             return;
         };
@@ -36,7 +35,7 @@ impl<'a> Run<'a> {
         if !counted {
             self.outcomes.push(Outcome::Supplemented {
                 at: at.clone(),
-                map: map.id.clone(),
+                map: String::from(map.id),
                 overrides,
             });
         }
@@ -54,7 +53,7 @@ impl<'a> Run<'a> {
             parsed: self.parsed,
             index: visit.index,
             definition: visit.definition,
-            chain: visit.chain.clone(),
+            chain: Arc::clone(&visit.chain),
             at: at.clone(),
             repetition: None,
             datatype: None,
@@ -161,7 +160,7 @@ impl<'a> Run<'a> {
             .corpus
             .find("segment", &at.segment, resource_type)
             .map_err(|candidates| SegmentError::NoSegmentMap {
-                segment: at.segment.clone(),
+                segment: at.segment.to_string(),
                 resource: String::from(resource_type),
                 candidates,
             })?;
@@ -176,7 +175,7 @@ impl<'a> Run<'a> {
             parsed: self.parsed,
             index,
             definition: visit.definition,
-            chain: visit.chain.clone(),
+            chain: Arc::clone(&visit.chain),
             at,
             repetition: None,
             datatype: None,
@@ -234,7 +233,7 @@ pub(super) fn collect<'p>(
                     code,
                     top_follow,
                     key: segment_key,
-                    chain: chain.clone(),
+                    chain: Arc::from(chain.as_slice()),
                 });
             }
             Item::Group(instance) => {

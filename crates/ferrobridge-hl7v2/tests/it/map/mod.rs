@@ -5,6 +5,7 @@
 //! `hl7.fhir.uv.v2mappings` 1.0.0 package, with the table maps answered by a
 //! stubbed terminology server.
 
+mod budget;
 mod bundle;
 mod contact_point;
 mod endpoint;
