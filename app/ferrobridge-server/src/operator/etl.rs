@@ -183,7 +183,8 @@ pub(super) fn refused_start(error: &StartError) -> Refused {
             tracing::error!(reason = %crate::indicators::reason(error), "an ETL run did not start");
             Refused::Problem(
                 Kind::RunHistoryUnavailable,
-                "the run did not start, since the run history could not record it",
+                "the run did not start, since the run history could not record it; after an upgrade, \
+                 run `ferrobridge cdm init` once against the CDM database",
             )
         }
         StartError::Lease(_) | StartError::RunId(_) => {

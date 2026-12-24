@@ -53,10 +53,12 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 - Check readiness on every replica, `GET /health/readiness`, and the
   detail on `GET /operator/readiness` when the operator API is on.
-- Run `ferrobridge cdm init` once against each CDM database. It applies
-  nothing to a CDM schema that holds every table, and brings the bridge's own
-  schema to the shape the release needs
-  ([What `cdm init` does](configuration.md#what-cdm-init-does)).
+- Run `ferrobridge cdm init` once against each CDM database, before the next ETL
+  run. It applies nothing to a CDM schema that holds every table, and brings the
+  bridge's own schema to the shape the release needs
+  ([What `cdm init` does](configuration.md#what-cdm-init-does)). No `etl run` or
+  `etl fhir` starts against a run table of an earlier shape, from the command line
+  or from the console, and the refusal names this command.
 - Upgrade the operator console to the same release; it reads the bridge's
   operator documents and is released with it.
 

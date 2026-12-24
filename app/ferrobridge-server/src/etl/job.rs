@@ -58,7 +58,10 @@ pub enum JobError {
     #[error("forming the run identifier")]
     RunId(#[source] EmptyIdentifier),
     /// The start of the run could not be recorded, so it did not begin.
-    #[error("recording the start of the run in the run history")]
+    #[error(
+        "recording the start of the run in the run history (after an upgrade, run \
+         `ferrobridge cdm init` once against this database)"
+    )]
     Begin(#[source] crate::etl::history::RecordError),
     /// The run stopped.
     #[error("running the ETL")]

@@ -125,6 +125,8 @@ async fn a_run_the_history_cannot_show_is_refused_and_no_run_goes_on() -> Result
     for _attempt in 0..2 {
         let response = case.post("/operator/etl/runs", OPERATOR).await?;
         assert_eq!(StatusCode::SERVICE_UNAVAILABLE, response.status());
+        let body = String::from_utf8(bytes(response).await?)?;
+        assert!(body.contains("ferrobridge cdm init"), "{body}");
         launcher.idle().await;
     }
     Ok(())
