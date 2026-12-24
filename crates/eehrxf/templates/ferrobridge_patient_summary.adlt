@@ -490,7 +490,7 @@ description
 definition
     INSTRUCTION[at0000.1] matches {
         /activities[at0001]/description[at0002]/items[at0113]/items matches {
-            use_archetype CLUSTER[at0112.1, openEHR-EHR-CLUSTER.medication_order_summary.v0] occurrences matches {0..1}
+            use_archetype CLUSTER[at0112.1, openEHR-EHR-CLUSTER.medication_order_summary.v0.0.1-alpha] occurrences matches {0..1}
         }
     }
 
