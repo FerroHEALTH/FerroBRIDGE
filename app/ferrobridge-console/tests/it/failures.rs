@@ -207,23 +207,23 @@ async fn a_queue_with_no_open_failure_names_the_last_run_when_the_history_answer
         .respond_with(refusal(503, "run-history-unavailable"))
         .mount(&console.bridge)
         .await;
-    for last in [
-        serde_json::Value::from("never_ended"),
-        serde_json::Value::Null,
-    ] {
-        let shown = console
+    let read = async || {
+        console
             .app
             .get("/failures")
             .cookie(SESSION_COOKIE, &session)
-            .await;
-        shown.assert_ok();
-        let at = if last.is_null() {
-            "queue.last_run"
-        } else {
-            "queue.last_run.progress"
-        };
-        shown.assert_inertia().equals(at, last);
-    }
+            .await
+    };
+    let shown = read().await;
+    shown.assert_ok();
+    shown
+        .assert_inertia()
+        .equals("queue.last_run.progress", "never_ended");
+    let silent = read().await;
+    silent.assert_ok();
+    silent
+        .assert_inertia()
+        .equals("queue.last_run", serde_json::Value::Null);
 }
 
 #[tokio::test]

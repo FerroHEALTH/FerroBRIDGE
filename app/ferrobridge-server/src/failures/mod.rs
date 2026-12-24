@@ -314,8 +314,10 @@ pub async fn decided(
 }
 
 /// Records on `connection` that the run `run` did not read the open failures of
-/// `lane` among `record_keys`: a `not-seen` step where it is not the newest one
-/// already. A failure that waited for the run waits no longer.
+/// `lane` among `record_keys`.
+///
+/// Each gets a `not-seen` step where that is not its newest one already, and one
+/// that waited for the run waits no longer.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.

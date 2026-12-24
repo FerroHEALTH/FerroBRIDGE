@@ -294,9 +294,10 @@ async fn opened(settings: &Settings) -> Result<Option<crate::store::Store>, JobE
     }
 }
 
-/// Keeps the refusals of the finished run `report`, read as `options` says or, with
-/// none, from the files it was given, in the failures queue of `store`, when the
-/// bridge keeps one, and returns the report.
+/// Keeps the refusals of the finished run `report` in the failures queue of
+/// `store`, when the bridge keeps one, and returns the report.
+///
+/// The run read what `options` says or, with none, the files it was given.
 ///
 /// # Errors
 ///
@@ -337,8 +338,10 @@ pub fn run_id() -> Result<RunId, JobError> {
 }
 
 /// Runs the OMOP ETL `start` begins once over `etl` and `cdm`, reading through
-/// `client` and mapping with `set`, and records it in the run history: when it
-/// begins, and again with its report or with what stopped it.
+/// `client` and mapping with `set`.
+///
+/// The run history has the run when it begins, and again with its report or with
+/// what stopped it.
 ///
 /// The concept resolver and the writer open their own connections to the
 /// `[cdm]` database, over the TLS the configuration settled; the two clients

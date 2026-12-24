@@ -294,11 +294,11 @@ async fn a_run_is_shown_from_its_start_and_however_it_ended() -> Result<(), Box<
     };
     let mut writer = connect().await?;
     writer.init().await?;
-    let started = "2026-11-03T09:00:00Z".parse()?;
-    let begin = async |writer: &CdmWriter, id: &str| -> Result<Run, Box<dyn Error>> {
+    let since = "2026-11-03T09:00:00Z".parse()?;
+    let start = async |writer: &CdmWriter, id: &str| -> Result<Run, Box<dyn Error>> {
         let run_id = RunId::new(id.to_owned())?;
         writer.hold_run(&run_id).await?;
-        let run = history::begun(&run_id, RunKind::Compositions, started, None);
+        let run = history::begun(&run_id, RunKind::Compositions, since, None);
         history::record(writer, &run).await?;
         Ok(run)
     };
@@ -306,11 +306,11 @@ async fn a_run_is_shown_from_its_start_and_however_it_ended() -> Result<(), Box<
         "0b6c5a3e-1d3f-4c7e-9a43-000000000021",
         "0b6c5a3e-1d3f-4c7e-9a43-000000000022",
     );
-    begin(&writer, going).await?;
+    start(&writer, going).await?;
     let other = connect().await?;
-    let begun = begin(&other, broken).await?;
+    let open = start(&other, broken).await?;
     let ended = "2026-11-03T09:01:30Z".parse()?;
-    history::record(&other, &history::broken(begun, Stop::Cdr, ended)).await?;
+    history::record(&other, &history::broken(open, Stop::Cdr, ended)).await?;
 
     let case = Case::keeping(Arc::new(Store::new(&cdm(postgres.url())?)?)).await?;
     let one = async |uri: &str| -> Result<(String, Progress, Option<Stop>), Box<dyn Error>> {
