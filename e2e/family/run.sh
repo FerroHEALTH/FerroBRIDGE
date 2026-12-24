@@ -410,6 +410,15 @@ one_person() {
   first="$(person "$PATIENT_ID")" && second="$(person "$SECOND_ID")" && [[ "$first" == "$second" ]]
 }
 
+# tell_persons: prints what FerroPIX answers each number with.
+tell_persons() {
+  local value
+  for value in "$PATIENT_ID" "$SECOND_ID"; do
+    person "$value" >/dev/null || true
+    say "  $value: $(jq -c '[.entry[]?.resource | {id, active, link}]' "$WORK/answer")"
+  done
+}
+
 two_persons() {
   local first second
   first="$(person "$PATIENT_ID")" && second="$(person "$SECOND_ID")" && [[ "$first" != "$second" ]]
@@ -535,7 +544,7 @@ lane_merge() {
   send laboratory
   send laboratory-before
   send merge
-  eventually one_person || { say "FerroPIX did not merge the two persons"; return 1; }
+  eventually one_person || { say "FerroPIX did not merge the two persons"; tell_persons; return 1; }
   say "FerroPIX answers both numbers with one person"
   send laboratory-after
   results_are "$(cat "$WORK/first.person")" "[5.4, 6.1, 7.2]"
@@ -551,7 +560,7 @@ lane_merge_undone() {
   [[ "$(steward POST "merges/$merge/revert" -H 'Content-Type: application/json' \
     --data "$(jq -n --arg version "$version" '{survivor_version: $version, reason: "two persons after all"}')")" == 200 ]] ||
     { say "FerroPIX did not undo the merge"; return 1; }
-  eventually two_persons || { say "FerroPIX still answers one person"; return 1; }
+  eventually two_persons || { say "FerroPIX still answers one person"; tell_persons; return 1; }
   say "FerroPIX answers each number with its own person again"
   results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
@@ -607,7 +616,7 @@ lane() {
 
 logs() {
   docker compose ps -a >&2
-  docker compose logs --no-color --tail=200 >&2
+  docker compose logs --no-color --tail=1000 >&2
 }
 
 # Keeps the packages, which a next run need not fetch again.
