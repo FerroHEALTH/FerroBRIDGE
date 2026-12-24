@@ -63,6 +63,7 @@ use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
 use super::single::splice;
 use super::single::writing_under;
+use super::withdrawal::aggregate;
 
 /// Returns the change a version that follows `preceding` makes: a creation
 /// when it follows nothing, a modification otherwise.
@@ -346,6 +347,7 @@ impl Ingest<'_> {
         let preceding = self
             .preceding(&ehr_id, &mut partition.mapped, &targets, provenance)
             .await?;
+        let withdrawn = self.standing_versions(&ehr_id, &self.withdrawals).await?;
         let offered: Vec<SubjectIdentifier> = partition
             .mapped
             .iter()
@@ -353,7 +355,7 @@ impl Ingest<'_> {
             .collect();
         Box::pin(self.write_subject(&ehr_id, &offered)).await?;
         let (contribution, returned) = self
-            .commit_all(&ehr_id, &partition.mapped, &preceding)
+            .commit_all(&ehr_id, &partition.mapped, &preceding, &withdrawn)
             .await?;
         self.record_commitment(&sources, &ehr_id, &contribution)
             .await?;
@@ -439,7 +441,11 @@ impl Ingest<'_> {
         targets: &[Option<Update>],
         provenance: &Provenance,
     ) -> Result<Vec<Option<ObjectVersionId>>, Refused> {
-        let mut containers = BTreeSet::new();
+        let mut containers: BTreeSet<String> = self
+            .withdrawals
+            .iter()
+            .map(|container| container.value().to_owned())
+            .collect();
         let mut preceding = Vec::with_capacity(targets.len());
         for (entry, target) in mapped.iter_mut().zip(targets) {
             let Some(update) = target else {
@@ -462,7 +468,7 @@ impl Ingest<'_> {
                     StatusCode::UNPROCESSABLE_ENTITY,
                     Issue::error(IssueType::Duplicate)
                         .diagnosing(
-                            "another entry of this transaction updates the same composition, and a contribution carries one version of it",
+                            "another part of this transaction changes the same composition, and a contribution carries one version of it",
                         )
                         .at(entry.full_url.clone()),
                 ));
@@ -499,8 +505,9 @@ impl Ingest<'_> {
         Ok(preceding)
     }
 
-    /// Commits every mapped entry as one CONTRIBUTION, and returns its uid
-    /// with what the answer carried.
+    /// Commits every mapped entry, and the deletion that follows each version
+    /// of `withdrawn`, as one CONTRIBUTION, and returns its uid with what the
+    /// answer carried.
     ///
     /// Each entry goes in as one `UpdateVersion` (`ehr-codegen.openapi.yaml`,
     /// `NewContribution.versions`): a creation when `preceding` names nothing
@@ -510,11 +517,12 @@ impl Ingest<'_> {
     /// A `201` whose body is neither schema the operation admits still named
     /// the committed contribution, so it answers as one that returned nothing
     /// and the versions are read back.
-    async fn commit_all(
+    pub(super) async fn commit_all(
         &self,
         ehr_id: &EhrId,
         mapped: &[Mapped],
         preceding: &[Option<ObjectVersionId>],
+        withdrawn: &[ObjectVersionId],
     ) -> Result<(ContributionUid, Returned<Contribution>), Refused> {
         let system_id = &self.settings.system_id;
         let versions: Vec<UpdateVersion<Versionable>> = mapped
@@ -529,14 +537,14 @@ impl Ingest<'_> {
                 commit_audit: commit::audit(change_of(prior.as_ref()), system_id, &self.committer),
                 additional_properties: BTreeMap::new(),
             })
+            .chain(withdrawn.iter().map(|version| self.deletion(version)))
             .collect();
-        // NOTE: no specification governs this: our own design; the contribution's
-        // own audit states a modification only when every version it carries is one.
-        let change = if preceding.iter().all(Option::is_some) {
-            commit::Change::Modification
-        } else {
-            commit::Change::Creation
-        };
+        let changes: Vec<commit::Change> = preceding
+            .iter()
+            .map(|prior| change_of(prior.as_ref()))
+            .chain(withdrawn.iter().map(|_| commit::Change::Deleted))
+            .collect();
+        let change = aggregate(&changes);
         let contribution = NewContribution {
             uid: None,
             versions,
