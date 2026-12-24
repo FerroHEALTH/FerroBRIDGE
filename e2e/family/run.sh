@@ -392,15 +392,27 @@ aql() {
     --data "$(jq -n --arg q "$1" '{q: $q}')")" == 200 ]]
 }
 
-# index_names VALUE FAMILY: whether FerroPIX answers the number VALUE with one
-# active person of that family name.
-index_names() {
+# person VALUE: the id of the one active person FerroPIX answers the number VALUE
+# with.
+person() {
   local value="$1" bearer
   bearer="$(token "$PIX" system/Patient.rs)" || return 1
   [[ "$(call GET "$PIX/Patient" -G --data-urlencode "identifier=$PATIENT_SYSTEM|$value" \
     -H "Authorization: Bearer $bearer" -H 'Accept: application/fhir+json')" == 200 ]] || return 1
-  FAMILY="$2" jq -e '[.entry[]? | .resource | select(.resourceType == "Patient" and .active != false)]
-    | length == 1 and .[0].name[0].family == env.FAMILY' "$WORK/answer" >/dev/null
+  jq -er '[.entry[]? | .resource | select(.resourceType == "Patient" and .active != false)]
+    | select(length == 1) | .[0].id' "$WORK/answer"
+}
+
+is_indexed() { person "$1" >/dev/null; }
+
+one_person() {
+  local first second
+  first="$(person "$PATIENT_ID")" && second="$(person "$SECOND_ID")" && [[ "$first" == "$second" ]]
+}
+
+two_persons() {
+  local first second
+  first="$(person "$PATIENT_ID")" && second="$(person "$SECOND_ID")" && [[ "$first" != "$second" ]]
 }
 
 subjects() {
@@ -434,7 +446,7 @@ bridge_fhir() {
 
 lane_registration() {
   send registration
-  eventually index_names "$PATIENT_ID" Voorbeeld || { say "FerroPIX does not hold the patient"; return 1; }
+  eventually is_indexed "$PATIENT_ID" || { say "FerroPIX does not hold the patient"; return 1; }
   eventually patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
 }
 
@@ -517,13 +529,13 @@ lane_merge() {
   patient_has_one_record || return 1
   jq -r '.rows[0][1]' "$WORK/answer" >"$WORK/first.person"
   send registration-second
-  eventually index_names "$SECOND_ID" Proef || { say "FerroPIX does not hold the second person"; return 1; }
+  eventually two_persons || { say "FerroPIX does not hold two persons"; return 1; }
   eventually second_has_a_record || { say "FerroEHR holds no record for the second person"; return 1; }
   jq -r --arg first "$(cat "$WORK/first.person")" '.rows[][1] | select(. != $first)' "$WORK/answer" >"$WORK/second.person"
   send laboratory
   send laboratory-before
   send merge
-  eventually index_names "$SECOND_ID" Voorbeeld || { say "FerroPIX did not merge the two persons"; return 1; }
+  eventually one_person || { say "FerroPIX did not merge the two persons"; return 1; }
   say "FerroPIX answers both numbers with one person"
   send laboratory-after
   results_are "$(cat "$WORK/first.person")" "[5.4, 6.1, 7.2]"
@@ -539,7 +551,7 @@ lane_merge_undone() {
   [[ "$(steward POST "merges/$merge/revert" -H 'Content-Type: application/json' \
     --data "$(jq -n --arg version "$version" '{survivor_version: $version, reason: "two persons after all"}')")" == 200 ]] ||
     { say "FerroPIX did not undo the merge"; return 1; }
-  eventually index_names "$SECOND_ID" Proef || { say "FerroPIX still answers one person"; return 1; }
+  eventually two_persons || { say "FerroPIX still answers one person"; return 1; }
   say "FerroPIX answers each number with its own person again"
   results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
