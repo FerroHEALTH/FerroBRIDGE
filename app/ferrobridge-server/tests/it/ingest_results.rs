@@ -136,7 +136,12 @@ async fn refused(
     let (cdr, answer) = ingested(bundle, given).await?;
     assert_eq!(0, contributions(&cdr).await, "nothing is stored");
     let refused = answer.err().ok_or("the message is refused")?;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
+    assert_eq!(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        refused.status(),
+        "{:?}",
+        refused.issues()
+    );
     Ok(refused)
 }
 

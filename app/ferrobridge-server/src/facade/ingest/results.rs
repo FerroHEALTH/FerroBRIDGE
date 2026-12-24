@@ -18,7 +18,10 @@ use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use fhirconnect::tree::Occurrence;
 use fhirconnect::tree::locate::locate;
+use http::StatusCode;
 
+use crate::facade::ingest::Provenance;
+use crate::facade::ingest::Refused;
 use crate::facade::ingest::plan::Mapped;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -73,13 +76,32 @@ struct Held<'m> {
     values: BTreeSet<&'static str>,
 }
 
-/// Returns an issue for each result, vaccination and document of `entries`
-/// that is in none of the compositions of `mapped`, or of which a value is
-/// not.
+/// Checks that every result, vaccination and document of the message `entries` is
+/// in the compositions of `mapped`, or in the record already, as those at the
+/// positions `passed` are; a Bundle that is no message has no sender to acknowledge.
 ///
-/// The entries at the positions `passed` are in the record already, so none of
-/// them is lost.
-pub(super) fn lost(entries: &[Value], passed: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<Issue> {
+/// # Errors
+///
+/// Returns a `422` with an issue for each result that is not.
+pub(super) fn kept(
+    provenance: &Provenance,
+    (entries, passed): (&[Value], &BTreeSet<usize>),
+    mapped: &[Mapped],
+) -> Result<(), Refused> {
+    if !matches!(*provenance, Provenance::Message { .. }) {
+        return Ok(());
+    }
+    let lost = lost(entries, passed, mapped);
+    if lost.is_empty() {
+        return Ok(());
+    }
+    Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, lost))
+}
+
+/// Returns an issue for each result, vaccination and document of `entries`, but
+/// those `passed`, that is in none of the compositions of `mapped`, or of which a
+/// value is not.
+fn lost(entries: &[Value], passed: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<Issue> {
     let held = held(mapped);
     let mut numbers: BTreeMap<&str, usize> = BTreeMap::new();
     let mut lost = Vec::new();
