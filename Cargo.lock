@@ -3771,6 +3771,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "laboratory-template"
+version = "0.0.43"
+dependencies = [
+ "anyhow",
+ "indexmap 2.14.2",
+ "openehr-base",
+ "openehr-its",
+]
+
+[[package]]
 name = "lapin"
 version = "4.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
