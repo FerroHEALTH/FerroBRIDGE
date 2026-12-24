@@ -17,6 +17,7 @@ mod datum;
 mod endpoint;
 mod finish;
 mod grouping;
+mod lost;
 mod patient;
 mod registry;
 mod resource;
