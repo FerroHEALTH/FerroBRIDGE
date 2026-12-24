@@ -93,7 +93,7 @@ fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Every object below `node` whose archetype node id is `id`.
-pub(super) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
+pub(crate) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     match node {
         Value::Object(object) => {
             if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
@@ -118,7 +118,7 @@ fn analytes(composition: &Value) -> Vec<&Value> {
 }
 
 /// The one element `id` below `node`.
-pub(super) fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
+pub(crate) fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
     let mut found = Vec::new();
     nodes(node, id, &mut found);
     match found.as_slice() {
@@ -128,7 +128,7 @@ pub(super) fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dy
 }
 
 /// The string at `pointer` of the one element `id` below `node`.
-pub(super) fn text<'a>(
+pub(crate) fn text<'a>(
     node: &'a Value,
     id: &str,
     pointer: &str,

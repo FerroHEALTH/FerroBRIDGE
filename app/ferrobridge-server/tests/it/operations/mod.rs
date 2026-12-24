@@ -12,7 +12,7 @@ mod answers;
 mod display;
 mod dose_steps;
 mod hl7v2_document;
-mod hl7v2_laboratory;
+pub(crate) mod hl7v2_laboratory;
 mod hl7v2_vaccination;
 mod laboratory;
 mod lane;

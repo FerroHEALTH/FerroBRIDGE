@@ -26,8 +26,8 @@ use crate::facade::ingest::{Cause, Provenance, Refused};
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
-    Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
-    route_of, sending_facility, vaccination,
+    Face, Routed, answer, control, document, edit, failed, intake, message_type_of, number, origin,
+    repeat, route_of, sending_facility, vaccination,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
@@ -323,6 +323,8 @@ impl Face {
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
+    /// [`Settled::DocumentEvent`] for a document message that brings no new
+    /// document,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
     pub(super) async fn guided(
@@ -342,6 +344,9 @@ impl Face {
         }
         if let Some(changed) = vaccination::changed(message) {
             return Err(Settled::Vaccination(changed));
+        }
+        if let Some(event) = document::other_event(message) {
+            return Err(Settled::DocumentEvent(event.to_owned()));
         }
         if let Some(sequence) = origin::withdrawal(message) {
             return Err(Settled::Withdrawn(sequence));

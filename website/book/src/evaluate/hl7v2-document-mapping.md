@@ -19,6 +19,21 @@ archetypes of the openEHR Clinical Knowledge Manager.
   `templates/hl7v2-document/ferrobridge_document.opt`. The CDR needs it before the
   first document.
 
+## Which messages it takes
+
+| Message | What it is | What happens |
+|---|---|---|
+| `MDM^T02` | A new document with its content | Stored |
+| `MDM^T04`, `T06`, `T08`, `T10` | A changed status, an addendum, an edit or a replacement, with content | Refused |
+| `MDM^T03`, `T11` | A changed status or a cancellation, without content | Refused |
+| `MDM^T01`, `T05`, `T07`, `T09` | An announcement without content | Refused |
+
+A refused message is answered `AR` with the event at MSH-9, nothing of it is stored,
+and the failures queue lists it as `document-event-not-taken`. The record still holds
+the document as it was sent before, so bring it up to date by hand
+([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)). Check the queue
+every day when a sender sends replacements or cancellations.
+
 ## What is stored where
 
 | In the message | In the composition |
