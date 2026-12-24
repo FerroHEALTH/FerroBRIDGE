@@ -678,3 +678,28 @@ async fn an_entry_the_program_refuses_is_counted_as_a_mapping_failure() -> Resul
     );
     Ok(())
 }
+
+/// Every lane that commits a message or a transaction goes through this one
+/// path, so the number of the patient it names is kept here for all of them.
+#[tokio::test]
+async fn a_message_keeps_the_number_of_the_patient_it_names() -> Result<(), Box<dyn Error>> {
+    use secrecy::ExposeSecret as _;
+
+    let (_cdr, facade) = facade().await?;
+    facade
+        .ingest(facade.client().clone())
+        .ingest_bundle(
+            &bundle(&observation()),
+            UnmappedEntries::SkipAndCount,
+            &message(),
+        )
+        .await
+        .map_err(|refused| format!("the Bundle was refused: {refused:?}"))?;
+    let kept = facade.store().numbers_of(CONTAINER).await?;
+    let values: Vec<&str> = kept
+        .iter()
+        .map(|number| number.value().expose_secret())
+        .collect();
+    assert_eq!(vec!["synthetic-subject-0001"], values);
+    Ok(())
+}

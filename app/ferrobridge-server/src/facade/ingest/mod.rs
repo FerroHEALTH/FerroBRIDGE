@@ -624,11 +624,11 @@ impl<'a> Ingest<'a> {
     }
 
     /// Returns the person `subject` is, its pseudonym asked of the identity
-    /// source.
+    /// source, with the number it was asked with.
     pub(super) async fn person_of(
         &self,
         subject: crate::identity::subject::Subject,
-    ) -> Result<crate::identity::PersonId, Refused> {
+    ) -> Result<crate::facade::patients::Named, Refused> {
         crate::facade::patients::Patients {
             link: &self.settings.subject,
             store: self.store,
@@ -638,7 +638,7 @@ impl<'a> Ingest<'a> {
             on_behalf: self.on_behalf.clone(),
             asked: std::sync::Mutex::default(),
         }
-        .person(subject)
+        .named(subject)
         .await
     }
 

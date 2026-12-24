@@ -309,6 +309,7 @@ mod tests {
             acquire_timeout: Duration::from_secs(5),
             identity_copy_entries: 0,
             seal: None,
+            numbers: None,
         })
         .await
         .expect("a migrated store");

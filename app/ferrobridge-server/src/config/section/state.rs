@@ -65,6 +65,9 @@ pub struct State {
     pub identity_copy_entries: usize,
     /// The keys stored bodies are sealed under, when any area seals.
     pub seal: Option<StateSeal>,
+    /// The keys the patient numbers are sealed under, which the FHIR facade
+    /// and the HL7 v2 face need.
+    pub numbers: Option<StateNumbers>,
 }
 
 impl Default for State {
@@ -87,6 +90,7 @@ impl Default for State {
             idle_timeout: Duration::from_secs(10 * 60),
             identity_copy_entries: 10_000,
             seal: None,
+            numbers: None,
         }
     }
 }
@@ -103,6 +107,20 @@ pub struct StateSeal {
     pub lookup_key: Option<Secret>,
     /// A file holding that base64, read at boot.
     pub lookup_key_file: Option<PathBuf>,
+}
+
+/// The keys the patient number each composition came in under is sealed with,
+/// apart from every other sealed row, so they can be kept and rotated on
+/// their own.
+///
+/// The number is kept to find a composition again that came in under it while
+/// two persons were merged by mistake.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct StateNumbers {
+    /// The keys, newest first.
+    pub keys: Vec<SealKey>,
 }
 
 /// One sealing key and the id a sealed row names it by.

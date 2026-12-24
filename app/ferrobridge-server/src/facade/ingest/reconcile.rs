@@ -5,6 +5,7 @@
 //! bound or answered from what the CDR holds, committing nothing.
 
 use http::StatusCode;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
@@ -169,11 +170,13 @@ impl Ingest<'_> {
     /// The contribution is read back and the version whose composition the
     /// resource maps to is found the way a re-sent transaction finds it
     /// ([`pair`]), so the single and the transaction paths share one rule.
+    /// `number` is the patient number the resource came in under.
     pub(super) async fn reconcile_resource(
         &self,
         inbound: &Inbound,
         program: &Loaded,
         provenance: &Provenance,
+        number: Option<&SourceIdentifier>,
     ) -> Result<Option<Written>, Refused> {
         let Some(source) = resource_source(inbound) else {
             return Ok(None);
@@ -213,6 +216,7 @@ impl Ingest<'_> {
             consumed: Vec::new(),
             offered: Vec::new(),
             losses: Vec::new(),
+            number: number.cloned(),
         }];
         let found = self
             .committed_versions(

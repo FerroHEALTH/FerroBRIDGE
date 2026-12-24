@@ -33,6 +33,17 @@ use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::PseudonymError;
 use crate::terminology::Translator;
 
+/// A subject resolved to its person, with the number it was asked under.
+#[derive(Debug, Clone)]
+pub struct Named {
+    /// The person.
+    pub person: PersonId,
+    /// The identifier the identity source was asked with, `None` for a
+    /// subject named by its pseudonym and for a party the CDR no longer
+    /// holds.
+    pub number: Option<SourceIdentifier>,
+}
+
 /// What resolving a subject to its person reaches: the identity source, the
 /// identity map, and the `Patient` party context with the CDR it reads.
 #[derive(Debug)]
@@ -49,8 +60,8 @@ pub struct Patients<'a> {
     pub(crate) renders: (&'a Translator, &'a dyn Demographics),
     /// Whom the identity source is asked for on behalf of.
     pub(crate) on_behalf: OnBehalfOf,
-    /// The person of each `Patient` party this request asked about.
-    pub(crate) asked: Mutex<BTreeMap<String, PersonId>>,
+    /// What each `Patient` party this request asked about is.
+    pub(crate) asked: Mutex<BTreeMap<String, Named>>,
 }
 
 impl Patients<'_> {
@@ -61,9 +72,22 @@ impl Patients<'_> {
     /// Returns the refusals of [`Patients::person_of_patient`] and of a
     /// failed pseudonym query.
     pub async fn person(&self, subject: Subject) -> Result<PersonId, Refused> {
+        self.named(subject).await.map(|named| named.person)
+    }
+
+    /// Returns the person `subject` is, with the number the identity source
+    /// was asked with.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Patients::person`].
+    pub async fn named(&self, subject: Subject) -> Result<Named, Refused> {
         match subject {
-            Subject::Identified(source) => self.pseudonym(&source).await,
-            Subject::Patient(id) => self.person_of_patient(&id).await,
+            Subject::Identified(source) => Ok(Named {
+                person: self.pseudonym(&source).await?,
+                number: Some(source),
+            }),
+            Subject::Patient(id) => self.named_patient(&id).await,
         }
     }
 
@@ -83,12 +107,22 @@ impl Patients<'_> {
     /// holds, the refusals of the party read and of a failed pseudonym
     /// query, and a `500` when the identity map cannot be used.
     pub async fn person_of_patient(&self, id: &str) -> Result<PersonId, Refused> {
+        self.named_patient(id).await.map(|named| named.person)
+    }
+
+    /// Returns what the `Patient` with logical id `id` is, as
+    /// [`Patients::person_of_patient`] resolves it.
+    async fn named_patient(&self, id: &str) -> Result<Named, Refused> {
         if self.programs.party(PATIENT).is_none() {
-            return self.link.person_of_pseudonym(id).map_err(|error| {
+            let person = self.link.person_of_pseudonym(id).map_err(|error| {
                 unprocessable(IssueType::Value, ferrohealth_server::run::chain(&error))
+            })?;
+            return Ok(Named {
+                person,
+                number: None,
             });
         }
-        self.known_person(id).await?.ok_or_else(|| {
+        self.known(id).await?.ok_or_else(|| {
             unprocessable(
                 IssueType::NotFound,
                 format!("{PATIENT}/{id} names no {PATIENT} party the CDR holds"),
@@ -106,12 +140,22 @@ impl Patients<'_> {
     /// query, a `422` for a party with no identifier in an accepted domain,
     /// and a `500` when the identity map cannot be used.
     pub async fn known_person(&self, id: &str) -> Result<Option<PersonId>, Refused> {
+        Ok(self.known(id).await?.map(|named| named.person))
+    }
+
+    /// Returns what the `Patient` with logical id `id` is, as
+    /// [`Patients::known_person`] resolves it.
+    async fn known(&self, id: &str) -> Result<Option<Named>, Refused> {
+        let unasked = |person| Named {
+            person,
+            number: None,
+        };
         let Some(loaded) = self.programs.party(PATIENT) else {
             // NOTE: an id that cannot be a pseudonym legitimately names no person.
-            return Ok(self.link.person_of_pseudonym(id).ok());
+            return Ok(self.link.person_of_pseudonym(id).ok().map(unasked));
         };
-        if let Some(person) = self.already(id) {
-            return Ok(Some(person));
+        if let Some(named) = self.already(id) {
+            return Ok(Some(named));
         }
         // NOTE: an id that cannot be a party uid legitimately names no party.
         let Ok(uid) = HierObjectId::new(id) else {
@@ -137,6 +181,7 @@ impl Patients<'_> {
                 .store
                 .person_of_party(id)
                 .await
+                .map(|held| held.map(unasked))
                 .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
         let accepted = crate::facade::party::accept(loaded, PATIENT, id, &held)?;
@@ -158,10 +203,14 @@ impl Patients<'_> {
         };
         let person = self.pseudonym(&source).await?;
         self.record(id, &person).await?;
+        let named = Named {
+            person,
+            number: Some(source),
+        };
         if let Ok(mut asked) = self.asked.lock() {
-            asked.insert(id.to_owned(), person.clone());
+            asked.insert(id.to_owned(), named.clone());
         }
-        Ok(Some(person))
+        Ok(Some(named))
     }
 
     /// Records `person` as the person of the party `id`, unless the map holds
@@ -186,8 +235,8 @@ impl Patients<'_> {
         }
     }
 
-    /// Returns the person this request already found for the party `id`.
-    fn already(&self, id: &str) -> Option<PersonId> {
+    /// Returns what this request already found the party `id` to be.
+    fn already(&self, id: &str) -> Option<Named> {
         // NOTE: a poisoned lock legitimately means the person is asked for again.
         self.asked.lock().ok()?.get(id).cloned()
     }

@@ -16,6 +16,7 @@ use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::template::Generation;
@@ -329,11 +330,12 @@ impl Ingest<'_> {
         )
     }
 
-    /// Records the identity of a committed write, and returns what stands.
+    /// Records the identity of a committed write that came in under `number`,
+    /// and returns what stands.
     pub(super) async fn record(
         &self,
         program: &Loaded,
-        inbound: &Inbound,
+        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
         ehr_id: &EhrId,
         version: &ObjectVersionId,
         composition: &CanonicalComposition,
@@ -341,7 +343,7 @@ impl Ingest<'_> {
         let entry = only_entry(program, composition)?;
         self.written_entry(
             program,
-            inbound,
+            (inbound, number),
             (ehr_id, version),
             composition,
             &entry,
@@ -351,7 +353,8 @@ impl Ingest<'_> {
     }
 
     /// Records the identity of a committed update of the entry `path` names,
-    /// and returns what stands, narrowed to that entry.
+    /// which came in under `number`, and returns what stands, narrowed to
+    /// that entry.
     ///
     /// # Errors
     ///
@@ -360,7 +363,7 @@ impl Ingest<'_> {
     pub(super) async fn record_entry(
         &self,
         program: &Loaded,
-        inbound: &Inbound,
+        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
         ehr_id: &EhrId,
         version: &ObjectVersionId,
         composition: &CanonicalComposition,
@@ -377,7 +380,7 @@ impl Ingest<'_> {
         let narrowed = entry.isolate(composition);
         self.written_entry(
             program,
-            inbound,
+            (inbound, number),
             (ehr_id, version),
             composition,
             &entry,
@@ -412,7 +415,7 @@ impl Ingest<'_> {
             let (id, _stood) = self
                 .write_entry(
                     &entry.program,
-                    &entry.inbound,
+                    (&entry.inbound, entry.number.as_ref()),
                     (ehr_id, &version),
                     &composition,
                     &first,
@@ -485,7 +488,7 @@ impl Ingest<'_> {
         site: EntrySite<'_>,
     ) -> Result<(FhirResourceId, CompositionBinding), Refused> {
         self.store
-            .record_entry(&Bound::of(site).write(site.resource_type, &[], None))
+            .record_entry(&Bound::of(site).write(site.resource_type, &[], (None, None)))
             .await
             .map_err(|error| store_refusal(&error))
     }
@@ -495,7 +498,7 @@ impl Ingest<'_> {
     async fn written_entry(
         &self,
         program: &Loaded,
-        inbound: &Inbound,
+        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
         (ehr_id, version): (&EhrId, &ObjectVersionId),
         composition: &CanonicalComposition,
         entry: &engine::entry::Entry,
@@ -505,7 +508,7 @@ impl Ingest<'_> {
         let (id, _stood) = self
             .write_entry(
                 program,
-                inbound,
+                (inbound, number),
                 (ehr_id, version),
                 composition,
                 entry,
@@ -525,11 +528,14 @@ impl Ingest<'_> {
     /// Records the binding of one entry of a written resource with every
     /// `Resource.identifier` it carries, so a conditional create's
     /// `identifier` search finds it (<https://hl7.org/fhir/R4/http.html#ccreate>),
-    /// and the `source` it consumed, in one store write.
+    /// the `source` it consumed and the patient `number` it came in under, in
+    /// one store write.
+    ///
+    /// Every lane that commits a composition for a patient records it here.
     async fn write_entry(
         &self,
         program: &Loaded,
-        inbound: &Inbound,
+        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
         located: (&EhrId, &ObjectVersionId),
         composition: &CanonicalComposition,
         entry: &engine::entry::Entry,
@@ -547,7 +553,7 @@ impl Ingest<'_> {
         });
         let identifiers = identifiers_of(inbound);
         self.store
-            .record_entry(&bound.write(resource_type, &identifiers, source))
+            .record_entry(&bound.write(resource_type, &identifiers, (source, number)))
             .await
             .map_err(|error| store_refusal(&error))
     }
@@ -654,13 +660,13 @@ impl Bound {
         }
     }
 
-    /// Returns the store write of this record with `identifiers` and the
-    /// consumed `source`.
+    /// Returns the store write of this record with `identifiers`, the
+    /// consumed `source` and the patient `number`.
     fn write<'a>(
         &'a self,
         resource_type: &'a str,
         identifiers: &'a [Identifier],
-        source: Option<&'a SourceVersion>,
+        (source, number): (Option<&'a SourceVersion>, Option<&'a SourceIdentifier>),
     ) -> EntryWrite<'a> {
         EntryWrite {
             resource_type,
@@ -669,6 +675,7 @@ impl Bound {
             binding: &self.binding,
             identifiers,
             source,
+            number,
         }
     }
 }

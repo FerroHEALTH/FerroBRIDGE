@@ -6,6 +6,7 @@
 
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -17,11 +18,13 @@ use crate::facade::commit;
 use crate::facade::engine;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::claims::Claim;
 use crate::identity::ehr;
+use crate::identity::subject::Subject;
 use ferrohealth_server::run::chain;
 
 use super::Ingest;
@@ -275,9 +278,12 @@ impl Ingest<'_> {
                     .at(format!("{}.subject", inbound.resource_type())),
             )
         })?;
-        let subject = self.person_of(subject).await?;
+        let Named {
+            person: subject,
+            number,
+        } = self.person_of(subject).await?;
         if let Some(written) = self
-            .reconcile_resource(inbound, program, provenance)
+            .reconcile_resource(inbound, program, provenance, number.as_ref())
             .await?
         {
             return Ok(written);
@@ -298,7 +304,8 @@ impl Ingest<'_> {
                 }
             }
         };
-        self.create(program, inbound, &ehr_id, built.composition, &built.subject)
+        let came = (inbound, number.as_ref());
+        self.create(program, came, &ehr_id, built.composition, &built.subject)
             .await
             .map(|written| written.with_losses(built.losses))
             .map_err(|refused| with_committed(refused, &built.committed))
@@ -306,11 +313,12 @@ impl Ingest<'_> {
 
     /// Commits `composition` as the first version of a composition in
     /// `ehr_id`, after writing the subject `offered` names into its
-    /// `EHR_STATUS`, and records the identity of `inbound`.
+    /// `EHR_STATUS`, and records the identity of `inbound` with the patient
+    /// number it came in under.
     async fn create(
         &self,
         program: &Loaded,
-        inbound: &Inbound,
+        came: (&Inbound, Option<&SourceIdentifier>),
         ehr_id: &EhrId,
         composition: CanonicalComposition,
         offered: &[SubjectIdentifier],
@@ -365,8 +373,7 @@ impl Ingest<'_> {
                 ));
             }
         };
-        self.record(program, inbound, ehr_id, &version, &stored)
-            .await
+        self.record(program, came, ehr_id, &version, &stored).await
     }
 
     /// Commits a later version of the composition `revision` names, in which
@@ -487,9 +494,15 @@ impl Ingest<'_> {
                 ));
             }
         };
+        // NOTE: no specification governs this: our own design; an update asks the identity source
+        // nothing, so it names the number its subject carries, and none for a `Patient` address.
+        let number = match inbound.subject(&self.settings.subject) {
+            Ok(Subject::Identified(number)) => Some(number),
+            Ok(Subject::Patient(_)) | Err(_) => None,
+        };
         self.record_entry(
             program,
-            inbound,
+            (inbound, number.as_ref()),
             ehr_id,
             &version,
             &stored,

@@ -1443,6 +1443,22 @@ The PostgreSQL state store, when one is configured. Optional.
 | `url` | string, optional | none | `FERROBRIDGE__STATE__URL` | The PostgreSQL connection URL; it must name its `sslmode`, and its `sslrootcert` names the CA file the database's certificate is checked against. |
 | `url_file` | string, optional | none | `FERROBRIDGE__STATE__URL_FILE` | A file holding the connection URL, read at boot. |
 
+## `[state.numbers]`
+
+The keys the patient numbers are sealed under, which the FHIR facade and the HL7 v2 face need. Optional.
+
+The table holds only the tables below it.
+
+## `[[state.numbers.keys]]`
+
+The keys, newest first. Optional.
+
+| Key | Type | Default | Environment variable | Description |
+|---|---|---|---|---|
+| `id` | string | `""` | none | The id, 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. |
+| `key` | string, optional | none | none | The base64 of the key's 32 bytes. |
+| `key_file` | string, optional | none | none | A file holding that base64, read at boot. |
+
 ## `[state.seal]`
 
 The keys stored bodies are sealed under, when any area seals. Optional.

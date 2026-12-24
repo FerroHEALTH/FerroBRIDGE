@@ -76,6 +76,10 @@ lookup_key_file = "/run/demo/lookup-key"
 id = "demo"
 key_file = "/run/demo/seal-key"
 
+[[state.numbers.keys]]
+id = "demo"
+key_file = "/run/demo/numbers-key"
+
 [inbound]
 enabled = true
 

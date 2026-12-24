@@ -573,6 +573,23 @@ id = "2026-05"
 key_file = "/run/secrets/state_seal_2026_05"
 ```
 
+### `[state.numbers]`
+
+The keys the patient numbers are sealed under. The bridge keeps under which
+number each composition came in, so that a result can be found again when two
+persons were merged by mistake
+([The patient numbers FerroBRIDGE keeps](patient-numbers.md)). The FHIR facade
+and the HL7 v2 face refuse to start without them.
+
+The keys are written and rotated as those of `[state.seal]`, and are apart from
+them. Use keys of their own.
+
+```toml
+[[state.numbers.keys]]
+id = "2026-12"
+key_file = "/run/secrets/state_numbers_2026_12"
+```
+
 ### `[secrets]`
 
 The directory the secrets an inbound source names are read from: one file
@@ -1622,6 +1639,10 @@ lookup_key_file = "/run/secrets/state-lookup-key"
 [[state.seal.keys]]
 id = "2026-11"
 key_file = "/run/secrets/state-seal-2026-11"
+
+[[state.numbers.keys]]
+id = "2026-12"
+key_file = "/run/secrets/state-numbers-2026-12"
 
 [auth.issuer.clinic]
 issuer = "https://auth.example.org/realms/clinic"

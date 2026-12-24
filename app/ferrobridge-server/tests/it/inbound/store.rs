@@ -36,6 +36,7 @@ pub(crate) const COMMIT: Commit<'static> = Commit {
 /// A replica's store on the database at `url`.
 pub(crate) async fn replica(url: &str) -> Result<Store, Box<dyn Error>> {
     Ok(Store::open(&ferrobridge_server::store::Settings {
+        numbers: None,
         connection: omop_cdm::connection::CdmConnection::new(url, None)?,
         max_connections: 8,
         acquire_timeout: Duration::from_secs(30),

@@ -106,7 +106,7 @@ FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
   docker compose --profile facade up --wait
 ```
 
-- **The state store** gets its certificate, its password and its two keys on the
+- **The state store** gets its certificate, its password and its three keys on the
   first start. They stay on the volumes `state-ca`, `state-tls` and
   `state-keys`. Back up `state-keys` with the database: without the keys the
   store cannot be opened.
@@ -160,8 +160,8 @@ The facade, and every other lane that keeps state, needs the state store
 replica shares; [The state store and high availability](high-availability.md)
 says what it holds. In the container:
 
-- **What it needs:** the `[state]` URL and the `[state.seal]` keys, each
-  through its `_file` sibling from a mounted secret. The container writes no
+- **What it needs:** the `[state]` URL, the `[state.seal]` keys and the
+  [`[state.numbers]`](configuration.md#statenumbers) keys, each through its `_file` sibling from a mounted secret. The container writes no
   file for the store, so a read-only root filesystem needs no volume for it.
 - **The lookup key never changes:** every stored digest depends on it, so
   the server pins its fingerprint in the store and refuses to start under
@@ -193,8 +193,8 @@ volumes:
       secretName: ferrobridge
 ```
 
-The sealing keys are a list (`[[state.seal.keys]]`), so name them in the
-configuration file, each with its `key_file`.
+The sealing keys are lists (`[[state.seal.keys]]` and `[[state.numbers.keys]]`),
+so name them in the configuration file, each with its `key_file`.
 
 ## The environment variables
 

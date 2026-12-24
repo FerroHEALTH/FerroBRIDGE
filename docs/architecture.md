@@ -3417,6 +3417,19 @@ draft upstream change.
   compositions answers `409`, and the refusal names each composition's
   resource id, whose update revises it.
 
+  **The patient's number.** Beside the binding, the same statement records under
+  which patient number a composition came in (`0020_patient_numbers.sql`,
+  #3128): the identifier the identity source was asked with, once for each
+  number, sealed under a `[state.numbers]` key and found by its HMAC. It is
+  there for one purpose, an undone merge (#3091): the compositions that came in
+  meanwhile can be told apart by nothing else, and the identity source has to be
+  asked about the number again, which a digest cannot do. Every lane that
+  commits for a patient goes through `Ingest::write_entry`, the one place that
+  writes it. A number goes with the last composition it came with: on a
+  withdrawal, on an erasure tombstone of the change feed
+  (`identity::forget`), and when the identity source deletes the patient. A
+  composition recorded before has none and is reported so (our own design).
+
   Each occurrence of the archetype a context's start model mapping names is a
   resource of its own (#530, #1276), wherever the template places it: a
   `content` item, an item of a `SECTION` at any depth, or an instance

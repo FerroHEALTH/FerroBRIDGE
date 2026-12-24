@@ -371,6 +371,7 @@ impl Ingest<'_> {
         let mut placed = self
             .place(&partition.mapped, (&sources, &targets), &ehr_id, versions)
             .await?;
+        self.forget_withdrawn(&withdrawn).await?;
         for (place, prior) in placed.iter_mut().zip(&preceding) {
             place.change = Some(change_of(prior.as_ref()));
         }
