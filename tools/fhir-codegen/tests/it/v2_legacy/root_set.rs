@@ -194,6 +194,7 @@ fn every_tolerated_legacy_defect_is_met_where_it_is_listed() {
         LegacyDefect::UnreachedGroup,
         LegacyDefect::UnlistedSecondRoot,
         LegacyDefect::EmptyRoot,
+        LegacyDefect::UnclosedGroup,
         LegacyDefect::ForeignGroup,
         LegacyDefect::SecondHeader,
         LegacyDefect::DotLength,
@@ -222,4 +223,69 @@ fn every_tolerated_legacy_defect_is_met_where_it_is_listed() {
             .iter()
             .all(|(met, location)| met.is_tolerated(location))
     );
+}
+
+/// The path of each group of `structure`, the names from the root down.
+fn group_paths(structure: &fhir_codegen::v2::lower::Structure) -> Vec<String> {
+    fn walk(prefix: &str, nodes: &[fhir_codegen::v2::lower::Node], out: &mut Vec<String>) {
+        for node in nodes {
+            if let fhir_codegen::v2::lower::Node::Group { name, children, .. } = node {
+                let path = if prefix.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{prefix}.{name}")
+                };
+                walk(&path, children, out);
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk("", &structure.nodes, &mut out);
+    out.sort();
+    out
+}
+
+// NOTE: HL7 v2.4 §7.3.1: the patient group holds the visit, and the orders follow the patient.
+#[test]
+fn the_orders_of_a_2_4_result_follow_the_patient() {
+    let version = LEGACY
+        .versions
+        .iter()
+        .find(|version| version.version == "2.4")
+        .expect("the 2.4 tables");
+    let structure = version.structures.get("ORU_R01").expect("ORU_R01");
+    assert_eq!(
+        group_paths(structure),
+        [
+            "PATIENT_RESULT",
+            "PATIENT_RESULT.ORDER_OBSERVATION",
+            "PATIENT_RESULT.ORDER_OBSERVATION.OBSERVATION",
+            "PATIENT_RESULT.PATIENT",
+            "PATIENT_RESULT.PATIENT.VISIT",
+        ]
+    );
+}
+
+#[test]
+fn no_order_and_no_specimen_stands_in_a_visit() {
+    let inside: Vec<String> = LEGACY
+        .versions
+        .iter()
+        .flat_map(|version| {
+            version.structures.values().flat_map(|structure| {
+                group_paths(structure)
+                    .into_iter()
+                    .map(|path| format!("{} {}.{path}", version.version, structure.id))
+            })
+        })
+        .filter(|path| {
+            path.split_once("VISIT.").is_some_and(|(_, below)| {
+                below
+                    .split('.')
+                    .any(|group| group.contains("ORDER") || group.contains("SPECIMEN"))
+            })
+        })
+        .collect();
+    assert_eq!(inside, Vec::<String>::new());
 }
