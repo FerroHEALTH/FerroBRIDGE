@@ -10,7 +10,7 @@
 //! No specification governs the setting: our own design. No refusal holds
 //! the number.
 
-use ferrobridge_hl7v2::parse::{Component, Message};
+use ferrobridge_hl7v2::parse::{Component, Field, Message};
 use fhir_types::codec::Value;
 use serde::Deserialize;
 
@@ -217,7 +217,7 @@ fn unassigned<'m>(
         .iter()
         .filter(move |segment| segment.id() == id)
         .filter_map(move |segment| segment.field(position))
-        .flat_map(|field| field.repetitions())
+        .flat_map(Field::repetitions)
         .filter(|repetition| {
             repetition.is_valued() && !repetition.component(4).is_some_and(Component::is_valued)
         })

@@ -132,6 +132,15 @@ pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
 }
 
 impl Unsettled {
+    /// Returns the `ERR` of the authority, at PID-3.
+    fn error(&self) -> Error {
+        Error {
+            location: Some(Location::segment("PID", 1).with_field(3)),
+            code: ErrorCode::Application,
+            text: self.text(),
+        }
+    }
+
     /// Returns what PID-3 lacks, for an `ERR` text.
     fn text(&self) -> String {
         if self.systems.is_empty() {
@@ -229,14 +238,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         Settled::Unregistered(unsettled) => (
             Code::Error,
-            unsettled
-                .iter()
-                .map(|authority| Error {
-                    location: Some(Location::segment("PID", 1).with_field(3)),
-                    code: ErrorCode::Application,
-                    text: authority.text(),
-                })
-                .collect(),
+            unsettled.iter().map(Unsettled::error).collect(),
         ),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => {
