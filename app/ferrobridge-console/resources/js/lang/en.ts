@@ -914,7 +914,8 @@ export const en = {
             waiting: 'Waits for the CDR',
         },
         held: {
-            missing: (since: string) => `Not in the CDR since ${since}. The mappings that need it wait until it is loaded there.`,
+            missing: (since: string) =>
+                `Not in the CDR since ${since}. The mappings that need it wait until it is loaded there.`,
             differs: (since: string) =>
                 `The CDR has another template under this name since ${since}. The mappings that need it wait.`,
             refused: (since: string) =>
