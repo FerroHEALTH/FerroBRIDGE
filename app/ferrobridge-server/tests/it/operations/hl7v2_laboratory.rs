@@ -35,12 +35,16 @@ fn quantity(value: f64, unit: &str) -> Value {
     json!({"value": value, "unit": unit, "system": "http://unitsofmeasure.org", "code": unit})
 }
 
-/// A result named by the LOINC `code` and `name`, with `more` beside it.
+/// A result named by the LOINC `code` and `name`, by the name alone when `code`
+/// is empty, with `more` beside it.
 fn result(code: &str, name: &str, more: Value) -> Value {
     let mut result = json!({
         "resourceType": "Observation", "status": "final",
         "code": {"coding": [{"system": "http://loinc.org", "code": code, "display": name}]},
         "subject": {"reference": "urn:uuid:5b0c3f7e-0000-4000-8000-000000000001"}});
+    if code.is_empty() {
+        result["code"] = json!({"text": name});
+    }
     if let (Some(result), Value::Object(more)) = (result.as_object_mut(), more) {
         result.extend(more);
     }
@@ -255,12 +259,11 @@ fn a_missing_result_keeps_its_name_and_says_why() -> Result<(), Box<dyn Error>> 
 
 #[test]
 fn a_name_without_a_code_is_text_and_a_ratio_keeps_both_numbers() -> Result<(), Box<dyn Error>> {
-    let mut titre = result(
+    let titre = result(
         "",
-        "",
+        "Own titre",
         json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}}}),
     );
-    titre["code"] = json!({"text": "Own titre"});
     let composition = stored(&bundle(&[titre], json!({}), &[]))?;
     let analyte = element(
         &composition,
