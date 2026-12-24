@@ -29,5 +29,6 @@ mod supplement;
 mod support;
 mod tables;
 mod tls;
+mod vaccination;
 mod wire;
 mod write;
