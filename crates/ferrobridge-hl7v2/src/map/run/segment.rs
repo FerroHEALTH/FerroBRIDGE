@@ -109,12 +109,12 @@ impl<'a> Run<'a> {
                 segment: String::from(id),
                 path: path.clone(),
             };
-            let Some(field) = segment.field(position).filter(|field| field.is_valued()) else {
+            if !segment.field(position).is_some_and(Field::is_valued) {
                 let mut empty = scope.clone();
                 empty.at = scope.at.clone().with_field(position);
                 self.absence(&empty, row, &reference, own, base)?;
                 continue;
-            };
+            }
             // NOTE: no specification governs this: our own design; a computable condition
             // is evaluated per repetition, reading the repetition mapped, and any other
             // gate is met once per row, so a narrative row counts once.
