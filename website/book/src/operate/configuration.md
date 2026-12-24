@@ -679,7 +679,7 @@ template and leaves open who does it, so you choose:
   ```sh
   ferrobridge mapping templates --directory templates annex-x laboratory
   curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/KDS_Laborbericht.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
-  curl -fsS -H 'Content-Type: text/plain' --data-binary @templates/openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0.opt2 https://cdr.example.org/openehr/v1/definition/template/adl2
+  curl -fsS -H 'Content-Type: text/plain' --data-binary @templates/openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0.opt2 https://cdr.example.org/openehr/v1/definition/template/adl2
   ```
 
 An `.opt` file goes to the first route and an `.opt2` file to the second. An

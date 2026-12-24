@@ -344,7 +344,7 @@ pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE: &str =
 
 /// The template identifier [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`] declares.
 pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// The thirteen published CKM archetypes of [`FERROBRIDGE_MEDICATION_TEMPLATE`]
 /// and [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`].

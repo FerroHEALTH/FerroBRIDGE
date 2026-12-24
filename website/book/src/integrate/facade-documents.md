@@ -146,7 +146,7 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   neither lists it.
 - A section names the document and the date its entries come from as soon as
   one stands outside the patient summary template
-  (`openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0`).
+  (`openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0`).
 - What the record holds and the summary does not list is counted in the
   section and named by archetype, never by value: another version or a
   specialisation of an archetype above, an entry the mapping refuses, an

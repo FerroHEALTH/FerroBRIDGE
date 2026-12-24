@@ -15,7 +15,7 @@
 -- governs this template: our own design. Node identifiers are at-coded, the
 -- ADL 1.4 codes of the CKM sources.
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0
+    openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0
 
 specialize
     openEHR-EHR-COMPOSITION.health_summary.v1
