@@ -365,3 +365,45 @@ fn the_specimen_the_device_and_the_time_of_the_analysis_are_kept() -> Result<(),
     );
     Ok(())
 }
+
+#[test]
+fn a_titre_below_a_bound_keeps_its_sign() -> Result<(), Box<dyn Error>> {
+    let titre = json!({"valueRatio": {"numerator": {"value": 1, "comparator": "<"},
+        "denominator": {"value": 80}}});
+    let composition = stored(&bundle(&[result("", "Titre", titre)], json!({}), &[]))?;
+    let analyte = element(
+        &composition,
+        "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+    )?;
+    let value = &element(analyte, "at0001")?["value"];
+    assert_eq!(json!("<"), value["magnitude_status"], "{value}");
+    assert_eq!(json!(80.0), value["denominator"], "{value}");
+    Ok(())
+}
+
+#[test]
+fn a_ratio_of_two_units_is_refused_and_drops_no_unit() {
+    let ratio = json!({"valueRatio": {"numerator": {"value": 5, "unit": "mg"},
+        "denominator": {"value": 100, "unit": "mL"}}});
+    let refused = stored(&bundle(&[result("", "Own ratio", ratio)], json!({}), &[]));
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+#[test]
+fn a_status_with_no_code_of_the_archetype_stands_as_text() -> Result<(), Box<dyn Error>> {
+    let mut one = result(
+        "2339-0",
+        "Glucose",
+        json!({"valueQuantity": quantity(5.4, "mmol/L")}),
+    );
+    one["status"] = json!("unknown");
+    let composition = stored(&bundle(&[one], json!({}), &[]))?;
+    let analyte = element(
+        &composition,
+        "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+    )?;
+    let status = &element(analyte, "at0005")?["value"];
+    assert_eq!(json!("DV_TEXT"), status["_type"], "{status}");
+    assert_eq!(json!("unknown"), status["value"]);
+    Ok(())
+}

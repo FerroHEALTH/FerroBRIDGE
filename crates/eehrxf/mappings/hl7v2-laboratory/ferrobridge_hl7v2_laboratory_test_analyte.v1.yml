@@ -28,15 +28,57 @@ mappings:
     with:
       fhir: "$resource.value"
       openehr: "$archetype/items[at0001]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "value.as(Ratio)"
+      operator: "empty"
+    followedBy:
+      mappings:
+        # NOTE: openEHR RM data_types §DV_ORDERED: `normal_range` is the one normal range of the
+        # quantity, and R4 Observation.referenceRange.type assumes the normal range when absent.
+        - name: "quantityRange"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.value.as(Quantity)"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "range"
+                with:
+                  fhir: "$resource.referenceRange"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$resource.referenceRange"
+                  targetAttribute: "type"
+                  operator: "empty"
+                followedBy:
+                  mappings:
+                    - name: "low"
+                      with:
+                        fhir: "low"
+                        openehr: "value/normal_range/lower"
+                    - name: "high"
+                      with:
+                        fhir: "high"
+                        openehr: "value/normal_range/upper"
 
-  # NOTE: FHIRconnect's data type chapter pairs no class with Ratio, so the two numbers of "1:128" are
-  # written into a DV_PROPORTION one by one; RM data_types PROPORTION_KIND: 0 is pk_ratio.
+  # NOTE: FHIRconnect DV_PROPORTION.adoc pairs the two numbers of a Ratio and leaves `type` to a
+  # manual; RM data_types PROPORTION_KIND: 0 is pk_ratio, "numerator and denominator may be any
+  # value".
   - name: "ratio"
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.value.as(Ratio)"
       openehr: "$archetype/items[at0001]"
       type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.value.as(Ratio)"
+      targetAttributes:
+        - "numerator.unit"
+        - "denominator.unit"
+        - "denominator.comparator"
+      operator: "empty"
     followedBy:
       mappings:
         - name: "numerator"
@@ -47,12 +89,35 @@ mappings:
           with:
             fhir: "denominator.value"
             openehr: "value/denominator"
+        # NOTE: the v2-to-FHIR guide keeps the sign of "<1:80" (SN.1) on the numerator.
+        - name: "bound"
+          with:
+            fhir: "numerator.comparator"
+            openehr: "value/magnitude_status"
         - name: "kind"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
           manual:
             - name: "ratio"
               openehr:
                 - path: "value/type"
                   value: "0"
+
+  # A ratio of two units, such as 5 mg to 100 ml, has no place in a DV_PROPORTION. No class pairs with
+  # it here either, so the run refuses the report and drops no unit.
+  - name: "ratioOfUnits"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.value"
+      openehr: "$archetype/items[at0001]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttributes:
+        - "value.as(Ratio).numerator.unit"
+        - "value.as(Ratio).denominator.unit"
+        - "value.as(Ratio).denominator.comparator"
+      operator: "not empty"
 
   # NOTE: FHIRconnect NULL_FLAVOUR.adoc: a data-absent-reason code is the null flavour of an ELEMENT.
   - name: "absent"
@@ -64,25 +129,6 @@ mappings:
       targetRoot: "$resource"
       targetAttribute: "value"
       operator: "empty"
-
-  # NOTE: openEHR RM data_types §DV_ORDERED: `normal_range` is the one normal range, and R4
-  # Observation.referenceRange.type assumes the normal range when absent.
-  - name: "range"
-    unidirectional: "fhir->openehr"
-    with:
-      fhir: "$resource.value.as(Quantity)"
-      openehr: "$archetype/items[at0001]"
-      type: "NONE"
-    followedBy:
-      mappings:
-        - name: "low"
-          with:
-            fhir: "$resource.referenceRange.low"
-            openehr: "value/normal_range/lower"
-        - name: "high"
-          with:
-            fhir: "$resource.referenceRange.high"
-            openehr: "value/normal_range/upper"
 
   # A range the sender wrote as a text stays that text; at0004 occurs once and holds the flag.
   - name: "rangeText"
@@ -300,10 +346,15 @@ mappings:
   - name: "statusUnknown"
     unidirectional: "fhir->openehr"
     with:
-      fhir: "$resource.status"
+      fhir: "$resource"
       openehr: "$archetype/items[at0005]"
-    fhirCondition:
-      targetRoot: "$resource"
-      targetAttribute: "status"
-      operator: "one of"
-      criteria: "unknown"
+    manual:
+      - name: "unknown"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "unknown"
+        openehr:
+          - path: "value"
+            value: "unknown"
