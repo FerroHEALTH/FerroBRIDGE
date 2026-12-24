@@ -92,6 +92,15 @@ fn report(run_id: &str, refused: &[&str]) -> RunReport {
     }
 }
 
+/// Returns the report of a run `run_id` that took `taken` and refused nothing.
+fn took(run_id: &str, taken: &[&str]) -> RunReport {
+    RunReport {
+        run_id: run_id.to_owned(),
+        taken: taken.iter().map(|id| (*id).to_owned()).collect(),
+        ..RunReport::default()
+    }
+}
+
 #[tokio::test]
 async fn a_parked_event_enters_the_queue_once_and_its_replay_resolves_it()
 -> Result<(), Box<dyn Error>> {
@@ -180,7 +189,7 @@ async fn an_etl_refusal_enters_the_queue_once_and_a_run_that_maps_it_resolves_it
     assert_eq!(Some("run-2"), failure.run.as_deref());
     assert_eq!(Some("unit_concept_id"), failure.place.column.as_deref());
 
-    ferrobridge_server::failures::ran(store.pool(), &report("run-3", &[]), &retry).await?;
+    ferrobridge_server::failures::ran(store.pool(), &took("run-3", &[COMPOSITION]), &retry).await?;
     let resolved = queue.one(listed.id).await?.ok_or("the failure is kept")?;
     assert_eq!(State::Resolved, resolved.summary.state);
     let step = resolved.history.last().ok_or("a history")?;
@@ -363,5 +372,111 @@ async fn a_dismissed_failure_names_who_dismissed_it_why_and_when() -> Result<(),
         Some(settled),
         "the newest step settled it"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_run_resolves_only_the_failure_whose_record_it_took() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let (store, _term) = led(postgres.url()).await?;
+    let queue = Queue::new(store.pool().clone());
+    let full = RunOptions::default();
+    let gone = "5a11c9de-6b0e-4c2f-9d3a-2f6e8b1c0a77";
+    ferrobridge_server::failures::ran(store.pool(), &report("run-1", &[COMPOSITION, gone]), &full)
+        .await?;
+    // The query no longer answers the second one: deleted, moved or out of its period.
+    for run in ["run-2", "run-3"] {
+        ferrobridge_server::failures::ran(store.pool(), &took(run, &[COMPOSITION]), &full).await?;
+    }
+
+    let page = queue.page(&open()).await?;
+    assert_eq!((1, 1), (page.total, page.counts.resolved));
+    let left = page.failures.first().ok_or("the unread failure is open")?;
+    assert_eq!(
+        (gone, State::NeedsMappingChange),
+        (left.record.as_str(), left.state)
+    );
+    let step = left.not_seen.as_ref().ok_or("the run is named")?;
+    assert_eq!(
+        (EntryKind::NotSeen, Some("not read by run run-2")),
+        (step.kind, step.detail.as_deref())
+    );
+    let failure = queue.one(left.id).await?.ok_or("the failure is kept")?;
+    let steps = |kind| {
+        failure
+            .history
+            .iter()
+            .filter(|step| step.kind == kind)
+            .count()
+    };
+    assert_eq!(1, steps(EntryKind::NotSeen), "one step, not one a night");
+
+    let retry = RunOptions {
+        retry: Some(Retry {
+            of: String::from("run-1"),
+            compositions: BTreeSet::from([gone.to_owned()]),
+        }),
+        ..RunOptions::default()
+    };
+    ferrobridge_server::failures::ran(store.pool(), &took("run-4", &[]), &retry).await?;
+    assert_eq!(1, queue.page(&open()).await?.total, "a retry read nothing");
+    ferrobridge_server::failures::ran(store.pool(), &report("run-5", &[gone]), &full).await?;
+    let again = queue.one(left.id).await?.ok_or("the failure is kept")?;
+    assert_eq!(None, again.summary.not_seen, "the run read it again");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refusal_that_names_no_composition_is_one_failure_however_often_it_comes()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let (store, _term) = led(postgres.url()).await?;
+    let queue = Queue::new(store.pool().clone());
+    let unnamed = |run: &str| {
+        let refusal = |reason: &str| RefusalEntry {
+            composition: None,
+            version: None,
+            mapping: None,
+            table: None,
+            column: None,
+            element: None,
+            reason: reason.to_owned(),
+        };
+        RunReport {
+            refusals: vec![
+                refusal("the row holds no version_uid"),
+                refusal("the row holds no version_uid"),
+                refusal("the visit has no start"),
+            ],
+            ..took(run, &[])
+        }
+    };
+    let full = RunOptions::default();
+    ferrobridge_server::failures::ran(store.pool(), &unnamed("run-1"), &full).await?;
+    ferrobridge_server::failures::kept(store.pool(), &unnamed("run-2")).await?;
+
+    let page = queue.page(&open()).await?;
+    assert_eq!(2, page.total, "one for each reason");
+    for failure in &page.failures {
+        assert_eq!(
+            ("record-unnamed", "run run-2", 2),
+            (
+                failure.reason_code.as_str(),
+                failure.record.as_str(),
+                failure.tries
+            )
+        );
+        let targets = queue.targets(&[failure.id]).await?;
+        let target = targets.first().ok_or("the failure is a target")?;
+        assert!(!target.is_named(), "no run can read it again");
+        let kept = queue.one(failure.id).await?.ok_or("the failure is kept")?;
+        assert_eq!(Some("run-2"), kept.run.as_deref());
+    }
     Ok(())
 }

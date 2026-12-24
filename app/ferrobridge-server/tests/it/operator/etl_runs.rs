@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
 
-use ferrobridge_operator_api::etl::{Run, RunKind, Runs, SweepMode};
+use ferrobridge_operator_api::etl::{Progress, Run, RunKind, Runs, Stop, SweepMode};
 use ferrobridge_server::config::Process;
 use ferrobridge_server::etl::history::{self, Store};
 use ferrobridge_server::etl::report::{RefusalEntry, RunReport};
@@ -17,7 +17,7 @@ use ferrobridge_testkit::containers;
 use http::StatusCode;
 use omop_cdm::ddl::SchemaName;
 use omop_cdm::writer::CdmWriter;
-use omop_cdm::writer::input::PersonPolicy;
+use omop_cdm::writer::input::{PersonPolicy, RunId};
 
 use super::{Case, OPERATOR, bytes};
 
@@ -63,7 +63,8 @@ fn a_report_becomes_its_run_document_and_summary() -> Result<(), Box<dyn Error>>
         "2026-11-03T09:01:30Z".parse()?,
     );
     assert_eq!("2026-11-03T09:00:00Z", run.started);
-    assert_eq!("2026-11-03T09:01:30Z", run.finished);
+    assert_eq!(Some("2026-11-03T09:01:30Z"), run.finished.as_deref());
+    assert_eq!(Progress::Finished, run.progress);
     assert_eq!(1, run.compositions.refused);
     assert_eq!(
         Some("the composition names no template"),
@@ -271,5 +272,83 @@ async fn a_run_past_the_first_page_is_reached_and_filtered_with_the_true_total()
         .get("/operator/etl/runs?state=lost", Some(OPERATOR))
         .await?;
     assert_eq!(StatusCode::BAD_REQUEST, unknown.status());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_run_is_shown_from_its_start_and_however_it_ended() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let connect = || async {
+        CdmWriter::connect(
+            postgres.url(),
+            SchemaName::new("cdm")?,
+            SchemaName::new("ferrobridge")?,
+            PersonPolicy::CreateOnFirstSight,
+        )
+        .await
+        .map_err(Box::<dyn Error>::from)
+    };
+    let mut writer = connect().await?;
+    writer.init().await?;
+    let started = "2026-11-03T09:00:00Z".parse()?;
+    let begin = async |writer: &CdmWriter, id: &str| -> Result<Run, Box<dyn Error>> {
+        let run_id = RunId::new(id.to_owned())?;
+        writer.hold_run(&run_id).await?;
+        let run = history::begun(&run_id, RunKind::Compositions, started, None);
+        history::record(writer, &run).await?;
+        Ok(run)
+    };
+    let (going, broken) = (
+        "0b6c5a3e-1d3f-4c7e-9a43-000000000021",
+        "0b6c5a3e-1d3f-4c7e-9a43-000000000022",
+    );
+    begin(&writer, going).await?;
+    let other = connect().await?;
+    let begun = begin(&other, broken).await?;
+    let ended = "2026-11-03T09:01:30Z".parse()?;
+    history::record(&other, &history::broken(begun, Stop::Cdr, ended)).await?;
+
+    let case = Case::keeping(Arc::new(Store::new(&cdm(postgres.url())?)?)).await?;
+    let one = async |uri: &str| -> Result<(String, Progress, Option<Stop>), Box<dyn Error>> {
+        let page = page(&case, uri).await?;
+        assert_eq!(1, page.total, "{uri}");
+        let run = page.runs.into_iter().next().ok_or("one run")?;
+        Ok((run.id, run.progress, run.stopped))
+    };
+    assert_eq!(
+        (going.to_owned(), Progress::Running, None),
+        one("/operator/etl/runs?state=running").await?
+    );
+    assert_eq!(
+        (broken.to_owned(), Progress::BrokenOff, Some(Stop::Cdr)),
+        one("/operator/etl/runs?state=broken_off").await?
+    );
+    assert_eq!(
+        0,
+        page(&case, "/operator/etl/runs?state=finished")
+            .await?
+            .total
+    );
+
+    // The connection of a process that died closes with it; the server notices on its own.
+    drop(writer);
+    let gone = async {
+        while page(&case, "/operator/etl/runs?state=never_ended")
+            .await?
+            .total
+            == 0
+        {
+            tokio::task::yield_now().await;
+        }
+        Ok::<_, Box<dyn Error>>(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(60), gone).await??;
+    assert_eq!(
+        (going.to_owned(), Progress::NeverEnded, None),
+        one("/operator/etl/runs?state=never_ended").await?
+    );
     Ok(())
 }
