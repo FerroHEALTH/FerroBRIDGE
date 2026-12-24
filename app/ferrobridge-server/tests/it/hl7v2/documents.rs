@@ -55,6 +55,10 @@ fn mdm(people: &str, content: &[&str]) -> Vec<u8> {
 }
 
 /// Starts the face over the shipped document set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn start() -> Result<Running, Box<dyn Error>> {
     let mut lane = face_settings(false);
     let source = lane.source();
