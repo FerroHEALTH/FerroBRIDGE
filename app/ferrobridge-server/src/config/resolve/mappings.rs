@@ -37,6 +37,20 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<MappingSettin
     }
 }
 
+/// Returns the shipped sets `config` runs: the ones it names, and with the HL7
+/// v2 face on and no mapping named, the sets for its messages.
+///
+/// # Errors
+///
+/// Returns the refusal of [`shipped`].
+pub(in crate::config) fn sets(config: &Config) -> Result<Vec<Shipped>, Error> {
+    let mappings = &config.mappings;
+    if config.hl7v2.enabled && mappings.shipped.is_empty() && mappings.directory.is_none() {
+        return Ok(crate::mappings::shipped::messages::sets().collect());
+    }
+    shipped(&mappings.shipped)
+}
+
 /// Returns the shipped sets called `names`, in the order written.
 ///
 /// # Errors

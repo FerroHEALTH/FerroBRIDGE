@@ -20,9 +20,10 @@ resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
 [terminology.endpoint]
 url = "http://localhost:8083/r4"
 
-# The shipped projects run.sh copies out of the image.
+# No mapping is named, so an HL7 v2 message goes to the sets FerroBRIDGE ships for
+# it, whose templates it stores in FerroEHR.
 [mappings]
-directory = "/run/demo/mappings"
+store_templates = true
 
 [operations]
 enabled = false

@@ -635,11 +635,28 @@ impl Running {
         log: Option<Arc<AccessLog>>,
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
+        let set = (
+            std::path::Path::new(FIXTURES),
+            "ferrobridge.diagnose.v1",
+            opt,
+        );
+        Box::pin(Self::start_set(wiring, lookup, log, set)).await
+    }
+
+    /// Starts the face wired by `wiring` over the mappings in `directory`, over a
+    /// CDR whose EHR lookup answers `lookup` and whose template `template` is
+    /// `opt`.
+    async fn start_set(
+        wiring: Wiring,
+        lookup: ResponseTemplate,
+        log: Option<Arc<AccessLog>>,
+        (directory, template, opt): (&std::path::Path, &str, &str),
+    ) -> Result<Self, Box<dyn Error>> {
         let cdr = MockServer::start().await;
         Mock::given(matchers::method("GET"))
-            .and(matchers::path(
-                "/definition/template/adl1.4/ferrobridge.diagnose.v1",
-            ))
+            .and(matchers::path(format!(
+                "/definition/template/adl1.4/{template}"
+            )))
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("Content-Type", "application/xml")
@@ -653,7 +670,7 @@ impl Running {
             .mount(&cdr)
             .await;
         mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
-        let set = programs::read_set(std::path::Path::new(FIXTURES))?;
+        let set = programs::read_set(directory)?;
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
@@ -757,6 +774,7 @@ mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod laboratory;
 mod lost;
 mod number;
 mod plain;

@@ -190,6 +190,14 @@ async fn start_hl7v2(
         .facade()
         .cloned()
         .context("the HL7 v2 face writes through the facade, and the facade is off")?;
+    tracing::info!(
+        lane = "hl7v2",
+        profiles = shipped::messages::profiles(&facade.programs())
+            .into_values()
+            .collect::<Vec<String>>()
+            .join(","),
+        "a sender that names no profile goes to the shipped mapping sets of these profiles"
+    );
     let maps = ferrobridge_hl7v2::map::maps::Maps::corrected()
         .maps()
         .count();
