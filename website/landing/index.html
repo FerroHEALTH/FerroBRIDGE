@@ -161,9 +161,10 @@
             <h3>The HL7 v2 face</h3>
             <p>
               Each message becomes an R4 Bundle through the ConceptMaps of the
-              HL7 v2-to-FHIR implementation guide and reaches the CDR through
-              the facade's ingest service, acknowledged once the CDR commits
-              or refuses it.
+              HL7 v2-to-FHIR implementation guide. Patients reach the patient
+              index. Results and other clinical content reach the CDR through a
+              mapping you write; a shipped set for laboratory results is
+              planned for the next release.
             </p>
           </a>
 

@@ -4,6 +4,7 @@
 # Summary
 
 [Introduction](introduction.md)
+[What works today](evaluate/what-works-today.md)
 
 # Tutorials
 
