@@ -172,3 +172,42 @@ async fn a_file_its_sender_names_by_a_code_needs_the_site_to_name_its_type()
     }
     Ok(())
 }
+
+/// T04, T06, T08 and T10 have the structure of T02 (HL7 v2.5.1 §9.5), so only the event tells a
+/// replacement from a new document.
+#[tokio::test]
+async fn a_document_message_that_brings_no_new_document_is_refused_by_its_event()
+-> Result<(), Box<dyn Error>> {
+    let content = "OBX|1|TX|1^Findings^L||Seen today.||||||F";
+    let whole = String::from_utf8(mdm("DR-1^Dokter^Dana||||", &[content]))?;
+    let bare = String::from_utf8(mdm("DR-1^Dokter^Dana||||", &[]))?;
+    let running = start(&[]).await?;
+    for (event, structure, message) in [
+        ("T01", "MDM_T01", &bare),
+        ("T03", "MDM_T01", &bare),
+        ("T04", "MDM_T02", &whole),
+        ("T05", "MDM_T01", &bare),
+        ("T06", "MDM_T02", &whole),
+        ("T07", "MDM_T01", &bare),
+        ("T08", "MDM_T02", &whole),
+        ("T09", "MDM_T01", &bare),
+        ("T10", "MDM_T02", &whole),
+        ("T11", "MDM_T01", &bare),
+    ] {
+        let message = message.replace("MDM^T02^MDM_T02", &format!("MDM^{event}^{structure}"));
+        let ack = running.send(message.as_bytes()).await?;
+        assert_eq!(
+            vec![String::from("MSA|AR|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{event}: {ack}"
+        );
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("MSH^1^9") && error.contains("|201")),
+            "{event}: {ack}"
+        );
+    }
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+    running.stop().await
+}
