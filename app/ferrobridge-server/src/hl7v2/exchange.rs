@@ -13,6 +13,7 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -25,6 +26,7 @@ use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Provenance, Refused};
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::{
     Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
     route_of, sending_facility,
@@ -346,8 +348,9 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
+        let zone = mllp.zone();
         let mapped = ferrobridge_hl7v2::map::map(
-            inbound.parsed(),
+            Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
             self.terminology.as_ref(),
         )
@@ -490,8 +493,14 @@ impl Face {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(Registration::NoIntake);
         };
-        let events =
+        let mut events =
             intake::events(message, bundle, trigger, key).map_err(Settled::Unidentified)?;
+        let zone = routed.mllp().zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        let recorded = times::recorded(message, &zones).map(|at| at.to_string());
+        for patient in &mut events {
+            patient.event.stamp.clone_from(&recorded);
+        }
         for patient in &events {
             if let Err(error) = inbox
                 .accept_with_body(
@@ -601,6 +610,11 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
     }
 }
 
+/// Returns `zone` as the maps take the zone of a sender.
+fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
+    zone.map(|zone| zone as &dyn LocalZone)
+}
+
 /// A mapped message whose patient identifiers each name their system.
 pub(super) struct Checked {
     /// The message type.
@@ -617,7 +631,10 @@ pub(super) struct Checked {
 /// # Errors
 ///
 /// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, [`Settled::PatientNumber`]
+/// identifier registry left unsettled, [`Settled::NoTimeZone`] for a time
+/// whose zone neither the message nor its source names,
+/// [`Settled::ResultAhead`] for a result from after its own message,
+/// [`Settled::PatientNumber`]
 /// for a patient number the source does not take, and [`Settled::Unkeyed`]
 /// for a message whose type cannot be read.
 pub(super) fn checked(
@@ -630,6 +647,14 @@ pub(super) fn checked(
     let unsettled = unsettled(mapped.outcomes());
     if !unsettled.is_empty() {
         return Err(Settled::Unregistered(unsettled));
+    }
+    if let Some(at) = times::without_zone(mapped.outcomes()) {
+        return Err(Settled::NoTimeZone(at));
+    }
+    let zone = mllp.zone();
+    let zones = Zones::of(inbound.parsed().message(), local(zone.as_ref()));
+    if let Some(at) = times::ahead(inbound.parsed().message(), &zones) {
+        return Err(Settled::ResultAhead(at));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
     let lost = lost(mapped.outcomes());

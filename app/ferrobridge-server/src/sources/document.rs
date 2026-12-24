@@ -20,6 +20,7 @@ use std::net::IpAddr;
 use serde::Deserialize;
 
 use crate::hl7v2::control::ControlMark;
+use crate::hl7v2::times::SenderZone;
 
 /// A secret, by its name in the `[secrets]` directory.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -277,6 +278,10 @@ pub struct Mllp {
     /// The identifier system of a patient number that names no assigning
     /// authority; absent, a message with one is refused.
     pub patient_number_system: Option<String>,
+    /// The time zone of the senders, a name of the IANA database, which a
+    /// time is read in when neither it nor MSH-7 names an offset; absent, a
+    /// message with such a time is refused until the source names one.
+    pub time_zone: Option<String>,
     /// The places this sender marks a quality control in, beside the
     /// standard's.
     pub control_marks: Vec<ControlMark>,
@@ -296,6 +301,7 @@ impl Default for Mllp {
             default_charset: String::from("ASCII"),
             facility_identifier_issuer: None,
             patient_number_system: None,
+            time_zone: None,
             control_marks: Vec::new(),
             log_outcomes: false,
         }
@@ -321,9 +327,23 @@ impl Mllp {
         }
     }
 
+    /// Returns the time zone of the senders, `None` when the source names
+    /// none.
+    #[must_use]
+    pub fn zone(&self) -> Option<SenderZone> {
+        self.time_zone
+            .as_deref()
+            .and_then(|name| SenderZone::named(name).ok())
+    }
+
     /// Refuses a setting that does not read.
     fn check(&self) -> Result<(), Invalid> {
         routes(&self.routes)?;
+        if self.time_zone.is_some() && self.zone().is_none() {
+            return Err(Invalid(String::from(
+                "time_zone is no name of the IANA time zone database, such as Europe/Amsterdam",
+            )));
+        }
         if ferrobridge_hl7v2::decode::Charset::from_code(&self.default_charset).is_none() {
             return Err(Invalid(format!(
                 "default_charset {} is no HL7 table 0211 code",
@@ -759,6 +779,11 @@ mod tests {
                 Kind::Mllp,
                 json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
                     "patient_number_system": "mrn"}),
+            ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "time_zone": "+0100"}),
             ),
             (
                 Kind::Mllp,

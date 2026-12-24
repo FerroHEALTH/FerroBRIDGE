@@ -4,6 +4,7 @@
 //! A value written through a row: the target steps, the assignment, the
 //! primitive, the complex element and the table translation.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -16,7 +17,8 @@ use crate::map::run::write::resolve_path;
 use crate::map::run::{
     Base, Part, Pending, Request, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate,
 };
-use crate::map::{MapError, Outcome, RowRef};
+use crate::map::zone::Occurrence;
+use crate::map::{ClockChange, MapError, Outcome, RowRef};
 use crate::parse::Location;
 
 impl<'a> Run<'a> {
@@ -316,7 +318,21 @@ impl<'a> Run<'a> {
                 row: reference.clone(),
             });
         }
-        match convert::primitive(&target_type, text) {
+        let zoned = temporal && source_type != "TM" && target_type != "date";
+        let text = if zoned {
+            let (completed, occurrence) = self.zones.complete(text);
+            let change = ClockChange {
+                at: at.clone(),
+                occurrence,
+            };
+            if occurrence != Occurrence::Once && !self.clock_changes.contains(&change) {
+                self.clock_changes.push(change);
+            }
+            completed
+        } else {
+            Cow::Borrowed(text)
+        };
+        match convert::primitive(&target_type, &text) {
             Ok(value) => self.write(leaf, Pending::Ready(value), at, reference, false),
             Err(error) => self.outcomes.push(Outcome::Unconvertible {
                 at: at.clone(),

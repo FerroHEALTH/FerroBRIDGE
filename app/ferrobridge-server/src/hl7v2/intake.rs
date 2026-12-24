@@ -16,9 +16,11 @@
     reason = "this module handles JSON documents whose members take any JSON type at its wire"
 )]
 
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use fhir_types::codec::{Object, Value};
 
+use crate::hl7v2::times;
 use crate::identity::message::MessageKey;
 use crate::inbound::event::{Change, DedupeKey, Event};
 use crate::inbound::store::Body;
@@ -82,7 +84,8 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
 /// Returns the patient events of `message`, whose maps wrote `bundle`.
 ///
 /// An event is a repeat when `key`, the message's own, and its place in the
-/// message are the same.
+/// message are the same. It is stamped with when it was recorded, where the
+/// message itself says in which zone; the face adds the zone of its sender.
 ///
 /// # Errors
 /// Returns [`Unidentified`] when a patient has no identifier with a system,
@@ -94,7 +97,8 @@ pub fn events(
     trigger: Trigger,
     key: &MessageKey,
 ) -> Result<Vec<PatientEvent>, Unidentified> {
-    let stamp = stamp(message);
+    let zones = Zones::of(message, None);
+    let stamp = times::recorded(message, &zones).map(|at| at.to_string());
     let patients = patients(bundle);
     let event = |index: usize, tenant: String, entity: String, body: &Value| PatientEvent {
         event: Event {
@@ -254,20 +258,4 @@ fn merge_statement(system: &str, prior: &str, survivor: &str) -> Value {
 )]
 fn body_of(patient: &Value) -> Body {
     Body::new(serde_json::to_vec(patient).expect("a codec Value should write as JSON"))
-}
-
-/// Returns the instant EVN-2, or MSH-7 without it, records, in RFC 3339 UTC;
-/// `None` when neither reads as a `DTM` with a time and an offset.
-fn stamp(message: &Message) -> Option<String> {
-    let evn = message
-        .segments()
-        .iter()
-        .find(|segment| segment.id() == "EVN")
-        .and_then(|evn| evn.text(2));
-    let msh = message.header().and_then(|header| header.text(7));
-    let text = evn.filter(|text| !text.is_empty()).or(msh)?;
-    // NOTE: our own design; a DTM without a time or an offset names no instant, so the event carries no stamp to order by.
-    let converted = ferrobridge_hl7v2::map::convert::primitive("dateTime", text).ok()?;
-    let instant: jiff::Timestamp = converted.as_str()?.parse().ok()?;
-    Some(instant.to_string())
 }

@@ -43,6 +43,7 @@ pub mod origin;
 pub mod plain;
 mod repeat;
 mod stamped;
+pub mod times;
 
 use std::future::Future;
 use std::net::SocketAddr;
