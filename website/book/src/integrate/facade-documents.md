@@ -116,11 +116,23 @@ Bundle generated on demand from the latest information the CDR holds.
   `equal` match is added beside the recorded code.
 - The project feeds the problems, the allergies and intolerances, the
   medication summary, the history of procedures, the medical devices and the
-  immunisations, which covers every section either form requires. A section
-  the project feeds and the record holds nothing for carries the empty
-  reason `nilknown`. A required section no openEHR content feeds would carry
-  `unavailable`, with a narrative saying this server does not supply it. A
-  patient with no EHR has an empty record.
+  immunisations, which covers every section either form requires.
+- A required section with no entry says that nothing is recorded, never that
+  the patient has none. The IPS form gives the empty reason `unavailable`,
+  which the IPS guide names for a source with no information about a section
+  (IPS 2.0.1, *Empty Sections and Missing Data*); the European forms give
+  `unknown` of HL7 Data Absent Reason, the code system draft EEHRxF Annex IV
+  binds. The narrative says in words that nothing is recorded and that this
+  does not mean the patient has none. A patient with no EHR has an empty
+  record and gets the same.
+- The server never writes `nilknown` of its own accord: FHIR R4 defines it as
+  "a positive statement by a clinical user, and not a default position
+  asserted by a computer system in the lack of other information". A
+  statement such as "no known allergy" that the record holds as a coded entry
+  is carried as that entry.
+- A required section no openEHR content feeds would carry `unavailable` in the
+  IPS form and `unsupported` in the European forms, with a narrative saying
+  this server does not supply it.
 - `profile` selects the `Composition` profile: the IPS
   `Composition-uv-ips` (2.0.1) by default, the HL7 Europe Patient Summary
   `composition-eu-eps` (1.0.0-ballot), or the MyHealth@EU Core
