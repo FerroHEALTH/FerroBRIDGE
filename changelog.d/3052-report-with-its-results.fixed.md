@@ -1,0 +1,2 @@
+- **A laboratory report from HL7 v2 refers to its results and keeps its order numbers.** Every `DiagnosticReport` of a message now holds a `result` reference to each Observation of its own order, and to no other order's. An order without an ORC segment keeps the numbers of its OBR (OBR-2 and OBR-3), which were lost.
+  - A condition of the guide that names another segment, such as "if ORC-3 is not valued", is now answered from the segment's own order. In a message with several orders it could take the ORC of the first one.
