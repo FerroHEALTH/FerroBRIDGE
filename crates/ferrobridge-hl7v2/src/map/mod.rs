@@ -595,6 +595,92 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// Returns where the outcome was met: the place in the message, or the
+    /// element of the resource a resource lost. It carries no value of the
+    /// message.
+    #[must_use]
+    pub fn place(&self) -> String {
+        match self {
+            Self::Parse(unplaced) => unplaced
+                .location()
+                .map_or_else(|| String::from("MSH[1]"), ToString::to_string),
+            Self::BaseTyped { at, .. }
+            | Self::ComponentsDropped { at, .. }
+            | Self::DatatypeAmbiguous { at, .. }
+            | Self::DatatypeConflict { at, .. }
+            | Self::DatatypeHalf { at, .. }
+            | Self::DefectiveAssignment { at, .. }
+            | Self::DefectiveCondition { at, .. }
+            | Self::FacilityEndpoint { at, .. }
+            | Self::FinestSibling { at, .. }
+            | Self::GroupPath { at, .. }
+            | Self::GroupRenamed { at, .. }
+            | Self::InvalidValue { at, .. }
+            | Self::NarrativeCondition { at, .. }
+            | Self::NoDatatypeMap { at, .. }
+            | Self::NoSegmentMap { at, .. }
+            | Self::NoTerminology { at, .. }
+            | Self::ReferenceRoot { at, .. }
+            | Self::RegistryAmbiguous { at, .. }
+            | Self::RepetitionDropped { at, .. }
+            | Self::SiblingAmbiguous { at, .. }
+            | Self::SiblingUnresolved { at, .. }
+            | Self::Superseded { at, .. }
+            | Self::Supplemented { at, .. }
+            | Self::Unconvertible { at, .. }
+            | Self::UnevaluableAssignment { at, .. }
+            | Self::UnevaluableCondition { at, .. }
+            | Self::UnknownElement { at, .. }
+            | Self::UnmappedComponent { at, .. }
+            | Self::UnmappedField { at, .. }
+            | Self::UnmappedSegment { at, .. }
+            | Self::UnplacedInstance { at, .. }
+            | Self::Unregistered { at, .. }
+            | Self::UnresolvedTable { at, .. }
+            | Self::UnsupportedAssignment { at, .. }
+            | Self::UnsupportedCondition { at, .. }
+            | Self::UnsupportedShape { at, .. }
+            | Self::UnsupportedTarget { at, .. }
+            | Self::Untranslated { at, .. }
+            | Self::UntypedTarget { at, .. }
+            | Self::Unwritable { at, .. }
+            | Self::ValueChild { at, .. }
+            | Self::ValueLost { at, .. }
+            | Self::VersionTyped { at, .. } => at.to_string(),
+            Self::MissingRequired { element, .. } | Self::DanglingReference { element, .. } => {
+                element.clone()
+            }
+            Self::Undecodable { resource, .. } | Self::EntryUnwritable { resource, .. } => {
+                resource.clone()
+            }
+        }
+    }
+
+    /// Returns whether something of the message did not reach the Bundle,
+    /// `false` for an outcome that only tells how the run carried it.
+    #[must_use]
+    pub const fn is_loss(&self) -> bool {
+        !matches!(
+            self,
+            Self::Parse(
+                Unplaced::EarlierVersion { .. }
+                    | Unplaced::VersionSelected { .. }
+                    | Unplaced::MissingRequiredField { .. }
+                    | Unplaced::OtherStructure { .. }
+                    | Unplaced::WithdrawnStructure { .. }
+            ) | Self::Supplemented { .. }
+                | Self::DatatypeHalf { .. }
+                | Self::ReferenceRoot { .. }
+                | Self::ValueChild { .. }
+                | Self::FinestSibling { .. }
+                | Self::FacilityEndpoint { .. }
+                | Self::VersionTyped { .. }
+                | Self::BaseTyped { .. }
+                | Self::GroupPath { .. }
+                | Self::GroupRenamed { .. }
+        )
+    }
+
     /// Returns a short name of the outcome's kind, for a count.
     #[must_use]
     pub const fn kind(&self) -> &'static str {

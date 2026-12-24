@@ -56,6 +56,7 @@ pub mod snapshot;
 pub mod sources;
 pub mod templates;
 pub mod test_cases;
+mod trial;
 pub mod watch;
 
 use std::sync::Arc;
@@ -549,6 +550,10 @@ pub(crate) fn mounted(
         smart,
     ))
     .merge(sources::routes(state.sources().cloned(), smart))
+    .merge(trial::routes(
+        (state.sources().cloned(), state.hl7v2_face().cloned()),
+        smart,
+    ))
     .merge(inbound::routes(state.intake().cloned(), smart))
     .merge(audit::routes(record.clone(), smart))
     .merge(notifications::routes(state.notifier().cloned(), smart))

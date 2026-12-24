@@ -223,6 +223,22 @@ again from the device.
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
 
+## Try a message before a sender goes live
+
+`POST /operator/sources/{id}/try` takes one message through every step of a
+delivery with the settings of a source and stores nothing. Create the source
+with `"enabled": false`, try a message of each kind the sender sends, and enable
+the source when the compositions and the losses are as you want them:
+
+```sh
+curl https://bridge.example.org/operator/sources/<id>/try \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/octet-stream' \
+  --data-binary @message.hl7
+```
+
+The [operator API](operator-api.md#post-operatorsourcesidtry) lists what the
+answer holds.
+
 ## Patient triggers and the inbound intake
 
 With `[inbound]` on, the face stores the patient of an ADT patient trigger

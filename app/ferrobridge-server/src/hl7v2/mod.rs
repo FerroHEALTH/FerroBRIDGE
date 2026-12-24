@@ -42,8 +42,10 @@ pub mod number;
 pub mod origin;
 pub mod plain;
 mod repeat;
+mod results;
 mod stamped;
 pub mod tables;
+pub mod trial;
 pub mod visit;
 pub mod wait;
 

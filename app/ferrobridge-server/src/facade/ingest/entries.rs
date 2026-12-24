@@ -114,7 +114,7 @@ fn consumer<'c>(
 
 /// Returns the refusal of a Bundle no entry of which mapped, naming every
 /// entry that was skipped and why.
-pub(super) fn nothing_mapped(partition: &Partition) -> Refused {
+pub(super) fn nothing_mapped<P>(partition: &Partition<P>) -> Refused {
     let mut issues = vec![
         Issue::error(IssueType::Required)
             .diagnosing("the Bundle carries no entry this server maps"),
@@ -141,19 +141,62 @@ pub(super) fn nothing_mapped(partition: &Partition) -> Refused {
     Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues).with_cause(Cause::NothingMapped)
 }
 
+/// What one subject resolves to.
+#[derive(Clone)]
+pub(super) struct Resolved<P> {
+    /// The person.
+    pub(super) person: P,
+    /// The patient number the composition is recorded under, when it is.
+    pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
+}
+
+/// How the subject of an entry is resolved: a delivery asks for its
+/// pseudonym, a trial only for what is known.
+#[async_trait::async_trait]
+pub(super) trait Resolve: Send + Sync {
+    /// What one subject resolves to.
+    type Person: Clone + PartialEq + Send + Sync;
+
+    /// Resolves `subject` for `ingest`.
+    async fn resolve(
+        &self,
+        ingest: &Ingest<'_>,
+        subject: Subject,
+    ) -> Result<Resolved<Self::Person>, Refused>;
+}
+
+/// The resolution of a delivery, whose question may make the pseudonym.
+pub(super) struct Minted;
+
+#[async_trait::async_trait]
+impl Resolve for Minted {
+    type Person = PersonId;
+
+    async fn resolve(
+        &self,
+        ingest: &Ingest<'_>,
+        subject: Subject,
+    ) -> Result<Resolved<PersonId>, Refused> {
+        let Named { person, number } = ingest.person_of(subject).await?;
+        Ok(Resolved { person, number })
+    }
+}
+
 impl Ingest<'_> {
     /// Maps every entry, collecting the refusals rather than stopping at the
     /// first.
     ///
     /// Every entry is mapped first, and an entry another entry's mapping
     /// consumed through a `slotContext` is then passed over as a root
-    /// ([`Consumed`]), whatever its own mapping did.
-    pub(super) async fn map_entries(
+    /// ([`Consumed`]), whatever its own mapping did. `subjects` resolves the
+    /// subject of each mapped entry.
+    pub(super) async fn map_entries<R: Resolve>(
         &self,
         entries: &[Value],
         unmapped: UnmappedEntries,
         provenance: &Provenance,
-    ) -> Partition {
+        subjects: &R,
+    ) -> Partition<R::Person> {
         let mut partition = Partition::default();
         let locals: BTreeMap<&str, &Value> = entries
             .iter()
@@ -202,8 +245,9 @@ impl Ingest<'_> {
             }
             match result {
                 Ok(Mapping::Mapped(mut one, subject)) => {
-                    let Named { person, number } = match self.memoized(&mut known, subject).await {
-                        Ok(named) => named,
+                    let resolved = self.memoized(subjects, &mut known, subject).await;
+                    let Resolved { person, number } = match resolved {
+                        Ok(resolved) => resolved,
                         Err(refused) => {
                             partition.refused.get_or_insert(refused);
                             continue;
@@ -245,26 +289,27 @@ impl Ingest<'_> {
 
     /// Returns the person `subject` is, asking the identity source once per
     /// identifier of one Bundle.
-    async fn memoized(
+    async fn memoized<R: Resolve>(
         &self,
-        known: &mut BTreeMap<(String, String), Named>,
+        subjects: &R,
+        known: &mut BTreeMap<(String, String), Resolved<R::Person>>,
         subject: Subject,
-    ) -> Result<Named, Refused> {
+    ) -> Result<Resolved<R::Person>, Refused> {
         use secrecy::ExposeSecret;
 
         let Subject::Identified(ref source) = subject else {
-            return self.person_of(subject).await;
+            return subjects.resolve(self, subject).await;
         };
         let key = (
             source.system().to_owned(),
             source.value().expose_secret().to_owned(),
         );
-        if let Some(named) = known.get(&key) {
-            return Ok(named.clone());
+        if let Some(resolved) = known.get(&key) {
+            return Ok(resolved.clone());
         }
-        let named = self.person_of(subject).await?;
-        known.insert(key, named.clone());
-        Ok(named)
+        let resolved = subjects.resolve(self, subject).await?;
+        known.insert(key, resolved.clone());
+        Ok(resolved)
     }
 
     /// Maps one Bundle entry, naming it by its `fullUrl` on refusal.

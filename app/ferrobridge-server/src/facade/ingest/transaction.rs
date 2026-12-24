@@ -54,7 +54,7 @@ use super::binding::resource_source;
 use super::binding::strict_read;
 use super::claim::claim_keys;
 use super::claim::contended_entries;
-use super::entries::nothing_mapped;
+use super::entries::Minted;
 use super::reconcile::one_contribution;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
@@ -153,6 +153,28 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
     } else {
         Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, repeated))
     }
+}
+
+/// Returns the subject of the mapped `entries` and the source key of each, once
+/// a commit may follow.
+///
+/// Every check of what mapped stands here, so a trial refuses what a delivery
+/// refuses, in the same words.
+///
+/// # Errors
+///
+/// Returns the refusals of [`Partition::one_subject`], of a result that would
+/// be lost ([`super::results::kept`]) and of [`distinct`].
+pub(super) fn committable<P>(
+    partition: &mut Partition<P>,
+    provenance: &Provenance,
+    entries: &[Value],
+) -> Result<(P, Vec<Option<SourceVersion>>), Refused> {
+    let subject = partition.one_subject()?;
+    super::results::kept(provenance, entries, &partition.mapped)?;
+    let sources = sources_of(&partition.mapped, provenance);
+    distinct(&partition.mapped, &sources)?;
+    Ok((subject, sources))
 }
 
 /// Returns the refusal of a Bundle only some of whose entries were consumed.
@@ -288,45 +310,16 @@ impl Ingest<'_> {
             .get("entry")
             .and_then(Value::as_array)
             .unwrap_or_default();
-        let mut partition = self.map_entries(entries, unmapped, provenance).await;
-        if let Some(refused) = partition.refused.take() {
-            return Err(refused);
-        }
-        if !partition.failures.is_empty() {
-            // NOTE: no specification governs this: our own design, an entry that failed
-            // upstream (a reference fetch) answers the bundle as the `UPSTREAM` row does.
-            let upstream = status::UPSTREAM;
-            let status = if partition
-                .failures
-                .iter()
-                .any(|issue| issue.code() == upstream.issue())
-            {
-                upstream.status()
-            } else {
-                StatusCode::UNPROCESSABLE_ENTITY
-            };
-            return Err(Refused::of(status, partition.failures));
-        }
-        let Some(ref subject) = partition.subject else {
-            return Err(nothing_mapped(&partition));
-        };
-        super::results::kept(provenance, entries, &partition.mapped)?;
-        let sources = sources_of(&partition.mapped, provenance);
-        distinct(&partition.mapped, &sources)?;
+        let mut partition = self
+            .map_entries(entries, unmapped, provenance, &Minted)
+            .await;
+        let (subject, sources) = committable(&mut partition, provenance, entries)?;
+        let subject = &subject;
         let _claim = self
             .claims
             .claim(claim_keys(&sources))
             .map_err(|contended| contended_entries(&partition.mapped, &sources, &contended))?;
-        let mut known = Vec::with_capacity(sources.len());
-        let mut committed = Vec::with_capacity(sources.len());
-        for source in &sources {
-            let recorded = match source {
-                Some(source) => self.recorded(source).await?,
-                None => Recorded::default(),
-            };
-            known.push(recorded.consumed);
-            committed.push(recorded.committed);
-        }
+        let (known, committed) = self.standing(&sources).await?;
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
             return self.replay(partition, &known).await;
@@ -383,9 +376,28 @@ impl Ingest<'_> {
         })
     }
 
+    /// Returns what the identity map records of each of `sources`, in order:
+    /// what consumed it, and the contribution that committed it.
+    pub(super) async fn standing(
+        &self,
+        sources: &[Option<SourceVersion>],
+    ) -> Result<(Vec<Option<ConsumedSource>>, Vec<Option<CommittedSource>>), Refused> {
+        let mut known = Vec::with_capacity(sources.len());
+        let mut committed = Vec::with_capacity(sources.len());
+        for source in sources {
+            let recorded = match source {
+                Some(source) => self.recorded(source).await?,
+                None => Recorded::default(),
+            };
+            known.push(recorded.consumed);
+            committed.push(recorded.committed);
+        }
+        Ok((known, committed))
+    }
+
     /// Refuses a Bundle an earlier delivery consumed or committed a part of,
     /// and a message whose number its sender used before for another one.
-    async fn unseen(
+    pub(super) async fn unseen(
         &self,
         provenance: &Provenance,
         mapped: &[Mapped],
