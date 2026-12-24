@@ -22,6 +22,7 @@ mod registry;
 mod resource;
 mod segment;
 mod sibling;
+mod text;
 mod value;
 mod walk;
 mod write;

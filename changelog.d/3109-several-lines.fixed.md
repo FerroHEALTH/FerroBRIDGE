@@ -1,0 +1,5 @@
+- **An HL7 v2 result of several lines is stored whole**, such as a microbiology or radiology report.
+  - The repetitions of a text (OBX-5 of type `TX` or `FT`) are its lines, in their order and with the empty ones, in one text with line breaks. Until now only the first line was stored; since the last change such a message was refused.
+  - The formatting commands of an `FT`, such as `\.br\`, become line breaks. They stood in the record as written. The separator `^` ends a line there, as HL7 v2.4 §2.10.6 has it, where the text was cut off at it.
+  - A `^` or `&` in an `ST` or a `TX` that the sender did not escape stays in the text, which was cut off there.
+  - Several coded answers to one question become a component each. Several numbers in one OBX-5 are refused by name, as before.

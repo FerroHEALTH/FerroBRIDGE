@@ -536,6 +536,19 @@ Those versions did not read MSH-11 either and kept no trace of it, so only the
 sender's own list can tell which of its earlier messages were tests or quality
 controls.
 
+### Results of several lines
+
+A text result can have many lines, as a microbiology or radiology report does.
+HL7 v2 repeats OBX-5 for each line of a `TX`, and an `FT` holds commands such as
+`\.br\` and ends a line at the separator `^`. The face writes them as one text with
+line breaks, in the order of the message and with the empty lines. openEHR keeps
+such a text in one `DV_TEXT`: a list of texts for it (`DV_PARAGRAPH`) is deprecated
+(RM 1.1.0, Data Types §5.1.2). Indents and highlights carry no text and are left
+out.
+
+A sender that writes each line in an OBX of its own sends as many results, and
+each is stored as one.
+
 ### Corrected and withdrawn results
 
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11).

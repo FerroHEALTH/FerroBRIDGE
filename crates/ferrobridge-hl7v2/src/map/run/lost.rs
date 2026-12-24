@@ -21,8 +21,9 @@ use crate::map::run::{Resource, Run, Write};
 const VALUE_FIELD: usize = 5;
 
 /// A write of an OBX-5 that stands: the full url of its resource, the
-/// sequence of its OBX and the repetition, both from 1.
-pub(super) type Landed = (String, usize, usize);
+/// sequence of its OBX and the repetition, both from 1, or no repetition for
+/// a write that carries every one.
+pub(super) type Landed = (String, usize, Option<usize>);
 
 /// Returns what `write` carried of an OBX-5 into `resource`, `None` for a
 /// write of anything else.
@@ -36,7 +37,7 @@ pub(super) fn landed(resource: &Resource, write: &Write) -> Option<Landed> {
         (
             resource.full_url.clone(),
             write.at.sequence,
-            write.at.repetition.unwrap_or(1),
+            write.at.repetition,
         )
     })
 }
@@ -51,7 +52,7 @@ impl Run<'_> {
             })
             .map(|(resource, _)| resource.full_url.as_str())
             .collect();
-        let standing: BTreeSet<(usize, usize)> = landed
+        let standing: BTreeSet<(usize, Option<usize>)> = landed
             .iter()
             .filter(|(full_url, _, _)| kept.contains(full_url.as_str()))
             .map(|(_, sequence, repetition)| (*sequence, *repetition))
@@ -62,7 +63,10 @@ impl Run<'_> {
             };
             let at = self.parsed.location(index).with_field(VALUE_FIELD);
             for (repetition, value) in (1_usize..).zip(field.repetitions()) {
-                if value.is_valued() && !standing.contains(&(at.sequence, repetition)) {
+                let stands = [None, Some(repetition)]
+                    .iter()
+                    .any(|carried| standing.contains(&(at.sequence, *carried)));
+                if value.is_valued() && !stands {
                     let mut at = at.clone();
                     at.repetition = Some(repetition);
                     self.outcomes.push(Outcome::ValueLost { at });
