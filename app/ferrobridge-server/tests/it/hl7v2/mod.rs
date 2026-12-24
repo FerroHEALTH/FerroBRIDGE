@@ -780,6 +780,7 @@ mod repeats;
 mod routes;
 mod vaccination;
 mod vaccination_read;
+mod vaccination_record;
 mod vaccination_stored;
 mod visit;
 mod visit_encounter;

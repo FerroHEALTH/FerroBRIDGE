@@ -23,6 +23,7 @@ use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::document;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 use crate::hl7v2::vaccination::stored;
@@ -81,6 +82,9 @@ pub enum Settled {
     /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
     /// among the OBX segments.
     Withdrawn(usize),
+    /// A document message has this event (MSH-9.2), which brings no new
+    /// document with its content.
+    DocumentEvent(String),
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
@@ -262,6 +266,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             unsettled.iter().map(Unsettled::error).collect(),
         ),
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
+        Settled::DocumentEvent(event) => other_event(event),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Unstored => one(
@@ -318,6 +323,10 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         )),
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
+        Settled::DocumentEvent(_) => Some((
+            "document-event-not-taken",
+            "the message changes, replaces, cancels or announces a document, and this receiver stores a new document alone (MDM^T02): bring the record up to date by hand",
+        )),
         Settled::Lost(_) => Some((
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
@@ -372,6 +381,21 @@ fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
         text: String::from(WITHDRAWN),
     };
     (Code::Error, vec![error])
+}
+
+/// Returns the answer to a document message of `event`, which the face does not
+/// carry out.
+fn other_event(event: &str) -> (Code, Vec<Error>) {
+    // NOTE: HL7 v2.5.1 §2.9.2.2: a value in MSH-9 the receiving application does not take is an AR.
+    one(
+        Code::Reject,
+        Some(("MSH", 9)),
+        ErrorCode::UnsupportedEventCode,
+        format!(
+            "this receiver stores a new document with its content (T02) alone, and this message is MDM^{event}: {}",
+            document::meaning(event)
+        ),
+    )
 }
 
 /// Returns the `ERR` of the result at `at`, whose value the run lost.

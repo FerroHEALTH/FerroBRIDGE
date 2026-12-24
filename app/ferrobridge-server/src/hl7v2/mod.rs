@@ -31,6 +31,7 @@ pub mod answer;
 pub mod authorities;
 pub mod control;
 pub mod directory;
+pub mod document;
 pub mod dry_run;
 pub mod edit;
 mod envelope;
