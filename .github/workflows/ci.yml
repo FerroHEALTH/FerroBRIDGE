@@ -234,6 +234,7 @@ jobs:
           : > secrets/console_oidc_client_secret
           docker compose --profile console config
           docker compose --profile cdm --profile vocab --profile console config --quiet
+          docker compose --profile facade --profile summary config --quiet
           docker compose -f compose.yaml -f compose.caddy.yaml --profile console config --quiet
       # Every upstream credential variable set in the shell reaches the bridge,
       # and its password is mounted as a secret.
@@ -244,7 +245,7 @@ jobs:
       - name: compose.yaml mounts nothing from the repository
         run: |
           set -euo pipefail
-          sources="$(docker compose --profile cdm --profile vocab --profile console config --format json \
+          sources="$(docker compose --profile facade --profile summary --profile cdm --profile vocab --profile console config --format json \
             | jq -r --arg root "$PWD/" '[.services[].volumes[]? | select(.type == "bind") | .source] + [.secrets[]?.file] + [.configs[]?.file // empty] | .[] | ltrimstr($root)')"
           if grep -vE '^(secrets|config|operator-mappings|vocabulary)(/|$)' <<< "$sources"; then
             echo "::error::compose.yaml reads the host paths above from the repository; inline them as configs" >&2
@@ -270,6 +271,24 @@ jobs:
             jq -e --arg s "$secret" 'any(.services.ferrobridge.secrets[]; .source == $s)' <<<"$rendered" > /dev/null ||
               { echo "compose.yaml does not mount the ${secret} secret on the bridge" >&2; exit 1; }
           done
+      # The facade's state store answers under the certificate, the password
+      # and the keys its own one-shot services make, a second start keeps
+      # them, and every pinned FHIR package is the file its publisher serves.
+      - name: compose.yaml starts the state store and fetches the FHIR packages
+        env:
+          COMPOSE_PROFILES: facade,summary
+        run: |
+          set -euo pipefail
+          docker compose up -d --wait state
+          docker compose exec -T state sh -c \
+            'psql "postgresql://ferrobridge:$(cat /run/state/password)@localhost/ferrobridge?sslmode=require" -c "SELECT 1"'
+          before="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
+          docker compose up -d --force-recreate --wait state
+          after="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
+          [[ -n "$before" && "$before" == "$after" ]] ||
+            { echo "::error::a second start made another password or key" >&2; exit 1; }
+          docker compose run --rm fhir-packages
+          docker compose down --volumes
       # The README's quick start is the anchored steps of this script: the
       # self-test holds each copy to its anchor, and the run starts the
       # published image with every lane off and asks for liveness.

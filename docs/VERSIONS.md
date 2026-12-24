@@ -213,6 +213,7 @@ back against this row, and Dependabot (`docker`, over `/docker` and
 |---|---|---|
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:d62067879de890a1def9da0e7766b7d20810a5e5555cef8506b752437d7a3e88` | the `FROM` of `docker/Dockerfile` and of `docker/console/Dockerfile`, and each one's `org.opencontainers.image.base.name` label without the digest |
 | Caddy | 2.11.9 | the Caddy image below, read against the newest release by `scripts/checks/pin-freshness.sh` |
+| curl image | `curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c` | `compose.yaml`, the one-shot service of the `summary` profile that fetches the published FHIR packages (curl licence) |
 | Caddy image | `caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` | `compose.caddy.yaml`, the proxy that ends TLS in the quickstart's Caddy overlay (Apache License 2.0) |
 
 The quickstart `compose.yaml` pulls `ghcr.io/ferrohealth/ferrobridge` and,
