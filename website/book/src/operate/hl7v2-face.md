@@ -435,7 +435,7 @@ ERR-3 and the text in ERR-8.
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
-| A specimen has a role other than `P` | `AE` | `207` at its SPM-11 |
+| A specimen has a role other than `P` | `AE` | `207` at its SPM-11 or OBR-15 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -475,8 +475,8 @@ patient results only, so its quality controls never arrive.
 Other analysers mark a control by its specimen: IHE's analyser profile (PaLM
 TF-2b §3.29) gives SPM-11 the role `Q` for a control and `L` for a pool, in a
 production message. A message with a specimen whose role is not `P`, a
-patient's, is answered `AE` at SPM-11 and listed as `not-a-patient-specimen`.
-An empty SPM-11 gives the specimen no special role (HL7 v2.5.1 §7.4.3.11), so
+patient's, is answered `AE` at SPM-11, or at OBR-15 where an older message has
+the role in OBR-15.7, and listed as `not-a-patient-specimen`. An empty role gives the specimen no special role (HL7 v2.5.1 §7.4.3.11), so
 its result is taken.
 
 ### A repeated message

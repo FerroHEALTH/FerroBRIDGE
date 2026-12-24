@@ -381,31 +381,46 @@ fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
 /// authority; `PARTY_REF.namespace` is mandatory (our own design).
 const NO_AUTHORITY: &str = "unknown";
 
-/// The role (SPM-11, HL7 table 0369) of a patient's own specimen.
+/// The role (HL7 table 0369) of a patient's own specimen.
 const PATIENT_SPECIMEN: &str = "P";
 
-/// Returns the first specimen role of `message` that is not a patient's, with
-/// the place of its SPM among the SPM segments, from 1.
+/// A specimen that is not a patient's own, and where the message says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherSpecimen {
+    /// The segment, its place among the segments of its id, and the field.
+    pub at: (&'static str, usize, usize),
+    /// The role the message names.
+    pub role: String,
+}
+
+/// Returns the first specimen of `message` whose role is not a patient's.
 ///
-/// A specimen that names no role is read as the patient's (HL7 v2.5.1
-/// §7.4.3.11: "If this field is not populated, then the specimen described has no
-/// special, or specific, role other than serving as the focus of the
-/// observation").
+/// The role is SPM-11 or, as older messages have it, OBR-15.7. A specimen
+/// that names none is read as the patient's (HL7 v2.5.1 §7.4.3.11: "If this
+/// field is not populated, then the specimen described has no special, or
+/// specific, role other than serving as the focus of the observation").
 #[must_use]
-pub fn other_specimen(message: &Message) -> Option<(usize, &str)> {
-    let specimens = message
-        .segments()
-        .iter()
-        .filter(|segment| segment.id() == "SPM");
-    (1_usize..).zip(specimens).find_map(|(sequence, segment)| {
-        segment
-            .field(11)?
-            .repetitions()
-            .iter()
-            .filter_map(ferrobridge_hl7v2::parse::Repetition::text)
-            .find(|role| *role != PATIENT_SPECIMEN)
-            .map(|role| (sequence, role))
-    })
+pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
+    [("SPM", 11, 1), ("OBR", 15, 7)]
+        .into_iter()
+        .find_map(|(id, position, component)| {
+            let segments = message
+                .segments()
+                .iter()
+                .filter(|segment| segment.id() == id);
+            (1_usize..).zip(segments).find_map(|(sequence, segment)| {
+                segment
+                    .field(position)?
+                    .repetitions()
+                    .iter()
+                    .filter_map(|role| role.component(component)?.subcomponent(1))
+                    .find(|role| *role != PATIENT_SPECIMEN)
+                    .map(|role| OtherSpecimen {
+                        at: (id, sequence, position),
+                        role: role.to_owned(),
+                    })
+            })
+        })
 }
 
 /// Returns the device a device sender's result is an act of: the equipment

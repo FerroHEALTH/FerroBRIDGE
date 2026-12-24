@@ -321,11 +321,8 @@ impl Face {
         if processing != Some(PRODUCTION) {
             return Err(Settled::Processing(processing.map(str::to_owned)));
         }
-        if let Some((sequence, role)) = origin::other_specimen(message) {
-            return Err(Settled::Specimen {
-                sequence,
-                role: role.to_owned(),
-            });
+        if let Some(specimen) = origin::other_specimen(message) {
+            return Err(Settled::Specimen(specimen));
         }
         let control = message
             .control_id()

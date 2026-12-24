@@ -35,14 +35,8 @@ pub enum Settled {
     Unmapped(MapError),
     /// MSH-11 names no processing id, or this one that is not `P`.
     Processing(Option<String>),
-    /// A specimen, by its place among the SPM segments, has a role (SPM-11)
-    /// other than a patient's.
-    Specimen {
-        /// The segment's place, from 1.
-        sequence: usize,
-        /// The role the message names.
-        role: String,
-    },
+    /// A specimen has a role other than a patient's.
+    Specimen(crate::hl7v2::origin::OtherSpecimen),
     /// MSH-10 is empty or holds a control character, so the message cannot key
     /// the identity map.
     Unkeyed,
@@ -253,18 +247,23 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::UnsupportedProcessingId,
             format!("this receiver takes production messages (P) alone, and MSH-11 names {id}"),
         ),
-        Settled::Specimen { sequence, role } => (
-            Code::Error,
-            vec![Error {
-                location: Some(
-                    ferrobridge_hl7v2::parse::Location::segment("SPM", *sequence).with_field(11),
-                ),
-                code: ErrorCode::Application,
-                text: format!(
-                    "SPM-11 gives the specimen the role {role}, and this receiver takes results of a patient's own specimen (P) alone"
-                ),
-            }],
-        ),
+        Settled::Specimen(specimen) => {
+            let (segment, sequence, field) = specimen.at;
+            (
+                Code::Error,
+                vec![Error {
+                    location: Some(
+                        ferrobridge_hl7v2::parse::Location::segment(segment, sequence)
+                            .with_field(field),
+                    ),
+                    code: ErrorCode::Application,
+                    text: format!(
+                        "the specimen has the role {}, and this receiver takes results of a patient's own specimen (P) alone",
+                        specimen.role
+                    ),
+                }],
+            )
+        }
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -289,9 +288,9 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-production",
             "MSH-11 is not P: a training, debugging or quality control message is no result of a patient",
         )),
-        Settled::Specimen { .. } => Some((
+        Settled::Specimen(_) => Some((
             "not-a-patient-specimen",
-            "SPM-11 is not P: a result of a control, a calibrator or a pool is no result of one patient",
+            "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
         Settled::Refused(refused) if refused.number_reused() => Some((
             "message-number-reused",

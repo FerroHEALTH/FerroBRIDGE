@@ -141,3 +141,28 @@ async fn a_result_of_a_patient_s_specimen_is_stored() -> Result<(), Box<dyn Erro
     }
     Ok(())
 }
+
+// HL7 v2.5.1 §7.4.1.15: OBR-15.7 is the specimen role of a message that carries no SPM.
+#[tokio::test]
+async fn a_control_named_in_the_order_s_specimen_source_is_never_stored()
+-> Result<(), Box<dyn Error>> {
+    let ordered = "+0200|||||||||DR-1^";
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    assert!(text.contains(ordered), "the fixture's OBR");
+    let control = text.replacen(ordered, "+0200||||||||BLD^^^^^^Q|DR-1^", 1);
+    let running = Running::start(true, Duration::ZERO).await?;
+    let ack = running.send(control.as_bytes()).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("OBR^1^15")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
