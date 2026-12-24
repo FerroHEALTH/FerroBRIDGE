@@ -29,9 +29,7 @@ const SECOND: &str = "3c9d6a70-0000-4000-8000-000000000010";
 
 /// Returns the container `uid`.
 fn container(uid: &str) -> HierObjectId {
-    HierObjectId {
-        value: uid.to_owned(),
-    }
+    HierObjectId::new(uid).expect("a legal container id")
 }
 
 /// Returns `refused` as the error of a case.
@@ -52,7 +50,7 @@ async fn commit_first(facade: &Facade) -> Result<(), Box<dyn Error>> {
         .map_err(|refused| failed(&refused))?;
     let opened: Vec<String> = ingested
         .committed()
-        .map(|entry| entry.version.versioned_object_id().value)
+        .map(|entry| entry.version.versioned_object_id().value().to_owned())
         .collect();
     assert_eq!(vec![CONTAINER.to_owned()], opened);
     Ok(())
@@ -202,7 +200,7 @@ async fn one_contribution_creates_one_composition_and_withdraws_another()
 
     let opened: Vec<String> = ingested
         .committed()
-        .map(|entry| entry.version.versioned_object_id().value)
+        .map(|entry| entry.version.versioned_object_id().value().to_owned())
         .collect();
     assert_eq!(
         CONTAINERS.get(1).map(|uid| vec![(*uid).to_owned()]),
