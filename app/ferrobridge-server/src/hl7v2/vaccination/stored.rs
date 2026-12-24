@@ -98,10 +98,17 @@ struct Row {
     after: Option<i64>,
     /// The vaccinations it holds once the message is stored.
     record: VaccinationRecord,
-    /// The doses this message creates, by the `fullUrl` of their entry.
-    created: BTreeMap<usize, String>,
-    /// Whether the message changes it.
-    changed: bool,
+    /// The doses this message sets, by their place.
+    set: BTreeMap<usize, Set>,
+}
+
+/// What a message sets of one dose.
+#[derive(Debug)]
+struct Set {
+    /// The `fullUrl` of the entry that stores it, `None` for a deletion.
+    entry: Option<String>,
+    /// The dose before the message, `None` for a new one.
+    before: Option<Dose>,
 }
 
 /// What a message does to the vaccinations the bridge knows.
@@ -267,8 +274,7 @@ impl<'f> Settling<'f> {
             key,
             after,
             record,
-            created: BTreeMap::new(),
-            changed: false,
+            set: BTreeMap::new(),
         });
         Ok(self.rows.len().saturating_sub(1))
     }
@@ -295,18 +301,19 @@ impl<'f> Settling<'f> {
             self.create(row, one, url);
             return Ok(());
         };
-        if held.created.contains_key(&index) {
+        let Some(dose) = held.record.doses.get(index).cloned() else {
+            return Ok(());
+        };
+        if held.set.contains_key(&index) {
             // NOTE: no specification governs this: our own design; one message that says two things of
             // one vaccination does not say which one holds.
-            if plan != Plan::Pass(index) {
+            let deletes = one.said.action == Action::Delete;
+            if plan != Plan::Pass(index) || deletes != (dose.standing == Standing::Deleted) {
                 return Err(refuse(Why::Ambiguous));
             }
             self.passed.insert(*position);
             return Ok(());
         }
-        let Some(dose) = held.record.doses.get(index).cloned() else {
-            return Ok(());
-        };
         let id = FhirResourceId::new(&dose.immunization).map_err(|_illegal| refuse(Why::Gone))?;
         let binding = facade
             .store()
@@ -319,19 +326,21 @@ impl<'f> Settling<'f> {
         {
             return Err(refuse(Why::OtherPatient));
         }
-        match plan {
+        let entry = match plan {
             Plan::Change(_) => {
                 self.updates.insert(*position, Update { id, binding });
+                Some(url.clone())
             }
             Plan::Withdraw(_) => {
                 self.withdrawals.push(binding.container(&id)?);
                 self.passed.insert(*position);
+                None
             }
             Plan::Pass(_) | Plan::Create => {
                 self.passed.insert(*position);
                 return Ok(());
             }
-        }
+        };
         let Some(held) = self.rows.get_mut(row) else {
             return Ok(());
         };
@@ -343,7 +352,8 @@ impl<'f> Settling<'f> {
                 standing.what = one.said.what.clone();
                 standing.content = one.said.content.clone();
             }
-            held.changed = true;
+            let before = Some(dose);
+            held.set.insert(index, Set { entry, before });
         }
         Ok(())
     }
@@ -354,7 +364,11 @@ impl<'f> Settling<'f> {
         let Some(row) = self.rows.get_mut(row) else {
             return;
         };
-        row.created.insert(row.record.doses.len(), url.to_owned());
+        let set = Set {
+            entry: Some(url.to_owned()),
+            before: None,
+        };
+        row.set.insert(row.record.doses.len(), set);
         row.record.doses.push(Dose {
             immunization: String::new(),
             what: one.said.what.clone(),
@@ -362,7 +376,6 @@ impl<'f> Settling<'f> {
             at: one.said.at,
             standing: Standing::Recorded,
         });
-        row.changed = true;
     }
 
     /// Whether `ehr` is the EHR of the patient `bundle` names, asked once.
@@ -418,18 +431,24 @@ impl<'f> Settling<'f> {
             .map(|entry| (entry.full_url.as_str(), &entry.id))
             .collect();
         for mut row in self.rows {
-            for (index, url) in &row.created {
-                if let (Some(dose), Some(id)) =
-                    (row.record.doses.get_mut(*index), stored.get(url.as_str()))
-                {
-                    id.as_str().clone_into(&mut dose.immunization);
+            for (index, set) in &row.set {
+                let (Some(dose), Some(url)) =
+                    (row.record.doses.get_mut(*index), set.entry.as_deref())
+                else {
+                    continue;
+                };
+                // NOTE: no specification governs this: our own design; an entry no mapping took was not
+                // stored, so its dose stays as it was and a new one is not known.
+                match (stored.get(url), &set.before) {
+                    (Some(id), _) => id.as_str().clone_into(&mut dose.immunization),
+                    (None, Some(before)) => dose.clone_from(before),
+                    (None, None) => {}
                 }
             }
-            // NOTE: an entry no mapping took was not stored, so nothing is known of it.
             row.record
                 .doses
                 .retain(|dose| !dose.immunization.is_empty());
-            if !row.changed || (row.after.is_none() && row.record.doses.is_empty()) {
+            if row.set.is_empty() || (row.after.is_none() && row.record.doses.is_empty()) {
                 continue;
             }
             if !placed::write(facade.store(), &row.key, &row.record, row.after).await? {

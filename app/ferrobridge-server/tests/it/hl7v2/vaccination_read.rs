@@ -54,7 +54,7 @@ fn each_vaccination_has_the_number_of_its_own_order() -> Result<(), Box<dyn Erro
         "ORC|RE||V-2^REG",
         "RXA|0|1|20201204||133^Pneumococcal^CVX|999",
         "ORC|RE||V-3^REG^2.999.4^ISO",
-        "RXA|0|1|20191204||133^Pneumococcal^CVX|999||||||||||||||D",
+        "RXA|0|1|20191204||133^Pneumococcal^CVX|999|||||||||||||||D",
         "ORC|RE|P-4",
         "RXA|0|1|20181204||133^Pneumococcal^CVX|999",
     ])?;
@@ -91,7 +91,7 @@ fn each_vaccination_has_the_number_of_its_own_order() -> Result<(), Box<dyn Erro
 #[test]
 fn a_vaccination_sent_again_says_the_same() -> Result<(), Box<dyn Error>> {
     let short = influenza("");
-    let long = influenza("|||||||||||||||A|20261205");
+    let long = influenza("||||||||||||||A|20261205");
     let first = message(&["ORC|RE||V-1", &short, "RXR|IM"])?;
     let again = message(&["ORC|RE||V-1", &long, "RXR|IM|"])?;
     let (first, again) = (one(&first)?, one(&again)?);

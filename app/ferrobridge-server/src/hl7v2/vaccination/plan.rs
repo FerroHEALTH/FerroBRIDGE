@@ -211,11 +211,17 @@ mod tests {
         let known = influenza(Standing::Recorded);
         assert_eq!(
             Ok(Plan::Change(0)),
-            decide(&known, &said(Action::Update, "tetanus", "0.5 mL", 20))
+            decide(
+                &known,
+                &said(Action::Update, "tetanus", "tetanus, 0.5 mL", 20)
+            )
         );
         assert_eq!(
             Ok(Plan::Withdraw(0)),
-            decide(&known, &said(Action::Delete, "tetanus", "0.5 mL", 20))
+            decide(
+                &known,
+                &said(Action::Delete, "tetanus", "tetanus, 0.5 mL", 20)
+            )
         );
     }
 

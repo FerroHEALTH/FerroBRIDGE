@@ -594,7 +594,7 @@ it is stored, and the failures queue lists it by this reason:
 | `vaccination-incomplete` | An RXA names no vaccine (RXA-5) or no time (RXA-3) |
 | `vaccination-unnumbered` | It changes or deletes one, and the order has no number |
 | `vaccination-unknown` | It deletes one the bridge does not know |
-| `vaccination-ambiguous` | The number names several, and none has this vaccine and day |
+| `vaccination-ambiguous` | The number names several, and none has this vaccine and day. Or one message says two things of one vaccination |
 | `vaccination-other-patient` | The one it is about stands in the record of another patient. Nothing is changed in either |
 | `vaccination-gone` | The bridge stored it and no longer knows where |
 | `vaccination-unordered` | MSH-7 names no time |

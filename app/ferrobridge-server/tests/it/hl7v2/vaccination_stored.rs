@@ -348,6 +348,38 @@ async fn a_correction_that_names_nothing_this_receiver_can_find_is_refused()
 }
 
 #[tokio::test]
+async fn one_message_that_says_two_things_of_one_vaccination_is_refused()
+-> Result<(), Box<dyn Error>> {
+    let half = Given {
+        dose: "0.25",
+        ..INFLUENZA
+    };
+    let deleted = Given {
+        action: "D",
+        ..INFLUENZA
+    };
+    let running = start().await?;
+    answered(&running, 10, &[INFLUENZA], "AA").await?;
+    for two in [[deleted, INFLUENZA], [half, deleted], [half, INFLUENZA]] {
+        let ack = answered(&running, 20, &two, "AE").await?;
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("RXA^2^21")),
+            "{ack}"
+        );
+    }
+    assert_eq!(
+        1,
+        running.contributions().await,
+        "nothing of them is stored"
+    );
+    answered(&running, 30, &[half, half], "AA").await?;
+    assert_eq!(2, running.contributions().await, "said twice, changed once");
+    running.stop().await
+}
+
+#[tokio::test]
 async fn a_vaccination_without_a_vaccine_refuses_the_message_by_name() -> Result<(), Box<dyn Error>>
 {
     let nameless = Given {
