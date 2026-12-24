@@ -311,7 +311,7 @@ impl Ingest<'_> {
             return Err(nothing_mapped(&partition));
         };
         if matches!(provenance, Provenance::Message { .. }) {
-            let lost = super::results::lost(entries, &partition.mapped);
+            let lost = super::results::lost(entries, &self.matched, &partition.mapped);
             if !lost.is_empty() {
                 return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, lost));
             }

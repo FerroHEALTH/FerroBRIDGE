@@ -295,12 +295,14 @@ accepts again; it never stops the bridge.
    `meta.profile`, so these two steps are what let a message reach a mapping.
 5. Every reference of the message is read from the message itself. One that names an entry
    which is not there refuses the message.
-6. Before anything is stored, each result (an `Observation`) is held against what the
-   compositions hold. When one left nothing in them, or its value is missing while the
-   mapping stores values, the whole message is answered `AE`, and the `ERR` names the
-   result by its number in the message. This holds whatever the cause, and no setting
-   turns it off. A mapping that names no value of an `Observation` leaves the values out
-   by its author's choice, and FerroBRIDGE does not refuse for it.
+6. Before anything is stored, each result (an `Observation`), each vaccination (an
+   `Immunization`) and each document (a `DocumentReference`) is held against what the
+   compositions hold. When one left nothing in them, or a value of it is missing that
+   the mapping stores, the whole message is answered `AE`, and the `ERR` names it by its
+   number in the message. The values are those of a result, the vaccine, time, dose and
+   lot of a vaccination, and the content of each part of a document. This holds whatever
+   the cause, and no setting turns it off. A value that no line of the mapping names is
+   left out by its author's choice, and FerroBRIDGE does not refuse for it.
 7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's

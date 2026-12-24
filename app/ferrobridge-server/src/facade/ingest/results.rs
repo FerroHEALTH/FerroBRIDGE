@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The results a message brought, held against what its compositions hold.
+//! What a message brought, held against what its compositions hold.
 //!
-//! An `AA` tells a sender that its results are in the record, so before a
-//! message is committed each of its `Observation`s has to have left something
-//! in a composition, and each value too when the mapping that read it stores
-//! values. The check asks what arrived ([`Arrival`]) and never why something
+//! An `AA` tells a sender that its message is in the record, so before a
+//! message is committed each of its results, vaccinations and documents
+//! ([`KINDS`]) has to have left something in a composition, and so has each of
+//! its values when the mapping that read it stores that value. The check asks what arrived ([`Arrival`]) and never why something
 //! did not, so it holds for a cause nobody thought of. No specification
 //! governs it: our own design.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
@@ -24,44 +24,99 @@ use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 
-/// The resource type a result travels as.
-const RESULT: &str = "Observation";
+/// A resource type a message brings for the record.
+#[derive(Debug)]
+struct Kind {
+    /// The type.
+    resource: &'static str,
+    /// What a sender calls it.
+    word: &'static str,
+    /// The path of each value it cannot be without, with no index.
+    values: &'static [&'static str],
+}
 
-/// The parts of a quantity that are no value without its number.
-const NO_VALUE: [&str; 2] = [".unit", ".comparator"];
+/// The types that are held against the record.
+const KINDS: [Kind; 3] = [
+    Kind {
+        resource: "Observation",
+        word: "result",
+        values: &["value", "component.value"],
+    },
+    Kind {
+        resource: "Immunization",
+        word: "vaccination",
+        values: &["vaccineCode", "occurrence", "doseQuantity", "lotNumber"],
+    },
+    Kind {
+        resource: "DocumentReference",
+        word: "document",
+        values: &["content.attachment.data", "content.attachment.url"],
+    },
+];
+
+/// Returns the kind `resource` is, `None` for a type that is not held against
+/// the record.
+fn kind_of(resource: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|kind| kind.resource == resource)
+}
+
+/// The parts of a value that are none without the rest: the unit of a
+/// quantity without its number.
+const NO_VALUE: [&str; 4] = [".unit", ".comparator", ".system", ".display"];
 
 /// What reached the compositions of one resource.
+#[derive(Debug, Default)]
 struct Held<'m> {
     /// The FHIR path of each element that did.
     paths: Vec<&'m str>,
-    /// Whether a mapping that read the resource stores values.
-    values: bool,
+    /// The values that a mapping that read the resource stores.
+    values: BTreeSet<&'static str>,
 }
 
-/// Returns an issue for each result of `entries` that is in none of the
-/// compositions of `mapped`, or whose value is not.
-pub(super) fn lost(entries: &[Value], mapped: &[Mapped]) -> Vec<Issue> {
+/// Returns an issue for each result, vaccination and document of `entries`
+/// that is in none of the compositions of `mapped`, or of which a value is
+/// not.
+///
+/// The entries at the positions `passed` are in the record already, so none of
+/// them is lost.
+pub(super) fn lost(entries: &[Value], passed: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<Issue> {
     let held = held(mapped);
-    entries
-        .iter()
-        .filter_map(|entry| Some((entry.get("fullUrl")?.as_str()?, entry.get("resource")?)))
-        .filter(|(_, resource)| {
-            resource.get("resourceType").and_then(Value::as_str) == Some(RESULT)
-        })
-        .zip(1_usize..)
-        .filter(|((full_url, resource), _)| {
-            !held
+    let mut numbers: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut lost = Vec::new();
+    for (position, entry) in entries.iter().enumerate() {
+        let Some((full_url, resource)) = entry
+            .get("fullUrl")
+            .and_then(Value::as_str)
+            .zip(entry.get("resource"))
+        else {
+            continue;
+        };
+        let Some(kind) = resource
+            .get("resourceType")
+            .and_then(Value::as_str)
+            .and_then(kind_of)
+        else {
+            continue;
+        };
+        let number = numbers.entry(kind.resource).or_default();
+        *number = number.saturating_add(1);
+        if passed.contains(&position)
+            || held
                 .get(full_url)
-                .is_some_and(|held| whole(resource, held))
-        })
-        .map(|((full_url, _), number)| {
+                .is_some_and(|held| whole(kind, resource, held))
+        {
+            continue;
+        }
+        lost.push(
             Issue::error(IssueType::Processing)
                 .diagnosing(format!(
-                    "result {number} of the message does not reach the record through the mapping, so nothing of the message is stored"
+                    "{} {number} of the message does not reach the record through the mapping, so nothing of the message is stored",
+                    kind.word
                 ))
-                .at(full_url)
-        })
-        .collect()
+                .at(full_url),
+        );
+    }
+    lost
 }
 
 /// Returns what of each resource the compositions of `mapped` hold, by the
@@ -69,15 +124,12 @@ pub(super) fn lost(entries: &[Value], mapped: &[Mapped]) -> Vec<Issue> {
 fn held(mapped: &[Mapped]) -> BTreeMap<&str, Held<'_>> {
     let mut held: BTreeMap<&str, Held<'_>> = BTreeMap::new();
     for entry in mapped {
-        let values = stores_values(&entry.program);
+        let values = stored_values(&entry.program);
         for arrival in &entry.arrived {
             let resource = held
                 .entry(arrival.reference().unwrap_or(&entry.full_url))
-                .or_insert_with(|| Held {
-                    paths: Vec::new(),
-                    values: false,
-                });
-            resource.values |= values;
+                .or_default();
+            resource.values.extend(&values);
             resource.paths.extend(path_of(arrival));
         }
     }
@@ -89,81 +141,230 @@ fn path_of(arrival: &Arrival) -> Option<&str> {
     arrival.location().fhir()
 }
 
-/// Whether every value of the `Observation` `resource` is among `held`.
-fn whole(resource: &Value, held: &Held<'_>) -> bool {
-    !held.values
-        || values_of(resource).iter().all(|value| {
-            held.paths.iter().any(|path| {
-                path.strip_prefix(value.as_str()).is_some_and(|below| {
-                    below.is_empty() || (below.starts_with('.') && !NO_VALUE.contains(&below))
-                })
-            })
-        })
-}
-
-/// Returns the path of each value of the `Observation` `resource`: its own and
-/// one for each component that has one.
-fn values_of(resource: &Value) -> Vec<String> {
-    let components = resource
-        .get("component")
-        .and_then(Value::as_array)
-        .unwrap_or_default()
+/// Whether every value of `resource`, a `kind`, that the mapping stores is
+/// among `held`.
+fn whole(kind: &Kind, resource: &Value, held: &Held<'_>) -> bool {
+    kind.values
         .iter()
-        .enumerate()
-        .filter(|(_, component)| has_value(component))
-        .map(|(index, _)| format!("{RESULT}.component[{index}].value"));
-    has_value(resource)
-        .then(|| format!("{RESULT}.value"))
-        .into_iter()
-        .chain(components)
-        .collect()
+        .filter(|value| held.values.contains(*value))
+        .flat_map(|value| places(resource, kind.resource, value))
+        .all(|place| held.paths.iter().any(|path| holds(path, &place)))
 }
 
-/// Whether `element` has a `value[x]`.
-fn has_value(element: &Value) -> bool {
-    let Value::Object(members) = element else {
-        return false;
+/// Whether what came from `path` holds the value at `place`: the value
+/// itself, a part of it that is one, or the element it stands in.
+fn holds(path: &str, place: &str) -> bool {
+    if let Some(below) = path.strip_prefix(place) {
+        return below.is_empty() || (below.starts_with('.') && !NO_VALUE.contains(&below));
+    }
+    // An attachment is stored as one value, so its element is what arrives.
+    path.ends_with(".attachment")
+        && place
+            .strip_prefix(path)
+            .is_some_and(|below| below.starts_with('.'))
+}
+
+/// Returns the path of each value `value` names in `element`, which stands at
+/// `at`: one for each occurrence that has it.
+///
+/// A name FHIR gives a type to, such as `valueQuantity`, is found by its
+/// untyped name.
+fn places(element: &Value, at: &str, value: &str) -> Vec<String> {
+    let (name, rest) = value.split_once('.').unwrap_or((value, ""));
+    let Some(child) = child(element, name) else {
+        return Vec::new();
     };
-    members.keys().any(|name| {
-        name.strip_prefix("value")
-            .is_some_and(|kind| kind.starts_with(|first: char| first.is_ascii_uppercase()))
+    let below = |child: &Value, at: String| {
+        if rest.is_empty() {
+            vec![at]
+        } else {
+            places(child, &at, rest)
+        }
+    };
+    match child.as_array() {
+        Some(occurrences) => occurrences
+            .iter()
+            .enumerate()
+            .flat_map(|(index, child)| below(child, format!("{at}.{name}[{index}]")))
+            .collect(),
+        None => below(child, format!("{at}.{name}")),
+    }
+}
+
+/// Returns the member `name` of `element`, or its typed form.
+fn child<'v>(element: &'v Value, name: &str) -> Option<&'v Value> {
+    let Value::Object(members) = element else {
+        return None;
+    };
+    members.get(name).or_else(|| {
+        members
+            .iter()
+            .find(|(member, _)| {
+                member
+                    .strip_prefix(name)
+                    .is_some_and(|kind| kind.starts_with(|first: char| first.is_ascii_uppercase()))
+            })
+            .map(|(_, child)| child)
     })
 }
 
-/// Whether `program` stores the value of an `Observation` it reads.
+/// Returns the values that `program` stores of the resources it reads.
 ///
-/// One that names none leaves every value out by its author's choice, which
-/// the page of the HL7 v2 face says.
-fn stores_values(program: &Loaded) -> bool {
-    names_a_value(
+/// A value no mapping names is left out by its author's choice, which the
+/// page of the HL7 v2 face says.
+fn stored_values(program: &Loaded) -> BTreeSet<&'static str> {
+    let mut stored = BTreeSet::new();
+    named(
         program.program().mappings(),
-        program.program().resource().as_str() == RESULT,
-    )
+        kind_of(program.program().resource().as_str()),
+        &mut stored,
+    );
+    stored
 }
 
-/// Whether one of `mappings`, or a mapping under one, names the value of an
-/// `Observation`; `result` says whether they read one.
-fn names_a_value(mappings: &[Mapping], result: bool) -> bool {
-    mappings.iter().any(|mapping| {
-        let names = result
-            && mapping.fhir().is_some_and(|target| {
-                let path = locate(&Value::Null, target.resolved(), &Occurrence::default());
-                path.starts_with("Observation.value")
-                    || (path.starts_with("Observation.component") && path.contains(".value"))
-            });
-        let inner = match *mapping.method() {
+/// Adds to `stored` the values that `mappings`, or a mapping under one, name
+/// of the `kind` they read.
+fn named(mappings: &[Mapping], kind: Option<&'static Kind>, stored: &mut BTreeSet<&'static str>) {
+    for mapping in mappings {
+        if let Some((kind, target)) = kind.zip(mapping.fhir()) {
+            let path = locate(&Value::Null, target.resolved(), &Occurrence::default());
+            let path = path.strip_prefix(kind.resource).unwrap_or(&path);
+            let path = without_indexes(path.trim_start_matches('.'));
+            stored.extend(kind.values.iter().copied().filter(|value| {
+                path.strip_prefix(value)
+                    .is_some_and(|below| below.is_empty() || below.starts_with('.'))
+                    || (path.ends_with("attachment")
+                        && value
+                            .strip_prefix(path.as_str())
+                            .is_some_and(|below| below.starts_with('.')))
+            }));
+        }
+        match *mapping.method() {
             Method::Reference {
                 ref resource,
                 ref mappings,
-            } => names_a_value(mappings, resource.as_str() == RESULT),
+            } => named(mappings, kind_of(resource.as_str()), stored),
             Method::Slot { ref mappings, .. } | Method::SlotContext { ref mappings, .. } => {
-                names_a_value(mappings, result)
+                named(mappings, kind, stored);
             }
             Method::Value
             | Method::Link { .. }
             | Method::Programmed { .. }
-            | Method::Participation { .. } => false,
+            | Method::Participation { .. } => {}
+        }
+        named(mapping.followed_by(), kind, stored);
+    }
+}
+
+/// Returns `path` without the index of any occurrence.
+fn without_indexes(path: &str) -> String {
+    let mut plain = String::with_capacity(path.len());
+    let mut inside = false;
+    for character in path.chars() {
+        match character {
+            '[' => inside = true,
+            ']' => inside = false,
+            _ if inside => {}
+            _ => plain.push(character),
+        }
+    }
+    plain
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "the tests write their resources as JSON"
+    )]
+
+    use std::collections::BTreeSet;
+
+    use fhir_types::codec::Value;
+    use serde_json::json;
+
+    use super::{Held, kind_of, whole};
+
+    /// Whether `resource` is whole when `paths` arrived of it, through a
+    /// mapping that stores every value of its kind.
+    fn arrived(resource: serde_json::Value, paths: &[&str]) -> bool {
+        let kind = resource["resourceType"]
+            .as_str()
+            .and_then(kind_of)
+            .expect("a type that is held against the record");
+        let held = Held {
+            paths: paths.to_vec(),
+            values: kind.values.iter().copied().collect(),
         };
-        names || inner || names_a_value(mapping.followed_by(), result)
-    })
+        whole(kind, &Value::from_serde_json(resource), &held)
+    }
+
+    #[test]
+    fn a_vaccination_is_whole_with_its_vaccine_its_time_its_dose_and_its_lot() {
+        let vaccination = json!({"resourceType": "Immunization",
+            "vaccineCode": {"coding": [{"code": "141"}]},
+            "occurrenceDateTime": "2026-12-04",
+            "doseQuantity": {"value": 0.5, "unit": "mL"},
+            "lotNumber": "LOT-1"});
+        let all = [
+            "Immunization.vaccineCode",
+            "Immunization.occurrence",
+            "Immunization.doseQuantity.value",
+            "Immunization.lotNumber",
+        ];
+        assert!(arrived(vaccination.clone(), &all));
+        for missing in all {
+            let rest: Vec<&str> = all.into_iter().filter(|path| *path != missing).collect();
+            assert!(!arrived(vaccination.clone(), &rest), "{missing}");
+        }
+        let unit = all.map(|path| {
+            if path == "Immunization.doseQuantity.value" {
+                "Immunization.doseQuantity.unit"
+            } else {
+                path
+            }
+        });
+        assert!(!arrived(vaccination, &unit), "a unit is no dose");
+    }
+
+    #[test]
+    fn a_vaccination_needs_no_value_its_sender_left_out() {
+        let vaccination = json!({"resourceType": "Immunization",
+            "vaccineCode": {"text": "Influenza"}, "occurrenceString": "last winter"});
+        assert!(arrived(
+            vaccination,
+            &["Immunization.vaccineCode", "Immunization.occurrence"]
+        ));
+    }
+
+    #[test]
+    fn a_document_is_whole_with_the_content_of_every_part() {
+        let document = json!({"resourceType": "DocumentReference", "content": [
+            {"attachment": {"contentType": "text/plain", "data": "YQ=="}},
+            {"attachment": {"contentType": "application/pdf", "data": "Yg=="}}]});
+        let first = "DocumentReference.content[0].attachment";
+        assert!(arrived(
+            document.clone(),
+            &[first, "DocumentReference.content[1].attachment.data"]
+        ));
+        assert!(
+            !arrived(
+                document,
+                &[first, "DocumentReference.content[1].attachment.title"]
+            ),
+            "a title is no content"
+        );
+    }
+
+    #[test]
+    fn a_value_no_mapping_stores_is_not_asked_for() {
+        let vaccination = Value::from_serde_json(json!({"resourceType": "Immunization",
+            "vaccineCode": {"text": "Influenza"}, "lotNumber": "LOT-1"}));
+        let kind = kind_of("Immunization").expect("a kind");
+        let held = Held {
+            paths: vec!["Immunization.vaccineCode"],
+            values: BTreeSet::from(["vaccineCode"]),
+        };
+        assert!(whole(kind, &vaccination, &held));
+    }
 }
