@@ -17,6 +17,7 @@ needs it before the first result.
   sources in its `PROVENANCE.md`.
 - Changed: the archetypes are placed in one another's slots, the classes of a
   result's value and of a method are named where the archetype leaves them open,
+  a name, a type or a flag may be a coded text as well as a text,
   and only the English terms are kept. No node, code or meaning is changed.
 - Licence: Creative Commons Attribution-ShareAlike 4.0 International, the
   licence of the archetypes; its text is `LICENSE` beside this file. The mapping

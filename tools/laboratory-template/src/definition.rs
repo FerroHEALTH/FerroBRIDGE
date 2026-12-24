@@ -63,7 +63,7 @@ const VALUES: [&str; 11] = [
     "DV_DURATION",
 ];
 
-/// The classes a method may have, which the archetype leaves open too.
+/// The classes of a text that may be coded.
 const TEXTS: [&str; 2] = ["DV_CODED_TEXT", "DV_TEXT"];
 
 /// English, the language of the template.
@@ -105,11 +105,9 @@ fn using(id: &str) -> ArchetypeUse {
     })
 }
 
-/// The `value` of the element at `path` held to `classes`.
-///
-/// An `ELEMENT` with a null flavour has no value, so the value stays optional.
-fn valued(path: &str, classes: &[&str]) -> Narrowing {
-    let children = classes
+/// One unconstrained object of each of `classes`.
+fn objects(classes: &[&str]) -> Vec<CObject> {
+    classes
         .iter()
         .map(|class| {
             CObject::CComplexObject(CComplexObject {
@@ -119,14 +117,31 @@ fn valued(path: &str, classes: &[&str]) -> Narrowing {
                 attributes: Vec::new(),
             })
         })
-        .collect();
+        .collect()
+}
+
+/// The `value` of the element at `path` held to `classes`.
+///
+/// An `ELEMENT` with a null flavour has no value, so the value stays optional.
+fn valued(path: &str, classes: &[&str]) -> Narrowing {
     Narrowing::Constrain {
         path: path.to_owned(),
         attribute: CAttribute::CSingleAttribute(CSingleAttribute {
             rm_attribute_name: "value".to_owned(),
             existence: between(0, 1),
-            children,
+            children: objects(classes),
         }),
+    }
+}
+
+/// The `value` of the element at `path`, a text in the archetype, coded or not.
+///
+/// A sender may name a code, which an application then finds as the `defining_code`
+/// of a `DV_CODED_TEXT`, a subtype of the archetype's `DV_TEXT`.
+fn coded_or_text(path: &str) -> Narrowing {
+    Narrowing::Redefine {
+        path: format!("{path}/value"),
+        objects: objects(&TEXTS),
     }
 }
 
@@ -136,10 +151,24 @@ fn analyte() -> ArchetypeUse {
     analyte.narrowings = vec![
         valued("/items[at0001]", &VALUES),
         valued("/items[at0028]", &TEXTS),
+        coded_or_text("/items[at0024]"),
+        coded_or_text("/items[at0004]"),
     ];
+    let mut device = using(DEVICE);
+    device.narrowings = vec![coded_or_text("/items[at0003]")];
     // OBX-18 names the device of one result, so it stands with that result.
-    analyte.fills = vec![placed("/items[at0014]", using(DEVICE))];
+    analyte.fills = vec![placed("/items[at0014]", device)];
     analyte
+}
+
+/// A specimen: its type, its collection method and its site may be coded.
+fn specimen() -> ArchetypeUse {
+    let mut specimen = using(SPECIMEN);
+    specimen.narrowings = ["at0029", "at0007", "at0087"]
+        .iter()
+        .map(|code| coded_or_text(&format!("/items[{code}]")))
+        .collect();
+    specimen
 }
 
 /// The test: its specimens, results and documents.
@@ -147,10 +176,11 @@ fn result() -> ArchetypeUse {
     let mut result = using(RESULT);
     let items = |slot: &str| format!("/data[at0001]/events[at0002]/data[at0003]/items[{slot}]");
     result.fills = vec![
-        placed(&items("at0065"), using(SPECIMEN)),
+        placed(&items("at0065"), specimen()),
         placed(&items("at0097"), analyte()),
         placed(&items("at0118"), using(MEDIA_FILE)),
     ];
+    result.narrowings = vec![coded_or_text(&items("at0005"))];
     result
 }
 
