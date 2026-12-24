@@ -19,10 +19,12 @@ use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Provenance, Refused};
+use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
@@ -421,9 +423,12 @@ impl Face {
         if let Some(policy) = mllp.policy() {
             settings.ehr_policy = policy;
         }
+        // Whatever a message refers to is in the message, so nothing lies beyond its entries.
+        let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
+            .with_references(&entries)
             .with_originating_system(device_id.or(sending))
             .with_item_ids(orders, vec![control_item])
             .with_parties(

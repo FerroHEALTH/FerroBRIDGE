@@ -25,6 +25,7 @@ mod pairing;
 mod plan;
 mod reconcile;
 pub(crate) mod refusal;
+mod results;
 pub(crate) mod single;
 mod transaction;
 pub mod withdrawal;
@@ -38,7 +39,7 @@ use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Warning;
-use fhirconnect::engine::seam::NoReferences;
+use fhirconnect::engine::seam::NoReferenceSource;
 use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::resolve::program::binding::TemplateId;
 use http::StatusCode;
@@ -571,7 +572,7 @@ impl<'a> Ingest<'a> {
             client,
             settings,
             translator: &NO_TRANSLATOR,
-            references: &NoReferences,
+            references: &NoReferenceSource,
             usage: None,
             traffic: None,
             failures: None,

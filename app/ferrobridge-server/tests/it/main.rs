@@ -41,6 +41,7 @@ mod hl7v2;
 mod http;
 mod inbound;
 mod ingest;
+mod ingest_results;
 mod kds;
 mod lane_templates;
 mod mapping_adl;
