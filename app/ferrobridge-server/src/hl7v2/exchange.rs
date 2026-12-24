@@ -350,10 +350,13 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
+        // A source is checked when it is saved, so one that fails here is a table that cannot be read.
+        let types = mllp.files().map_err(|_refused| Settled::Routes)?;
         let mapped = ferrobridge_hl7v2::map::map(
             inbound.parsed(),
             Maps::corrected(),
             self.terminology.as_ref(),
+            &types,
         )
         .await
         .map_err(Settled::Unmapped)?;

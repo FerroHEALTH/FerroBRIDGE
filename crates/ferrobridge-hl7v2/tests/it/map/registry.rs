@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::{MapError, Mapped, Outcome, map};
 use ferrobridge_testkit::stubs::terminology;
 use wiremock::{Mock, ResponseTemplate};
@@ -35,9 +36,14 @@ async fn mapped_against(message: &[u8], registered: &[(&str, &str)]) -> (Mapped,
     let tables = tables();
     let (server, client) = tables.serve().await;
     support::mount_registry(&server, registered).await;
-    let mapped = map(&support::parsed(message), support::corpus(), Some(&client))
-        .await
-        .expect("the message maps");
+    let mapped = map(
+        &support::parsed(message),
+        support::corpus(),
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     let searches = server
         .received_requests()
         .await
@@ -123,6 +129,7 @@ async fn two_registrations_of_one_authority_leave_the_system_unwritten() {
         &support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR")),
         support::corpus(),
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps");
@@ -151,6 +158,7 @@ async fn a_refused_registry_search_refuses_the_message_with_the_upstream_status(
         &support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR")),
         support::corpus(),
         Some(&client),
+        &MediaTypes::default(),
     )
     .await;
     let Err(MapError::Registry { authority, source }) = refused else {
@@ -166,6 +174,7 @@ async fn with_no_terminology_server_the_registry_row_is_counted() {
         &support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR")),
         support::corpus(),
         None,
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps");
@@ -193,13 +202,23 @@ async fn an_authority_is_searched_once_per_max_age_across_messages() {
     let terminology = terminology.with_max_age(Duration::from_secs(1));
     support::mount_registry(&server, &[("NORTHHOSP", NORTHHOSP)]).await;
     let message = support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR"));
-    let first = map(&message, support::corpus(), Some(&terminology))
-        .await
-        .expect("the message maps");
+    let first = map(
+        &message,
+        support::corpus(),
+        Some(&terminology),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     assert_eq!(Some(String::from(NORTHHOSP)), system(first));
-    let again = map(&message, support::corpus(), Some(&terminology.clone()))
-        .await
-        .expect("the message maps");
+    let again = map(
+        &message,
+        support::corpus(),
+        Some(&terminology.clone()),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     assert_eq!(Some(String::from(NORTHHOSP)), system(again));
     assert_eq!(
         1,
@@ -207,9 +226,14 @@ async fn an_authority_is_searched_once_per_max_age_across_messages() {
         "no second search within the max age"
     );
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    let later = map(&message, support::corpus(), Some(&terminology))
-        .await
-        .expect("the message maps");
+    let later = map(
+        &message,
+        support::corpus(),
+        Some(&terminology),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     assert_eq!(Some(String::from(NORTHHOSP)), system(later));
     assert_eq!(
         2,
@@ -225,9 +249,14 @@ async fn an_unregistered_answer_is_held_like_a_system() {
     support::mount_registry(&server, &[]).await;
     let message = support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR"));
     for _ in 0..2 {
-        let mapped = map(&message, support::corpus(), Some(&terminology))
-            .await
-            .expect("the message maps");
+        let mapped = map(
+            &message,
+            support::corpus(),
+            Some(&terminology),
+            &MediaTypes::default(),
+        )
+        .await
+        .expect("the message maps");
         assert!(
             mapped
                 .outcomes()
@@ -253,14 +282,25 @@ async fn a_refused_search_is_never_held() {
         .await;
     support::mount_registry(&server, &[("NORTHHOSP", NORTHHOSP)]).await;
     let message = support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR"));
-    let refused = map(&message, support::corpus(), Some(&terminology)).await;
+    let refused = map(
+        &message,
+        support::corpus(),
+        Some(&terminology),
+        &MediaTypes::default(),
+    )
+    .await;
     assert!(
         matches!(refused, Err(MapError::Registry { .. })),
         "{refused:?}"
     );
-    let mapped = map(&message, support::corpus(), Some(&terminology))
-        .await
-        .expect("the message maps");
+    let mapped = map(
+        &message,
+        support::corpus(),
+        Some(&terminology),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     assert_eq!(Some(String::from(NORTHHOSP)), system(mapped));
     assert_eq!(2, searches(&server).await, "the refusal held nothing");
 }
@@ -273,9 +313,14 @@ async fn a_zero_max_age_searches_on_every_message() {
     support::mount_registry(&server, &[("NORTHHOSP", NORTHHOSP)]).await;
     let message = support::parsed(&admission("PAT-0002^^^NORTHHOSP^MR"));
     for _ in 0..2 {
-        map(&message, support::corpus(), Some(&terminology))
-            .await
-            .expect("the message maps");
+        map(
+            &message,
+            support::corpus(),
+            Some(&terminology),
+            &MediaTypes::default(),
+        )
+        .await
+        .expect("the message maps");
     }
     assert_eq!(2, searches(&server).await);
 }

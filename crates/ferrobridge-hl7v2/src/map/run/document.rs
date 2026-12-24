@@ -51,7 +51,7 @@ const CONTENT: RowRef = RowRef {
     target: "content.attachment",
 };
 
-/// The rows the statuses of a document are written under.
+/// The rows the statuses and the type of a document are written under.
 const STATUS: RowRef = RowRef {
     map: "ferrobridge-mdm-content",
     source: "TXA",
@@ -65,8 +65,14 @@ const TIME: RowRef = RowRef {
     target: "context.period.start",
 };
 
+/// The code system HL7 publishes for table 0270, Document Type.
+const TYPES: &str = "http://terminology.hl7.org/CodeSystem/v2-0270";
+
 /// The extension that keeps the code a message wrote beside FHIR's own.
 const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
+
+/// One value to write: where it comes from, its row, its path and itself.
+type Write = (Location, &'static RowRef, Vec<&'static str>, Value);
 
 /// One attachment of a document, with where it begins.
 struct Part {
@@ -170,14 +176,18 @@ impl Run<'_> {
             return;
         };
         if let Some(document) = self.resources.get_mut(resource) {
-            document.writes.retain(|write| {
-                write.row.source != "TXA-17"
-                    && !(write.row.source == "TXA-19" && write.slots.len() > 1)
-            });
+            document
+                .writes
+                .retain(|write| match write.slots.as_slice() {
+                    [first, rest @ ..] => {
+                        &*first.name != "docStatus" && (rest.is_empty() || &*first.name != "status")
+                    }
+                    [] => true,
+                });
         }
         let at = |field: usize| self.parsed.location(index).with_field(field);
         let (completion, availability) = (at(17), at(19));
-        let mut writes: Vec<(Location, &'static RowRef, Vec<&str>, Value)> = Vec::new();
+        let mut writes: Vec<Write> = Vec::new();
         for (field, at, element, table) in [
             (17, &completion, "docStatus", "0271"),
             (19, &availability, "status", "0273"),
@@ -213,6 +223,7 @@ impl Run<'_> {
                 Value::String(String::from("current")),
             ));
         }
+        writes.extend(self.kind(resource, header, &at(2)));
         // NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed; a
         // document without one has the time it was created, TXA-6.
         let performed = [4, 6].into_iter().find_map(|field| {
@@ -235,6 +246,51 @@ impl Run<'_> {
             };
             self.write(&leaf, Pending::Ready(value), &at, row, false);
         }
+    }
+
+    /// Returns what the document's type (TXA-2, at `at`) says that the guide's own
+    /// row leaves out, whose writes it takes away then.
+    fn kind(&mut self, resource: usize, header: &Segment, at: &Location) -> Vec<Write> {
+        // NOTE: HL7 v2.5.1 §9.6.1.2: a code of TXA-2 is one of table 0270, whose system a sender
+        // leaves out; a coded text needs its system to be one.
+        let kind = header
+            .field(2)
+            .and_then(|field| field.repetitions().first());
+        let part =
+            |position: usize| kind.and_then(|kind| kind.component(position)?.subcomponent(1));
+        // The chapter's own example leaves the `&` of "history & physical" unescaped (§9.7).
+        let joint: String = self
+            .parsed
+            .message()
+            .delimiters()
+            .encoding_characters()
+            .chars()
+            .skip(3)
+            .take(1)
+            .collect();
+        let name = kind
+            .and_then(|kind| kind.component(2))
+            .filter(|name| name.is_valued())
+            .map(|name| name.subcomponents().join(&joint));
+        let mut writes = Vec::new();
+        if let Some(code) = part(1).filter(|_code| part(3).is_none()) {
+            if let Some(document) = self.resources.get_mut(resource) {
+                document
+                    .writes
+                    .retain(|write| write.slots.first().is_none_or(|slot| &*slot.name != "type"));
+            }
+            for (member, value) in [
+                ("system", Some(TYPES)),
+                ("code", Some(code)),
+                ("display", name.as_deref()),
+            ] {
+                if let Some(value) = value {
+                    let value = Value::String(String::from(value));
+                    writes.push((at.clone(), &STATUS, vec!["type", "coding", member], value));
+                }
+            }
+        }
+        writes
     }
 
     /// Returns the attachments of the message in its order.
@@ -286,7 +342,7 @@ impl Run<'_> {
                 let mut at = self.parsed.location(index).with_field(5);
                 at.repetition = Some(repetition);
                 if segment.text(2) == Some("ED") {
-                    if let Ok(file) = Encapsulated::read(value) {
+                    if let Ok(file) = Encapsulated::read(value, &self.types) {
                         parts.push(Part {
                             at,
                             title: title(segment),

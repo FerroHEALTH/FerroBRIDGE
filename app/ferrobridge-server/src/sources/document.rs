@@ -17,6 +17,7 @@
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use serde::Deserialize;
 
 use crate::hl7v2::control::ControlMark;
@@ -271,6 +272,9 @@ pub struct Mllp {
     pub ehr_policy: Option<String>,
     /// The HL7 table 0211 code a message with an empty MSH-18 is read in.
     pub default_charset: String,
+    /// The media type of a file whose sender writes none, by what it writes in
+    /// ED.2 and ED.3 joined by `^`, such as `AP^PDF`.
+    pub media_types: std::collections::BTreeMap<String, String>,
     /// The `DV_IDENTIFIER.issuer` of a facility's namespace id; absent, the
     /// identifier names no issuer.
     pub facility_identifier_issuer: Option<String>,
@@ -294,6 +298,7 @@ impl Default for Mllp {
             unmapped_entries: Unmapped::SkipAndCount,
             ehr_policy: None,
             default_charset: String::from("ASCII"),
+            media_types: std::collections::BTreeMap::new(),
             facility_identifier_issuer: None,
             patient_number_system: None,
             control_marks: Vec::new(),
@@ -308,6 +313,16 @@ impl Mllp {
     pub fn charset(&self) -> ferrobridge_hl7v2::decode::Charset {
         ferrobridge_hl7v2::decode::Charset::from_code(&self.default_charset)
             .unwrap_or(ferrobridge_hl7v2::decode::Charset::Ascii)
+    }
+
+    /// Returns the media types of the files the senders name otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Invalid`] for a name whose value is no `type/subtype`.
+    pub fn files(&self) -> Result<MediaTypes, Invalid> {
+        MediaTypes::new(self.media_types.clone())
+            .map_err(|name| Invalid(format!("the media type of {name} is no type/subtype")))
     }
 
     /// Returns the EHR policy the senders' messages commit under, `None` for
@@ -344,6 +359,7 @@ impl Mllp {
                 "device_identifier_issuer is named with origin = device, and only then",
             )));
         }
+        self.files()?;
         if self
             .patient_number_system
             .as_deref()
