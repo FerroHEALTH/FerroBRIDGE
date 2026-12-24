@@ -18,6 +18,7 @@ use ferrobridge_server::check::Report;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::programs;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::mappings::Selection;
 use ferrobridge_server::mappings::files::{Language, Root};
 use ferrobridge_server::mappings::revisions::{Entry, Files, Recording, Revisions};
 use ferrobridge_server::operations::lane::OperationsLane;
@@ -202,8 +203,17 @@ impl Case {
             catalog,
             ferrobridge_server::facade::search::Limits::default(),
         ));
+        let files = ferrobridge_server::mappings::tree::Tree::read(
+            ferrobridge_server::walk::mapping_files(&provisioned)?,
+        )?;
         let lane = OperationsLane::new(
-            ferrobridge_server::mappings::load_from_cdr(&provisioned, &client).await?,
+            ferrobridge_server::mappings::load_selection(Selection {
+                own: Some((&provisioned, &files)),
+                shipped: &[],
+                templates: None,
+                cdr: Some(&client),
+            })
+            .await?,
             "Device/ferrobridge-test",
         );
         let key = ec_key("k1", Algorithm::ES256);
@@ -221,6 +231,7 @@ impl Case {
             facade: Some(facade),
             operations: state.operations_handle().cloned(),
             structuremaps: Some(Arc::clone(&structuremaps)),
+            ..Reloader::default()
         };
         let operator = Operator::new(
             vec![

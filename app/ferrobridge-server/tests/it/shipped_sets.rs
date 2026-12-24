@@ -424,7 +424,7 @@ async fn unready_state(address: std::net::SocketAddr, name: &str) -> Option<Stri
     let response = reqwest::get(format!("http://{address}/health/readiness"))
         .await
         .ok()?;
-    if response.status() != reqwest::StatusCode::SERVICE_UNAVAILABLE {
+    if response.status() != StatusCode::SERVICE_UNAVAILABLE {
         return None;
     }
     let body: serde_json::Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
