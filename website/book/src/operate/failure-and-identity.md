@@ -87,8 +87,9 @@ reads it.
 ## A re-sent transaction commits once
 
 Every keyed entry the facade commits records the source it consumed. An
-entry of an HL7 v2 message is keyed by the message type, its control id and
-the entry's position in the Bundle, so a redelivered message is recognised
+entry of an HL7 v2 message is keyed by the message
+([its sender, device, type, MSH-10 and content](hl7v2-face.md#a-repeated-message))
+and the entry's position in the Bundle, so a redelivered message is recognised
 even when it is rebuilt with fresh resource ids. When every entry of a Bundle was consumed before, the Bundle
 commits nothing and answers the resources the first delivery created. When
 only some were, the Bundle is refused with `409` and nothing is committed.

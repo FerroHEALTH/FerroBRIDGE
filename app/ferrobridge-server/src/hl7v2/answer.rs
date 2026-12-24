@@ -23,6 +23,7 @@ use http::StatusCode;
 
 use crate::facade::ingest::{Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::origin::OtherSpecimen;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -33,7 +34,12 @@ pub enum Settled {
     Refused(Refused),
     /// The v2-to-FHIR run refused the message.
     Unmapped(MapError),
-    /// MSH-10 is empty, so the message cannot key the identity map.
+    /// MSH-11 names no processing id, or this one that is not `P`.
+    Processing(Option<String>),
+    /// A specimen has a role other than a patient's.
+    Specimen(OtherSpecimen),
+    /// MSH-10 is empty or holds a control character, so the message cannot key
+    /// the identity map.
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
@@ -228,13 +234,76 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::RequiredFieldMissing,
             unidentified.to_string(),
         ),
+        Settled::Processing(id) => of_processing(id.as_deref()),
+        Settled::Specimen(specimen) => of_specimen(specimen),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
             ErrorCode::RequiredFieldMissing,
-            String::from("MSH-10 is empty, so the message cannot be recognised when resent"),
+            String::from(
+                "MSH-10 is empty or holds a control character, so the message cannot be recognised when resent",
+            ),
         ),
     }
+}
+
+/// Returns the reason code and the reason a refusal enters the failures queue
+/// with, `None` for one its acknowledgment code alone names.
+#[must_use]
+pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
+    match settled {
+        Settled::Processing(None) => Some((
+            "processing-id-missing",
+            "MSH-11 is empty, so nothing says that this is a production message",
+        )),
+        Settled::Processing(Some(_)) => Some((
+            "not-production",
+            "MSH-11 is not P: a training, debugging or quality control message is no result of a patient",
+        )),
+        Settled::Specimen(_) => Some((
+            "not-a-patient-specimen",
+            "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
+        )),
+        Settled::Refused(refused) if refused.number_reused() => Some((
+            "message-number-reused",
+            "the sender used the MSH-10 of a committed message for another one, which is not stored",
+        )),
+        _ => None,
+    }
+}
+
+/// Returns the answer to a message whose MSH-11 is empty or names `id`.
+fn of_processing(id: Option<&str>) -> (Code, Vec<Error>) {
+    // NOTE: HL7 v2.4 §2.13.1.2.1: a message whose MSH-11 is not appropriate for the
+    // receiver fails its validation, which "rejects the message", an AR.
+    let (error, text) = match id {
+        None => (
+            ErrorCode::RequiredFieldMissing,
+            String::from("MSH-11 is empty, so nothing says that this is a production message"),
+        ),
+        Some(id) => (
+            ErrorCode::UnsupportedProcessingId,
+            format!("this receiver takes production messages (P) alone, and MSH-11 names {id}"),
+        ),
+    };
+    one(Code::Reject, Some(("MSH", 11)), error, text)
+}
+
+/// Returns the answer to a message with `specimen`, which is not a patient's.
+fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
+    let (segment, sequence, field) = specimen.at;
+    let location = ferrobridge_hl7v2::parse::Location::segment(segment, sequence).with_field(field);
+    (
+        Code::Error,
+        vec![Error {
+            location: Some(location),
+            code: ErrorCode::Application,
+            text: format!(
+                "the specimen has the role {}, and this receiver takes results of a patient's own specimen (P) alone",
+                specimen.role
+            ),
+        }],
+    )
 }
 
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at
@@ -270,6 +339,19 @@ fn one(
 /// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
+    if refused.number_reused() {
+        let text = refused
+            .issues()
+            .iter()
+            .find_map(Issue::diagnostics)
+            .unwrap_or_default();
+        return one(
+            Code::Error,
+            Some(("MSH", 10)),
+            ErrorCode::DuplicateKeyIdentifier,
+            text.to_owned(),
+        );
+    }
     let status = refused.upstream().unwrap_or(refused.status());
     let unrelated = status.is_server_error()
         || [
@@ -332,7 +414,7 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Settled, acknowledgment};
+    use super::{Settled, acknowledgment, reason};
     use crate::facade::ingest::Refused;
     use crate::facade::outcome::{Issue, IssueType};
     use ferrobridge_hl7v2::ack::Code;
@@ -455,6 +537,22 @@ mod tests {
             dropped: None,
         }));
         assert_eq!(Code::Error, code);
+    }
+
+    #[test]
+    fn a_message_that_is_no_production_message_is_ar_at_msh_11() {
+        for (id, expected) in [
+            (None, ErrorCode::RequiredFieldMissing),
+            (Some("Q"), ErrorCode::UnsupportedProcessingId),
+        ] {
+            let settled = Settled::Processing(id.map(String::from));
+            let (code, errors) = acknowledgment(&settled);
+            let error = errors.first().expect("one error");
+            assert_eq!((Code::Reject, expected), (code, error.code));
+            let location = error.location.as_ref().expect("the field is named");
+            assert_eq!("MSH^1^11", location.erl('^'));
+            assert!(reason(&settled).is_some(), "the operator reads why");
+        }
     }
 
     #[test]

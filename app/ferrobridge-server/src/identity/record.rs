@@ -15,7 +15,6 @@ use serde::Serialize;
 use crate::cdr::ids::EhrId;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
-use crate::identity::IdError;
 use crate::identity::store::StoreError;
 
 /// Where one FHIR resource lives in the CDR.
@@ -239,7 +238,7 @@ pub struct CommittedSource {
 
 /// The type-slot prefix of a message entry key, a colon no FHIR resource type
 /// carries.
-const MESSAGE_TYPE_PREFIX: &str = "message:";
+pub(super) const MESSAGE_TYPE_PREFIX: &str = "message:";
 
 /// The key of one inbound resource version.
 ///
@@ -269,33 +268,6 @@ impl SourceVersion {
             id,
             version_id,
         }
-    }
-
-    /// Returns the key of the entry at `position` of the Bundle one message
-    /// stands for.
-    ///
-    /// One message can carry several resources, so the key is the message's
-    /// type and control id with the entry's Bundle position in the version
-    /// slot, and a redelivered message meets the keys its first delivery
-    /// recorded. The type slot reads `message:` before the message type, a
-    /// colon no FHIR resource type carries, so a message key never meets a
-    /// resource key. No specification governs this key: our own design.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`IdError`] when the message type is empty or carries a
-    /// control character, which the key's separator could then collide with.
-    pub fn of_message_entry(
-        message_type: &str,
-        control_id: ExternalResourceId,
-        position: usize,
-    ) -> Result<Self, IdError> {
-        let checked = ExternalResourceId::new(message_type)?;
-        Ok(Self {
-            resource_type: format!("{MESSAGE_TYPE_PREFIX}{checked}"),
-            id: control_id,
-            version_id: Some(format!("entry-{position}")),
-        })
     }
 
     /// Returns the resource type the sender declared.
@@ -568,32 +540,11 @@ mod tests {
     }
 
     #[test]
-    fn a_resource_is_once_by_id_and_a_message_entry_by_position() {
+    fn a_resource_is_once_by_id_whatever_its_version() {
         let id = || ExternalResourceId::new("c-1").expect("a legal external id");
         let one = SourceVersion::new("Condition", id(), Some(String::from("1")));
         let two = SourceVersion::new("Condition", id(), Some(String::from("2")));
         assert_eq!(one.once_key(), two.once_key());
-        let control = || ExternalResourceId::new("MSG-0001").expect("a legal external id");
-        let first =
-            SourceVersion::of_message_entry("ORU^R01", control(), 0).expect("a legal message type");
-        let second =
-            SourceVersion::of_message_entry("ORU^R01", control(), 1).expect("a legal message type");
-        assert_ne!(first.once_key(), second.once_key());
-    }
-
-    #[test]
-    fn a_message_entry_key_never_meets_a_resource_key() {
-        let control = ExternalResourceId::new("MSG-0001").expect("a legal external id");
-        let entry = SourceVersion::of_message_entry("ORU^R01", control.clone(), 2)
-            .expect("a legal message type");
-        assert_eq!(
-            "message:ORU^R01\u{1f}MSG-0001\u{1f}entry-2",
-            entry.storage_key()
-        );
-        let other = SourceVersion::of_message_entry("ORU^R01", control.clone(), 3)
-            .expect("a legal message type");
-        assert_ne!(entry.storage_key(), other.storage_key());
-        assert!(SourceVersion::of_message_entry("ORU\u{1f}R01", control, 2).is_err());
     }
 
     #[test]

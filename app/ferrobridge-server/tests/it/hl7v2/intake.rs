@@ -8,10 +8,21 @@
 use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger};
+use ferrobridge_server::identity::message::{MessageKey, MessageSender};
 use fhir_types::codec::Value;
 
 /// The identifier system the registry settles the assigning authority in.
 const SYSTEM: &str = "http://example.org/fhir/sid/northhosp-mrn";
+
+/// Returns the key of a message of ADMIT whose content has `digest`.
+fn key(digest: u8) -> MessageKey {
+    let sender = MessageSender {
+        application: "ADMIT",
+        facility: "NORTHHOSP",
+        device: None,
+    };
+    MessageKey::new("ADT^A08", sender, "MSG-A08", &[digest]).expect("a legal key")
+}
 
 /// Returns the message `segments` form, lexed.
 fn message(segments: &[&str]) -> Message {
@@ -81,20 +92,41 @@ fn each_patient_trigger_enters_the_intake_and_no_other_message() {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn an_upsert_is_keyed_by_msh_10_stamped_by_evn_2_and_carries_the_minimised_patient()
+fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_patient()
 -> Result<(), Box<dyn std::error::Error>> {
-    let stored = events(&adt("A08", &[]), &bundle(&["PAT-0002"]), Trigger::Upsert)?;
+    let stored = events(
+        &adt("A08", &[]),
+        &bundle(&["PAT-0002"]),
+        Trigger::Upsert,
+        &key(1),
+    )?;
     let [patient] = stored.as_slice() else {
         return Err(format!("one event, got {stored:?}").into());
     };
     assert_eq!(SYSTEM, patient.tenant);
     assert_eq!("PAT-0002", patient.event.entity);
     assert_eq!(Some("2026-09-25T06:59:00Z"), patient.event.stamp.as_deref());
-    let again = events(&adt("A08", &[]), &bundle(&["PAT-0002"]), Trigger::Upsert)?;
+    let again = events(
+        &adt("A08", &[]),
+        &bundle(&["PAT-0002"]),
+        Trigger::Upsert,
+        &key(1),
+    )?;
     assert_eq!(
         again.first().map(|event| event.event.dedupe_key),
         Some(patient.event.dedupe_key),
         "one MSH-10, one key"
+    );
+    let other = events(
+        &adt("A08", &[]),
+        &bundle(&["PAT-0002"]),
+        Trigger::Upsert,
+        &key(2),
+    )?;
+    assert_ne!(
+        other.first().map(|event| event.event.dedupe_key),
+        Some(patient.event.dedupe_key),
+        "other content under one MSH-10 is another event"
     );
     let body: serde_json::Value = serde_json::from_slice(patient.body.as_bytes())?;
     assert_eq!(None, body.get("address"), "the record is minimised: {body}");
@@ -109,7 +141,7 @@ fn an_event_without_evn_2_is_stamped_by_msh_7() -> Result<(), Box<dyn std::error
         "EVN|",
         "PID|1||PAT-0002^^^NORTHHOSP^MR",
     ]);
-    let stored = events(&message, &bundle(&["PAT-0002"]), Trigger::Upsert)?;
+    let stored = events(&message, &bundle(&["PAT-0002"]), Trigger::Upsert, &key(1))?;
     assert_eq!(
         Some("2026-09-25T07:00:00Z"),
         stored
@@ -135,7 +167,7 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
             segment: "PID",
             field: 3
         }),
-        events(&adt("A01", &[]), &bare, Trigger::Upsert)
+        events(&adt("A01", &[]), &bare, Trigger::Upsert, &key(1))
     );
 }
 
@@ -147,7 +179,7 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
 fn a40_states_the_prior_identifier_replaced_by_the_patient()
 -> Result<(), Box<dyn std::error::Error>> {
     let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
-    let stored = events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge)?;
+    let stored = events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge, &key(1))?;
     let [statement] = stored.as_slice() else {
         return Err(format!("one event, got {stored:?}").into());
     };
@@ -172,7 +204,7 @@ fn a_prior_identifier_of_another_authority_is_unidentified_at_mrg_1() {
             segment: "MRG",
             field: 1
         }),
-        events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge)
+        events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge, &key(1))
     );
 }
 

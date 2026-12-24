@@ -198,6 +198,10 @@ fn typed(resource_type: &str, id: &str) -> (String, String) {
 
 #[async_trait::async_trait]
 impl Store for StateStore {
+    fn digest(&self, purpose: &str, value: &str) -> Vec<u8> {
+        self.keys.lookup().digest(purpose, value)
+    }
+
     fn listened(&self) -> Option<Arc<Listened>> {
         self.copy.as_ref().map(IdentityCopy::listened)
     }

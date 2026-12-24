@@ -301,6 +301,12 @@ impl Message {
         self.header()?.text(10)
     }
 
+    /// Returns MSH-11.1, the processing id.
+    #[must_use]
+    pub fn processing_id(&self) -> Option<&str> {
+        self.header()?.text(11)
+    }
+
     /// Returns MSH-12.1, the version id.
     #[must_use]
     pub fn version(&self) -> Option<&str> {
@@ -320,11 +326,15 @@ pub enum ErrorCode {
     DataType,
     /// `200`, unsupported message type.
     UnsupportedMessageType,
+    /// `202`, unsupported processing id.
+    UnsupportedProcessingId,
     /// `203`, unsupported version id.
     UnsupportedVersion,
     /// `204`, unknown key identifier: a query names an identifier or a
     /// domain the application does not hold.
     UnknownKeyIdentifier,
+    /// `205`, duplicate key identifier.
+    DuplicateKeyIdentifier,
     /// `207`, application error.
     Application,
 }
@@ -338,8 +348,10 @@ impl ErrorCode {
             Self::RequiredFieldMissing => "101",
             Self::DataType => "102",
             Self::UnsupportedMessageType => "200",
+            Self::UnsupportedProcessingId => "202",
             Self::UnsupportedVersion => "203",
             Self::UnknownKeyIdentifier => "204",
+            Self::DuplicateKeyIdentifier => "205",
             Self::Application => "207",
         }
     }
@@ -352,8 +364,10 @@ impl ErrorCode {
             Self::RequiredFieldMissing => "Required field missing",
             Self::DataType => "Data type error",
             Self::UnsupportedMessageType => "Unsupported message type",
+            Self::UnsupportedProcessingId => "Unsupported processing id",
             Self::UnsupportedVersion => "Unsupported version id",
             Self::UnknownKeyIdentifier => "Unknown key identifier",
+            Self::DuplicateKeyIdentifier => "Duplicate key identifier",
             Self::Application => "Application error",
         }
     }

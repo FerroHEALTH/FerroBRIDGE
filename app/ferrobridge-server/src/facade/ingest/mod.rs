@@ -64,6 +64,7 @@ use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claims;
+use crate::identity::message::MessageKey;
 use crate::identity::record::CompositionBinding;
 use crate::identity::record::ConsumedSource;
 use crate::identity::store::Store;
@@ -90,9 +91,13 @@ pub enum Provenance {
     /// Each composition names the resource it was mapped from, by its
     /// `resourceType`, `id` and `meta.versionId`.
     EachResource,
-    /// Every composition names this one item, such as the message a face
-    /// received.
-    Item(SourceItem),
+    /// Every composition names the one message a face received.
+    Message {
+        /// The item each `FEEDER_AUDIT` names.
+        item: SourceItem,
+        /// What the identity map recognises the message by.
+        key: MessageKey,
+    },
 }
 
 impl Provenance {
@@ -100,7 +105,7 @@ impl Provenance {
     fn source_for(&self, document: &Value) -> Option<SourceItem> {
         match self {
             Self::EachResource => SourceItem::of(document),
-            Self::Item(item) => Some(item.clone()),
+            Self::Message { item, .. } => Some(item.clone()),
         }
     }
 }
@@ -122,6 +127,9 @@ pub struct Refused {
     challenge: Option<String>,
     /// The status the CDR answered, when the refusal is the CDR's.
     upstream: Option<StatusCode>,
+    /// Whether the sender used the message number of a committed message for
+    /// another one.
+    number_reused: bool,
 }
 
 impl Refused {
@@ -140,6 +148,7 @@ impl Refused {
             entity_tag: None,
             challenge: None,
             upstream: None,
+            number_reused: false,
         }
     }
 
@@ -152,6 +161,7 @@ impl Refused {
             entity_tag: answer.entity_tag().map(str::to_owned),
             challenge: answer.challenge().map(str::to_owned),
             upstream: None,
+            number_reused: false,
         }
     }
 
@@ -160,6 +170,21 @@ impl Refused {
     pub const fn with_upstream(mut self, upstream: Option<StatusCode>) -> Self {
         self.upstream = upstream;
         self
+    }
+
+    /// Returns this refusal as one of a message whose number the sender used
+    /// before for another one.
+    #[must_use]
+    pub const fn with_number_reused(mut self) -> Self {
+        self.number_reused = true;
+        self
+    }
+
+    /// Returns whether the sender used the number of a committed message for
+    /// another one.
+    #[must_use]
+    pub const fn number_reused(&self) -> bool {
+        self.number_reused
     }
 
     /// Returns this refusal with `issue` rendered after its own.
@@ -753,6 +778,7 @@ mod tests {
     use super::{Provenance, Refused};
     use crate::facade::outcome::{Issue, IssueType};
     use crate::facade::status;
+    use crate::identity::message::{MessageKey, MessageSender};
     use fhir_types::codec::Value;
     use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
     use http::StatusCode;
@@ -788,9 +814,15 @@ mod tests {
             MessageControlId::new("MSG-0001").expect("a non-empty control id"),
             MessageType::new("ORU^R01").expect("a non-empty message type"),
         );
+        let sender = MessageSender {
+            application: "LAB",
+            facility: "NORTHLAB",
+            device: None,
+        };
+        let key = MessageKey::new("ORU^R01", sender, "MSG-0001", &[1]).expect("a legal key");
         assert_eq!(
             Some(item.clone()),
-            Provenance::Item(item).source_for(&document)
+            Provenance::Message { item, key }.source_for(&document)
         );
     }
 

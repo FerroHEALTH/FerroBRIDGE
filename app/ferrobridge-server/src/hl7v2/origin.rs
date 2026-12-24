@@ -381,6 +381,48 @@ fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
 /// authority; `PARTY_REF.namespace` is mandatory (our own design).
 const NO_AUTHORITY: &str = "unknown";
 
+/// The role (HL7 table 0369) of a patient's own specimen.
+const PATIENT_SPECIMEN: &str = "P";
+
+/// A specimen that is not a patient's own, and where the message says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherSpecimen {
+    /// The segment, its place among the segments of its id, and the field.
+    pub at: (&'static str, usize, usize),
+    /// The role the message names.
+    pub role: String,
+}
+
+/// Returns the first specimen of `message` whose role is not a patient's.
+///
+/// HL7 v2.5.1 §13.5.3 marks a control by the specimen role in SPM-11, in the
+/// seventh component of OBR-15 or in that of SAC-6, and HL7 v2.4 by the last
+/// two. A blank role is a patient's: "If the value is blank, it is assumed to
+/// be a patient specimen" (HL7 v2.5.1 §4.5.3.15).
+#[must_use]
+pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
+    [("SPM", 11, 1), ("OBR", 15, 7), ("SAC", 6, 7)]
+        .into_iter()
+        .find_map(|(id, position, component)| {
+            let segments = message
+                .segments()
+                .iter()
+                .filter(|segment| segment.id() == id);
+            (1_usize..).zip(segments).find_map(|(sequence, segment)| {
+                segment
+                    .field(position)?
+                    .repetitions()
+                    .iter()
+                    .filter_map(|role| role.component(component)?.subcomponent(1))
+                    .find(|role| *role != PATIENT_SPECIMEN)
+                    .map(|role| OtherSpecimen {
+                        at: (id, sequence, position),
+                        role: role.to_owned(),
+                    })
+            })
+        })
+}
+
 /// Returns the device a device sender's result is an act of: the equipment
 /// instance (OBX-18, `EI`) of its first result, or the sending application
 /// (MSH-3) when none names one.

@@ -316,6 +316,11 @@ pub trait Store: fmt::Debug + Send + Sync {
         internal: &FhirResourceId,
     ) -> Result<(), StoreError>;
 
+    /// Returns the digest of `value` for what `purpose` names, under the
+    /// key the store digests identifiers with, so a stored digest cannot be
+    /// matched by guessing the value.
+    fn digest(&self, purpose: &str, value: &str) -> Vec<u8>;
+
     /// Returns the listener state of the copy the map reads through, which
     /// the replica's `LISTEN` session carries; `None` for a map that keeps
     /// none.
@@ -407,6 +412,11 @@ impl MemoryStore {
 
 #[async_trait::async_trait]
 impl Store for MemoryStore {
+    fn digest(&self, purpose: &str, value: &str) -> Vec<u8> {
+        use sha2::Digest as _;
+        sha2::Sha256::digest(format!("{purpose}\u{1f}{value}")).to_vec()
+    }
+
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {
         let key = patient.to_string();
         let found = self.with(|tables| tables.patients.get(&key).cloned())?;

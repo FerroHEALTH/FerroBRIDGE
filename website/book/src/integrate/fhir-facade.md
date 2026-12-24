@@ -449,7 +449,7 @@ runs.
 An HL7 v2 message that the [HL7 v2 face](../operate/hl7v2-face.md) receives
 goes through this same path as a transaction of its Bundle's entries, so the
 same identity and replay rules apply to it. Its entries are keyed by the
-message's MSH-10 and message type and their position in the Bundle, so a
+[message](../operate/hl7v2-face.md#a-repeated-message) and their position in the Bundle, so a
 message sent again commits nothing and is answered `AA`, as its first delivery
 was. A message whose delivery overlaps another of the same message is refused
 and commits nothing. Each composition's `FEEDER_AUDIT` names the sending

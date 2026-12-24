@@ -24,6 +24,8 @@ use ferrobridge_server::facade::ingest::SkipReason;
 use ferrobridge_server::facade::ingest::UnmappedEntries;
 use ferrobridge_server::facade::outcome::IssueType;
 use ferrobridge_server::facade::programs;
+use ferrobridge_server::identity::message::MessageKey;
+use ferrobridge_server::identity::message::MessageSender;
 use ferrobridge_server::identity::store::MemoryStore;
 use fhirconnect::engine::origin::MessageControlId;
 use fhirconnect::engine::origin::MessageType;
@@ -63,10 +65,24 @@ const CONTROL_ID: &str = "MSG-0001";
 
 /// Returns the provenance of the synthetic `ORU^R01` message.
 fn message() -> Provenance {
-    Provenance::Item(SourceItem::message(
-        MessageControlId::new(CONTROL_ID).expect("a non-empty control id"),
-        MessageType::new("ORU^R01").expect("a non-empty message type"),
-    ))
+    numbered(CONTROL_ID, &[1])
+}
+
+/// Returns the provenance of the `ORU^R01` message `control_id` whose content
+/// has `digest`.
+fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
+    let sender = MessageSender {
+        application: "LAB",
+        facility: "NORTHLAB",
+        device: None,
+    };
+    Provenance::Message {
+        item: SourceItem::message(
+            MessageControlId::new(control_id).expect("a non-empty control id"),
+            MessageType::new("ORU^R01").expect("a non-empty message type"),
+        ),
+        key: MessageKey::new("ORU^R01", sender, control_id, digest).expect("a legal key"),
+    }
 }
 
 /// Returns a facade over the Observation mapping set and a stub CDR that
@@ -445,6 +461,26 @@ async fn a_redelivered_message_is_recognised_by_its_control_id_and_commits_once(
 }
 
 #[tokio::test]
+async fn a_number_used_again_for_another_message_commits_nothing() -> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = facade().await?;
+    let ingest = facade.ingest(facade.client().clone());
+    let bundle = bundle(&observation());
+    ingest
+        .ingest_bundle(&bundle, UnmappedEntries::SkipAndCount, &message())
+        .await
+        .map_err(|refused| format!("the first message was refused: {refused:?}"))?;
+    let other = numbered(CONTROL_ID, &[2]);
+    let refused = ingest
+        .ingest_bundle(&bundle, UnmappedEntries::SkipAndCount, &other)
+        .await
+        .err()
+        .ok_or("the second message is refused")?;
+    assert!(refused.number_reused(), "{refused:?}");
+    assert_eq!(1, contributions(&cdr).await);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_message_with_another_control_id_commits_again() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = facade().await?;
     let ingest = facade.ingest(facade.client().clone());
@@ -456,10 +492,7 @@ async fn a_message_with_another_control_id_commits_again() -> Result<(), Box<dyn
         )
         .await
         .map_err(|refused| format!("the first message was refused: {refused:?}"))?;
-    let other = Provenance::Item(SourceItem::message(
-        MessageControlId::new("MSG-0002")?,
-        MessageType::new("ORU^R01")?,
-    ));
+    let other = numbered("MSG-0002", &[1]);
     let second = ingest
         .ingest_bundle(
             &bundle(&observation()),
