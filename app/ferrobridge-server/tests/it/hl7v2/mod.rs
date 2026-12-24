@@ -729,3 +729,4 @@ mod relay;
 mod repeats;
 mod routes;
 mod visit;
+mod visit_encounter;

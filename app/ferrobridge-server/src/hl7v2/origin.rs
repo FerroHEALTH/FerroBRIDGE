@@ -341,7 +341,7 @@ pub fn clinician(message: &Message) -> Option<Composer> {
 }
 
 /// Returns the clinician an `XCN` names.
-fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
+pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
     let part = |component: usize, sub: usize| {
         xcn.component(component)
             .and_then(|component| component.subcomponent(sub))
