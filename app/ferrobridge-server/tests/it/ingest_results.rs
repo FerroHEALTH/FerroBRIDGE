@@ -66,11 +66,11 @@ fn result(value: f64, more: &Value) -> Value {
 /// `resources` as the entries from number 2 on.
 fn bundle(referred: &[usize], resources: &[Value]) -> fhir_types::codec::Value {
     let mut report = json!({
-            "resourceType": "DiagnosticReport", "status": "final",
-            "meta": {"profile": [PROFILE]},
-            "code": {"text": "Synthetic panel"},
-            "subject": {"reference": url(0)},
-            "effectiveDateTime": "2026-09-30T08:15:00+02:00"});
+        "resourceType": "DiagnosticReport", "status": "final",
+        "meta": {"profile": [PROFILE]},
+        "code": {"text": "Synthetic panel"},
+        "subject": {"reference": url(0)},
+        "effectiveDateTime": "2026-09-30T08:15:00+02:00"});
     if !referred.is_empty() {
         report["result"] = referred
             .iter()
