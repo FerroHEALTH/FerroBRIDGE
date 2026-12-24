@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -121,6 +122,17 @@ pub fn load(shipped: &[Shipped]) -> Result<Vec<MappingSet>, Error> {
             })
         })
         .collect()
+}
+
+/// Returns the templates `shipped` map over.
+///
+/// # Errors
+///
+/// Returns the errors of [`load`], and [`Error::Shipped`] when a template
+/// does not build.
+pub fn library(shipped: &[Shipped]) -> Result<Library, Error> {
+    let sets = load(shipped)?;
+    Ok(Library::of(&sets)?)
 }
 
 /// Why the templates of the shipped sets are not usable.
@@ -290,6 +302,32 @@ impl Library {
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Template> {
         self.templates.get(id)
+    }
+
+    /// Writes every template into `directory`, which is made when it is
+    /// missing: `<id>.opt` for an OPT 1.4 and `<id>.opt2` for an operational
+    /// template in ADL 2. Returns the files written.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Write`] for the first path that cannot be written.
+    pub fn write_to(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        let refused = |path: &Path| {
+            let path = path.to_path_buf();
+            move |source| Error::Write { path, source }
+        };
+        std::fs::create_dir_all(directory).map_err(refused(directory))?;
+        self.iter()
+            .map(|template| {
+                let (extension, text) = match template.form() {
+                    TemplateForm::Opt14(xml) => ("opt", xml),
+                    TemplateForm::Adl2(adl) => ("opt2", adl),
+                };
+                let path = directory.join(format!("{}.{extension}", template.id()));
+                std::fs::write(&path, text).map_err(refused(&path))?;
+                Ok(path)
+            })
+            .collect()
     }
 
     /// Returns every template, in identifier order.

@@ -13,7 +13,7 @@
 //! to a ceiling, and `/health/readiness` answers `503` with a `startup`
 //! indicator saying why.
 //!
-//! A shipped template the CDR holds in another form, or does not take, is
+//! A shipped template the CDR lacks, holds in another form or does not take is
 //! waited for the same way, with the `shipped_templates` indicator down and an
 //! error in the log naming the template: no lane runs and nothing is written
 //! until the CDR or the configuration is put right. No specification governs
@@ -153,8 +153,8 @@ impl HealthIndicator for ShippedTemplates {
     }
 }
 
-/// Returns whether `error` means the CDR holds another template than a
-/// shipped one, or did not take one.
+/// Returns whether `error` means the CDR lacks a shipped template, holds
+/// another one under its id, or did not take it.
 #[must_use]
 pub fn held_by_template(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -170,6 +170,7 @@ pub fn held_by_template(error: &anyhow::Error) -> bool {
                 matches!(
                     error,
                     crate::mappings::Error::TemplateDiffers { .. }
+                        | crate::mappings::Error::TemplateMissing { .. }
                         | crate::mappings::Error::TemplateNotStored { .. }
                         | crate::mappings::Error::TemplateStore { .. }
                 )

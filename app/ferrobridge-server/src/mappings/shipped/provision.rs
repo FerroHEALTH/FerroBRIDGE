@@ -4,7 +4,7 @@
 //! Putting the shipped templates into the CDR over the published Definition
 //! API (openEHR ITS-REST 1.1.0, `definition-codegen.openapi.yaml`).
 //!
-//! A template the CDR lacks is stored; one it holds is compared with the
+//! A template the CDR lacks is stored when the operator allows it; one it holds is compared with the
 //! shipped one and never replaced. Two templates are the same when their Web
 //! Templates have the same tree, which is what a mapping is compiled against
 //! and a composition is checked by, so a copy that differs in its description
@@ -20,7 +20,7 @@ use crate::mappings::Error;
 use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Template;
 
-/// Puts the templates of the sets `settings` names into the CDR `client`
+/// Checks the templates of the sets `settings` names in the CDR `client`
 /// reaches, when a lane takes its templates from there.
 ///
 /// # Errors
@@ -33,24 +33,30 @@ pub async fn provision_configured(settings: &Settings, client: &CdrClient) -> Re
     if !from_cdr || settings.shipped.is_empty() {
         return Ok(());
     }
-    let sets = crate::mappings::shipped::load(&settings.shipped)?;
-    provision(&Library::of(&sets)?, client).await
+    let library = crate::mappings::shipped::library(&settings.shipped)?;
+    provision(&library, client, settings.store_templates).await
 }
 
-/// Stores every template of `library` the CDR `client` reaches lacks, and
-/// checks that the CDR serves each one as shipped.
+/// Checks that the CDR `client` reaches serves every template of `library` as
+/// shipped, storing one it lacks when `store` allows it.
 ///
 /// # Errors
 ///
-/// Returns [`Error::TemplateDiffers`] when the CDR holds another template
+/// Returns [`Error::TemplateMissing`] for a template the CDR lacks when
+/// `store` is off, [`Error::TemplateDiffers`] when the CDR holds another template
 /// under a shipped identifier, [`Error::TemplateNotStored`] with the CDR's
 /// answer when it refuses one, [`Error::TemplateStore`] when the upload
 /// reaches no documented answer, and the errors of the fetch.
-pub async fn provision(library: &Library, client: &CdrClient) -> Result<(), Error> {
+pub async fn provision(library: &Library, client: &CdrClient, store: bool) -> Result<(), Error> {
     for template in library.iter() {
         let held = match crate::mappings::template_index(client, template.id()).await {
+            Err(Error::TemplateNotHeld { .. }) if !store => {
+                return Err(Error::TemplateMissing {
+                    template: template.id().to_owned(),
+                });
+            }
             Err(Error::TemplateNotHeld { .. }) => {
-                store(template, client).await?;
+                upload(template, client).await?;
                 crate::mappings::template_index(client, template.id()).await?
             }
             held => held?,
@@ -66,7 +72,7 @@ pub async fn provision(library: &Library, client: &CdrClient) -> Result<(), Erro
 
 /// Stores `template` in the CDR `client` reaches. A replica that stored it
 /// first is no refusal: the caller compares what the CDR holds.
-async fn store(template: &Template, client: &CdrClient) -> Result<(), Error> {
+async fn upload(template: &Template, client: &CdrClient) -> Result<(), Error> {
     let outcome = client
         .upload_template(template.form())
         .await

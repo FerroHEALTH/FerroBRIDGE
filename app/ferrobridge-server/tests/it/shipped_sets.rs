@@ -272,7 +272,7 @@ async fn a_template_the_cdr_lacks_is_stored_on_the_adl2_route() -> Result<(), Bo
         .expect(1)
         .mount(&cdr)
         .await;
-    provision(&library, &client(&format!("{}/", cdr.uri()))?).await?;
+    provision(&library, &client(&format!("{}/", cdr.uri()))?, true).await?;
     cdr.verify().await;
     Ok(())
 }
@@ -305,7 +305,7 @@ async fn an_opt_the_cdr_lacks_is_stored_on_the_adl14_route() -> Result<(), Box<d
         .expect(1)
         .mount(&cdr)
         .await;
-    provision(&library, &client(&format!("{}/", cdr.uri()))?).await?;
+    provision(&library, &client(&format!("{}/", cdr.uri()))?, true).await?;
     cdr.verify().await;
     Ok(())
 }
@@ -330,7 +330,7 @@ async fn another_template_under_the_same_id_is_never_replaced() -> Result<(), Bo
         .expect(0)
         .mount(&cdr)
         .await;
-    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?)
+    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?, true)
         .await
         .err()
         .ok_or("another template under the id refuses the start")?;
@@ -339,6 +339,55 @@ async fn another_template_under_the_same_id_is_never_replaced() -> Result<(), Bo
         "{error:?}"
     );
     cdr.verify().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_missing_template_is_named_and_not_stored_unless_the_operator_allows_it()
+-> Result<(), Box<dyn Error>> {
+    let library = library(&["laboratory"])?;
+    let cdr = MockServer::start().await;
+    mount_missing(&cdr, LABORATORY, 100).await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(0)
+        .mount(&cdr)
+        .await;
+    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?, false)
+        .await
+        .err()
+        .ok_or("a missing template refuses the start")?;
+    assert!(
+        matches!(&error, mappings::Error::TemplateMissing { template } if template == LABORATORY),
+        "{error:?}"
+    );
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("mapping templates") && rendered.contains("store_templates"),
+        "the refusal says what to do: {rendered}"
+    );
+    cdr.verify().await;
+    Ok(())
+}
+
+#[test]
+fn the_templates_are_written_as_the_files_the_two_routes_take() -> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    let directory = root.path().join("templates");
+    let written = library(&["laboratory", "mpd"])?.write_to(&directory)?;
+    assert_eq!(
+        vec![
+            directory.join(format!("{LABORATORY}.opt")),
+            directory.join(format!("{MEDICATION}.opt2")),
+        ],
+        written
+    );
+    assert!(
+        served(&std::fs::read_to_string(
+            directory.join(format!("{MEDICATION}.opt2"))
+        )?)
+        .is_ok()
+    );
     Ok(())
 }
 
@@ -352,7 +401,7 @@ async fn a_cdr_that_refuses_a_template_is_named_with_its_answer() -> Result<(), 
         .respond_with(ResponseTemplate::new(400))
         .mount(&cdr)
         .await;
-    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?)
+    let error = provision(&library, &client(&format!("{}/", cdr.uri()))?, true)
         .await
         .err()
         .ok_or("a refused upload refuses the start")?;
@@ -416,7 +465,7 @@ async fn another_template_under_the_id_holds_the_server_until_the_cdr_is_put_rig
         .mount(&cdr)
         .await;
     let text = format!(
-        "[cdr]\nendpoint.url = \"{}/\"\n\n[cdr.endpoint.retry]\nmax_attempts = 1\n\n[auth]\nenabled = false\n\n[mappings]\nshipped = [\"laboratory\"]\n\n[usage_report]\nenabled = false\n",
+        "[cdr]\nendpoint.url = \"{}/\"\n\n[cdr.endpoint.retry]\nmax_attempts = 1\n\n[auth]\nenabled = false\n\n[mappings]\nshipped = [\"laboratory\"]\nstore_templates = true\n\n[usage_report]\nenabled = false\n",
         cdr.uri()
     );
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
@@ -494,11 +543,11 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
     let client = client(cdr.base_url())?;
     let names: Vec<&str> = Shipped::all().map(|set| set.name()).collect();
     let library = library(&names)?;
-    provision(&library, &client)
+    provision(&library, &client, true)
         .await
         .map_err(|error| ferrohealth_server::run::chain(&error))?;
     // A second start finds each template in the CDR and stores none.
-    provision(&library, &client)
+    provision(&library, &client, true)
         .await
         .map_err(|error| ferrohealth_server::run::chain(&error))?;
 

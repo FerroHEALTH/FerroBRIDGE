@@ -658,22 +658,37 @@ Each set loads on its own, beside the files of `directory`, so a file of your
 own may carry the name of a shipped one. A context name is one program over
 all of them: two contexts of one name refuse the start.
 
-When the facade runs, or the operations with no `templates`, the server puts
-the templates of the named sets into the CDR before it reads any:
+The CDR has to hold the templates of the named sets, each as FerroBRIDGE ships
+it. When the facade runs, or the operations with no `templates`, the server checks
+that at the start and on every reload. openEHR says how a client stores a
+template and leaves open who does it, so you choose:
 
-- A template the CDR lacks is stored with `POST /definition/template/adl1.4`
-  or `/definition/template/adl2` (openEHR ITS-REST 1.1.0 §Definition). An
-  ADL 2 template goes in as an operational template, so the CDR needs none of
-  its archetypes. The credentials of `[cdr]` must be allowed to do this.
-- A template the CDR holds is compared with the shipped one and never
-  replaced. A template of the same id with another structure holds the whole
-  server: it writes nothing, `/health/readiness` answers `503` with the
-  indicator `shipped_templates` down, and each attempt logs an error that
-  names the template. Take the set out of `shipped`, or give the CDR the
-  shipped template; in the second case the server comes up without a restart.
-- A CDR that refuses a template holds the server the same way, with the
-  status and the answer of the CDR in the log.
-- A CDR that does not answer yet is asked again until it does.
+- **FerroBRIDGE stores them.** Set `store_templates = true`. A template the
+  CDR lacks is stored with `POST /definition/template/adl1.4` or
+  `/definition/template/adl2` (openEHR ITS-REST 1.1.0 §Definition), and the
+  credentials of `[cdr]` must allow it.
+- **The administrator of the CDR loads them.** This is the default. Write the
+  templates to files, review them and load each one:
+
+  ```sh
+  ferrobridge mapping templates --directory templates annex-x laboratory
+  curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/KDS_Laborbericht.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
+  curl -fsS -H 'Content-Type: text/plain' --data-binary @templates/openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0.opt2 https://cdr.example.org/openehr/v1/definition/template/adl2
+  ```
+
+An `.opt` file goes to the first route and an `.opt2` file to the second. An
+`.opt2` file is an operational template, so the CDR needs none of its
+archetypes.
+
+A template the CDR already holds is never replaced. When one is missing,
+differs from the shipped one or is refused by the CDR, the server waits:
+
+- No lane runs. A FHIR request gets `503` and the HL7 v2 port is closed, so a
+  sender keeps its message and sends it again.
+- `/health/readiness` answers `503` with the indicator `shipped_templates`
+  down.
+- The log names the template and what to do, at every attempt.
+- Once the CDR serves the template, the server goes on without a restart.
 
 `annex-x` maps patients, practitioners and organisations as well, so it needs
 `[cdr] demographic`.

@@ -52,6 +52,15 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    /// A template file could not be written.
+    #[error("cannot write {}", path.display())]
+    Write {
+        /// The path that could not be written.
+        path: PathBuf,
+        /// What the file system reported.
+        #[source]
+        source: std::io::Error,
+    },
     /// A directory holds none of the files the lane needs.
     #[error("{} holds no {what}", path.display())]
     Empty {
@@ -110,6 +119,14 @@ pub enum Error {
     /// The templates of the shipped sets are not usable.
     #[error("the templates of the shipped mapping sets did not load")]
     Shipped(#[from] shipped::LibraryError),
+    /// The CDR lacks a shipped template and the server may not store it.
+    #[error(
+        "the CDR holds no template `{template}`, which a shipped mapping set maps: load the file `ferrobridge mapping templates` writes, or set [mappings] store_templates"
+    )]
+    TemplateMissing {
+        /// The template identifier.
+        template: String,
+    },
     /// The CDR holds another template under the identifier of a shipped one.
     #[error(
         "the CDR holds another template under the id `{template}` than the one this server ships, and a template is never replaced: take the set that maps it out of [mappings] shipped, or give the CDR the shipped template"

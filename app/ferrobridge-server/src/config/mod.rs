@@ -26,7 +26,7 @@ pub mod document;
 pub mod error;
 pub mod hl7v2;
 pub mod identity_source;
-mod resolve;
+pub(crate) mod resolve;
 pub mod section;
 
 use ferrohealth_config::loader::{Loaded, Loader};
@@ -412,7 +412,8 @@ impl Config {
             secrets: self.secrets.clone(),
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
-            shipped: resolve::mappings::shipped(self)?,
+            shipped: resolve::mappings::shipped(&self.mappings.shipped)?,
+            store_templates: self.mappings.store_templates,
             omocl_directory: self.mappings.omocl.clone(),
             fhir_omop_directory: self.mappings.fhir_omop.clone(),
             mappings: resolve::mappings::resolve(self)?,
@@ -549,6 +550,8 @@ pub struct Settings {
     pub mapping_directory: Option<PathBuf>,
     /// The mapping sets of the server itself this deployment runs.
     pub shipped: Vec<crate::mappings::shipped::Shipped>,
+    /// Whether the server stores a shipped template the CDR lacks.
+    pub store_templates: bool,
     /// The directory the OMOCL mapping files are read from, when one is
     /// configured.
     pub omocl_directory: Option<PathBuf>,

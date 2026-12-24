@@ -413,6 +413,11 @@ async fn build_operator(
         let reloader = operator::reload::Reloader {
             fhirconnect: settings.mapping_directory.clone(),
             shipped: settings.shipped.clone(),
+            library: Arc::new(
+                crate::mappings::shipped::library(&settings.shipped)
+                    .context("building the templates of the shipped mapping sets")?,
+            ),
+            store_templates: settings.store_templates,
             templates: settings
                 .mappings
                 .as_ref()

@@ -37,15 +37,15 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<MappingSettin
     }
 }
 
-/// Returns the shipped sets `mappings.shipped` names, in the order written.
+/// Returns the shipped sets called `names`, in the order written.
 ///
 /// # Errors
 ///
 /// Returns [`Error::ShippedSet`] for a name the server ships no set under and
 /// for a name written twice.
-pub(in crate::config) fn shipped(config: &Config) -> Result<Vec<Shipped>, Error> {
-    let mut sets = Vec::with_capacity(config.mappings.shipped.len());
-    for name in &config.mappings.shipped {
+pub(crate) fn shipped(names: &[String]) -> Result<Vec<Shipped>, Error> {
+    let mut sets = Vec::with_capacity(names.len());
+    for name in names {
         let refused = |reason| Error::ShippedSet {
             name: name.clone(),
             reason,

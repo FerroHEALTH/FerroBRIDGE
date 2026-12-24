@@ -34,10 +34,16 @@ pub struct Mappings {
     /// `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and
     /// `test-report`.
     ///
-    /// Each runs beside the files of `directory`. At the start the server puts
-    /// the templates of these sets the `[cdr]` lacks into it, and never
-    /// replaces one it holds.
+    /// Each runs beside the files of `directory`. The start checks that the
+    /// `[cdr]` serves the templates of these sets as shipped.
     pub shipped: Vec<String>,
+    /// Whether the server stores a template of a shipped set the `[cdr]`
+    /// lacks.
+    ///
+    /// Off, whoever administers the CDR loads them: `ferrobridge mapping
+    /// templates` writes them to files. A template the CDR holds is never
+    /// replaced.
+    pub store_templates: bool,
     /// The directory holding the templates: OPT 1.4 XML, and ADL 2 templates
     /// built against the ADL 1.4 and ADL 2 archetypes beside them.
     ///

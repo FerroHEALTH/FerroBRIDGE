@@ -145,6 +145,16 @@ pub enum Mapping {
         #[arg(long)]
         vocabulary: bool,
     },
+    /// Writes the templates of the mapping sets the server ships to files, for
+    /// the administrator of the CDR to load.
+    Templates {
+        /// The directory to write them into, made when it is missing.
+        #[arg(long, value_name = "DIR")]
+        directory: PathBuf,
+        /// The sets, by the names `[mappings] shipped` takes.
+        #[arg(value_name = "SET", required = true)]
+        sets: Vec<String>,
+    },
     /// Writes the logical model of one schema of an `OpenAPI` document, a
     /// `StructureDefinition` of `kind = logical`, to stdout.
     LogicalModel {
