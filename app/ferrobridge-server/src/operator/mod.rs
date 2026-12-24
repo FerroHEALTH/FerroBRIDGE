@@ -78,6 +78,7 @@ use http::header;
 use crate::mappings::files;
 use crate::mappings::files::Root;
 use crate::mappings::revisions::Revisions;
+use crate::mappings::shipped::holds::Holds;
 use crate::operator::snapshot::Snapshot;
 use crate::problem::Kind;
 use lane::Lane;
@@ -99,6 +100,8 @@ pub struct Operator {
     configuration: Option<ferrobridge_operator_api::configuration::Configuration>,
     /// The mapping-set revisions, when saving is configured.
     revisions: Option<Revisions>,
+    /// The shipped templates the CDR does not serve as shipped.
+    holds: Arc<Holds>,
 }
 
 impl Operator {
@@ -113,7 +116,15 @@ impl Operator {
             saving: tokio::sync::Mutex::new(()),
             configuration: None,
             revisions: None,
+            holds: Arc::default(),
         }
+    }
+
+    /// Returns this surface naming the templates of `holds` as waiting.
+    #[must_use]
+    pub fn with_holds(mut self, holds: Arc<Holds>) -> Self {
+        self.holds = holds;
+        self
     }
 
     /// Returns this surface answering `configuration` as the running

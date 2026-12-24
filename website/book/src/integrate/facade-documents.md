@@ -219,7 +219,7 @@ entry's resource does.
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|
 | EHDSAllergyIntolerance | `AllergyIntolerance` | `allergyIntolerance-eu-core` | `patient` (2:3.44.4.1.2.2) |
-| EHDSCondition | `Condition` | `condition-eu-core` | `patient`, `onset-date` (2:3.44.4.1.2.1.3) |
+| EHDSCondition | `Condition` | `condition-eu-core` | `patient`, `onset-date` (2:3.44.4.1.2.1.3), and `code` |
 | EHDSMedicationUse | `MedicationStatement` | `medicationStatement-eu-core` | `patient` with `_include=MedicationStatement:medication` (2:3.44.4.1.2.1.5) |
 | EHDSMedication | `Medication` | `medication-eu-core` | read, and included by the statement that references it |
 | EHDSImmunisation | `Immunization` | `immunization-eu-core` | `patient`, `date` (2:3.44.4.1.2.1.6) |

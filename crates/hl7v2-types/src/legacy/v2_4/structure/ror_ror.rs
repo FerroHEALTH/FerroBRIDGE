@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`ROR_ROR`], one `static` so a structure with the same tree links to it.
-pub static ROR_ROR_NODES: [Node; 4] = [
+pub static ROR_ROR_NODES: [Node; 5] = [
     Node::Segment(SegmentRef {
         id: "ROR_ROR.1-MSH",
         position: 1,
@@ -98,71 +98,71 @@ pub static ROR_ROR_NODES: [Node; 4] = [
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "ROR_ROR.4-DEFINITION.3-PATIENT.3-ORDER",
+                ],
+            }),
+            Node::Group(Group {
+                id: "ROR_ROR.4-DEFINITION.4-ORDER",
+                position: 4,
+                name: "ORDER",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ROR_ROR.4-DEFINITION.4-ORDER.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ROR_ROR.4-DEFINITION.4-ORDER.2-RXO",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::rxo::RXO,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ROR_ROR.4-DEFINITION.4-ORDER.3-RXR",
                         position: 3,
-                        name: "ORDER",
+                        segment: &crate::legacy::v2_4::segment::rxr::RXR,
                         cardinality: Cardinality {
                             min: 1,
                             max: Max::Unbounded,
                         },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "ROR_ROR.4-DEFINITION.3-PATIENT.3-ORDER.1-ORC",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::orc::ORC,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ROR_ROR.4-DEFINITION.3-PATIENT.3-ORDER.2-RXO",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::rxo::RXO,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ROR_ROR.4-DEFINITION.3-PATIENT.3-ORDER.3-RXR",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::rxr::RXR,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ROR_ROR.4-DEFINITION.3-PATIENT.3-ORDER.4-RXC",
-                                position: 4,
-                                segment: &crate::legacy::v2_4::segment::rxc::RXC,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ROR_ROR.4-DEFINITION.3-PATIENT.3-ORDER.5-DSC",
-                                position: 5,
-                                segment: &crate::segment::dsc::DSC,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                        ],
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ROR_ROR.4-DEFINITION.4-ORDER.4-RXC",
+                        position: 4,
+                        segment: &crate::legacy::v2_4::segment::rxc::RXC,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
                     }),
                 ],
             }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ROR_ROR.5-DSC",
+        position: 5,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

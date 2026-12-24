@@ -138,7 +138,7 @@ async fn a_search_answers_one_entry_per_composition_in_a_well_formed_searchset()
 )]
 async fn an_unknown_patient_is_an_empty_searchset_and_never_a_404() -> Result<(), Box<dyn Error>> {
     // R4 search.html §3.1.1.3: an unknown subject is a logical condition, so
-    // the search answers an empty set; the identity map decides, never the CDR.
+    // the search answers an empty set once the CDR holds no EHR for it either.
     let harness = searching().await;
     let (status, body) = get(&harness, "Condition?patient=nobody").await?;
     assert_eq!(StatusCode::OK, status, "{body}");
@@ -147,7 +147,7 @@ async fn an_unknown_patient_is_an_empty_searchset_and_never_a_404() -> Result<()
     assert_eq!(matches(&body), Vec::<&serde_json::Value>::new());
     assert!(
         queries(&harness).await.is_empty(),
-        "an unknown subject reached the CDR"
+        "a search over an unknown subject reached the CDR"
     );
     Ok(())
 }

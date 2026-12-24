@@ -36,7 +36,7 @@ definition
         /context/other_context[at0001]/items matches {
             ELEMENT[at0.1] occurrences matches {0..1} matches {
                 value matches {
-                    DV_TEXT matches {*}
+                    DV_TEXT[at0.2] matches {*}
                 }
             }
         }
@@ -98,7 +98,7 @@ description
 definition
     SECTION[at0000.1] matches {
         name matches {
-            DV_TEXT matches {
+            DV_TEXT[at0.1] matches {
                 value matches {"Diagnostic summary"}
             }
         }
@@ -146,7 +146,7 @@ description
 definition
     SECTION[at0000.1] matches {
         name matches {
-            DV_TEXT matches {
+            DV_TEXT[at0.1] matches {
                 value matches {"Significant procedures"}
             }
         }
@@ -194,7 +194,7 @@ description
 definition
     SECTION[at0000.1] matches {
         name matches {
-            DV_TEXT matches {
+            DV_TEXT[at0.1] matches {
                 value matches {"Discharge medications"}
             }
         }

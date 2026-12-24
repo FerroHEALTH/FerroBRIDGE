@@ -68,57 +68,57 @@ pub static SUR_P09_NODES: [Node; 2] = [
                         },
                         status: None,
                     }),
+                ],
+            }),
+            Node::Segment(SegmentRef {
+                id: "SUR_P09.2-FACILITY.3-PSH",
+                position: 3,
+                segment: &crate::legacy::v2_4::segment::psh::PSH,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "SUR_P09.2-FACILITY.4-FACILITY_DETAIL",
+                position: 4,
+                name: "FACILITY_DETAIL",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
                     Node::Segment(SegmentRef {
-                        id: "SUR_P09.2-FACILITY.2-PRODUCT.3-PSH",
-                        position: 3,
-                        segment: &crate::legacy::v2_4::segment::psh::PSH,
+                        id: "SUR_P09.2-FACILITY.4-FACILITY_DETAIL.1-FAC",
+                        position: 1,
+                        segment: &crate::segment::fac::FAC,
                         cardinality: Cardinality {
                             min: 1,
                             max: Max::Bounded(1),
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "SUR_P09.2-FACILITY.2-PRODUCT.4-FACILITY_DETAIL",
-                        position: 4,
-                        name: "FACILITY_DETAIL",
+                    Node::Segment(SegmentRef {
+                        id: "SUR_P09.2-FACILITY.4-FACILITY_DETAIL.2-PDC",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::pdc::PDC,
                         cardinality: Cardinality {
                             min: 1,
-                            max: Max::Unbounded,
+                            max: Max::Bounded(1),
                         },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "SUR_P09.2-FACILITY.2-PRODUCT.4-FACILITY_DETAIL.1-FAC",
-                                position: 1,
-                                segment: &crate::segment::fac::FAC,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "SUR_P09.2-FACILITY.2-PRODUCT.4-FACILITY_DETAIL.2-PDC",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::pdc::PDC,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "SUR_P09.2-FACILITY.2-PRODUCT.4-FACILITY_DETAIL.3-NTE",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                        ],
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "SUR_P09.2-FACILITY.4-FACILITY_DETAIL.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
                     }),
                 ],
             }),

@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RCL_I06`], one `static` so a structure with the same tree links to it.
-pub static RCL_I06_NODES: [Node; 5] = [
+pub static RCL_I06_NODES: [Node; 12] = [
     Node::Segment(SegmentRef {
         id: "RCL_I06.1-MSH",
         position: 1,
@@ -78,77 +78,77 @@ pub static RCL_I06_NODES: [Node; 5] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.3-PID",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::pid::PID,
-                cardinality: Cardinality {
-                    min: 1,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.4-DG1",
-                position: 4,
-                segment: &crate::legacy::v2_4::segment::dg1::DG1,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.5-DRG",
-                position: 5,
-                segment: &crate::legacy::v2_4::segment::drg::DRG,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.6-AL1",
-                position: 6,
-                segment: &crate::legacy::v2_4::segment::al1::AL1,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.7-NTE",
-                position: 7,
-                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.8-DSP",
-                position: 8,
-                segment: &crate::segment::dsp::DSP,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RCL_I06.5-PROVIDER.9-DSC",
-                position: 9,
-                segment: &crate::segment::dsc::DSC,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.6-PID",
+        position: 6,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.7-DG1",
+        position: 7,
+        segment: &crate::legacy::v2_4::segment::dg1::DG1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.8-DRG",
+        position: 8,
+        segment: &crate::legacy::v2_4::segment::drg::DRG,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.9-AL1",
+        position: 9,
+        segment: &crate::legacy::v2_4::segment::al1::AL1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.10-NTE",
+        position: 10,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.11-DSP",
+        position: 11,
+        segment: &crate::segment::dsp::DSP,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RCL_I06.12-DSC",
+        position: 12,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 
