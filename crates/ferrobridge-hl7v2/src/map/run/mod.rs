@@ -183,10 +183,11 @@ fn first_placed<'p>(items: &'p [Item], id: &str, segments: &'p [Segment]) -> Opt
     })
 }
 
-/// One step of a recorded write: the element name and its instance key.
+/// One step of a recorded write: the element name and its instance key. The
+/// name is shared, since each write below a step repeats it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Slot {
-    name: String,
+    name: Arc<str>,
     key: String,
 }
 
@@ -428,7 +429,7 @@ impl Base {
     fn child(&self, name: &str, key: &str) -> Self {
         let mut slots = self.slots.clone();
         slots.push(Slot {
-            name: String::from(name),
+            name: Arc::from(name),
             key: String::from(key),
         });
         Self {
@@ -517,7 +518,7 @@ mod tests {
             .filter(|resource| resource.type_name == type_name)
             .flat_map(|resource| &resource.writes)
             .filter_map(|write| {
-                let path: Vec<&str> = write.slots.iter().map(|slot| slot.name.as_str()).collect();
+                let path: Vec<&str> = write.slots.iter().map(|slot| &*slot.name).collect();
                 match &write.value {
                     Pending::Ready(value) => Some((path.join("."), value.clone())),
                     Pending::Translation { .. }

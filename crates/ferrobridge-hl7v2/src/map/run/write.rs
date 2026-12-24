@@ -4,8 +4,10 @@
 //! The recorded writes: each leaf resolved against its resource and each
 //! step given its instance key.
 
+use std::sync::Arc;
+
 use fhir_types::r4::schema::SCHEMAS;
-use fhirconnect::tree::element::{Move, resolve};
+use fhirconnect::tree::element::{Move, Resolved, resolve};
 use fhirconnect::tree::path::FhirPath;
 
 use crate::map::notation::{Label, Step};
@@ -33,7 +35,7 @@ impl Run<'_> {
             return;
         };
         let contested = fallback || resource.writes.iter().any(|write| write.fallback);
-        let names: Vec<&str> = leaf.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let names: Vec<&str> = leaf.slots.iter().map(|slot| &*slot.name).collect();
         // NOTE: no specification governs this: our own design; a path the element table does not
         // resolve contests nothing, and `build` counts it as `unknown-element` when it applies.
         let flags = if contested {
@@ -74,7 +76,7 @@ impl Run<'_> {
         reference: &RowRef,
     ) -> Option<fhirconnect::tree::element::Resolved> {
         let resource_type = self.resources.get(leaf.resource)?.type_name.clone();
-        let names: Vec<&str> = leaf.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let names: Vec<&str> = leaf.slots.iter().map(|slot| &*slot.name).collect();
         match resolve_path(&resource_type, &names) {
             Ok(resolved) => Some(resolved),
             Err(error) => {
@@ -118,7 +120,7 @@ impl Run<'_> {
         reference: &RowRef,
     ) -> Option<Vec<Slot>> {
         let resource_type = self.resources.get(base.resource)?.type_name.clone();
-        let mut names: Vec<&str> = base.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let mut names: Vec<&str> = base.slots.iter().map(|slot| &*slot.name).collect();
         names.extend(steps.iter().map(|step| step.name.as_str()));
         let flags = match repeating(&resource_type, &names) {
             Ok(flags) => flags,
@@ -141,7 +143,7 @@ impl Run<'_> {
                 key.push_str(&repetition.to_string());
             }
             slots.push(Slot {
-                name: step.name.clone(),
+                name: Arc::from(step.name.as_str()),
                 key,
             });
         }
@@ -178,7 +180,7 @@ impl Run<'_> {
             return Some(base.clone());
         };
         let resource_type = self.resources.get(base.resource)?.type_name.clone();
-        let names: Vec<&str> = base.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let names: Vec<&str> = base.slots.iter().map(|slot| &*slot.name).collect();
         let flags = repeating(&resource_type, &names).unwrap_or_default();
         let Some(last) = flags.iter().rposition(|repeats| *repeats) else {
             self.outcomes.push(Outcome::UnplacedInstance {
@@ -196,38 +198,42 @@ impl Run<'_> {
     }
 }
 
-/// Resolves `$resource.<names>` against `resource_type`.
-pub(super) fn resolve_path(
-    resource_type: &str,
-    names: &[&str],
-) -> Result<fhirconnect::tree::element::Resolved, ElementError> {
+/// Returns the path `$resource.<names>`.
+pub(super) fn path_of(names: &[&str]) -> Result<FhirPath, ElementError> {
     let text = if names.is_empty() {
         String::from("$resource")
     } else {
         format!("$resource.{}", names.join("."))
     };
-    let path = text.parse::<FhirPath>()?;
-    Ok(resolve(&SCHEMAS, resource_type, &path)?)
+    Ok(text.parse::<FhirPath>()?)
+}
+
+/// Resolves `$resource.<names>` against `resource_type`.
+pub(super) fn resolve_path(resource_type: &str, names: &[&str]) -> Result<Resolved, ElementError> {
+    Ok(resolve(&SCHEMAS, resource_type, &path_of(names)?)?)
 }
 
 /// Whether each step of `names` enters a repeating element.
 pub(super) fn repeating(resource_type: &str, names: &[&str]) -> Result<Vec<bool>, ElementError> {
-    let mut flags = Vec::with_capacity(names.len());
-    let mut seen = 0usize;
-    for length in 1..=names.len() {
-        let resolved = resolve_path(resource_type, names.get(..length).unwrap_or_default())?;
-        let count = resolved
-            .moves()
-            .iter()
-            .filter(|step| match step {
-                Move::Member(field) | Move::Extension { field, .. } => field.repeats(),
-                _ => false,
-            })
-            .count();
-        flags.push(count > seen);
-        seen = count;
+    if names.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(flags)
+    Ok(repeats(&resolve_path(resource_type, names)?, names.len()))
+}
+
+/// Whether each of the `count` element names `resolved` was resolved from enters
+/// a repeating element.
+///
+/// Each name adds one move, but the `value` of a primitive, which is the last
+/// name, stays on the primitive and adds none.
+pub(super) fn repeats(resolved: &Resolved, count: usize) -> Vec<bool> {
+    let mut moves = resolved.moves().iter();
+    (0..count)
+        .map(|_name| match moves.next() {
+            Some(Move::Member(field) | Move::Extension { field, .. }) => field.repeats(),
+            _ => false,
+        })
+        .collect()
 }
 
 /// Whether `slots` lie at or under `prefix`, whose repeating steps are

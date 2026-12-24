@@ -333,7 +333,7 @@ fn child_of(prefix: &[Slot], slots: &[Slot]) -> Option<String> {
             .zip(slots)
             .all(|(outer, slot)| outer.name == slot.name);
     under
-        .then(|| slots.get(prefix.len()).map(|slot| slot.name.clone()))
+        .then(|| slots.get(prefix.len()).map(|slot| slot.name.to_string()))
         .flatten()
 }
 

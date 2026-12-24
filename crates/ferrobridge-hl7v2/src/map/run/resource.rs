@@ -30,7 +30,7 @@ impl Run<'_> {
             parent: base.resource,
             slots: slots
                 .iter()
-                .map(|slot| (slot.name.clone(), slot.key.clone()))
+                .map(|slot| (slot.name.to_string(), slot.key.clone()))
                 .collect(),
             label: target.label.clone(),
         };

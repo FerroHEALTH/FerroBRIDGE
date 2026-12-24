@@ -397,7 +397,7 @@ impl<'a> Run<'a> {
         }
         let child = leaf.child("value", "");
         let resource_type = &self.resources.get(leaf.resource)?.type_name;
-        let names: Vec<&str> = child.slots.iter().map(|slot| slot.name.as_str()).collect();
+        let names: Vec<&str> = child.slots.iter().map(|slot| &*slot.name).collect();
         // NOTE: no specification governs this: our own design; a type with no `value` child has
         // no place for the text, so the row stays `no-datatype-map`.
         let resolved = resolve_path(resource_type, &names).ok()?;

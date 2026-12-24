@@ -62,7 +62,7 @@ impl<'a> Run<'a> {
             });
             kept.push(chosen);
         }
-        kept.sort_by(|a, b| a.id.cmp(&b.id));
+        kept.sort_by(|a, b| a.id.cmp(b.id));
         (kept, also)
     }
 
@@ -119,7 +119,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
-        chosen.sort_by(|a, b| a.id.cmp(&b.id));
+        chosen.sort_by(|a, b| a.id.cmp(b.id));
         Ok(chosen)
     }
 
@@ -149,12 +149,10 @@ impl<'a> Run<'a> {
             .split_first()
             .is_some_and(|((_, _, first), rest)| rest.iter().all(|(_, _, other)| other == first));
         if agree {
-            return Ok(trials.iter().map(|(map, _, _)| *map).min_by(|a, b| {
-                a.rows
-                    .len()
-                    .cmp(&b.rows.len())
-                    .then_with(|| a.id.cmp(&b.id))
-            }));
+            return Ok(trials
+                .iter()
+                .map(|(map, _, _)| *map)
+                .min_by(|a, b| a.rows.len().cmp(&b.rows.len()).then_with(|| a.id.cmp(b.id))));
         }
         self.outcomes.push(Outcome::DatatypeAmbiguous {
             at: scope.at.clone(),
@@ -244,7 +242,7 @@ pub(super) fn group<'m>(maps: Vec<&'m Map>, related: fn(&Map, &Map) -> bool) -> 
             .partition(|set| set.iter().any(|other| related(other, map)));
         let mut merged: Vec<&'m Map> = joined.into_iter().flatten().collect();
         merged.push(map);
-        merged.sort_by(|a, b| a.id.cmp(&b.id));
+        merged.sort_by(|a, b| a.id.cmp(b.id));
         apart.push(merged);
         sets = apart;
     }
