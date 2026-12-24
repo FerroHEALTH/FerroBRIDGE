@@ -6,8 +6,9 @@
 //!
 //! The [`Launcher`] starts one run at a time in the server's process, the
 //! same job `etl run` runs ([`crate::etl::job::execute`]) over the OMOCL set
-//! of the running revision, and answers the run's id at once; the run
-//! history shows the run once it finished. A second start while a run goes
+//! of the running revision, and answers the run's id once the run
+//! history shows it as going on; a run the history cannot show does not start. A
+//! second start while a run goes
 //! on is refused. With `[state]` the run also holds the `omop-etl-run`
 //! lease, so no other replica starts one beside it, and a run whose lease
 //! another replica takes is stopped. No specification governs the operator
@@ -21,7 +22,7 @@ use omop_cdm::writer::input::RunId;
 use crate::cdr::CdrClient;
 use crate::config::{CdmSettings, EtlSettings, Settings};
 use crate::etl::RunOptions;
-use crate::etl::job::JobError;
+use crate::etl::job::{JobError, Start};
 use crate::etl::report::RunReport;
 use crate::store::Store;
 use crate::store::lease::{Generation, Lane, Lease, LeaseError, Renewed};
@@ -35,12 +36,17 @@ const LEASE_TTL: Duration = Duration::from_secs(30);
 /// The job a started run executes.
 #[async_trait::async_trait]
 pub trait Execute: Send + Sync + std::fmt::Debug + 'static {
-    /// Runs the ETL once as `run_id` under `options`.
+    /// Runs the ETL once as `start` begins it, under `options`, and tells
+    /// `start.begun` once the run history shows it.
     ///
     /// # Errors
     ///
     /// Returns the [`JobError`] of the step that stopped the run.
-    async fn execute(&self, options: &RunOptions, run_id: RunId) -> Result<RunReport, JobError>;
+    async fn execute(&self, options: &RunOptions, start: Start) -> Result<RunReport, JobError>;
+
+    /// Records that the run `run_id`, started at `started` under `options`, was
+    /// stopped because another replica took its lease.
+    async fn lost(&self, options: &RunOptions, run_id: &RunId, started: jiff::Timestamp);
 }
 
 /// The `etl run` job over the server's configuration.
@@ -89,12 +95,16 @@ impl Job {
 
 #[async_trait::async_trait]
 impl Execute for Job {
-    async fn execute(&self, options: &RunOptions, run_id: RunId) -> Result<RunReport, JobError> {
+    async fn execute(&self, options: &RunOptions, start: Start) -> Result<RunReport, JobError> {
         let set = crate::etl::job::omocl_read(self.omocl.as_deref(), self.console.as_ref()).await?;
         let report =
-            crate::etl::job::execute((&self.etl, &self.cdm, &self.cdr), set, options, run_id)
+            crate::etl::job::execute((&self.etl, &self.cdm, &self.cdr), set, options, start)
                 .await?;
-        crate::etl::job::queued(self.failures.as_ref(), report, options).await
+        crate::etl::job::queued(self.failures.as_ref(), report, Some(options)).await
+    }
+
+    async fn lost(&self, options: &RunOptions, run_id: &RunId, started: jiff::Timestamp) {
+        crate::etl::job::lost((&self.etl, &self.cdm), (run_id, started), options).await;
     }
 }
 
@@ -111,6 +121,9 @@ pub enum StartError {
     /// The run identifier could not be formed.
     #[error("forming the run identifier")]
     RunId(#[source] JobError),
+    /// The run stopped before the run history showed it; the log holds why.
+    #[error("the run history does not show the ETL run")]
+    Unrecorded,
 }
 
 /// Starts the operator's ETL runs, one at a time.
@@ -160,14 +173,15 @@ impl Launcher {
         let _cleared = running.wait_for(|running| !*running).await;
     }
 
-    /// Starts a run under `options` and returns its id; the run goes on in
-    /// a task of its own.
+    /// Starts a run under `options` and returns its id once the run history
+    /// shows it; the run goes on in a task of its own.
     ///
     /// # Errors
     ///
     /// Returns [`StartError::Busy`] while a run goes on,
-    /// [`StartError::Lease`] when the lease statement fails and
-    /// [`StartError::RunId`] when the id cannot be formed.
+    /// [`StartError::Lease`] when the lease statement fails,
+    /// [`StartError::RunId`] when the id cannot be formed and
+    /// [`StartError::Unrecorded`] when the run history cannot show the run.
     pub async fn start(&self, options: RunOptions) -> Result<String, StartError> {
         let mut taken = false;
         self.running.send_if_modified(|running| {
@@ -198,24 +212,38 @@ impl Launcher {
         let id = run_id.as_str().to_owned();
         let job = Arc::clone(&self.job);
         let held = self.lease.clone().zip(generation);
+        let (begun, shown) = tokio::sync::oneshot::channel();
+        let start = Start {
+            run_id: run_id.clone(),
+            started: jiff::Timestamp::now(),
+            begun: Some(begun),
+        };
+        let started = start.started;
         tokio::spawn(crate::connections::calls::LANE.scope("etl", async move {
             let _finished = finished;
-            let id = run_id.as_str().to_owned();
             let outcome = match held.as_ref() {
                 Some((lease, generation)) => {
                     tokio::select! {
-                        outcome = job.execute(&options, run_id) => Some(outcome),
+                        outcome = job.execute(&options, start) => Some(outcome),
                         () = kept(lease, *generation) => None,
                     }
                 }
-                None => Some(job.execute(&options, run_id).await),
+                None => Some(job.execute(&options, start).await),
             };
-            logged(&id, outcome);
+            if outcome.is_none() {
+                job.lost(&options, &run_id, started).await;
+            }
+            logged(run_id.as_str(), outcome);
             if let Some((lease, generation)) = held {
                 released(&lease, generation).await;
             }
         }));
-        Ok(id)
+        // NOTE: no specification governs this: our own design; the task drops the sender when the
+        // run ends unshown, and logs why, so the answer names the state alone.
+        match shown.await {
+            Ok(()) => Ok(id),
+            Err(_dropped) => Err(StartError::Unrecorded),
+        }
     }
 }
 

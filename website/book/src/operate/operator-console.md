@@ -208,11 +208,12 @@ loads a page ahead of a click.
   failures queue.
 - **Runs** (`/runs`): the OMOP ETL runs the bridge keeps, newest first, with
   the rows each wrote and the records it refused as a chart of the newest
-  50, a table that pages over every recorded run and filters by state and
-  kind, and Run now (`GET` and `POST /operator/etl/runs`). A bridge without an OMOP ETL says so. A start goes
-  back to the list with a notice, since a run shows there once it finished,
+  50, a table that pages over every recorded run and filters by state (going on,
+  finished, with refusals, broken off, never ended) and kind, and Run now (`GET` and `POST /operator/etl/runs`). A bridge without an OMOP ETL says so. A start goes
+  back to the list with a notice, since a run shows there from its start,
   and a run that is going on already is a notice too.
-- **A run** (`/runs/{run}`): its facts, the records it refused (reason,
+- **A run** (`/runs/{run}`): its state, with what stopped a run that broke off, and
+  for a finished run its facts, the records it refused (reason,
   composition, mapping, column and element), the rows it wrote and removed
   per table, the deletion check, Download report
   (`/runs/{run}/report`, the run's document as a file) and Retry of its
@@ -224,7 +225,8 @@ loads a page ahead of a click.
   record by id, the lane and the mapping. On the open tab a row adds when it
   was first seen, the tries and the state, with Last seen and Assigned to
   behind the View menu; on Resolved and Dismissed it names who or what
-  settled the failure, why and when. The list filters by lane and by the
+  settled the failure, why and when. A failure the last run did not read says so, and
+  the open tab with no failure names the last ETL run and its state. The list filters by lane and by the
   mappings the tab holds, and the open tab by state. Selecting failures on the open
   tab offers Retry, Assign and Dismiss: a retry and a dismissal ask for a
   reason, an assignment picks one of the operators who signed in (`GET

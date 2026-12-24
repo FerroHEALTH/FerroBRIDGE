@@ -156,6 +156,8 @@ pub enum AttentionState {
     Parked,
     /// A run that refused records.
     Refusals,
+    /// A run that something stopped, or that never ended.
+    BrokenOff,
     /// A revision saved and not applied.
     Waiting,
     /// An upstream that answers degraded.

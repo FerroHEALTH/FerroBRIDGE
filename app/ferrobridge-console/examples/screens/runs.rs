@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Refusal, Run, RunKind, RunSummary, RunVersions, Runs, SweepMode,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, RunVersions,
+    Runs, Stop, SweepMode,
 };
 
 /// The runs of the list, newest first: id, kind, start, finish, read,
@@ -86,17 +87,35 @@ pub(super) const RUNS: [(&str, RunKind, &str, &str, u64, u64, u64); 8] = [
     ),
 ];
 
+/// The runs of the list that did not finish.
+pub(super) const BROKEN: &str = "9a2c4e6b-8d0f-4a1b-8c3d-5e7f9a1b3c66";
+const NEVER_ENDED: &str = "3e5a7c9d-1b2f-4d4e-a6b8-0c2e4a6c8e77";
+
+/// How far the run `id` of the list came, and what stopped it.
+fn progress(id: &str) -> (Progress, Option<Stop>) {
+    match id {
+        BROKEN => (Progress::BrokenOff, Some(Stop::Cdr)),
+        NEVER_ENDED => (Progress::NeverEnded, None),
+        _ => (Progress::Finished, None),
+    }
+}
+
 pub(super) fn runs() -> Runs {
     Runs {
         total: u64::try_from(RUNS.len()).unwrap_or(u64::MAX),
         runs: RUNS
             .iter()
-            .map(
-                |&(id, kind, started, finished, read, rows, refused)| RunSummary {
+            .map(|&(id, kind, started, finished, read, rows, refused)| {
+                let (progress, stopped) = progress(id);
+                RunSummary {
                     id: id.to_owned(),
                     kind,
                     started: started.to_owned(),
-                    finished: finished.to_owned(),
+                    course: Course {
+                        progress,
+                        stopped,
+                        finished: (progress != Progress::NeverEnded).then(|| finished.to_owned()),
+                    },
                     compositions: Compositions {
                         read,
                         committed: rows.min(read),
@@ -107,8 +126,8 @@ pub(super) fn runs() -> Runs {
                     refusals: refused,
                     removed: 0,
                     retries: None,
-                },
-            )
+                }
+            })
             .collect(),
     }
 }
@@ -119,6 +138,7 @@ pub(super) fn run() -> Run {
     let refusal =
         |reason: &str, composition: &str, mapping: &str, column: &str, element: &str| Refusal {
             composition: Some(composition.to_owned()),
+            resource: None,
             mapping: Some(mapping.to_owned()),
             table: Some(String::from(if column == "condition_concept_id" {
                 "condition_occurrence"
@@ -139,7 +159,7 @@ pub(super) fn run() -> Run {
         id: id.to_owned(),
         kind,
         started: started.to_owned(),
-        finished: finished.to_owned(),
+        course: Course::finished(finished.to_owned()),
         compositions: Compositions {
             read,
             committed: 5526,
@@ -206,5 +226,23 @@ pub(super) fn run() -> Run {
             guide: None,
         }),
         retries: None,
+    }
+}
+
+/// The run that broke off, whole: it has no counts.
+pub(super) fn broken() -> Run {
+    Run {
+        id: BROKEN.to_owned(),
+        started: String::from("2026-12-14T02:00:00Z"),
+        course: Course {
+            progress: Progress::BrokenOff,
+            stopped: Some(Stop::Cdr),
+            finished: Some(String::from("2026-12-14T02:02:10Z")),
+        },
+        compositions: Compositions::default(),
+        rows: BTreeMap::new(),
+        concept_zero: 0,
+        refusals: Vec::new(),
+        ..run()
     }
 }

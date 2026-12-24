@@ -318,8 +318,19 @@ impl CdmWriter {
         foreign::count(&self.client, &self.cdm, &self.bridge).await
     }
 
-    /// Records the finished run `run` in the run history of the bridge
-    /// schema, replacing an earlier record of the same run.
+    /// Marks the run `run_id` as going on for as long as this connection is open,
+    /// so a reader of the history tells it from one whose process is gone.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WriteError::Database`] with [`Step::RecordRun`] when
+    /// PostgreSQL refuses the lock.
+    pub async fn hold_run(&self, run_id: &RunId) -> Result<(), WriteError> {
+        crate::runs::hold(&self.client, run_id).await
+    }
+
+    /// Records the run `run` in the run history of the bridge schema, replacing
+    /// an earlier record of the same run.
     ///
     /// # Errors
     ///

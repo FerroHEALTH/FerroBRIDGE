@@ -5,9 +5,9 @@
 //! `GET /operator/etl/runs/{run_id}` answer, and the run `POST
 //! /operator/etl/runs` and its retry start.
 //!
-//! Each `etl run` and `etl fhir` keeps its report in the bridge schema once it
-//! finished. The listing names each run with when it started and finished
-//! and its counts; one run adds the rows it wrote by table, every record it
+//! Each `etl run` and `etl fhir` is in the bridge schema from its start, and keeps
+//! its report there once it ended. The listing names each run with when it
+//! started and ended, how far it came and its counts; one run adds the rows it wrote by table, every record it
 //! refused with the reason, and the compositions the deletion check removed,
 //! kept or did not find. A run names compositions by their versioned object
 //! id and counts rows; it never carries a clinical value. No specification
@@ -38,8 +38,9 @@ pub struct RunSummary {
     pub kind: RunKind,
     /// When it started, RFC 3339 UTC.
     pub started: String,
-    /// When it finished, RFC 3339 UTC.
-    pub finished: String,
+    /// How far it came, and when and why it ended.
+    #[serde(flatten)]
+    pub course: Course,
     /// The compositions it read, and what became of them.
     pub compositions: Compositions,
     /// The rows it wrote over every table.
@@ -65,8 +66,9 @@ pub struct Run {
     pub kind: RunKind,
     /// When it started, RFC 3339 UTC.
     pub started: String,
-    /// When it finished, RFC 3339 UTC.
-    pub finished: String,
+    /// How far it came, and when and why it ended.
+    #[serde(flatten)]
+    pub course: Course,
     /// The compositions it read, and what became of them.
     pub compositions: Compositions,
     /// The rows it wrote, by CDM table.
@@ -77,7 +79,8 @@ pub struct Run {
     pub refusals: Vec<Refusal>,
     /// What the deletion check found.
     pub deletions: Deletions,
-    /// The versions it ran with, absent for a run an earlier release recorded.
+    /// The versions it ran with, absent for a run that did not finish and for
+    /// one an earlier release recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<RunVersions>,
     /// The run whose refused compositions this run retried, when it is a
@@ -87,8 +90,7 @@ pub struct Run {
 }
 
 /// What `POST /operator/etl/runs` and `POST /operator/etl/runs/{run_id}/retry`
-/// answer with: the run that started, which the listing shows once it
-/// finished.
+/// answer with: the run that started, which the listing shows from then on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Started {
@@ -134,10 +136,77 @@ pub enum RunKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunState {
-    /// Every record it read was written or skipped.
+    /// It finished, and every record it read was written or skipped.
     Finished,
-    /// It refused at least one record.
+    /// It finished, and refused at least one record.
     Refusals,
+    /// It goes on.
+    Running,
+    /// Something stopped it.
+    BrokenOff,
+    /// Its process is gone and nobody recorded an end.
+    NeverEnded,
+}
+
+/// How far a run came, and when and why it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Course {
+    /// How far it came; a run an earlier release recorded names none and finished.
+    #[serde(default)]
+    pub progress: Progress,
+    /// What stopped it, when it broke off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Stop>,
+    /// When it finished or broke off, RFC 3339 UTC; absent while it goes on and
+    /// for a run that never ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<String>,
+}
+
+impl Course {
+    /// Returns the course of a run that finished at `at`.
+    #[must_use]
+    pub const fn finished(at: String) -> Self {
+        Self {
+            progress: Progress::Finished,
+            stopped: None,
+            finished: Some(at),
+        }
+    }
+}
+
+/// How far a run came.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Progress {
+    /// It goes on.
+    Running,
+    /// It read everything it was to read and its report is whole.
+    #[default]
+    Finished,
+    /// Something stopped it, which [`Stop`] names. What it committed before
+    /// stays, and its counts are not known.
+    BrokenOff,
+    /// Its process is gone and nobody recorded an end.
+    NeverEnded,
+}
+
+/// What stopped a run, as a fixed name that carries no value of the data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stop {
+    /// The CDR did not answer a query, a template or a deletion check.
+    Cdr,
+    /// The CDM database did not answer, or refused a write.
+    Cdm,
+    /// The terminology server did not answer a value.
+    Terminology,
+    /// The settings of the run do not fit its input or its database.
+    Settings,
+    /// The checks after the load did not run; the load itself is whole.
+    Checks,
+    /// Another replica took the run's lease.
+    Lease,
 }
 
 /// The compositions one run read, and what became of them.
@@ -160,6 +229,10 @@ pub struct Compositions {
 pub struct Refusal {
     /// The versioned composition, when the refusal belongs to one.
     pub composition: Option<String>,
+    /// The FHIR resource an `etl fhir` run refused, as `type/id`, or its place in
+    /// the input when it has no id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// The mapping.
     pub mapping: Option<String>,
     /// The CDM table.
@@ -213,7 +286,7 @@ pub enum SweepMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Compositions, Deletions, Refusal, Run, RunKind, RunVersions, SweepMode};
+    use super::{Compositions, Course, Deletions, Refusal, Run, RunKind, RunVersions, SweepMode};
 
     #[test]
     fn a_run_round_trips_through_its_json() {
@@ -221,7 +294,7 @@ mod tests {
             id: String::from("0b6c5a3e-1d3f-4c7e-9a43-000000000001"),
             kind: RunKind::Compositions,
             started: String::from("2026-11-03T09:00:00Z"),
-            finished: String::from("2026-11-03T09:01:30Z"),
+            course: Course::finished(String::from("2026-11-03T09:01:30Z")),
             compositions: Compositions {
                 read: 3,
                 committed: 2,
@@ -232,6 +305,7 @@ mod tests {
             concept_zero: 1,
             refusals: vec![Refusal {
                 composition: Some(String::from("8849182c-82ad-4088-a07f-48ead4180515")),
+                resource: None,
                 mapping: None,
                 table: None,
                 column: None,
@@ -253,6 +327,7 @@ mod tests {
         };
         let json = serde_json::to_value(&run).expect("the run serializes");
         assert_eq!(json["kind"], "compositions");
+        assert_eq!(json["progress"], "finished");
         assert_eq!(json["deletions"]["mode"], "skipped_incremental");
         let back: Run = serde_json::from_value(json).expect("the run reads back");
         assert_eq!(back, run);

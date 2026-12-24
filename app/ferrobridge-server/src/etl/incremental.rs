@@ -155,6 +155,8 @@ pub struct Incremental {
     following: Option<Following>,
     /// The traffic record each composition is counted in, mapped or refused.
     traffic: Option<std::sync::Arc<crate::traffic::Traffic>>,
+    /// The state store whose failures queue keeps the visits it refuses.
+    failures: Option<crate::store::Store>,
 }
 
 impl Incremental {
@@ -198,6 +200,7 @@ impl Incremental {
             state: tokio::sync::Mutex::new(State::default()),
             following: None,
             traffic: None,
+            failures: store.cloned(),
         })
     }
 
@@ -284,6 +287,7 @@ impl Incremental {
                 crate::etl::read_visits(&self.etl, &self.cdr, writer, &mut report, VisitScope::All)
                     .await
                     .map_err(LoadError::Run)?;
+            self.queued(&report).await;
             if let Some(read) = read {
                 pass.whole = true;
                 Self::answered(pass, read.answered);
@@ -310,6 +314,7 @@ impl Incremental {
         )
         .await
         .map_err(LoadError::Run)?;
+        self.queued(&report).await;
         if let Some(read) = read {
             kept.replace(&stale, read.windows);
             Self::answered(pass, read.answered);
@@ -317,6 +322,22 @@ impl Incremental {
         pass.refreshed
             .extend(stale.iter().map(|ehr| (*ehr).to_owned()));
         Ok(())
+    }
+
+    /// Keeps the visits `report` refused in the failures queue. A queue that
+    /// cannot be written is logged, since the events it follows still load.
+    async fn queued(&self, report: &RunReport) {
+        let Some(store) = self.failures.as_ref() else {
+            return;
+        };
+        if let Err(error) = crate::failures::kept(store.pool(), report).await {
+            tracing::error!(
+                lane = NAME,
+                refused = report.refusals.len(),
+                reason = %crate::indicators::reason(&error),
+                "the refused visits could not be kept in the failures queue"
+            );
+        }
     }
 
     /// Adds the visits one read answered to `pass`, or marks it refused.

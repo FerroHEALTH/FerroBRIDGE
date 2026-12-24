@@ -6,6 +6,7 @@
 //! action reaches the bridge with what the operator chose and goes back with
 //! a notice, and each refusal answers its own page.
 
+use ferrobridge_operator_api::etl::{Compositions, Course, Progress, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
     Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Note, Outcome, OutcomeKind,
     Page, Place, Settle, Settled, State,
@@ -33,6 +34,7 @@ fn summary(id: u64, lane: Lane, state: State) -> FailureSummary {
         state,
         assignee: Some(String::from("operator-1")),
         settled: None,
+        not_seen: None,
     }
 }
 
@@ -154,7 +156,74 @@ async fn the_open_tab_reads_its_page_of_the_queue_with_the_operators() {
         .equals("queue.rows.0.id", 41)
         .equals("queue.rows.0.state", "needs-mapping-change")
         .equals("queue.assignees.0.name", "Sam Example")
-        .equals("queue.filters.size", 25);
+        .equals("queue.filters.size", 25)
+        .equals("queue.last_run", serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_queue_with_no_open_failure_names_the_last_run_when_the_history_answers() {
+    let never_ended = RunSummary {
+        id: String::from("run-1"),
+        kind: RunKind::Compositions,
+        started: String::from("2026-12-18T02:00:00Z"),
+        course: Course {
+            progress: Progress::NeverEnded,
+            ..Course::default()
+        },
+        compositions: Compositions::default(),
+        rows: 0,
+        refusals: 0,
+        removed: 0,
+        retries: None,
+    };
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let empty = Page {
+        total: 0,
+        failures: Vec::new(),
+        counts: Counts {
+            open: 0,
+            resolved: 12,
+            dismissed: 3,
+        },
+        mappings: Vec::new(),
+    };
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(empty))
+        .mount(&console.bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/etl/runs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Runs {
+            total: 1,
+            runs: vec![never_ended],
+        }))
+        .up_to_n_times(1)
+        .mount(&console.bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/etl/runs"))
+        .respond_with(refusal(503, "run-history-unavailable"))
+        .mount(&console.bridge)
+        .await;
+    let read = async || {
+        console
+            .app
+            .get("/failures")
+            .cookie(SESSION_COOKIE, &session)
+            .await
+    };
+    let shown = read().await;
+    shown.assert_ok();
+    shown
+        .assert_inertia()
+        .equals("queue.last_run.progress", "never_ended");
+    let silent = read().await;
+    silent.assert_ok();
+    silent
+        .assert_inertia()
+        .equals("queue.last_run", serde_json::Value::Null);
 }
 
 #[tokio::test]

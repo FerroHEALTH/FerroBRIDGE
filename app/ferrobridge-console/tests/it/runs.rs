@@ -8,7 +8,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Refusal, Run, RunKind, RunSummary, RunVersions, Runs, SweepMode,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, RunVersions,
+    Runs, Stop, SweepMode,
 };
 use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
@@ -34,7 +35,7 @@ fn summary(id: &str, kind: RunKind, refusals: u64) -> RunSummary {
         id: id.to_owned(),
         kind,
         started: String::from("2026-12-18T02:00:00Z"),
-        finished: String::from("2026-12-18T02:14:06Z"),
+        course: Course::finished(String::from("2026-12-18T02:14:06Z")),
         compositions: compositions(refusals),
         rows: 540,
         refusals,
@@ -48,7 +49,7 @@ fn run() -> Run {
         id: RUN.to_owned(),
         kind: RunKind::Compositions,
         started: String::from("2026-12-18T02:00:00Z"),
-        finished: String::from("2026-12-18T02:14:06Z"),
+        course: Course::finished(String::from("2026-12-18T02:14:06Z")),
         compositions: compositions(1),
         rows: BTreeMap::from([(String::from("measurement"), 540)]),
         concept_zero: 4,
@@ -56,6 +57,7 @@ fn run() -> Run {
             composition: Some(String::from(
                 "8c1f02aa-0000-4000-8000-000000000001::bridge::1",
             )),
+            resource: None,
             mapping: Some(String::from("body-temperature.omocl")),
             table: Some(String::from("measurement")),
             column: Some(String::from("unit_concept_id")),
@@ -132,6 +134,7 @@ async fn the_list_reaches_a_run_past_the_newest_fifty_with_the_true_total() {
     page.assert_inertia()
         .component("Runs/Index")
         .equals("runs.total", 51)
+        .equals("runs.last.id", "run-60")
         .equals("runs.rows.0.id", "run-1")
         .equals("runs.bars.0.id", "run-59")
         .equals("runs.bars.1.id", "run-60")
@@ -160,6 +163,41 @@ async fn a_bridge_without_an_omop_etl_draws_the_list_without_runs() {
     page.assert_inertia()
         .component("Runs/Index")
         .equals("runs", serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_run_that_broke_off_is_the_last_run_and_no_bar() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let broken = RunSummary {
+        course: Course {
+            progress: Progress::BrokenOff,
+            stopped: Some(Stop::Cdr),
+            finished: None,
+        },
+        ..summary("run-2", RunKind::Compositions, 0)
+    };
+    mount(
+        &console.bridge,
+        "GET",
+        "/operator/etl/runs",
+        ResponseTemplate::new(200).set_body_json(Runs {
+            runs: vec![broken, summary("run-1", RunKind::Compositions, 0)],
+            total: 2,
+        }),
+    )
+    .await;
+    let page = console
+        .app
+        .get("/runs")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .equals("runs.last.progress", "broken_off")
+        .equals("runs.last.stopped", "cdr")
+        .equals("runs.rows.0.id", "run-2")
+        .equals("runs.bars.0.id", "run-1");
 }
 
 #[tokio::test]

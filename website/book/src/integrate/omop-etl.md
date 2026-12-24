@@ -180,13 +180,26 @@ prints it as text and as JSON.
 
 ### The run history
 
-Once a run of `etl run` or `etl fhir` finished, it keeps its report in the
-run table of the bridge schema (`[cdm] bridge_schema`), with when it started
-and finished, so `ferrobridge serve` can show past runs: the operator API
+Each run of `etl run` or `etl fhir` is in the run table of the bridge schema
+(`[cdm] bridge_schema`) from its start, and keeps its report there once it finished,
+so `ferrobridge serve` can show it: the operator API
 answers them at [`GET /operator/etl/runs`](../operate/operator-api.md#get-operatoretlruns),
 and the operator console lists them on the OMOP ETL page's Runs tab. A
-bridge schema an earlier release created gets the run table from
-`ferrobridge cdm init`, which leaves every other table as it is. When the
+bridge schema an earlier release created gets this release's run table from
+`ferrobridge cdm init`, which keeps the runs it holds. Until then no run starts,
+since a run that cannot be recorded would go on unseen.
+
+A run ends in one of three ways:
+
+- **Finished.** Its report is whole. The last line on standard error says how many
+  compositions it read and refused. The exit code is 0, also when it refused some.
+- **Broken off.** Something stopped it, and the history names what: the CDR, the
+  OMOP database, the terminology server, the settings, the closing checks, or
+  another replica that took over. The log has the reason. What the run committed
+  before stays, and its counts are not known.
+- **Never ended.** Its process died and recorded no end.
+
+After the last two, start a full run: it reads everything again. When only the final
 record is refused, the job still prints its report and then exits with the
 refusal, so the load it committed is never hidden. No specification governs
 the history: it is FerroBRIDGE's own design.

@@ -8,7 +8,15 @@ export type Counts = { mapped: number; refused: number; delivered: number };
 export type AttentionKind = 'mapping' | 'change-feed' | 'run' | 'version' | 'connection';
 
 /** The state of an item that needs the operator. */
-export type AttentionState = 'errors' | 'warnings' | 'parked' | 'refusals' | 'waiting' | 'degraded' | 'down';
+export type AttentionState =
+    | 'errors'
+    | 'warnings'
+    | 'parked'
+    | 'refusals'
+    | 'broken_off'
+    | 'waiting'
+    | 'degraded'
+    | 'down';
 
 /** The bridge's overview document (`GET /operator/overview`). */
 export type Overview = {

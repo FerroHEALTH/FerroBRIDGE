@@ -29,6 +29,7 @@ mod input;
 mod load;
 mod priority;
 mod quality;
+mod refused;
 mod route;
 mod screen;
 mod suite;

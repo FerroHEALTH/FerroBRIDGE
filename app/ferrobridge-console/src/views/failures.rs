@@ -8,6 +8,7 @@
 //! (`GET /operator/failures`); no clinical value is a prop. The bridge pages
 //! and filters the queue itself, so a page holds what it answered.
 
+use ferrobridge_operator_api::etl::RunSummary;
 use ferrobridge_operator_api::failures::{Counts, FailureSummary, Lane, State};
 use ferrobridge_operator_api::operators::Operators;
 use serde::{Deserialize, Serialize};
@@ -124,6 +125,9 @@ pub struct FailuresPage {
     pub mappings: Vec<String>,
     /// The operators a selection may be assigned to.
     pub assignees: Vec<Assignee>,
+    /// The newest ETL run, which the page names when no failure is open; `None`
+    /// for a bridge that holds none.
+    pub last_run: Option<RunSummary>,
 }
 
 #[cfg(test)]

@@ -40,6 +40,7 @@ pub mod tally;
 mod uncoded;
 pub mod values;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
@@ -90,6 +91,8 @@ pub struct Resources {
     /// The resources refused by a rule of the route, counted by type and
     /// reason; each is also one of `refused` and listed in the run's refusals.
     pub refused_by_rule: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The refused resources, counted by type.
+    pub refused_by_type: BTreeMap<String, u64>,
     /// The rows written to another table than their map's, since the domain of
     /// their concept decides it, counted by both tables (§f2o-037).
     pub moved: BTreeMap<String, u64>,
@@ -179,6 +182,7 @@ impl std::fmt::Display for Resources {
             }
         }
         for (counts, what) in [
+            (&self.refused_by_type, "refused, by type"),
             (&self.moved, "rows moved to the table of their concept"),
             (&self.left_out, "columns the new table has no place for"),
             (&self.unread_systems, "codes not looked up, by code system"),
@@ -264,19 +268,13 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
         ..Resources::default()
     };
     let mut tally = Tally::default();
-    // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
-    // another resource's map writes, so Patients commit first, then Encounters.
     let named = medicine::named(resources);
-    let mut ordered: Vec<&Value> = named.iter().map(AsRef::as_ref).collect();
-    ordered.sort_by_key(|resource| match input::resource_type(resource) {
-        Some("Patient") => 0,
-        Some("Encounter") => 1,
-        _ => 2,
-    });
+    let ordered = in_order(&named);
     let visits = race::last_visits(&ordered, zone);
-    for resource in ordered {
+    for (place, resource) in ordered {
         counts.read = counts.read.saturating_add(1);
         let kind = input::resource_type(resource).unwrap_or_default();
+        report.reading = Some(name_of(resource, kind, place));
         let unmapped = |counts: &mut Resources| {
             let count = counts.unmapped.entry(kind.to_owned()).or_default();
             *count = count.saturating_add(1);
@@ -293,13 +291,13 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             Ok(source) => source,
             Err(_unnamed) if matches!(verdict, Verdict::Excluded(_)) => continue,
             Err(reason) => {
-                refused(&mut report, &mut counts, None, &reason);
+                refused((&mut report, &mut counts), kind, None, &reason);
                 continue;
             }
         };
         let origin = origin_of(resource, kind, system.name());
         if let Verdict::Refused(reason) = verdict {
-            refused(&mut report, &mut counts, Some(&source), reason);
+            refused((&mut report, &mut counts), kind, Some(&source), reason);
             count(&mut counts.refused_by_rule, kind, reason);
         }
         if verdict != Verdict::Admitted {
@@ -343,11 +341,12 @@ pub async fn run<C: ConceptSource + Hierarchy, V: ValueSource>(
             Err(error) => {
                 report.engine_outcomes(Some(&source), graph.report());
                 let reason = ferrohealth_server::run::chain(&error);
-                refused(&mut report, &mut counts, Some(&source), &reason);
+                refused((&mut report, &mut counts), kind, Some(&source), &reason);
             }
         }
     }
     (counts.no_equivalent, counts.not_standard) = tally.counts(values).await;
+    report.reading = None;
     report.resources = Some(counts);
     crate::etl::derive(settings, writer, &mut report, None).await?;
     Ok(report)
@@ -397,11 +396,35 @@ fn stopped(
         Stop::Value(error) => return Err(RunError::Value(Box::new(error))),
         stop => stop.to_string(),
     };
-    refused(report, counts, Some(source), &reason);
+    refused((report, counts), kind, Some(source), &reason);
     if by_rule {
         count(&mut counts.refused_by_rule, kind, &reason);
     }
     Ok(())
+}
+
+/// Returns the resources of `named` in the order they commit, each with its place
+/// in the input.
+fn in_order<'a>(named: &'a [Cow<'_, Value>]) -> Vec<(usize, &'a Value)> {
+    let mut ordered: Vec<(usize, &Value)> = named.iter().map(AsRef::as_ref).enumerate().collect();
+    // NOTE: no specification governs this: our own design; a row names a PERSON or a visit
+    // another resource's map writes, so Patients commit first, then Encounters.
+    ordered.sort_by_key(|(_place, resource)| match input::resource_type(resource) {
+        Some("Patient") => 0,
+        Some("Encounter") => 1,
+        _ => 2,
+    });
+    ordered
+}
+
+/// Returns the name `resource`, of type `kind`, goes by in the report and the
+/// failures queue: its `type/id`, or its `place` in the input, from 1, when it
+/// has no id.
+fn name_of(resource: &Value, kind: &str, place: usize) -> String {
+    match resource.get("id").and_then(Value::as_str) {
+        Some(id) if !id.is_empty() => format!("{kind}/{id}"),
+        _ => format!("{kind} at place {} of the input", place.saturating_add(1)),
+    }
 }
 
 /// Returns the reference that names `resource` when it is a `Patient`.
@@ -474,7 +497,13 @@ fn count(by: &mut BTreeMap<String, BTreeMap<String, u64>>, kind: &str, reason: &
 }
 
 /// Counts the resource `source` names as refused for `reason`.
-fn refused(report: &mut RunReport, counts: &mut Resources, source: Option<&Source>, reason: &str) {
+fn refused(
+    (report, counts): (&mut RunReport, &mut Resources),
+    kind: &str,
+    source: Option<&Source>,
+    reason: &str,
+) {
+    add_one(&mut counts.refused_by_type, kind.to_owned());
     counts.refused = counts.refused.saturating_add(1);
     report.composition_refused(source, &Refusal::new(reason));
 }

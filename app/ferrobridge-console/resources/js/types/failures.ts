@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
+import type { RunSummary } from '@/types/runs';
+
 /** The lane a failure happened in (`ferrobridge_operator_api::failures::Lane`). */
 export type Lane = 'omop-etl' | 'fhir-facade' | 'hl7v2' | 'change-feed' | 'inbound';
 
@@ -24,10 +26,11 @@ export type FailureSummary = {
     state: FailureState;
     assignee?: string | null;
     settled?: Entry | null;
+    not_seen?: Entry | null;
 };
 
 /** What one step of a failure's history did (`ferrobridge_operator_api::failures::EntryKind`). */
-export type EntryKind = 'refused' | 'retry-requested' | 'resolved' | 'assigned' | 'dismissed' | 'noted';
+export type EntryKind = 'refused' | 'retry-requested' | 'resolved' | 'assigned' | 'dismissed' | 'noted' | 'not-seen';
 
 /** One step of a failure's history (`ferrobridge_operator_api::failures::Entry`). */
 export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };
@@ -59,4 +62,6 @@ export type FailuresPage = {
     };
     mappings: string[];
     assignees: Assignee[];
+    /** The newest ETL run, which the page without an open failure names. */
+    last_run: RunSummary | null;
 };

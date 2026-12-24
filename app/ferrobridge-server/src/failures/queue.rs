@@ -7,7 +7,8 @@
 //! No specification governs a failures queue: our own design.
 
 use ferrobridge_operator_api::failures::{
-    Counts, Entry, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page, Place, State,
+    Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page, Place,
+    State,
 };
 use sqlx::PgConnection;
 use sqlx::postgres::PgPool;
@@ -50,13 +51,18 @@ macro_rules! summary {
     };
 }
 
-/// The failures, each with the newest step of its history that settled it.
+/// The failures, each with the step of its history that says where it stands: the
+/// newest one that settled a closed failure, and for an open one its `not-seen`
+/// step while no later refusal or retry followed it.
 macro_rules! listed {
     () => {
         "failure LEFT JOIN LATERAL (SELECT at, kind, actor, detail FROM failure_history \
-         WHERE failure_id = failure.id AND failure.state IN ('resolved', 'dismissed') \
-         AND kind IN ('resolved', 'dismissed') \
-         ORDER BY seq DESC LIMIT 1) settled ON true"
+         WHERE failure_id = failure.id \
+         AND CASE WHEN failure.state IN ('resolved', 'dismissed') \
+           THEN kind IN ('resolved', 'dismissed') \
+           ELSE kind IN ('refused', 'retry-requested', 'not-seen') END \
+         ORDER BY seq DESC LIMIT 1) settled \
+         ON settled.kind NOT IN ('refused', 'retry-requested')"
     };
 }
 
@@ -104,6 +110,15 @@ pub struct Target {
     pub dead_letter: Option<(String, u64)>,
     /// The inbound work item.
     pub inbound: Option<WorkKey>,
+}
+
+impl Target {
+    /// Whether an ETL run can read the record again; another lane answers a retry
+    /// itself.
+    #[must_use]
+    pub fn can_retry(&self) -> bool {
+        self.lane != Lane::OmopEtl || super::can_retry(&self.record_key)
+    }
 }
 
 /// The queue in the state store.
@@ -483,7 +498,7 @@ fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
         settled_by,
         settled_detail,
     ) = row;
-    let settled = match (settled_at, settled_kind) {
+    let step = match (settled_at, settled_kind) {
         (Some(at), Some(kind)) => Some(Entry {
             at,
             kind: kind_of(&kind).ok_or_else(|| unreadable("kind", &kind))?,
@@ -491,6 +506,10 @@ fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
             detail: settled_detail,
         }),
         _ => None,
+    };
+    let (not_seen, settled) = match step {
+        Some(step) if step.kind == EntryKind::NotSeen => (Some(step), None),
+        step => (None, step),
     };
     Ok(FailureSummary {
         id: id.cast_unsigned(),
@@ -505,6 +524,7 @@ fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
         state: state_of(&state).ok_or_else(|| unreadable("state", &state))?,
         assignee,
         settled,
+        not_seen,
     })
 }
 

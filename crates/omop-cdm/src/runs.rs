@@ -3,12 +3,14 @@
 
 //! The run history of the bridge schema: one row per ETL run, with when it
 //! started and finished and the report it wrote, kept so that a server
-//! beside the batch can show past runs.
+//! beside the batch can show the runs.
 //!
 //! The report is a JSON document the caller serializes; this module stores
-//! and returns its text and reads nothing inside it. A run is recorded once
-//! it finished, by the connection of the writer that ran it, and read by a
-//! pool of its own. No specification governs the history: our own design.
+//! and returns its text and reads nothing inside it. The connection of the
+//! writer records a run when it begins and again when it ended, and holds an
+//! advisory lock on it until it closes, so a run with no end and no lock is one
+//! whose process is gone. A pool of its own reads the history. No specification
+//! governs the history: our own design.
 
 use sqlx::PgPool;
 use sqlx::Row as _;
@@ -19,30 +21,53 @@ use crate::writer::input::RunId;
 
 /// The statements that create the run table of the bridge schema `bridge`,
 /// leaving one that already exists.
-pub(crate) fn run_ddl(bridge: &SchemaName) -> [String; 2] {
+pub(crate) fn run_ddl(bridge: &SchemaName) -> [String; 3] {
     [
         format!(
             "CREATE TABLE IF NOT EXISTS {bridge}.run (
                 run_id text PRIMARY KEY,
                 started_at timestamptz NOT NULL,
-                finished_at timestamptz NOT NULL,
+                finished_at timestamptz,
                 report jsonb NOT NULL)"
         ),
+        format!("ALTER TABLE {bridge}.run ALTER COLUMN finished_at DROP NOT NULL"),
         format!("CREATE INDEX IF NOT EXISTS run_started ON {bridge}.run (started_at DESC)"),
     ]
 }
 
-/// One finished run, as the writer records it.
+/// One run, as the writer records it.
 #[derive(Debug, Clone, Copy)]
 pub struct RunRecord<'a> {
     /// The run.
     pub run_id: &'a RunId,
     /// When it started, RFC 3339.
     pub started: &'a str,
-    /// When it finished, RFC 3339.
-    pub finished: &'a str,
+    /// When it ended, RFC 3339; `None` while it goes on.
+    pub finished: Option<&'a str>,
     /// The report it wrote, a JSON document.
     pub report: &'a str,
+}
+
+/// The text a run's advisory lock is taken on, over the run id as SQL.
+const LOCK: &str = "hashtextextended('ferrobridge-run/' || run_id, 0)";
+
+/// Holds the advisory lock of the run `run_id` on the session of `client`, until
+/// it closes.
+pub(crate) async fn hold(
+    client: &tokio_postgres::Client,
+    run_id: &RunId,
+) -> Result<(), WriteError> {
+    client
+        .execute(
+            &format!("SELECT pg_advisory_lock({LOCK}) FROM (SELECT $1::text AS run_id) held"),
+            &[&run_id.as_str()],
+        )
+        .await
+        .map_err(|source| WriteError::Database {
+            step: Step::RecordRun,
+            source,
+        })?;
+    Ok(())
 }
 
 /// Records `run` in the run table of `bridge` over `client`, replacing a row
@@ -93,13 +118,37 @@ pub struct History {
     pool: PgPool,
     /// The bridge schema.
     bridge: SchemaName,
+    /// The members the report of a run takes whose process is gone.
+    abandoned: &'static str,
 }
 
 impl History {
-    /// Returns the history of `bridge` read through `pool`.
+    /// Returns the history of `bridge` read through `pool`. The report of a run
+    /// that never ended, and whose process is gone, is read with the members of
+    /// the JSON object `abandoned` over its own.
     #[must_use]
-    pub const fn new(pool: PgPool, bridge: SchemaName) -> Self {
-        Self { pool, bridge }
+    pub const fn new(pool: PgPool, bridge: SchemaName, abandoned: &'static str) -> Self {
+        Self {
+            pool,
+            bridge,
+            abandoned,
+        }
+    }
+
+    /// Returns the runs as SQL, each with its report as it is read.
+    fn runs(&self) -> String {
+        // NOTE: PostgreSQL 19 docs, "pg_locks": a bigint advisory key shows its high half in
+        // `classid` and its low half in `objid`, with `objsubid` 1.
+        format!(
+            "(SELECT run_id, started_at, finished_at,
+                CASE WHEN finished_at IS NULL AND NOT EXISTS (
+                    SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                      AND ((classid::bigint << 32) | objid::bigint) = {LOCK})
+                  THEN report || '{}'::jsonb ELSE report END AS report
+              FROM {}.run) run",
+            self.abandoned, self.bridge
+        )
     }
 
     /// Returns the reports of the newest `limit` runs, newest first.
@@ -110,8 +159,8 @@ impl History {
     /// before the bridge schema holds the run table.
     pub async fn recent(&self, limit: u16) -> Result<Vec<String>, HistoryError> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT report::text FROM {}.run ORDER BY started_at DESC, run_id LIMIT $1",
-            self.bridge
+            "SELECT report::text FROM {} ORDER BY started_at DESC, run_id LIMIT $1",
+            self.runs()
         )))
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
@@ -140,8 +189,8 @@ impl History {
         limit: u16,
     ) -> Result<(Vec<String>, u64), HistoryError> {
         let selected = format!(
-            "FROM {}.run WHERE $1::text IS NULL OR jsonb_path_exists(report, $1::text::jsonpath)",
-            self.bridge
+            "FROM {} WHERE $1::text IS NULL OR jsonb_path_exists(report, $1::text::jsonpath)",
+            self.runs()
         );
         let rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
             "SELECT report::text {selected} ORDER BY started_at DESC, run_id LIMIT $2 OFFSET $3"
@@ -162,7 +211,7 @@ impl History {
         Ok((rows, total.cast_unsigned()))
     }
 
-    /// Returns the report of every run that finished at `from`, RFC 3339, or
+    /// Returns the report of every run that ended at `from`, RFC 3339, or
     /// after it, in no order.
     ///
     /// # Errors
@@ -188,8 +237,8 @@ impl History {
     /// Returns [`HistoryError`] when PostgreSQL refuses the read.
     pub async fn run(&self, run_id: &str) -> Result<Option<String>, HistoryError> {
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT report::text FROM {}.run WHERE run_id = $1",
-            self.bridge
+            "SELECT report::text FROM {} WHERE run_id = $1",
+            self.runs()
         )))
         .bind(run_id)
         .fetch_optional(&self.pool)

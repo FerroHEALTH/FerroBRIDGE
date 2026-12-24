@@ -22,7 +22,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { runState, shortId } from '@/lib/runs';
+import { runState, runTones, shortId } from '@/lib/runs';
 import type { AttentionState, Lane, OpenFailures, Overview as OverviewDocument } from '@/types/overview';
 import type { RunSummary } from '@/types/runs';
 
@@ -36,6 +36,7 @@ const tones: Record<AttentionState, Tone> = {
     warnings: 'warn',
     parked: 'warn',
     refusals: 'warn',
+    broken_off: 'bad',
     degraded: 'warn',
     waiting: 'info',
 };
@@ -207,10 +208,10 @@ function RecentRuns({ runs, t, format }: Readonly<{ runs: RunSummary[]; t: Words
                                 {format.moment(run.started)}
                             </TableCell>
                             <TableCell oneLine className="text-right tabular-nums">
-                                {format.number(run.rows)}
+                                {run.progress === 'finished' ? format.number(run.rows) : ''}
                             </TableCell>
                             <TableCell oneLine>
-                                <StatusBadge tone={state === 'refusals' ? 'warn' : 'ok'}>{r.states[state]}</StatusBadge>
+                                <StatusBadge tone={runTones[state]}>{r.states[state]}</StatusBadge>
                             </TableCell>
                         </TableRow>
                     );

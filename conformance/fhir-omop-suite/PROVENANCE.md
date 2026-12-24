@@ -21,6 +21,6 @@ which the badge names (§f2o-120).
 - The four assertions of `TestMedicationRequestMap` do not apply: the guide
   has no map for a `MedicationRequest`, and the suite skips them for that
   reason. They are not in the total.
-- `upstream.tsv` names the assertions that contradict the guide, each with
-  its `upstream-report` issue.
+- `upstream.tsv` names the assertions that contradict the guide or read an
+  input that is no valid R4 resource, each with its `upstream-report` issue.
 - Never edit the list by hand.

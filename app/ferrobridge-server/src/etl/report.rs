@@ -15,7 +15,7 @@ use crate::etl::tie::Tie;
 use ferrobridge_operator_api::etl::{RunVersions, SweepMode};
 use omop_cdm::graph::{key::Source, report::Refusal, report::Report};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// The counts of one mapping.
@@ -36,6 +36,10 @@ pub struct MappingTotals {
 pub struct RefusalEntry {
     /// The versioned composition, when the refusal belongs to one.
     pub composition: Option<String>,
+    /// The FHIR resource an `etl fhir` run refused, as `type/id`, or its place in
+    /// the input when it has no id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
     /// The version, when the refusal belongs to one.
     pub version: Option<String>,
     /// The mapping.
@@ -53,7 +57,7 @@ pub struct RefusalEntry {
 /// One source field no mapping wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnmappedEntry {
-    /// The versioned composition.
+    /// The versioned composition, or the FHIR resource of an `etl fhir` run.
     pub composition: String,
     /// The mapping.
     pub mapping: String,
@@ -172,6 +176,15 @@ pub struct RunReport {
     pub deletions: Deletions,
     /// Every refused record.
     pub refusals: Vec<RefusalEntry>,
+    /// The versioned compositions the run committed, or found committed at the
+    /// version it read, and for an `etl fhir` run the resources it committed. The
+    /// failures queue reads them, and no report prints them.
+    #[serde(skip)]
+    pub taken: BTreeSet<String>,
+    /// The FHIR resource an `etl fhir` run is reading, by the name its refusals and
+    /// its commit are kept under.
+    #[serde(skip)]
+    pub reading: Option<String>,
     /// Every source field no mapping wrote.
     pub unmapped_fields: Vec<UnmappedEntry>,
     /// The rows of each CDM table whose ids the writer assigns that no entry
@@ -205,9 +218,18 @@ impl RunReport {
         }
     }
 
+    /// Returns the name of what `source` keys: the FHIR resource being read, else
+    /// the versioned composition.
+    fn named(&self, source: &Source) -> String {
+        self.reading
+            .clone()
+            .unwrap_or_else(|| source.versioned_object_uid().value().to_owned())
+    }
+
     /// Adds the report of one committed composition.
     pub fn committed(&mut self, source: &Source, report: &Report) {
         self.compositions.committed = self.compositions.committed.saturating_add(1);
+        self.taken.insert(self.named(source));
         for ((mapping, table), rows) in report.rows() {
             add(self.rows.entry((*table).to_owned()).or_default(), *rows);
             let totals = self.mappings.entry(mapping.to_string()).or_default();
@@ -233,16 +255,16 @@ impl RunReport {
     /// Adds the unmapped fields and the record refusals the engine counted
     /// for one composition, whether or not it committed.
     pub fn engine_outcomes(&mut self, source: Option<&Source>, report: &Report) {
+        let named = source.map_or_else(String::new, |source| self.named(source));
         for field in report.unmapped_fields() {
+            let composition = named.clone();
             let totals = self
                 .mappings
                 .entry(field.mapping().to_string())
                 .or_default();
             totals.unmapped_fields = totals.unmapped_fields.saturating_add(1);
             self.unmapped_fields.push(UnmappedEntry {
-                composition: source.map_or_else(String::new, |source| {
-                    source.versioned_object_uid().value().to_owned()
-                }),
+                composition,
                 mapping: field.mapping().to_string(),
                 element: field.element().to_owned(),
             });
@@ -259,7 +281,10 @@ impl RunReport {
             let totals = self.mappings.entry(mapping.to_string()).or_default();
             totals.refusals = totals.refusals.saturating_add(1);
         }
+        // A FHIR resource goes by its own name; the ids its rows are keyed by are derived.
+        let source = source.filter(|_source| self.reading.is_none());
         self.refusals.push(RefusalEntry {
+            resource: self.reading.clone(),
             composition: source.map(|source| source.versioned_object_uid().value().to_owned()),
             version: source.map(|source| source.version_uid().value().to_owned()),
             mapping: refusal.mapping().map(ToString::to_string),
@@ -292,6 +317,26 @@ impl RunReport {
             );
         }
         self.deletions.removed.push(composition);
+    }
+
+    /// Returns the line a finished run closes with: what it read and what it
+    /// refused, by count alone, so it may go where a log goes.
+    #[must_use]
+    pub fn closing(&self) -> String {
+        let (what, read, refused) = match self.resources.as_ref() {
+            Some(resources) => ("resources", resources.read, resources.refused),
+            None => (
+                "compositions",
+                self.compositions.read,
+                self.compositions.refused,
+            ),
+        };
+        // A composition may commit while a record in it was refused, so the two counts differ.
+        format!(
+            "ferrobridge: run {} finished; {what}: {read} read, {refused} refused; refusals in the report: {}",
+            self.run_id,
+            self.refusals.len()
+        )
     }
 
     /// Adds a composition refused whole.
@@ -416,6 +461,7 @@ impl fmt::Display for RunReport {
         for refusal in &self.refusals {
             let place = [
                 refusal.composition.as_deref(),
+                refusal.resource.as_deref(),
                 refusal.mapping.as_deref(),
                 refusal.table.as_deref(),
                 refusal.column.as_deref(),
