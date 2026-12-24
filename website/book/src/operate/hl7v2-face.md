@@ -33,8 +33,19 @@ facade's. `[hl7v2] enabled` with the facade off is a boot error, and so is a
 port that cannot be bound. The guide's message, segment and data type maps are
 built into the bridge. Every table value is translated on the `[terminology]`
 server, so load the guide's package and FerroBRIDGE's value package into it
-([Loading the value maps](#loading-the-value-maps)). Without a `[terminology]`
-section every table value is a counted `no-terminology` outcome.
+([Loading the value maps](#loading-the-value-maps)). The bridge holds no code
+list of its own, so `[hl7v2] enabled` without a `[terminology]` section is a
+boot error too, in `serve` and in `config check`.
+
+Before it takes messages, the bridge asks the server which of the table maps
+it holds:
+
+| The terminology server | What the bridge does |
+|---|---|
+| does not answer yet | tries the start again, with readiness at `503` ([Container](container.md)) |
+| holds none of the maps | the same, and the reason names the package to load |
+| lacks some of them | starts, names them in the log and in the readiness indicator `hl7v2-table-maps` (`degraded`), and asks for them again at each check. A code of such a table stays as the sender wrote it and is counted |
+| lacks the maps of tables 0165, 0276, 0443 or 0488 | starts and logs it once. Those maps list SNOMED CT codes, so your site loads them under its own licence |
 
 ```toml
 [facade]

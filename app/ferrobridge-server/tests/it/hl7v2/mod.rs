@@ -760,5 +760,6 @@ mod registry;
 mod relay;
 mod repeats;
 mod routes;
+mod tables;
 mod visit;
 mod visit_encounter;

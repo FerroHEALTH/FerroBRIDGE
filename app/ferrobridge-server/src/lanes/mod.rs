@@ -134,7 +134,8 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
             .context("starting the HL7 v2 face")?;
         state = state
             .with_concept_maps(Arc::clone(started.face.directory()))
-            .with_hl7v2_face(Arc::clone(&started.face));
+            .with_hl7v2_face(Arc::clone(&started.face))
+            .with_table_maps(started.tables.clone());
         if let Some((_, listening)) = started.tls.as_ref() {
             state = state.with_hl7v2(listening.clone(), &lane.listen.to_string());
         }
@@ -171,12 +172,16 @@ pub(crate) struct StartedFace {
     /// The plain listener for the devices that cannot speak TLS, when one is
     /// configured.
     plain: Option<hl7v2::plain::StartedPlain>,
+    /// The table maps the terminology server lacks, for the readiness probe.
+    tables: hl7v2::tables::Tables,
 }
 
 /// Binds the HL7 v2 face's listeners: the TLS one when a sender sends over
 /// TLS, and the plain one when it is configured.
 ///
-/// A port that cannot be bound refuses the start.
+/// A port that cannot be bound refuses the start. A terminology server that
+/// does not answer, or holds no table map, has the start tried again
+/// ([`hl7v2::tables`]).
 async fn start_hl7v2(
     settings: &Settings,
     lane: &config::Hl7v2Settings,
@@ -188,13 +193,16 @@ async fn start_hl7v2(
         .facade()
         .cloned()
         .context("the HL7 v2 face writes through the facade, and the facade is off")?;
-    let maps = ferrobridge_hl7v2::map::maps::Maps::corrected()
-        .maps()
-        .count();
-    let terminology = state.terminology().cloned().map(|client| {
-        ferrobridge_hl7v2::map::terminology::Terminology::new(client)
-            .with_max_age(lane.authority_max_age)
-    });
+    let corrected = ferrobridge_hl7v2::map::maps::Maps::corrected();
+    let maps = corrected.maps().count();
+    let client = state.terminology().cloned().context(
+        "the HL7 v2 face translates on the terminology server, and [terminology] is not set",
+    )?;
+    let tables = hl7v2::tables::Tables::open(client.clone(), corrected)
+        .await
+        .context("asking the terminology server for the HL7 table maps")?;
+    let terminology = ferrobridge_hl7v2::map::terminology::Terminology::new(client)
+        .with_max_age(lane.authority_max_age);
     let tls = match lane.tls.as_ref() {
         Some(_) => {
             let socket = TcpListener::bind(lane.listen)
@@ -213,7 +221,7 @@ async fn start_hl7v2(
     let routes: Arc<dyn crate::sources::Routes> = state.sources().cloned().context(
         "the HL7 v2 face routes its senders from the state store, and [state] is not set",
     )?;
-    let face = hl7v2::Face::new(facade, terminology, routes)
+    let face = hl7v2::Face::new(facade, Some(terminology), routes)
         .with_usage(Arc::clone(state.usage_window()))
         .with_traffic(Arc::clone(state.traffic()))
         .with_messages(Arc::clone(state.hl7v2_messages()))
@@ -241,6 +249,7 @@ async fn start_hl7v2(
         face: Arc::new(face),
         listener: hl7v2::Listener::of(lane, settings.server.shutdown_timeout.get()),
         plain,
+        tables,
     })
 }
 
@@ -269,6 +278,7 @@ pub(crate) async fn serve_with_face(
         face,
         listener: mllp_listener,
         plain,
+        tables: _,
     } = face;
     let plain_listener = mllp_listener.clone();
     let mllp = async {

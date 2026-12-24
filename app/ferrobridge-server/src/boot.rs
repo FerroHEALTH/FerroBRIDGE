@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Waiting for the CDR at boot: the start is retried with a bounded backoff
-//! while the CDR does not answer, and the health routes are served meanwhile.
+//! Waiting for the CDR and the terminology server at boot: the start is
+//! retried with a bounded backoff while one does not answer, and the health
+//! routes are served meanwhile.
 //!
 //! The lanes fetch the templates their mappings name from the CDR before they
 //! serve. The template operations document `200`, `400`, `404` and `406`
@@ -11,7 +12,9 @@
 //! generated client counts retryable (a `5xx` other than `501`), means the CDR
 //! is not ready yet, so the start is tried again after a delay that doubles up
 //! to a ceiling, and `/health/readiness` answers `503` with a `startup`
-//! indicator saying why. No specification governs this: our own design.
+//! indicator saying why. The HL7 v2 face waits for the terminology server in
+//! the same way ([`crate::hl7v2::tables`]). No specification governs this: our
+//! own design.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -95,10 +98,13 @@ impl HealthIndicator for Startup {
     }
 }
 
-/// Returns whether `error` means the CDR is not ready yet.
+/// Returns whether `error` means the CDR or the terminology server is not
+/// ready yet.
 ///
 /// It does when, somewhere in its cause chain, a CDR call reached no answer
-/// or one worth asking again ([`crate::cdr::error::CdrError::is_retryable`]).
+/// or one worth asking again ([`crate::cdr::error::CdrError::is_retryable`]),
+/// or the terminology server has no table maps to give yet
+/// ([`crate::hl7v2::tables::TablesError::is_retryable`]).
 #[must_use]
 pub fn not_ready(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -111,6 +117,9 @@ pub fn not_ready(error: &anyhow::Error) -> bool {
                     .map(AsRef::as_ref)
             })
             .is_some_and(crate::cdr::error::CdrError::is_retryable)
+            || cause
+                .downcast_ref::<crate::hl7v2::tables::TablesError>()
+                .is_some_and(crate::hl7v2::tables::TablesError::is_retryable)
     })
 }
 
@@ -128,8 +137,7 @@ const HANDING_OVER: &str = "the lanes started and are taking over the listener";
 /// readiness reports the start once they serve.
 ///
 /// # Errors
-/// Returns the first error, `first` included, that does not mean the CDR is
-/// not ready yet.
+/// Returns the first error, `first` included, that is not [`not_ready`].
 pub async fn retry<T, F, Fut>(
     status: &Status,
     backoff: Backoff,
@@ -152,10 +160,10 @@ where
             attempt = attempts,
             retry_in_ms = delay.as_millis(),
             error = format!("{error:#}"),
-            "the CDR is not ready; the start is tried again"
+            "an upstream is not ready; the start is tried again"
         );
         status.waiting(format!(
-            "attempt {attempts} found the CDR not ready, the next one runs in {} ms: {error:#}",
+            "attempt {attempts} found an upstream not ready, the next one runs in {} ms: {error:#}",
             delay.as_millis()
         ));
         tokio::time::sleep(delay).await;
@@ -173,7 +181,7 @@ where
 }
 
 /// Returns the indicators readiness runs while the start waits: the start
-/// itself, and the CDR when one is configured.
+/// itself, and the CDR and the terminology server when they are configured.
 ///
 /// # Errors
 /// Returns the [`crate::cdr::error::CdrError`] of a CDR client the
@@ -189,6 +197,9 @@ pub fn registry(
             crate::cdr::CdrClient::new(cdr)?,
         )));
     }
+    if let Some(client) = settings.terminology.clone() {
+        indicators.push(Arc::new(crate::indicators::Terminology::new(client)));
+    }
     Ok(ferrohealth_health::registry::Registry::new(indicators))
 }
 
@@ -196,7 +207,7 @@ pub fn registry(
 /// `bind` returns until `shutdown` completes, then drains.
 ///
 /// The listener is bound once the lanes have started. When the first start
-/// finds the CDR not ready ([`not_ready`]), the listener is bound at
+/// finds an upstream not ready ([`not_ready`]), the listener is bound at
 /// once instead: liveness answers `200` and readiness `503` with a `startup`
 /// indicator while the start is tried again after each wait `backoff` sets,
 /// and the lanes join the same listener once they start. A `shutdown` during
@@ -205,8 +216,8 @@ pub fn registry(
 /// until serving ends ([`crate::usage_report::start`]).
 ///
 /// # Errors
-/// Returns the error of a start that fails for any reason other than a CDR
-/// that is not ready yet, the error `bind` returns, and the I/O error from
+/// Returns the error of a start that fails for any reason other than an
+/// upstream that is not ready yet, the error `bind` returns, and the I/O error from
 /// serving.
 #[expect(
     clippy::disallowed_methods,
@@ -245,10 +256,10 @@ where
             let listener = bind().await?;
             tracing::info!(
                 listen = %settings.server.listen,
-                "listening for the health probes while the CDR is not ready"
+                "listening for the health probes while an upstream is not ready"
             );
             let Some((started, listener)) =
-                wait_for_cdr(settings, listener, backoff, error, &stop).await?
+                wait_for_upstream(settings, listener, backoff, error, &stop).await?
             else {
                 signal.abort();
                 return Ok(());
@@ -351,11 +362,11 @@ fn listen(state: &crate::state::AppState, workers: Option<Arc<crate::store::list
 }
 
 /// Serves the health routes on `listener` and retries the start after
-/// `first` found the CDR not ready, until it starts or `stop` reads `true`.
+/// `first` found an upstream not ready, until it starts or `stop` reads `true`.
 ///
 /// The health routes accept on a duplicate of the socket, so the lanes take
 /// over the same listener with no moment the port is closed.
-async fn wait_for_cdr(
+async fn wait_for_upstream(
     settings: &Settings,
     listener: TcpListener,
     backoff: Backoff,

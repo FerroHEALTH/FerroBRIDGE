@@ -82,6 +82,14 @@ fn terminology_lane(
 }
 
 impl AppState {
+    /// Returns this state with the table maps the terminology server lacks
+    /// reported by readiness, degraded and never down.
+    #[must_use]
+    pub fn with_table_maps(mut self, tables: crate::hl7v2::tables::Tables) -> Self {
+        self.health = self.health.and(Arc::new(tables));
+        self
+    }
+
     /// Returns the state `settings` describes, with one indicator per
     /// configured upstream.
     ///

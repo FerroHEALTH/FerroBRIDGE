@@ -125,3 +125,27 @@ async fn a_refused_search_is_a_typed_error() -> Result<(), Box<dyn std::error::E
     assert_eq!(http::StatusCode::BAD_REQUEST, upstream.status());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_held_concept_map_counts_one_and_an_absent_one_zero()
+-> Result<(), Box<dyn std::error::Error>> {
+    const MAP: &str = "http://example.org/fhir/ConceptMap/table";
+    for total in [0, 1] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/{}/ConceptMap",
+                release_path(WireVersion::R4)
+            )))
+            .and(query_param("url", MAP))
+            .and(query_param("_summary", "count"))
+            .respond_with(terminology::search_count(total))
+            .mount(&server)
+            .await;
+        let count = client(&server, WireVersion::R4)?
+            .concept_map_count(MAP)
+            .await?;
+        assert_eq!(total, count);
+    }
+    Ok(())
+}

@@ -272,6 +272,10 @@ and why it failed, beside the `cdr` indicator. A documented answer such as a
 `404` for a template the CDR does not hold still stops the start. On
 Kubernetes this keeps a pod that starts before its CDR out of a crash loop.
 
+With the HL7 v2 face on, the start waits for the terminology server in the same
+way, until it answers and holds HL7's table maps ([HL7 v2
+face](hl7v2-face.md#turning-it-on)).
+
 ## The operator console image
 
 The console is a separate binary, `ferrobridge-console`, that calls the
