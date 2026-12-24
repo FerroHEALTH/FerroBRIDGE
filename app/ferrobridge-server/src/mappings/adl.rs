@@ -64,6 +64,17 @@ pub enum AdlError {
     },
 }
 
+/// One root built into its operational template.
+#[derive(Debug)]
+pub(super) struct Built {
+    /// The file of the root.
+    pub(super) file: PathBuf,
+    /// The archetype the root specialises, as its source writes it.
+    pub(super) parent: Option<String>,
+    /// The operational template.
+    pub(super) template: Result<OperationalTemplate, AdlError>,
+}
+
 /// The ADL files of a template directory, parsed.
 #[derive(Debug, Default)]
 pub(super) struct AdlTree {
@@ -137,15 +148,18 @@ impl AdlTree {
     }
 
     /// Returns the operational template of every root whose identifier is in
-    /// `ids`, each with its file.
-    pub(super) fn build_only(
-        &self,
-        ids: &BTreeSet<String>,
-    ) -> Vec<(PathBuf, Result<OperationalTemplate, AdlError>)> {
+    /// `ids`, each with its file and the parent its source names.
+    pub(super) fn build_only(&self, ids: &BTreeSet<String>) -> Vec<Built> {
         self.roots
             .iter()
-            .filter(|(_, root)| ids.contains(&summarize(root).archetype_id))
-            .map(|(path, root)| (path.clone(), self.operational(root).map(|raw| raw.template)))
+            .filter_map(|(path, root)| {
+                let source = summarize(root);
+                ids.contains(&source.archetype_id).then(|| Built {
+                    file: path.clone(),
+                    parent: source.parent_archetype_id,
+                    template: self.operational(root).map(|raw| raw.template),
+                })
+            })
             .collect()
     }
 

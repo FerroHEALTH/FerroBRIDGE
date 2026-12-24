@@ -32,12 +32,12 @@ use ferrobridge_server::mappings::tree::Tree;
 use ferrobridge_testkit::containers;
 use http::StatusCode;
 use openehr_adl::assemble::parse_artefact;
+use openehr_adl::meta::summarize;
 use openehr_adl::parse::Dialect;
 use openehr_adl::validate::catalogue::Severity;
 use openehr_adl::validate::validate_source_integrity;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
-use openehr_mapping_core::index::WebTemplateIndex;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -81,17 +81,50 @@ async fn settled(
     Ok(keeper)
 }
 
-/// Returns the flat id and the RM type of every node of `index`.
-fn nodes(index: &WebTemplateIndex) -> Vec<(String, String)> {
-    index
-        .nodes()
-        .map(|node| {
-            (
-                node.flat_id().as_str().to_owned(),
-                node.rm_type().to_owned(),
-            )
-        })
-        .collect()
+/// Returns the directory of the shipped template sources.
+fn template_sources() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates")
+}
+
+/// Returns where the Web Template nodes `before` and `after` differ in a path,
+/// a name, a code, a term or a constraint, below the flat path `at`.
+///
+/// The conversion of an archetype into ADL 2 gives a value node an identifier
+/// that ADL 1.4 leaves out, so a `nodeId` that `before` lacks is no difference.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Web Template is compared as the JSON it is served as"
+)]
+fn differences(
+    at: &str,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    found: &mut Vec<String>,
+) {
+    use serde_json::Value;
+    match (before, after) {
+        (Value::Object(old), Value::Object(new)) => {
+            let at = old
+                .get("id")
+                .and_then(Value::as_str)
+                .map_or_else(|| at.to_owned(), |id| format!("{at}/{id}"));
+            let keys: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+            for key in keys {
+                match (old.get(key), new.get(key)) {
+                    (None, Some(_)) if key == "nodeId" => {}
+                    (Some(old), Some(new)) => differences(&format!("{at}.{key}"), old, new, found),
+                    (old, new) => found.push(format!("{at}.{key}: {old:?} is now {new:?}")),
+                }
+            }
+        }
+        (Value::Array(old), Value::Array(new)) if old.len() == new.len() => {
+            for (old, new) in old.iter().zip(new) {
+                differences(at, old, new, found);
+            }
+        }
+        _ if before == after => {}
+        _ => found.push(format!("{at}: {before} is now {after}")),
+    }
 }
 
 /// Returns what the `adl2` route serves for the operational template `text`.
@@ -142,9 +175,7 @@ async fn mount_adl2(cdr: &MockServer, id: &str, text: &str) -> Result<(), Box<dy
 fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(), Box<dyn Error>> {
     let names: Vec<&str> = Shipped::all().map(Shipped::name).collect();
     let library = library(&names)?;
-    let built = directory_templates(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates"),
-    )?;
+    let built = directory_templates(&template_sources())?;
     let mut compared = 0_usize;
     let mut refused: Vec<String> = Vec::new();
     for template in library.iter() {
@@ -162,20 +193,63 @@ fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(),
             ),
             Err(errors) => refused.push(format!("{id}: {errors:?}")),
         }
-        // openEHR AM Release-2.4.0 OPT2: the operational template written out
-        // has the nodes a CDR builds from the template and its archetypes.
+        // openEHR AM Release-2.4.0 OPT2: what the CDR serves for the text has the paths, names,
+        // codes and terms of the template over the archetypes as CKM publishes them, ADL 1.4.
         let source = built
             .indexes
             .get(id)
             .ok_or_else(|| format!("{id} is in the template directory"))?;
-        if nodes(source) != nodes(template.index()) {
-            refused.push(format!("{id} reads back as another template"));
-        }
+        let mut found = Vec::new();
+        differences(
+            id,
+            &serde_json::to_value(&source.web_template().tree)?,
+            &serde_json::to_value(&template.index().web_template().tree)?,
+            &mut found,
+        );
+        refused.extend(found.into_iter().take(20));
     }
     assert!(refused.is_empty(), "{refused:#?}");
     assert_eq!(
         10, compared,
         "seven templates and three definitions are ADL 2"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_upload_names_the_parent_its_source_names_and_none_when_it_names_none()
+-> Result<(), Box<dyn Error>> {
+    let names: Vec<&str> = Shipped::all().map(Shipped::name).collect();
+    let library = library(&names)?;
+    let mut sources = BTreeMap::new();
+    let files = ferrobridge_server::walk::files(&template_sources(), |path| {
+        ferrobridge_server::walk::has_extension(path, &["adls", "adlt"])
+    })?;
+    for file in files {
+        let source = summarize(
+            &parse_artefact(&std::fs::read_to_string(&file)?, Dialect::Adl2)
+                .map_err(|errors| format!("{errors:?}"))?,
+        );
+        sources.insert(source.archetype_id, source.parent_archetype_id);
+    }
+    let (mut with, mut without) = (0_usize, 0_usize);
+    for template in library.iter() {
+        let TemplateForm::Adl2(text) = template.form() else {
+            continue;
+        };
+        let sent = summarize(
+            &parse_artefact(text, Dialect::Adl2).map_err(|errors| format!("{errors:?}"))?,
+        );
+        let written = sources.get(template.id()).ok_or("the source is shipped")?;
+        assert_eq!(*written, sent.parent_archetype_id, "{}", template.id());
+        match written {
+            Some(_) => with += 1,
+            None => without += 1,
+        }
+    }
+    assert!(
+        with > 0 && without > 0,
+        "{with} with a parent, {without} without"
     );
     Ok(())
 }

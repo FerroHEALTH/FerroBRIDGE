@@ -301,12 +301,12 @@ impl Library {
                     source,
                 })?;
             }
-            for (path, built) in tree.build_only(&wanted) {
-                let built = built.map_err(|source| LibraryError::Adl {
-                    file: path.display().to_string(),
+            for built in tree.build_only(&wanted) {
+                let operational = built.template.map_err(|source| LibraryError::Adl {
+                    file: built.file.display().to_string(),
                     source,
                 })?;
-                let template = adl2(built)?;
+                let template = adl2(operational, built.parent.as_deref())?;
                 wanted.remove(template.id());
                 templates.insert(template.id.clone(), template);
             }
@@ -355,11 +355,10 @@ impl Library {
     }
 }
 
-/// Returns `built` as the ADL 2 text the CDR stores, with the index of what
-/// the CDR serves for that text.
-fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
+/// Returns `built`, whose source specialises `parent`, as the ADL 2 text the
+/// CDR stores, with the index of what the CDR serves for that text.
+fn adl2(built: OperationalTemplate, parent: Option<&str>) -> Result<Template, LibraryError> {
     let id = built.archetype_id.physical_id();
-    let parent = built.parent_archetype_id.clone();
     let artefact = Archetype::AuthoredArchetype(Box::new(AuthoredArchetype::OperationalTemplate(
         Box::new(built),
     )));
@@ -368,7 +367,7 @@ fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
         source,
     })?;
     let text = match parent {
-        Some(parent) => with_parent(&text, &id, &parent),
+        Some(parent) => with_parent(&text, &id, parent),
         None => text,
     };
     let served = served(&text).map_err(|report| LibraryError::ReadBack {
@@ -388,11 +387,9 @@ fn adl2(built: OperationalTemplate) -> Result<Template, LibraryError> {
 }
 
 /// Returns `text` naming `parent` as the artefact `id` specialises.
-///
-/// `openehr-adl` prints an operational template without its parent, and
-/// refuses one whose root code is specialised and names none (VACSD). The
-/// example of `definition_template_adl2_upload` (ITS-REST 1.1.0) names it, and
-/// a CDR reads the lineage of a template from it (FerroHEALTH/FerroEHR#8344).
+// NOTE: ITS-REST 1.1.0, definition-codegen.openapi.yaml, definition_template_adl2_upload: the example of
+// its text/plain body names the parent; OPT2 master03 leaves it out, and openehr-adl prints that form.
+// TODO(#3132): send the text as printed once a released CDR takes it.
 fn with_parent(text: &str, id: &str, parent: &str) -> String {
     let mut out = String::with_capacity(text.len() + parent.len() + 16);
     let mut named = false;
