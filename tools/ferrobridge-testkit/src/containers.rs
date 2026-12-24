@@ -46,9 +46,11 @@ pub const TERMINOLOGY_FIXTURES: [(&str, &str); 1] = [(
     "/data/codesystems",
 )];
 
-/// Where the terminology server's image carries HL7's version 2 tables, their
-/// maps to FHIR and the corrections of both, which the HL7 v2 face translates
-/// through.
+/// Where the terminology server's image carries what the HL7 v2 face
+/// translates through.
+///
+/// These are HL7's version 2 tables, their maps to FHIR and the corrections of
+/// both.
 pub const CARRIED_V2: &str = "/usr/share/ferroterm/hl7v2";
 
 /// The vendored packages a terminology server for the HL7 v2 face loads.
@@ -411,9 +413,11 @@ impl Terminology {
     }
 }
 
-/// Starts the reference terminology server over the host directories
-/// `directories` and FerroBRIDGE's value package `package`, a directory under
-/// `terminology/`.
+/// Starts the reference terminology server over one of FerroBRIDGE's value
+/// packages beside other content.
+///
+/// The host directories `directories` are mounted, and `carried` names paths of
+/// the server's own image.
 ///
 /// The server reads the package in its packed form: the tarball
 /// `scripts/terminology/pack-values.sh` writes, unpacked, as an operator loads
@@ -484,9 +488,11 @@ async fn run_pack_step(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Starts the reference terminology server over the host directories
-/// `directories`, each mounted read-only at its container path, and the paths
-/// `carried` of its own image, and waits for its readiness endpoint.
+/// Starts the reference terminology server and waits for its readiness
+/// endpoint.
+///
+/// It serves the host directories `directories`, each mounted read-only at its
+/// container path, and the paths `carried` of its own image.
 ///
 /// The image reads each directory `terminology.code_systems` names as FHIR
 /// resources: [`TERMINOLOGY_FIXTURES`] serves the synthetic `CodeSystem`,
@@ -694,10 +700,11 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
     Ok(cdr)
 }
 
-/// Returns the request that starts the reference terminology server over
-/// the host directories `directories`, each mounted read-only at its
-/// container path, and over `carried`, the paths of the image itself. Each is
-/// named in `terminology.code_systems`.
+/// Returns the request that starts the reference terminology server.
+///
+/// It serves the host directories `directories`, each mounted read-only at its
+/// container path, and the paths `carried` of its own image. Each is named in
+/// `terminology.code_systems`.
 ///
 /// The usage report is switched off for the reason [`cdr_request`] gives.
 fn terminology_request(
@@ -926,7 +933,7 @@ mod tests {
 
     #[test]
     fn the_terminology_server_starts_with_its_usage_report_off() {
-        let request = terminology_request(&TERMINOLOGY_FIXTURES);
+        let request = terminology_request(&TERMINOLOGY_FIXTURES, &[]);
         let usage_report = request
             .env_vars()
             .find(|(name, _)| name == "FERROTERM__USAGE_REPORT__ENABLED")
