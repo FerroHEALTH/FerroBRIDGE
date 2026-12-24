@@ -310,6 +310,7 @@ impl Face {
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
+    /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
     pub(super) async fn guided(
@@ -323,6 +324,9 @@ impl Face {
         }
         if let Some(specimen) = origin::other_specimen(message) {
             return Err(Settled::Specimen(specimen));
+        }
+        if let Some(sequence) = origin::withdrawal(message) {
+            return Err(Settled::Withdrawn(sequence));
         }
         let control = message
             .control_id()

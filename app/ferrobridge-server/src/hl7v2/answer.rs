@@ -65,6 +65,9 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
+    /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
+    /// among the OBX segments.
+    Withdrawn(usize),
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
@@ -234,6 +237,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
                 })
                 .collect(),
         ),
+        Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::Unstored => one(
             Code::Error,
@@ -279,6 +283,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
+        Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::Lost(_) => Some((
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
@@ -289,6 +294,19 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         )),
         _ => None,
     }
+}
+
+/// What a person has to do about a withdrawn result.
+const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
+
+/// Returns the answer to a message whose OBX at `sequence` withdraws a result.
+fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
+    let error = Error {
+        location: Some(Location::segment("OBX", sequence).with_field(11)),
+        code: ErrorCode::Application,
+        text: String::from(WITHDRAWN),
+    };
+    (Code::Error, vec![error])
 }
 
 /// Returns the `ERR` of the result at `at`, whose value the run lost.

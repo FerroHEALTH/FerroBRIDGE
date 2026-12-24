@@ -66,3 +66,28 @@ async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_withdrawn_result_is_never_stored_as_a_result() -> Result<(), Box<dyn Error>> {
+    for (status, value) in [("D", "6.1"), ("W", "6.1"), ("D", ""), ("W", "\"\"")] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let result = format!(
+            "OBX|2|NM|2345-7^Glucose^LN||{value}|mmol/L|||||{status}|||20260925130000+0200"
+        );
+        let ack = running.send(&with_result(&result)).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{status}: {ack}"
+        );
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("OBX^2^11") && error.contains("correct the record")),
+            "{status}: {ack}"
+        );
+        assert_eq!(0, running.contributions().await, "{status}");
+        running.stop().await?;
+    }
+    Ok(())
+}
