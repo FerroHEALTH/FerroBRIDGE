@@ -277,6 +277,7 @@ jobs:
       - name: compose.yaml starts the state store and fetches the FHIR packages
         env:
           COMPOSE_PROFILES: facade,summary
+          FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
         run: |
           set -euo pipefail
           docker compose up -d --wait state
