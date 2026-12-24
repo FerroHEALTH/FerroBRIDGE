@@ -309,6 +309,7 @@ impl Face {
     /// # Errors
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
+    /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
     pub(super) async fn guided(
@@ -319,6 +320,12 @@ impl Face {
         let processing = message.processing_id();
         if processing != Some(PRODUCTION) {
             return Err(Settled::Processing(processing.map(str::to_owned)));
+        }
+        if let Some((sequence, role)) = origin::other_specimen(message) {
+            return Err(Settled::Specimen {
+                sequence,
+                role: role.to_owned(),
+            });
         }
         let control = message
             .control_id()

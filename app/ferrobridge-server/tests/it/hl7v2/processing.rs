@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The processing id (MSH-11): the face takes production messages alone (HL7
-//! v2.4 §2.16.9.11 and §2.13.1.2.1, which answers any other `AR`).
+//! What a message says of itself: the face takes production messages alone
+//! (MSH-11, HL7 v2.4 §2.16.9.11 and §2.13.1.2.1, which answers any other `AR`),
+//! and results of a patient's own specimen alone (SPM-11).
 
 use std::error::Error;
 use std::time::Duration;
@@ -17,6 +18,13 @@ fn processed(message: Vec<u8>, id: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(text
         .replacen(&production, &format!("|{CONTROL_ID}|{id}|"), 1)
         .into_bytes())
+}
+
+/// Returns the ORU^R01 of [`CONTROL_ID`] with a specimen of `role` (SPM-11).
+fn with_specimen(role: &str) -> Vec<u8> {
+    let mut message = oru_r01(CONTROL_ID);
+    message.extend_from_slice(format!("SPM|1|SPC-1||BLD|||||||{role}\r").as_bytes());
+    message
 }
 
 #[tokio::test]
@@ -92,4 +100,44 @@ async fn the_dry_run_answers_the_same_refusal() -> Result<(), Box<dyn Error>> {
     );
     assert!(transformed.bundle.is_none(), "nothing is mapped");
     running.stop().await
+}
+
+// IHE PaLM TF-2b §3.29.4.1.2.1: an analyser marks a quality control by SPM-11 `Q` and a pool by
+// `L`, in a message whose MSH-11 is a production message's.
+#[tokio::test]
+async fn a_result_of_no_patient_s_own_specimen_is_never_stored() -> Result<(), Box<dyn Error>> {
+    for role in ["Q", "L", "C^Calibrator^HL70369", "P~Q"] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let ack = running.send(&with_specimen(role)).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{role}: {ack}"
+        );
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("SPM^1^11")),
+            "{role}: {ack}"
+        );
+        assert_eq!(0, running.contributions().await, "{role} commits nothing");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_of_a_patient_s_specimen_is_stored() -> Result<(), Box<dyn Error>> {
+    for role in ["P", ""] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let ack = running.send(&with_specimen(role)).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{role}: {ack}"
+        );
+        assert_eq!(1, running.contributions().await, "{role}");
+        running.stop().await?;
+    }
+    Ok(())
 }
