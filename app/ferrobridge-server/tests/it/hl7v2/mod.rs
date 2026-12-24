@@ -158,9 +158,9 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// A terminology server loaded with the one table value the Observation
-/// needs: OBX-11 `F` through `table-hl70085-to-observation-status`, alone or
-/// in a `batch`. Every other translation states no match.
+/// A terminology server loaded with the two table values a result needs: `F` in
+/// OBX-11 through `table-hl70085-to-observation-status`, and in OBR-25 through
+/// `table-hl70123-queries-to-diagnostic-report-status`, alone or in a `batch`. Every other translation states no match.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -184,14 +184,20 @@ impl Respond for Tables {
             };
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
-            let found = url.ends_with("/table-hl70085-to-observation-status") && code == "F";
-            let parameters = if found {
-                terminology::translate_body(&[(
-                    "equivalent",
+            let status = [
+                (
+                    "/table-hl70085-to-observation-status",
                     "http://hl7.org/fhir/observation-status",
-                    "final",
-                    "Final",
-                )])
+                ),
+                (
+                    "/table-hl70123-queries-to-diagnostic-report-status",
+                    "http://hl7.org/fhir/diagnostic-report-status",
+                ),
+            ]
+            .into_iter()
+            .find(|(table, _)| code == "F" && url.ends_with(table));
+            let parameters = if let Some((_, system)) = status {
+                terminology::translate_body(&[("equivalent", system, "final", "Final")])
             } else {
                 vec![
                     serde_json::json!({"name": "result", "valueBoolean": false}),

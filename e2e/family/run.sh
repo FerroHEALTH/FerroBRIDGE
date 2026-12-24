@@ -50,7 +50,7 @@ readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition
 # How long a result may take to arrive, in seconds.
 readonly WAIT=60
 
-# The laboratory results of a record, as any application asks for them: the time
+# The laboratory results in FerroEHR, as any application asks for them: the time
 # of the specimen, the code and its system, the value and the unit.
 readonly RESULTS_QUERY="SELECT o/data[at0001]/events[at0002]/time/value AS time,
   a/items[at0024]/value/defining_code/code_string AS code,
@@ -357,22 +357,6 @@ person() {
 
 is_indexed() { person "$1" >/dev/null; }
 
-# record_of VALUE: the id of the one record FerroEHR holds for the person whose
-# number is VALUE, found by the pseudonym FerroPIX gives the person (ITI-83).
-record_of() {
-  local value="$1" bearer pseudonym
-  bearer="$(token "$PIX" system/Patient.rs)" || return 1
-  jq -n --arg source "$PATIENT_SYSTEM|$value" --arg target "$PSEUDONYMS" '{resourceType: "Parameters",
-    parameter: [{name: "sourceIdentifier", valueString: $source}, {name: "targetSystem", valueString: $target}]}' >"$WORK/pix.json"
-  [[ "$(call POST "$PIX/Patient/\$ihe-pix" -H "Authorization: Bearer $bearer" \
-    -H 'Content-Type: application/fhir+json' -H 'Accept: application/fhir+json' \
-    --data-binary "@$WORK/pix.json")" == 200 ]] || return 1
-  pseudonym="$(jq -er '[.parameter[]? | select(.name == "targetIdentifier") | .valueIdentifier.value]
-    | select(length == 1) | .[0]' "$WORK/answer")" || return 1
-  aql "SELECT e/ehr_id/value AS ehr FROM EHR e CONTAINS EHR_STATUS s WHERE s/subject/external_ref/id/value = '$pseudonym'" || return 1
-  jq -er '.rows | select(length == 1) | .[0][0]' "$WORK/answer"
-}
-
 one_person() {
   local first second
   first="$(person "$PATIENT_ID")" && second="$(person "$SECOND_ID")" && [[ "$first" == "$second" ]]
@@ -432,11 +416,12 @@ lane_registration_answer() {
   grep -q '^MSA|AA|' "$WORK/registration.ack"
 }
 
+# FerroPIX tells the pseudonym of a person to the bridge alone, so the record is
+# known by being the one record there is: the one the registration opened.
 lane_laboratory() {
-  local ehr
   send laboratory
-  ehr="$(record_of "$PATIENT_ID")" || { say "the patient's record is not found"; return 1; }
-  aql "$RESULTS_QUERY WHERE e/ehr_id/value = '$ehr'" || return 1
+  patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
+  aql "$RESULTS_QUERY" || return 1
   say "  $(jq -c .rows "$WORK/answer")"
   jq -e '.rows == [["2026-12-01T10:00:00+01:00", "2345-7", "http://loinc.org", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null
 }
