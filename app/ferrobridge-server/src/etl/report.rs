@@ -313,6 +313,26 @@ impl RunReport {
         self.deletions.removed.push(composition);
     }
 
+    /// Returns the line a finished run closes with: what it read and what it
+    /// refused, by count alone, so it may go where a log goes.
+    #[must_use]
+    pub fn closing(&self) -> String {
+        let (what, read, refused) = match self.resources.as_ref() {
+            Some(resources) => ("resources", resources.read, resources.refused),
+            None => (
+                "compositions",
+                self.compositions.read,
+                self.compositions.refused,
+            ),
+        };
+        // A composition may commit while a record in it was refused, so the two counts differ.
+        format!(
+            "ferrobridge: run {} finished; {what}: {read} read, {refused} refused; refusals in the report: {}",
+            self.run_id,
+            self.refusals.len()
+        )
+    }
+
     /// Adds a composition refused whole.
     pub fn composition_refused(&mut self, source: Option<&Source>, refusal: &Refusal) {
         self.compositions.refused = self.compositions.refused.saturating_add(1);

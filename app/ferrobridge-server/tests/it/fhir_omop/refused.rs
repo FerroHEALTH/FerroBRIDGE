@@ -163,6 +163,10 @@ async fn a_refused_resource_is_in_the_queue_and_the_report_by_its_own_name()
         (2, 0, 2),
         (resources.read, resources.written, resources.refused)
     );
+    assert_eq!(
+        "ferrobridge: run run-whole finished; resources: 2 read, 2 refused; refusals in the report: 2",
+        report.closing()
+    );
     failures::loaded(store.pool(), &report).await?;
     assert_eq!(
         4,

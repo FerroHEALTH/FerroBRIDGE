@@ -217,6 +217,16 @@ A retry cannot read a file again. Correct the resource at its source, or fix the
 mapping, and load the file again: a load that takes the resource resolves its
 failure. A load that was not given the resource leaves the failure open.
 
+The last line on standard error says how many were read and refused, with no id, so a
+scheduled load shows it without its report:
+
+```text
+ferrobridge: run 5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11 finished; resources: 120 read, 3 refused; refusals in the report: 3
+```
+
+The exit code is 0 when the load finished, also when it refused resources, and 1 when
+something stopped it.
+
 A resource id may point at a person, so the server's log never names one. The
 report on standard output does name it: keep that output where you keep patient data.
 

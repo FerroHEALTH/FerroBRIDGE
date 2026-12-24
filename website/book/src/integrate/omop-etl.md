@@ -191,7 +191,8 @@ since a run that cannot be recorded would go on unseen.
 
 A run ends in one of three ways:
 
-- **Finished.** Its report is whole.
+- **Finished.** Its report is whole. The last line on standard error says how many
+  compositions it read and refused. The exit code is 0, also when it refused some.
 - **Broken off.** Something stopped it, and the history names what: the CDR, the
   OMOP database, the terminology server, the settings, the closing checks, or
   another replica that took over. The log has the reason. What the run committed
