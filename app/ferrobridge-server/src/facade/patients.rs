@@ -17,7 +17,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use crate::cdr::CdrClient;
-use crate::facade::ingest::Refused;
+use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::programs::Programs;
 use crate::identity::PersonId;
@@ -227,5 +227,9 @@ pub fn refused(error: &PseudonymError) -> Refused {
         PseudonymError::Upstream(_) => (StatusCode::BAD_GATEWAY, IssueType::Exception),
         _ => (StatusCode::UNPROCESSABLE_ENTITY, IssueType::Processing),
     };
-    Refused::new(status, Issue::error(kind).diagnosing(text))
+    let refused = Refused::new(status, Issue::error(kind).diagnosing(text));
+    match error {
+        PseudonymError::NotFound { .. } => refused.with_cause(Cause::PatientUnknown),
+        _ => refused,
+    }
 }

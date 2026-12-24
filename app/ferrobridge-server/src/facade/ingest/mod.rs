@@ -128,9 +128,20 @@ pub struct Refused {
     challenge: Option<String>,
     /// The status the CDR answered, when the refusal is the CDR's.
     upstream: Option<StatusCode>,
-    /// Whether the sender used the message number of a committed message for
-    /// another one.
-    number_reused: bool,
+    /// Why, when a lane names the refusal by its cause.
+    cause: Option<Cause>,
+}
+
+/// A cause of a refusal that a lane names in words of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// The sender used the message number of a committed message for another
+    /// one.
+    NumberReused,
+    /// The identity source knows no patient by the identifier.
+    PatientUnknown,
+    /// No loaded mapping takes any entry of the Bundle.
+    NothingMapped,
 }
 
 impl Refused {
@@ -149,7 +160,7 @@ impl Refused {
             entity_tag: None,
             challenge: None,
             upstream: None,
-            number_reused: false,
+            cause: None,
         }
     }
 
@@ -162,7 +173,7 @@ impl Refused {
             entity_tag: answer.entity_tag().map(str::to_owned),
             challenge: answer.challenge().map(str::to_owned),
             upstream: None,
-            number_reused: false,
+            cause: None,
         }
     }
 
@@ -173,11 +184,10 @@ impl Refused {
         self
     }
 
-    /// Returns this refusal as one of a message whose number the sender used
-    /// before for another one.
+    /// Returns this refusal as one that has `cause`.
     #[must_use]
-    pub const fn with_number_reused(mut self) -> Self {
-        self.number_reused = true;
+    pub const fn with_cause(mut self, cause: Cause) -> Self {
+        self.cause = Some(cause);
         self
     }
 
@@ -185,7 +195,13 @@ impl Refused {
     /// another one.
     #[must_use]
     pub const fn number_reused(&self) -> bool {
-        self.number_reused
+        matches!(self.cause, Some(Cause::NumberReused))
+    }
+
+    /// Returns the cause a lane names in words of its own, when it has one.
+    #[must_use]
+    pub const fn cause(&self) -> Option<Cause> {
+        self.cause
     }
 
     /// Returns this refusal with `issue` rendered after its own.
