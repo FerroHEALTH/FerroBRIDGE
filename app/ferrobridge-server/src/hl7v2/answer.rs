@@ -25,6 +25,7 @@ use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
+use crate::hl7v2::times;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -84,11 +85,8 @@ pub enum Settled {
     /// The patient number of the message is missing, or is one its source does
     /// not take.
     PatientNumber(number::Refusal),
-    /// The time at this place names no zone, and neither MSH-7 nor the source
-    /// of the sender names one for it.
-    NoTimeZone(Location),
-    /// The result time at this place lies after the message's own time.
-    ResultAhead(Location),
+    /// A time of the message names no zone, or a result is from after it.
+    Time(times::Fault),
     /// The patient event could not be stored in the inbound intake, so the
     /// message may be sent again.
     Unstored,
@@ -266,10 +264,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: the setting is missing and not the message's content, so AR,
-        // and the sender keeps the message and sends it again.
-        Settled::NoTimeZone(at) => (Code::Reject, vec![at_time(at, NO_TIME_ZONE)]),
-        Settled::ResultAhead(at) => (Code::Error, vec![at_time(at, RESULT_AHEAD)]),
+        Settled::Time(fault) => of_times(fault),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -321,8 +316,8 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             },
             of_number(refusal.why).1,
         )),
-        Settled::NoTimeZone(_) => Some(("time-zone-missing", NO_TIME_ZONE)),
-        Settled::ResultAhead(_) => Some(("result-time-after-message", RESULT_AHEAD)),
+        Settled::Time(times::Fault::NoZone(_)) => Some(("time-zone-missing", NO_TIME_ZONE)),
+        Settled::Time(times::Fault::Ahead(_)) => Some(("result-time-after-message", RESULT_AHEAD)),
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::Lost(_) => Some((
@@ -367,13 +362,20 @@ const NO_TIME_ZONE: &str = "a time of the message names no time zone, and the so
 /// What a person has to do about a result from after its own message.
 const RESULT_AHEAD: &str = "a result is dated after the message that brings it: correct the clock of the device or the time_zone of the source, then send the message again";
 
-/// Returns the `ERR` of the time at `at`.
-fn at_time(at: &Location, text: &str) -> Error {
-    Error {
+/// Returns the answer to a message whose times refuse it.
+// NOTE: HL7 v2.5.1 §2.9.2.2: without a zone the setting is missing and not the message's
+// content, so AR, and the sender keeps the message and sends it again.
+fn of_times(fault: &times::Fault) -> (Code, Vec<Error>) {
+    let (code, at, text) = match fault {
+        times::Fault::NoZone(at) => (Code::Reject, at, NO_TIME_ZONE),
+        times::Fault::Ahead(at) => (Code::Error, at, RESULT_AHEAD),
+    };
+    let error = Error {
         location: Some(at.clone()),
         code: ErrorCode::Application,
         text: String::from(text),
-    }
+    };
+    (code, vec![error])
 }
 
 /// What a person has to do about a patient event nothing takes.

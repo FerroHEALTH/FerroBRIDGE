@@ -23,6 +23,16 @@ use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 /// observation, and OBX-19, the time of its analysis.
 const RESULT_TIMES: [usize; 2] = [14, 19];
 
+/// Why the times of a message refuse it, with the place of the first one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fault {
+    /// The time names no zone, and neither MSH-7 nor the source of the sender
+    /// names one for it.
+    NoZone(Location),
+    /// The result time lies after the message's own time.
+    Ahead(Location),
+}
+
 /// The time zone of a sender, from the IANA time zone database.
 #[derive(Debug, Clone)]
 pub struct SenderZone(TimeZone);
@@ -65,10 +75,10 @@ impl LocalZone for SenderZone {
 
 /// Returns `offset` as v2 writes one: `+0100`.
 fn written(offset: Offset) -> String {
-    let minutes = offset.seconds() / 60;
+    let minutes = offset.seconds().div_euclid(60);
     let sign = if minutes < 0 { '-' } else { '+' };
     let minutes = minutes.unsigned_abs();
-    format!("{sign}{:02}{:02}", minutes / 60, minutes % 60)
+    format!("{sign}{:02}{:02}", minutes.div_euclid(60), minutes % 60)
 }
 
 /// Returns where the first time is that no zone could be found for, from the
