@@ -3,7 +3,7 @@
 
 //! `Patient/$summary?identifier=[system]|[value]` (HL7 IPS 2.0.1,
 //! `OperationDefinition/summary`): the patient answered by the identity
-//! source over ITI-78 (PDQm 3.2.0 §2:3.78), over a mapping set with no
+//! source over ITI-78 (`PDQm` 3.2.0 §2:3.78), over a mapping set with no
 //! `Patient` context and a CDR asked for no demographics.
 
 #![expect(
