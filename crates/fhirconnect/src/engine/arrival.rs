@@ -169,6 +169,6 @@ mod tests {
     fn an_element_that_was_read_and_stored_nowhere_does_not_arrive() {
         let mut arrivals = Arrivals::default();
         let _unstored = stored(&mut arrivals, "value", "Observation.value", &[]);
-        assert!(paths(arrivals, &[]).is_empty());
+        assert_eq!(paths(arrivals, &[]), Vec::<String>::new());
     }
 }

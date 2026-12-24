@@ -18,7 +18,10 @@ use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use fhirconnect::tree::Occurrence;
 use fhirconnect::tree::locate::locate;
+use http::StatusCode;
 
+use crate::facade::ingest::Provenance;
+use crate::facade::ingest::Refused;
 use crate::facade::ingest::plan::Mapped;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -38,9 +41,30 @@ struct Held<'m> {
     values: bool,
 }
 
+/// Checks that every result of the message `entries` is in the compositions of
+/// `mapped`; a Bundle that is no message has no sender to acknowledge.
+///
+/// # Errors
+///
+/// Returns a `422` with an issue for each result that is not.
+pub(super) fn kept(
+    provenance: &Provenance,
+    entries: &[Value],
+    mapped: &[Mapped],
+) -> Result<(), Refused> {
+    if !matches!(*provenance, Provenance::Message { .. }) {
+        return Ok(());
+    }
+    let lost = lost(entries, mapped);
+    if lost.is_empty() {
+        return Ok(());
+    }
+    Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, lost))
+}
+
 /// Returns an issue for each result of `entries` that is in none of the
 /// compositions of `mapped`, or whose value is not.
-pub(super) fn lost(entries: &[Value], mapped: &[Mapped]) -> Vec<Issue> {
+fn lost(entries: &[Value], mapped: &[Mapped]) -> Vec<Issue> {
     let held = held(mapped);
     entries
         .iter()
