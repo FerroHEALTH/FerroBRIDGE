@@ -125,7 +125,7 @@ impl Comparison<'_> {
                 Ok(lost)
             }
             (serde_json::Value::Array(items), _) => {
-                let held = back.as_array().map(Vec::as_slice).unwrap_or_default();
+                let held = back.as_array().map_or_default(Vec::as_slice);
                 let mut lost = Vec::new();
                 for (position, item) in items.iter().enumerate() {
                     let below = format!("{at}[{position}]");
