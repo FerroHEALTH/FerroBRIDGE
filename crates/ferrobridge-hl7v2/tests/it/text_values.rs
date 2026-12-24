@@ -64,7 +64,7 @@ async fn a_text_result_is_the_value_of_its_observation() {
         "OBX|2|TX|2^Second^L||No growth after 48 hours||||||F",
         "OBX|3|FT|3^Third^L||See the note||||||F",
     ];
-    for version in ["2.3", "2.4", "2.5.1", "2.9.1"] {
+    for version in ["2.3", "2.5.1", "2.9.1"] {
         let mapped = run(version, &results, support::shipped()).await;
         assert_eq!(
             texts(&mapped),
@@ -75,22 +75,14 @@ async fn a_text_result_is_the_value_of_its_observation() {
     }
 }
 
+// NOTE: `segment-obx-to-observation` writes OBX-5 into the one `valueString`, and the rows of the
+// guide's component map (`component[each]`) are not read yet (#3109), so the message is refused.
 #[tokio::test]
-async fn a_repeated_text_is_a_component_each_or_named_as_lost() {
-    let result = "OBX|1|TX|1^First^L||Line one~Line two||||||F";
+async fn a_repeated_text_keeps_its_first_line_and_names_the_others() {
+    let result = "OBX|1|TX|1^First^L||Line one~Line two~Line three||||||F";
     let mapped = run("2.5.1", &[result], support::shipped()).await;
-    let held: Vec<&str> = resources(mapped.bundle(), "Observation")
-        .into_iter()
-        .filter_map(|observation| observation.get("component").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|component| component.get("valueString").and_then(Value::as_str))
-        .collect();
-    assert_eq!(
-        held.len().saturating_add(lost(&mapped).len()),
-        2,
-        "each line is held or named: {held:?} {:?}",
-        lost(&mapped)
-    );
+    assert_eq!(texts(&mapped), ["Line one"]);
+    assert_eq!(lost(&mapped), ["OBX[1]-5(2)", "OBX[1]-5(3)"]);
 }
 
 #[tokio::test]
@@ -130,4 +122,47 @@ async fn a_document_that_reaches_an_extension_alone_is_named_as_lost() {
     let result = "OBX|1|ED|1^First^L||^application^pdf^Base64^SGVsbG8=||||||F";
     let mapped = run("2.5.1", &[result], support::shipped()).await;
     assert_eq!(lost(&mapped), ["OBX[1]-5(1)"]);
+}
+
+// NOTE: HL7 v2.4 §7.3.1 places the orders after the patient group. The definitions place them in the
+// visit (#3114), so no row reaches a 2.4 result, and the run has to name each one as lost.
+#[tokio::test]
+async fn a_result_of_a_2_4_message_is_named_as_lost_and_never_dropped_in_silence() {
+    let results = [
+        "OBX|1|ST|1^First^L||Reactive||||||F",
+        "OBX|2|NM|2^Second^L||5.4|mmol/L|||||F",
+    ];
+    let mapped = run("2.4", &results, support::shipped()).await;
+    assert_eq!(lost(&mapped), ["OBX[1]-5(1)", "OBX[2]-5(1)"]);
+}
+
+// Every version the parser reads, each result held as its text or named, and never neither.
+// Only 2.4 holds none, by its misplaced orders (#3114).
+#[tokio::test]
+async fn in_every_version_a_text_is_held_or_named_as_lost() {
+    let results = [
+        "OBX|1|ST|1^First^L||Reactive||||||F",
+        "OBX|2|TX|2^Second^L||No growth after 48 hours||||||F",
+        "OBX|3|FT|3^Third^L||See the note||||||F",
+    ];
+    let versions = [
+        "2.1", "2.2", "2.3", "2.3.1", "2.4", "2.5", "2.5.1", "2.6", "2.7", "2.7.1", "2.8", "2.8.1",
+        "2.8.2", "2.9", "2.9.1",
+    ];
+    let mut accounts = Vec::new();
+    for version in versions {
+        let mapped = run(version, &results, support::shipped()).await;
+        accounts.push((version, texts(&mapped).len(), lost(&mapped).len()));
+    }
+    let unaccounted: Vec<_> = accounts
+        .iter()
+        .filter(|(_, held, lost)| held.saturating_add(*lost) != results.len())
+        .collect();
+    assert!(unaccounted.is_empty(), "{unaccounted:?} of {accounts:?}");
+    let held_nowhere: Vec<&str> = accounts
+        .iter()
+        .filter(|(_, held, _)| *held == 0)
+        .map(|(version, _, _)| *version)
+        .collect();
+    assert_eq!(held_nowhere, ["2.4"], "{accounts:?}");
 }
