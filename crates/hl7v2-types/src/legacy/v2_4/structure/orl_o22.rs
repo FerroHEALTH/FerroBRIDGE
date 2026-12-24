@@ -86,92 +86,94 @@ pub static ORL_O22_NODES: [Node; 5] = [
                         max: Max::Unbounded,
                     },
                     kind: GroupKind::Sequence,
-                    children: &[Node::Group(Group {
-                        id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER",
-                        position: 1,
-                        name: "CONTAINER",
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.1-SAC",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::sac::SAC,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.2-OBX",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::obx::OBX,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Group(Group {
-                                id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.3-ORDER",
-                                position: 3,
-                                name: "ORDER",
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                kind: GroupKind::Sequence,
-                                children: &[
-                                    Node::Segment(SegmentRef {
-                                        id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.3-ORDER.1-ORC",
-                                        position: 1,
-                                        segment: &crate::legacy::v2_4::segment::orc::ORC,
-                                        cardinality: Cardinality {
-                                            min: 1,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Group(Group {
-                                        id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.3-ORDER.2-OBSERVATION_REQUEST",
-                                        position: 2,
-                                        name: "OBSERVATION_REQUEST",
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Bounded(1),
-                                        },
-                                        kind: GroupKind::Sequence,
-                                        children: &[
-                                            Node::Segment(SegmentRef {
-                                                id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.3-ORDER.2-OBSERVATION_REQUEST.1-OBR",
-                                                position: 1,
-                                                segment: &crate::legacy::v2_4::segment::obr::OBR,
-                                                cardinality: Cardinality {
-                                                    min: 1,
-                                                    max: Max::Bounded(1),
-                                                },
-                                                status: None,
-                                            }),
-                                            Node::Segment(SegmentRef {
-                                                id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.3-ORDER.2-OBSERVATION_REQUEST.2-SAC",
-                                                position: 2,
-                                                segment: &crate::legacy::v2_4::segment::sac::SAC,
-                                                cardinality: Cardinality {
-                                                    min: 0,
-                                                    max: Max::Unbounded,
-                                                },
-                                                status: None,
-                                            }),
-                                        ],
-                                    }),
-                                ],
-                            }),
-                        ],
-                    })],
+                    children: &[
+                        Node::Group(Group {
+                            id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER",
+                            position: 1,
+                            name: "CONTAINER",
+                            cardinality: Cardinality {
+                                min: 0,
+                                max: Max::Bounded(1),
+                            },
+                            kind: GroupKind::Sequence,
+                            children: &[
+                                Node::Segment(SegmentRef {
+                                    id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.1-SAC",
+                                    position: 1,
+                                    segment: &crate::legacy::v2_4::segment::sac::SAC,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                                Node::Segment(SegmentRef {
+                                    id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.1-CONTAINER.2-OBX",
+                                    position: 2,
+                                    segment: &crate::legacy::v2_4::segment::obx::OBX,
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Unbounded,
+                                    },
+                                    status: None,
+                                }),
+                            ],
+                        }),
+                        Node::Group(Group {
+                            id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.2-ORDER",
+                            position: 2,
+                            name: "ORDER",
+                            cardinality: Cardinality {
+                                min: 0,
+                                max: Max::Unbounded,
+                            },
+                            kind: GroupKind::Sequence,
+                            children: &[
+                                Node::Segment(SegmentRef {
+                                    id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.2-ORDER.1-ORC",
+                                    position: 1,
+                                    segment: &crate::legacy::v2_4::segment::orc::ORC,
+                                    cardinality: Cardinality {
+                                        min: 1,
+                                        max: Max::Bounded(1),
+                                    },
+                                    status: None,
+                                }),
+                                Node::Group(Group {
+                                    id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.2-ORDER.2-OBSERVATION_REQUEST",
+                                    position: 2,
+                                    name: "OBSERVATION_REQUEST",
+                                    cardinality: Cardinality {
+                                        min: 0,
+                                        max: Max::Bounded(1),
+                                    },
+                                    kind: GroupKind::Sequence,
+                                    children: &[
+                                        Node::Segment(SegmentRef {
+                                            id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.2-ORDER.2-OBSERVATION_REQUEST.1-OBR",
+                                            position: 1,
+                                            segment: &crate::legacy::v2_4::segment::obr::OBR,
+                                            cardinality: Cardinality {
+                                                min: 1,
+                                                max: Max::Bounded(1),
+                                            },
+                                            status: None,
+                                        }),
+                                        Node::Segment(SegmentRef {
+                                            id: "ORL_O22.5-RESPONSE.1-PATIENT.2-GENERAL_ORDER.2-ORDER.2-OBSERVATION_REQUEST.2-SAC",
+                                            position: 2,
+                                            segment: &crate::legacy::v2_4::segment::sac::SAC,
+                                            cardinality: Cardinality {
+                                                min: 0,
+                                                max: Max::Unbounded,
+                                            },
+                                            status: None,
+                                        }),
+                                    ],
+                                }),
+                            ],
+                        }),
+                    ],
                 }),
             ],
         })],

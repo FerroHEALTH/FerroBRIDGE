@@ -11,6 +11,7 @@ use crate::v2::legacy::lower::LegacyError;
 use crate::v2::legacy::lower::LegacyVersion;
 use crate::v2::legacy::lower::Owner;
 use crate::v2::legacy::lower::invalid;
+use crate::v2::legacy::lower::nesting::nesting;
 use crate::v2::legacy::lower::segment::cardinality;
 use crate::v2::legacy::lower::segment::lower_segment;
 use crate::v2::legacy::lower::segment::same_table;
@@ -30,6 +31,8 @@ pub(super) struct Lowering<'a, 'h> {
     children: BTreeMap<u64, Vec<&'a ElementRow>>,
     /// The structures one of whose elements places a group of another.
     hosts: BTreeSet<&'a str>,
+    /// The structures whose groups the row ids nest otherwise.
+    nested: BTreeSet<&'a str>,
     reached: BTreeSet<String>,
 }
 
@@ -43,10 +46,14 @@ impl<'a, 'h> Lowering<'a, 'h> {
             .iter()
             .map(|group| (group.id, group))
             .collect();
+        let nesting = nesting(version, &groups);
         let mut children: BTreeMap<u64, Vec<&ElementRow>> = BTreeMap::new();
         let mut hosts = BTreeSet::new();
         for element in &version.elements {
-            children.entry(element.parent_id).or_default().push(element);
+            children
+                .entry(nesting.parent_of(element))
+                .or_default()
+                .push(element);
             let placed = element.group_id.and_then(|child| groups.get(&child));
             let parent = groups.get(&element.parent_id);
             if let (Some(placed), Some(parent)) = (placed, parent)
@@ -64,6 +71,7 @@ impl<'a, 'h> Lowering<'a, 'h> {
             groups,
             children,
             hosts,
+            nested: nesting.structures,
             reached: BTreeSet::new(),
         }
     }
@@ -115,6 +123,10 @@ impl<'a, 'h> Lowering<'a, 'h> {
                 &root.name,
                 "the root is a choice",
             ));
+        }
+        if self.nested.contains(id) {
+            let location = format!("{}#{id}", self.version.file("elements"));
+            tolerate(self.hits, &location, id, LegacyDefect::UnclosedGroup)?;
         }
         let mut seen = BTreeSet::from([root.id]);
         let nodes = self.children_of(id, root, id, &mut seen)?;

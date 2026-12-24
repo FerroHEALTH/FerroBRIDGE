@@ -4,11 +4,11 @@
 # makes it work replaces the issue with "-" here, and from then on the lane
 # stops a release.
 registration	-	ADT^A04 in: the patient in FerroPIX, and one record in FerroEHR
-registration-answer	#3084	the same ADT^A04 is answered AA
+registration-answer	-	the same ADT^A04 is answered AA
 laboratory	#3079	ORU^R01 in: 5.4 mmol/L in the patient's record
 visit	#3086	ADT^A01, A02, A03 and A13 in: one visit in the patient's record, open again, its earlier versions kept
 documents	#3087	MDM^T02 in: the letter in the patient's record
-vaccinations	-	VXU^V04 in: the vaccination in the patient's record
+vaccinations	#3088	VXU^V04 in: the vaccination in the patient's record
 fhir-in	#3094	a FHIR Condition in: the diagnosis in the patient's record
 fhir-out	#3094	the diagnosis read back as a FHIR Condition
 summary	#3094	the patient summary, with that diagnosis

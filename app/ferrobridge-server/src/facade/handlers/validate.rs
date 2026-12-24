@@ -77,19 +77,9 @@ pub(crate) async fn validate(
         }
     };
     let client = facade.client_for(headers, access).await?;
-    let person = facade.patients(&client, access).person(subject).await?;
-    // NOTE: no specification governs this: our own design, a dry run commits
-    // nothing, so the operator scope admits it like the guard does.
-    let mut admitted = operator.is_some_and(|operator| access.has_scope(operator));
-    for permission in [Permission::Create, Permission::Update] {
-        admitted = admitted
-            || compartment::admit_person(facade, access, permission, resource_type, Some(&person))
-                .await
-                .is_ok();
-    }
-    if !admitted {
-        return Err(crate::facade::guard::forbidden());
-    }
+    let patients = facade.patients(&client, access);
+    let person = patients.person(subject).await?;
+    admit(&patients, (access, operator), resource_type, &person).await?;
     // NOTE: no specification governs this: our own design, one instant serves
     // every defaulted time of one run, and this one is discarded with the
     // composition it builds.
@@ -225,4 +215,32 @@ fn invalid(message: &str) -> axum::response::Response {
             .detailing(VALIDATOR)],
         &[],
     )
+}
+
+/// Admits a dry run of a write of `resource_type` about `person`: a caller who
+/// may create or update it, or one whose token holds the scope `operator`.
+///
+/// # Errors
+///
+/// Returns the `403` refusal of any other caller.
+// NOTE: no specification governs this: our own design, a dry run commits
+// nothing, so the operator scope admits it like the guard does.
+async fn admit(
+    patients: &crate::facade::patients::Patients<'_>,
+    (access, operator): (&ferrohealth_smart::resource::Access, Option<&str>),
+    resource_type: &str,
+    person: &PersonId,
+) -> Result<(), Refusal> {
+    if operator.is_some_and(|operator| access.has_scope(operator)) {
+        return Ok(());
+    }
+    for permission in [Permission::Create, Permission::Update] {
+        if compartment::admit_person(patients, access, permission, resource_type, Some(person))
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    Err(crate::facade::guard::forbidden())
 }

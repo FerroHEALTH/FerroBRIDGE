@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RPI_I04`], one `static` so a structure with the same tree links to it.
-pub static RPI_I04_NODES: [Node; 3] = [
+pub static RPI_I04_NODES: [Node; 7] = [
     Node::Segment(SegmentRef {
         id: "RPI_I04.1-MSH",
         position: 1,
@@ -58,20 +58,42 @@ pub static RPI_I04_NODES: [Node; 3] = [
                 },
                 status: None,
             }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPI_I04.4-PID",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPI_I04.5-NK1",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::nk1::NK1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "RPI_I04.6-GUARANTOR_INSURANCE",
+        position: 6,
+        name: "GUARANTOR_INSURANCE",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        kind: GroupKind::Sequence,
+        children: &[
             Node::Segment(SegmentRef {
-                id: "RPI_I04.3-PROVIDER.3-PID",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::pid::PID,
-                cardinality: Cardinality {
-                    min: 1,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RPI_I04.3-PROVIDER.4-NK1",
-                position: 4,
-                segment: &crate::legacy::v2_4::segment::nk1::NK1,
+                id: "RPI_I04.6-GUARANTOR_INSURANCE.1-GT1",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::gt1::GT1,
                 cardinality: Cardinality {
                     min: 0,
                     max: Max::Unbounded,
@@ -79,80 +101,58 @@ pub static RPI_I04_NODES: [Node; 3] = [
                 status: None,
             }),
             Node::Group(Group {
-                id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE",
-                position: 5,
-                name: "GUARANTOR_INSURANCE",
+                id: "RPI_I04.6-GUARANTOR_INSURANCE.2-INSURANCE",
+                position: 2,
+                name: "INSURANCE",
                 cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
+                    min: 1,
+                    max: Max::Unbounded,
                 },
                 kind: GroupKind::Sequence,
                 children: &[
                     Node::Segment(SegmentRef {
-                        id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE.1-GT1",
+                        id: "RPI_I04.6-GUARANTOR_INSURANCE.2-INSURANCE.1-IN1",
                         position: 1,
-                        segment: &crate::legacy::v2_4::segment::gt1::GT1,
+                        segment: &crate::legacy::v2_4::segment::in1::IN1,
                         cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Unbounded,
+                            min: 1,
+                            max: Max::Bounded(1),
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE.2-INSURANCE",
+                    Node::Segment(SegmentRef {
+                        id: "RPI_I04.6-GUARANTOR_INSURANCE.2-INSURANCE.2-IN2",
                         position: 2,
-                        name: "INSURANCE",
+                        segment: &crate::legacy::v2_4::segment::in2::IN2,
                         cardinality: Cardinality {
-                            min: 1,
-                            max: Max::Unbounded,
+                            min: 0,
+                            max: Max::Bounded(1),
                         },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE.2-INSURANCE.1-IN1",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::in1::IN1,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE.2-INSURANCE.2-IN2",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::in2::IN2,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE.2-INSURANCE.3-IN3",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::in3::IN3,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "RPI_I04.3-PROVIDER.5-GUARANTOR_INSURANCE.2-INSURANCE.4-NTE",
-                                position: 4,
-                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                        ],
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "RPI_I04.6-GUARANTOR_INSURANCE.2-INSURANCE.3-IN3",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::in3::IN3,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
                     }),
                 ],
             }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPI_I04.7-NTE",
+        position: 7,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
     }),
 ];
 

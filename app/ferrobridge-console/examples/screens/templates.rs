@@ -120,6 +120,7 @@ fn templates() -> Vec<OperationalTemplate> {
                 contexts: owned(contexts),
                 mappings: owned(mappings),
                 state,
+                held: None,
             },
         )
         .collect()

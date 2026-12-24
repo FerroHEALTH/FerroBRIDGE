@@ -258,7 +258,7 @@ async fn scoped(
     let request = params::read(pairs, declared, strict)?;
     let resolver = facade.patients(client, access);
     let named = patients(facade, (client, &resolver), &request).await?;
-    let ehrs = reach(facade, (access, &resolver), resource_type, named).await?;
+    let ehrs = reach((access, &resolver), resource_type, named).await?;
     Ok((request, ehrs))
 }
 
@@ -280,13 +280,9 @@ async fn patients(
             ("patient", Values::References(references)) => {
                 for reference in references {
                     if let Some(id) = patient_id(facade, reference)
-                        && let Some(ehr) =
-                            crate::facade::handlers::search::identifier::ehr_of_party(
-                                facade, resolver, &id,
-                            )
-                            .await?
+                        && let Some(person) = resolver.1.known_person(&id).await?
                     {
-                        found.push(ehr);
+                        found.extend(resolver.1.ehrs(&person).await?);
                     }
                 }
             }
@@ -339,7 +335,6 @@ fn patient_id(facade: &Facade, reference: &str) -> Option<String> {
 /// server lists documents one EHR at a time (no specification governs this:
 /// our own design).
 async fn reach(
-    facade: &Facade,
     (access, patients): (&Access, &crate::facade::patients::Patients<'_>),
     resource_type: &str,
     named: Option<Vec<EhrId>>,
@@ -354,8 +349,7 @@ async fn reach(
             )
         }),
         Some(Compartment::Patient(patient)) => {
-            let own = crate::facade::handlers::search::compartment_ehrs(facade, patients, &patient)
-                .await?;
+            let own = crate::facade::handlers::search::compartment_ehrs(patients, &patient).await?;
             Ok(match named {
                 Some(named) => own.into_iter().filter(|ehr| named.contains(ehr)).collect(),
                 None => own,

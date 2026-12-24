@@ -36,20 +36,52 @@
 #
 #   mkdir -p config
 #   cat > config/ferrobridge.toml <<'TOML'
-#   [facade]
-#   base_url = "https://bridge.example.org/fhir"
+#   [cdr]
+#   endpoint.url = "https://cdr.example.org/openehr/v1"
+#   demographic = true
+#
+#   [terminology]
+#   endpoint.url = "https://tx.example.org/r4"
 #
 #   [identity_source]
 #   endpoint.url = "https://pix.example.org/fhir"
 #   pseudonym_domain = "https://example.org/fhir/sid/pseudonym"
-#   source_domains = ["http://fhir.nl/fhir/NamingSystem/bsn"]
+#   source_domains = ["https://example.org/fhir/sid/patient"]
 #
 #   [auth.issuer.clinic]
 #   issuer = "https://auth.example.org/realms/clinic"
+#
+#   [mappings]
+#   shipped = ["annex-x"]
+#   store_templates = true
+#
+#   [facade]
+#   enabled = true
+#   base_url = "https://bridge.example.org/fhir"
+#   ehr_policy = "create_on_first_write"
+#   composition_language = "en"
+#   composition_territory = "NL"
+#   custodian.name = "Example clinic"
+#   custodian.identifier_system = "https://example.org/fhir/sid/organisation"
+#   custodian.identifier_value = "example-clinic"
+#
+#   [state]
+#   url_file = "/run/state/url"
+#
+#   [state.seal]
+#   lookup_key_file = "/run/state/lookup_key"
+#
+#   [[state.seal.keys]]
+#   id = "first"
+#   key_file = "/run/state/seal_key"
 #   TOML
-#   FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml
-#   # or, on a network only trusted callers reach:
-#   FERROBRIDGE__AUTH__ENABLED=false
+#   FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
+#     docker compose --profile facade up
+#
+# The credentials each of those servers asks for go beside its endpoint, as
+# https://ferrobridge.eu/docs/operate/configuration.html says. On a network only
+# trusted callers reach, FERROBRIDGE__AUTH__ENABLED=false takes the place of the
+# issuer.
 #
 # A machine that calls the facade holds a client credentials token of such an
 # issuer; [[auth.basic.users]] lists people only.
@@ -96,7 +128,9 @@
 # for anything real (the cdm-tls service), at /etc/cdm-ca/ca.pem in every
 # client; for your own database, mount its CA and name that path instead.
 #
-# PROFILES. The `cdm` profile stands up the OMOP CDM database and applies the
+# PROFILES. The `facade` profile stands up the state store the FHIR facade
+# needs, with its keys; the `summary` profile fetches the published FHIR
+# packages the patient summary is checked against. The `cdm` profile stands up the OMOP CDM database and applies the
 # DDL; the `vocab` profile loads an OHDSI Athena export you downloaded
 # yourself; the `console` profile runs the operator console beside the bridge.
 # None of them runs on a plain `docker compose up`.
@@ -110,6 +144,14 @@ services:
     image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.43}
     container_name: ferrobridge
     restart: unless-stopped
+    # A service of a profile that is off is not waited for.
+    depends_on:
+      state:
+        condition: service_healthy
+        required: false
+      fhir-packages:
+        condition: service_completed_successfully
+        required: false
     ports:
       - "${FERROBRIDGE_BIND_HOST:-127.0.0.1}:${FERROBRIDGE_PORT:-8080}:8080"
     environment:
@@ -179,6 +221,12 @@ services:
       - ferrobridge-state:/home/nonroot
       # The `cdm` profile's development CA, empty until cdm-tls has run.
       - cdm-ca:/etc/cdm-ca:ro
+      # The `facade` profile's state store: its CA, its URL and its keys, empty
+      # until state-tls and state-keys have run.
+      - state-ca:/etc/state-ca:ro
+      - state-keys:/run/state:ro
+      # The `summary` profile's FHIR packages.
+      - fhir-packages:/var/lib/ferrobridge/packages:ro
       - type: bind
         source: ${FERROBRIDGE_CONFIG_DIR:-./config}
         target: /etc/ferrobridge
@@ -245,17 +293,19 @@ services:
       - no-new-privileges:true
 
   # One shot: the CDM database's development CA and certificate (the
-  # cdm-tls-sh config), on the pinned PostgreSQL image for its `openssl`, with
+  # tls-sh config), on the pinned PostgreSQL image for its `openssl`, with
   # no network. It keeps a pair it made before.
   cdm-tls:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
     profiles: [cdm, vocab]
-    entrypoint: ["sh", "/cdm-tls.sh"]
+    entrypoint: ["sh", "/tls.sh"]
     restart: "no"
     network_mode: none
+    environment:
+      TLS_NAME: cdm
     configs:
-      - source: cdm-tls-sh
-        target: /cdm-tls.sh
+      - source: tls-sh
+        target: /tls.sh
     volumes:
       - cdm-tls:/tls
       - cdm-ca:/ca
@@ -322,6 +372,125 @@ services:
     # The TLS relay's socket, as for the bridge above.
     tmpfs:
       - /tmp:size=1m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # The state store, the database the bridge keeps its own working records in:
+  # the ids of the resources the facade serves, messages on their way, the
+  # settings. The facade, the HL7 v2 face's inbound lane and the console's
+  # saved files need it.
+  #
+  #   docker compose --profile facade up
+  #
+  # state-tls and state-keys make everything it needs on the first start: a
+  # certificate, a password, the URL and the two keys the bridge seals its
+  # records with. They stay on named volumes. BACK UP the state-keys volume
+  # with the database: without the keys the records cannot be opened.
+  state:
+    image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+    profiles: [facade]
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/etc/state-tls/server.crt
+      - -c
+      - ssl_key_file=/etc/state-tls/server.key
+      - -c
+      - hba_file=/etc/state-tls/pg_hba.conf
+    depends_on:
+      state-tls:
+        condition: service_completed_successfully
+      state-keys:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ferrobridge
+      POSTGRES_USER: ferrobridge
+      POSTGRES_PASSWORD_FILE: /run/state/password
+    volumes:
+      - state-data:/var/lib/postgresql
+      - state-tls:/etc/state-tls:ro
+      # Lets a person connect from inside it, with the URL the bridge has.
+      - state-ca:/etc/state-ca:ro
+      - state-keys:/run/state:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ferrobridge", "-d", "ferrobridge"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  # One shot: the state store's CA and certificate, as cdm-tls makes them for
+  # the CDM database.
+  state-tls:
+    image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+    profiles: [facade]
+    entrypoint: ["sh", "/tls.sh"]
+    restart: "no"
+    network_mode: none
+    environment:
+      TLS_NAME: state
+    configs:
+      - source: tls-sh
+        target: /tls.sh
+    volumes:
+      - state-tls:/tls
+      - state-ca:/ca
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+
+  # One shot: the state store's password, its URL and the two keys of
+  # [state.seal]. A file it made before is kept.
+  state-keys:
+    image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+    profiles: [facade]
+    entrypoint: ["sh", "/state-keys.sh"]
+    restart: "no"
+    network_mode: none
+    configs:
+      - source: state-keys-sh
+        target: /state-keys.sh
+    volumes:
+      - state-keys:/run/state
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+
+  # One shot: the published FHIR packages the patient summary is checked
+  # against, each held to its pinned sha256. They keep their publishers'
+  # licences and are no part of the image. A package it has is not fetched
+  # again.
+  #
+  #   docker compose --profile facade --profile summary up
+  fhir-packages:
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    profiles: [summary]
+    # Root of the container alone writes the volume, with no capability.
+    user: "0:0"
+    entrypoint: ["sh", "/fhir-packages.sh"]
+    restart: "no"
+    configs:
+      - source: fhir-packages-sh
+        target: /fhir-packages.sh
+      - source: fhir-packages
+        target: /fhir-packages.txt
+    volumes:
+      - fhir-packages:/packages
     cap_drop:
       - ALL
     security_opt:
@@ -437,19 +606,20 @@ secrets:
     file: ${FERROBRIDGE_CONSOLE_OIDC_CLIENT_SECRET_FILE:-./secrets/console_oidc_client_secret}
 
 configs:
-  # The CDM database's development CA and certificate (the cdm-tls service).
-  cdm-tls-sh:
+  # The development CA and certificate of each quickstart database (the
+  # cdm-tls and state-tls services).
+  tls-sh:
     content: |
       #!/bin/sh
       # SPDX-FileCopyrightText: Cadasto B.V.
       # SPDX-License-Identifier: BUSL-1.1
       #
-      # The quickstart CDM database's TLS (compose.yaml, the `cdm-tls` service).
+      # The TLS of a quickstart database, whose service is called $$TLS_NAME.
       # It makes a development CA, NOT for anything real, and with it a
-      # certificate for the name `cdm`: the certificate, its key (0600, owned
+      # certificate for that name: the certificate, its key (0600, owned
       # by postgres) and a pg_hba.conf that admits TCP over TLS alone go onto
-      # the cdm-tls volume the database mounts, the CA's certificate onto the
-      # cdm-ca volume its clients trust, and the CA's key is deleted. A set
+      # the volume the database mounts, the CA's certificate onto the volume
+      # its clients trust, and the CA's key is deleted. A set
       # already on the volumes is kept. No specification governs this: our own
       # design.
       set -eu
@@ -465,12 +635,12 @@ configs:
       }
       trap cleanup EXIT
       openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-        -subj /CN=ferrobridge-quickstart-cdm-ca -addext 'basicConstraints = critical, CA:TRUE' \
+        -subj "/CN=ferrobridge-quickstart-$$TLS_NAME-ca" -addext 'basicConstraints = critical, CA:TRUE' \
         -addext 'keyUsage = critical, keyCertSign, cRLSign' \
         -keyout "$$work/ca-key.pem" -out "$$work/ca.pem" 2> /dev/null
       openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-        -subj /CN=cdm -keyout "$$work/server.key" -out "$$work/server.csr" 2> /dev/null
-      printf '%s\n' 'subjectAltName = DNS:cdm' 'basicConstraints = critical, CA:FALSE' \
+        -subj "/CN=$$TLS_NAME" -keyout "$$work/server.key" -out "$$work/server.csr" 2> /dev/null
+      printf '%s\n' "subjectAltName = DNS:$$TLS_NAME" 'basicConstraints = critical, CA:FALSE' \
         'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/server.ext"
       openssl x509 -req -in "$$work/server.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
         -set_serial 1 -days 3650 -extfile "$$work/server.ext" -out "$$work/server.crt" 2> /dev/null
@@ -484,7 +654,96 @@ configs:
       chmod 0600 /tls/server.key
       chown postgres:postgres /tls/server.key
 
+  # The state store's password, URL and keys (the state-keys service).
+  state-keys-sh:
+    content: |
+      #!/bin/sh
+      # SPDX-FileCopyrightText: Cadasto B.V.
+      # SPDX-License-Identifier: BUSL-1.1
+      #
+      # Makes each file once and keeps it: another lookup key or a lost seal
+      # key makes the store unreadable. The bridge runs as user 65532 and reads
+      # the URL and the keys; the database reads its password. No
+      # specification governs this: our own design.
+      set -eu
+      umask 077
+      cd /run/state
+      # Each file is moved into place whole. The URL comes last, so a run that
+      # was cut short makes the password and the URL anew, together.
+      if [ ! -s url ]; then
+        password="$$(openssl rand -hex 32)"
+        printf '%s' "$$password" > password.new
+        printf 'postgresql://ferrobridge:%s@state:5432/ferrobridge?sslmode=verify-full&sslrootcert=/etc/state-ca/ca.pem' \
+          "$$password" > url.new
+        chown postgres:postgres password.new
+        chown 65532:65532 url.new
+        mv -f password.new password
+        mv -f url.new url
+      fi
+      for key in lookup_key seal_key; do
+        if [ ! -s "$$key" ]; then
+          openssl rand -base64 32 | tr -d '\n' > "$$key.new"
+          chown 65532:65532 "$$key.new"
+          mv "$$key.new" "$$key"
+        fi
+      done
+      chmod 0755 /run/state
+  # The FHIR packages of the patient summary (the fhir-packages service).
+  fhir-packages-sh:
+    content: |
+      #!/bin/sh
+      # SPDX-FileCopyrightText: Cadasto B.V.
+      # SPDX-License-Identifier: BUSL-1.1
+      #
+      # Fetches each package of /fhir-packages.txt from the registry HL7 and IHE
+      # publish to, and keeps it only at its pinned sha256. No specification
+      # governs this: our own design.
+      set -eu
+      while read -r name version sha; do
+        file="/packages/$$name-$$version.tgz"
+        if [ -f "$$file" ] && echo "$$sha  $$file" | sha256sum -c -s; then
+          continue
+        fi
+        echo "fetching $$name $$version"
+        curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL \
+          "https://packages.simplifier.net/$$name/$$version" -o "$$file.new"
+        if ! echo "$$sha  $$file.new" | sha256sum -c -s; then
+          echo "$$name $$version is not the pinned package" >&2
+          rm -f "$$file.new"
+          exit 1
+        fi
+        mv "$$file.new" "$$file"
+      done < /fhir-packages.txt
+      chmod -R a+rX /packages
+  # HL7 International Patient Summary 2.0.1 and HL7 Europe Patient Summary
+  # 1.0.0-ballot with everything they depend on: the package, its version and
+  # its sha256, the pins of docs/VERSIONS.md.
+  fhir-packages:
+    content: |
+      hl7.fhir.eu.base 2.0.0 b2858677ae11245bbc768ced2e205c5354ebf71ae8d7a7a0f2915c3eb6124999
+      hl7.fhir.eu.eps 1.0.0-ballot e0fff1fb20d3daf75609259faa6b860131ebf4fc8890bb68f0da882307afc33c
+      hl7.fhir.eu.extensions.r4 1.3.0 8510e930856961d550c04d43f243ef0bdcb27089431fe183ab11c7f805f0c2f1
+      hl7.fhir.r4.core 4.0.1 ebd7731df7d36b5b7d39d5fb6c9d77b44bb7fe5742f1a2e87f164738c3289d44
+      hl7.fhir.uv.extensions.r4 5.2.0 b406e75575f05676559d0759770c5939d023ee72fb2ef38e0b3259328487720a
+      hl7.fhir.uv.extensions.r4 5.3.0 dfbc3ac95df91ed845cc6b60920d2875f679361fa0e16f227cee93c4a9ab2104
+      hl7.fhir.uv.ipa 1.1.0 013b9f91683c496fc09eed93a8798b47dcbfb775587890fa3e11253a2409feef
+      hl7.fhir.uv.ips 2.0.0 b3964eba08ee699bc121b905c4290641e54dd34f2cf3b5cd3edeb08a40a66979
+      hl7.fhir.uv.ips 2.0.1 7183242b70fb2a9058aa3701fb607517a3c2fd0e3100d1d8c538d744c2adf799
+      hl7.fhir.uv.smart-app-launch 2.0.0 627e7a64e7abe130201fbae2ee7d2cb85d7d94972458d302c4d06d59e2c7d084
+      hl7.fhir.uv.xver-r5.r4 0.1.0 7ee6f04d78ced803dd567559a0d178bafbd2d3b71db61bbbf6b15c796a1a664d
+      hl7.terminology.r4 6.2.0 79404c9cc95491fc0155627cd039c401a6eb4748175328131e91b709a41300e2
+      hl7.terminology.r4 6.3.0 5e080e5343406f964022b086da713df374e410245c518166c5b1b93a800cdd71
+      hl7.terminology.r4 6.5.0 a28b638483a11df696ed92198276236d759e41c7a3a8960c9e7e7d0a1185bd06
+      hl7.terminology.r4 7.1.0 1cb0cd5601972925fcd04f2c175d9cc63a9ecd9346a91a6e735f1a865dc5fba1
+      hl7.terminology.r4 7.2.0 f8c33fd30f8daf78f7496540a841e3fd20585279c0e785fb97394e44d6f24fee
+      ihe.pharm.mpd.r4 1.0.0-comment-2 05eda0d1871d2980cb13023d18a5a9618c9945c3a85cf721c14c5e989e0d3776
+
 volumes:
+  state-data:
+  state-tls:
+  state-ca:
+  state-keys:
+  fhir-packages:
   cdm-data:
   cdm-tls:
   cdm-ca:

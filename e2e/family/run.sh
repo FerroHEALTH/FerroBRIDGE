@@ -53,8 +53,8 @@ readonly WAIT=60
 # The FHIRconnect projects under /usr/share/ferrobridge/eehrxf/mappings of the
 # image that the bridge runs, and the OPT 1.4 templates, below templates/, the
 # CDR needs for them. A lane that needs a shipped set names it here.
-readonly PROJECTS=(hl7v2-vaccination)
-readonly TEMPLATES=(hl7v2-vaccination/ferrobridge_vaccination.opt)
+readonly PROJECTS=()
+readonly TEMPLATES=()
 
 version="$(sed -nE 's/^version = "([0-9.]+)"$/\1/p' "$root/Cargo.toml" | head -n1)"
 export FAMILY_BRIDGE_IMAGE="${FAMILY_BRIDGE_IMAGE:-ghcr.io/ferrohealth/ferrobridge:$version}"
@@ -294,7 +294,8 @@ up() {
   wait_for FerroBRIDGE "$BRIDGE/health/readiness"
   say "adding the hospital as a sender of messages"
   status="$(call POST "$BRIDGE/operator/sources" -u "operator:$(cat "$WORK/demo/operator")" \
-    -H 'Content-Type: application/json' --data-binary @source.json)"
+    -H 'Content-Type: application/json' -H 'Ferrobridge-Reason: the hospital of the demo' \
+    --data-binary @source.json)"
   [[ "$status" == 201 ]] || fail "FerroBRIDGE answered $status to the new source"
   : >"$WORK/answer"
 }

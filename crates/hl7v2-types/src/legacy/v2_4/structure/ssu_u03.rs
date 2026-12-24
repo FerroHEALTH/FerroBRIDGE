@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`SSU_U03`], one `static` so a structure with the same tree links to it.
-pub static SSU_U03_NODES: [Node; 3] = [
+pub static SSU_U03_NODES: [Node; 4] = [
     Node::Segment(SegmentRef {
         id: "SSU_U03.1-MSH",
         position: 1,
@@ -58,17 +58,17 @@ pub static SSU_U03_NODES: [Node; 3] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "SSU_U03.3-SPECIMEN_CONTAINER.3-ROL",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::rol::ROL,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "SSU_U03.4-ROL",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::rol::ROL,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

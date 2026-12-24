@@ -13,7 +13,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use wiremock::ResponseTemplate;
 
-use super::{Lane, PROFILE, Running, face_settings, frame, oru_r01, read_ack, route, segments};
+use super::{
+    Lane, PATIENTS, PROFILE, Running, face_settings, frame, oru_r01, read_ack, route, segments,
+};
 use crate::facade::ehr_body;
 
 /// The ordering provider (OBR-16) of the ORU^R01 fixture.
@@ -30,6 +32,7 @@ fn device(facility: &str, networks: &[&str]) -> serde_json::Value {
         "origin": "device",
         "device_identifier_issuer": "urn:example:devices",
         "profiles": { "Observation": PROFILE },
+        "patient_domains": [PATIENTS],
         "log_outcomes": true,
     })
 }

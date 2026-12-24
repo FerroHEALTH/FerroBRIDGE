@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`ADT_A03`], one `static` so a structure with the same tree links to it.
-pub static ADT_A03_NODES: [Node; 12] = [
+pub static ADT_A03_NODES: [Node; 14] = [
     Node::Segment(SegmentRef {
         id: "ADT_A03.1-MSH",
         position: 1,
@@ -148,27 +148,27 @@ pub static ADT_A03_NODES: [Node; 12] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "ADT_A03.12-PROCEDURE.3-OBX",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::obx::OBX,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "ADT_A03.12-PROCEDURE.4-PDA",
-                position: 4,
-                segment: &crate::legacy::v2_4::segment::pda::PDA,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADT_A03.13-OBX",
+        position: 13,
+        segment: &crate::legacy::v2_4::segment::obx::OBX,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADT_A03.14-PDA",
+        position: 14,
+        segment: &crate::legacy::v2_4::segment::pda::PDA,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

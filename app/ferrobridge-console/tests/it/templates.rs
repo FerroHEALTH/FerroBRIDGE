@@ -6,7 +6,9 @@
 //! hold kept without a page, and a refusal answers its own page.
 
 use ferrobridge_operator_api::operator::{Language, Listed, MappingState, Owner};
-use ferrobridge_operator_api::templates::{OperationalTemplate, TemplateSource, TemplateState};
+use ferrobridge_operator_api::templates::{
+    Held, HeldReason, OperationalTemplate, TemplateSource, TemplateState,
+};
 use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::ResponseTemplate;
@@ -43,6 +45,7 @@ fn templates() -> Vec<OperationalTemplate> {
             contexts: vec![String::from("vital_signs"), String::from("unlisted")],
             mappings: vec![String::from("body_temperature")],
             state: TemplateState::Warnings,
+            held: None,
         },
         OperationalTemplate {
             id: String::from("synthetic.missing.v1"),
@@ -52,6 +55,21 @@ fn templates() -> Vec<OperationalTemplate> {
             contexts: Vec::new(),
             mappings: Vec::new(),
             state: TemplateState::Unavailable,
+            held: None,
+        },
+        OperationalTemplate {
+            id: String::from("synthetic.report.v1"),
+            source: Some(TemplateSource::Shipped),
+            file: None,
+            archetypes: Vec::new(),
+            contexts: Vec::new(),
+            mappings: Vec::new(),
+            state: TemplateState::Waiting,
+            held: Some(Held {
+                reason: HeldReason::Missing,
+                detail: String::from("the CDR holds no template `synthetic.report.v1`"),
+                since: String::from("2026-12-24T09:00:00Z"),
+            }),
         },
     ]
 }
@@ -108,6 +126,9 @@ async fn each_template_names_the_files_that_map_it_with_their_pages() {
         .component("Templates/Index")
         .equals("templates.0.id", "synthetic.vital_signs.v1")
         .equals("templates.0.source", "directory")
+        .equals("templates.2.state", "waiting")
+        .equals("templates.2.held.reason", "missing")
+        .equals("templates.2.held.since", "2026-12-24T09:00:00Z")
         .equals("templates.0.file", "templates/vital_signs.opt")
         .equals("templates.0.state", "warnings")
         .equals(

@@ -7,7 +7,374 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RPA_I08`], one `static` so a structure with the same tree links to it.
-pub static RPA_I08_NODES: [Node; 4] = [Node::Segment(SegmentRef { id: "RPA_I08.1-MSH", position: 1, segment: &crate::legacy::v2_3_1::segment::msh::MSH, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.2-MSA", position: 2, segment: &crate::legacy::v2_3_1::segment::msa::MSA, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.3-RF1", position: 3, segment: &crate::legacy::v2_3_1::segment::rf1::RF1, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION", position: 4, name: "AUTHORIZATION", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.1-AUT", position: 1, segment: &crate::legacy::v2_3_1::segment::aut::AUT, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.2-CTD", position: 2, segment: &crate::legacy::v2_3_1::segment::ctd::CTD, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER", position: 3, name: "PROVIDER", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.1-PRD", position: 1, segment: &crate::legacy::v2_3_1::segment::prd::PRD, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.2-CTD", position: 2, segment: &crate::legacy::v2_3_1::segment::ctd::CTD, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.3-PID", position: 3, segment: &crate::legacy::v2_3_1::segment::pid::PID, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.4-NK1", position: 4, segment: &crate::legacy::v2_3_1::segment::nk1::NK1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.5-GT1", position: 5, segment: &crate::legacy::v2_3_1::segment::gt1::GT1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE", position: 6, name: "INSURANCE", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.1-IN1", position: 1, segment: &crate::legacy::v2_3_1::segment::in1::IN1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.2-IN2", position: 2, segment: &crate::legacy::v2_3_1::segment::in2::IN2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.3-IN3", position: 3, segment: &crate::legacy::v2_3_1::segment::in3::IN3, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.4-ACC", position: 4, segment: &crate::legacy::v2_3_1::segment::acc::ACC, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.5-DG1", position: 5, segment: &crate::legacy::v2_3_1::segment::dg1::DG1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.6-DRG", position: 6, segment: &crate::legacy::v2_3_1::segment::drg::DRG, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.7-AL1", position: 7, segment: &crate::legacy::v2_3_1::segment::al1::AL1, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE", position: 8, name: "PROCEDURE", cardinality: Cardinality { min: 1, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.1-PR1", position: 1, segment: &crate::legacy::v2_3_1::segment::pr1::PR1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION", position: 2, name: "AUTHORIZATION", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.1-AUT", position: 1, segment: &crate::legacy::v2_3_1::segment::aut::AUT, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.2-CTD", position: 2, segment: &crate::legacy::v2_3_1::segment::ctd::CTD, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION", position: 3, name: "OBSERVATION", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.1-OBR", position: 1, segment: &crate::legacy::v2_3_1::segment::obr::OBR, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.2-NTE", position: 2, segment: &crate::legacy::v2_3_1::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS", position: 3, name: "RESULTS", cardinality: Cardinality { min: 0, max: Max::Unbounded }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS.1-OBX", position: 1, segment: &crate::legacy::v2_3_1::segment::obx::OBX, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS.2-NTE", position: 2, segment: &crate::legacy::v2_3_1::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),Node::Group(Group { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS.3-VISIT", position: 3, name: "VISIT", cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, kind: GroupKind::Sequence, children: &[Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS.3-VISIT.1-PV1", position: 1, segment: &crate::legacy::v2_3_1::segment::pv1::PV1, cardinality: Cardinality { min: 1, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS.3-VISIT.2-PV2", position: 2, segment: &crate::legacy::v2_3_1::segment::pv2::PV2, cardinality: Cardinality { min: 0, max: Max::Bounded(1) }, status: None }),Node::Segment(SegmentRef { id: "RPA_I08.4-AUTHORIZATION.3-PROVIDER.6-INSURANCE.8-PROCEDURE.2-AUTHORIZATION.3-OBSERVATION.3-RESULTS.3-VISIT.3-NTE", position: 3, segment: &crate::legacy::v2_3_1::segment::nte::NTE, cardinality: Cardinality { min: 0, max: Max::Unbounded }, status: None }),] }),] }),] }),] }),] }),] }),] }),] }),];
+pub static RPA_I08_NODES: [Node; 17] = [
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.1-MSH",
+        position: 1,
+        segment: &crate::legacy::v2_3_1::segment::msh::MSH,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.2-MSA",
+        position: 2,
+        segment: &crate::legacy::v2_3_1::segment::msa::MSA,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.3-RF1",
+        position: 3,
+        segment: &crate::legacy::v2_3_1::segment::rf1::RF1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "RPA_I08.4-AUTHORIZATION",
+        position: 4,
+        name: "AUTHORIZATION",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.4-AUTHORIZATION.1-AUT",
+                position: 1,
+                segment: &crate::legacy::v2_3_1::segment::aut::AUT,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.4-AUTHORIZATION.2-CTD",
+                position: 2,
+                segment: &crate::legacy::v2_3_1::segment::ctd::CTD,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Group(Group {
+        id: "RPA_I08.5-PROVIDER",
+        position: 5,
+        name: "PROVIDER",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.5-PROVIDER.1-PRD",
+                position: 1,
+                segment: &crate::legacy::v2_3_1::segment::prd::PRD,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.5-PROVIDER.2-CTD",
+                position: 2,
+                segment: &crate::legacy::v2_3_1::segment::ctd::CTD,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.6-PID",
+        position: 6,
+        segment: &crate::legacy::v2_3_1::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.7-NK1",
+        position: 7,
+        segment: &crate::legacy::v2_3_1::segment::nk1::NK1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.8-GT1",
+        position: 8,
+        segment: &crate::legacy::v2_3_1::segment::gt1::GT1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "RPA_I08.9-INSURANCE",
+        position: 9,
+        name: "INSURANCE",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.9-INSURANCE.1-IN1",
+                position: 1,
+                segment: &crate::legacy::v2_3_1::segment::in1::IN1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.9-INSURANCE.2-IN2",
+                position: 2,
+                segment: &crate::legacy::v2_3_1::segment::in2::IN2,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.9-INSURANCE.3-IN3",
+                position: 3,
+                segment: &crate::legacy::v2_3_1::segment::in3::IN3,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.10-ACC",
+        position: 10,
+        segment: &crate::legacy::v2_3_1::segment::acc::ACC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.11-DG1",
+        position: 11,
+        segment: &crate::legacy::v2_3_1::segment::dg1::DG1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.12-DRG",
+        position: 12,
+        segment: &crate::legacy::v2_3_1::segment::drg::DRG,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.13-AL1",
+        position: 13,
+        segment: &crate::legacy::v2_3_1::segment::al1::AL1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "RPA_I08.14-PROCEDURE",
+        position: 14,
+        name: "PROCEDURE",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.14-PROCEDURE.1-PR1",
+                position: 1,
+                segment: &crate::legacy::v2_3_1::segment::pr1::PR1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "RPA_I08.14-PROCEDURE.2-AUTHORIZATION",
+                position: 2,
+                name: "AUTHORIZATION",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "RPA_I08.14-PROCEDURE.2-AUTHORIZATION.1-AUT",
+                        position: 1,
+                        segment: &crate::legacy::v2_3_1::segment::aut::AUT,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "RPA_I08.14-PROCEDURE.2-AUTHORIZATION.2-CTD",
+                        position: 2,
+                        segment: &crate::legacy::v2_3_1::segment::ctd::CTD,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
+    }),
+    Node::Group(Group {
+        id: "RPA_I08.15-OBSERVATION",
+        position: 15,
+        name: "OBSERVATION",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.15-OBSERVATION.1-OBR",
+                position: 1,
+                segment: &crate::legacy::v2_3_1::segment::obr::OBR,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.15-OBSERVATION.2-NTE",
+                position: 2,
+                segment: &crate::legacy::v2_3_1::segment::nte::NTE,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "RPA_I08.15-OBSERVATION.3-RESULTS",
+                position: 3,
+                name: "RESULTS",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "RPA_I08.15-OBSERVATION.3-RESULTS.1-OBX",
+                        position: 1,
+                        segment: &crate::legacy::v2_3_1::segment::obx::OBX,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "RPA_I08.15-OBSERVATION.3-RESULTS.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_3_1::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
+    }),
+    Node::Group(Group {
+        id: "RPA_I08.16-VISIT",
+        position: 16,
+        name: "VISIT",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.16-VISIT.1-PV1",
+                position: 1,
+                segment: &crate::legacy::v2_3_1::segment::pv1::PV1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "RPA_I08.16-VISIT.2-PV2",
+                position: 2,
+                segment: &crate::legacy::v2_3_1::segment::pv2::PV2,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RPA_I08.17-NTE",
+        position: 17,
+        segment: &crate::legacy::v2_3_1::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+];
 
 /// The `RPA_I08` message structure of the 2.3.1 tables.
 pub static RPA_I08: Structure = Structure {
