@@ -16,6 +16,7 @@ use fhirconnect::tree::write::write;
 
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
+use crate::map::run::patient;
 use crate::map::run::resource::document_of;
 use crate::map::run::write::{path_of, repeats};
 use crate::map::run::{Identity, Part, Pending, Resource, Run, Write};
@@ -106,6 +107,7 @@ impl Run<'_> {
             let document = self.build(resource);
             documents.push((resource, document));
         }
+        patient::refer(&mut documents);
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
         let mut envelope = None;
         for (resource, mut document) in documents {

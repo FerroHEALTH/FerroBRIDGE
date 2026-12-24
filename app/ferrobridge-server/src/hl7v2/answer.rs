@@ -24,6 +24,7 @@ use http::StatusCode;
 use crate::facade::ingest::{Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::hl7v2::origin::OtherSpecimen;
+use crate::hl7v2::vaccination;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -38,6 +39,8 @@ pub enum Settled {
     Processing(Option<String>),
     /// A specimen has a role other than a patient's.
     Specimen(OtherSpecimen),
+    /// An RXA changes or deletes a vaccination sent before.
+    Vaccination(vaccination::Changed),
     /// MSH-10 is empty or holds a control character, so the message cannot key
     /// the identity map.
     Unkeyed,
@@ -236,6 +239,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
+        Settled::Vaccination(changed) => of_vaccination(*changed),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -264,6 +268,10 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
+        Settled::Vaccination(changed) => Some(match changed.change {
+            vaccination::Change::Update => ("vaccination-changed", VACCINATION_CHANGED),
+            vaccination::Change::Delete => ("vaccination-deleted", VACCINATION_DELETED),
+        }),
         Settled::Refused(refused) if refused.number_reused() => Some((
             "message-number-reused",
             "the sender used the MSH-10 of a committed message for another one, which is not stored",
@@ -302,6 +310,31 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
                 "the specimen has the role {}, and this receiver takes results of a patient's own specimen (P) alone",
                 specimen.role
             ),
+        }],
+    )
+}
+
+/// What a person has to do about a changed vaccination.
+const VACCINATION_CHANGED: &str = "the sender changes a vaccination it sent before, and the record still holds it as it was: correct the record by hand";
+
+/// What a person has to do about a deleted vaccination.
+const VACCINATION_DELETED: &str = "the sender deletes a vaccination it sent before, and the record still holds it: correct the record by hand";
+
+/// Returns the answer to a message with `changed`, an RXA that changes or
+/// deletes a vaccination sent before.
+fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
+    let (segment, sequence, field) = changed.at();
+    let text = match changed.change {
+        vaccination::Change::Update => VACCINATION_CHANGED,
+        vaccination::Change::Delete => VACCINATION_DELETED,
+    };
+    let location = ferrobridge_hl7v2::parse::Location::segment(segment, sequence).with_field(field);
+    (
+        Code::Error,
+        vec![Error {
+            location: Some(location),
+            code: ErrorCode::Application,
+            text: String::from(text),
         }],
     )
 }

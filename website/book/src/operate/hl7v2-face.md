@@ -378,6 +378,7 @@ The structure corrections built into the bridge:
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
+| `segment-rxa-to-immunization` | override | Writes `not-done` whenever RXA-18 holds a refusal reason, where the guide writes `completed` when RXA-20 is empty; marks a dose administered in part with `isSubpotent`, where the guide makes it a whole dose; and maps RXA-9, for which the guide has no row ([vaccinations](#vaccinations), #3088) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
@@ -446,6 +447,7 @@ ERR-3 and the text in ERR-8.
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P` | `AE` | `207` at the SPM-11, OBR-15 or SAC-6 that says so |
+| A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -492,6 +494,30 @@ is taken.
 
 A sender that marks its controls anywhere else is not recognised. Have it send
 patient results only.
+
+### Vaccinations
+
+A vaccination message (`VXU^V04`) says for each vaccination what became of it.
+The mapping keeps these apart:
+
+| In the message | `Immunization` |
+|---|---|
+| RXA-20 `CP`, or empty | `completed` |
+| RXA-20 `RE` (refused) or `NA` (not administered) | `not-done` |
+| Any reason in RXA-18, whatever RXA-20 says | `not-done`, with the reason. HL7 v2.5.1 §4.14.7.18: "Any entry in the field indicates that the patient did not take the substance" |
+| RXA-20 `PA` (partially administered) | `completed`, with `isSubpotent` and the reason `partial` |
+| RXA-9 `00` of the table `NIP001`, a new record | `primarySource` true |
+| RXA-9 with any other code of `NIP001`, a vaccination told from history | `primarySource` false, with the code in `reportOrigin` |
+| Any other note in RXA-9 | its text in `note` |
+
+HL7 v2 leaves the codes of RXA-9 to the sender. `NIP001` is the CDC's table and
+the one FerroBRIDGE reads. A code of another table is kept as a note, by its
+text, and says nothing about where the vaccination was given.
+
+A message that changes (`U`) or deletes (`D`) a vaccination sent before is
+answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
+lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
+hand.
 
 ### A repeated message
 
