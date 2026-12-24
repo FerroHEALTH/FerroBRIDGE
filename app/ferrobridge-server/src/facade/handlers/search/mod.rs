@@ -137,6 +137,7 @@ pub(crate) async fn search(
     lead: Option<Vec<Match>>,
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = facade.programs().party(resource_type) {
+        facade.programs().ready(loaded)?;
         return party::search(facade, access, loaded, resource_type, headers, pairs).await;
     }
     crate::facade::handlers::supported(facade, resource_type)?;
@@ -154,6 +155,15 @@ pub(crate) async fn search(
             )),
         ));
     };
+    // NOTE: no specification governs this: our own design; a page that leaves out what one
+    // declaration would find reads as complete, so a held one refuses the search.
+    let programs = facade.programs();
+    for loaded in declarations
+        .iter()
+        .filter_map(|declared| programs.by_context(declared.context()))
+    {
+        programs.ready(loaded)?;
+    }
     let base = facade.settings().base_url.as_str();
     let criteria = criteria::read(
         pairs,
@@ -178,7 +188,7 @@ pub(crate) async fn search(
     let patients = facade.patients(&client, access);
     let mut resolved = resolve(facade, (&client, &patients), resource_type, &criteria).await?;
     if let Compartment::Patient(patient) = compartment {
-        let ehrs = compartment_ehrs(facade, &patients, &patient).await?;
+        let ehrs = compartment_ehrs(&patients, &patient).await?;
         resolved.ehrs.push(ehrs);
     }
     let session = facade.translator().session();
@@ -352,8 +362,8 @@ fn start_of(
     Ok(position)
 }
 
-/// Returns the EHRs of the patient a `patient/` token is launched for: the
-/// EHR of the person `Patient/<patient>` is, or none.
+/// Returns the EHRs of the patient a `patient/` token is launched for: those
+/// of the person `Patient/<patient>` is, or none.
 ///
 /// "Patient-specific scopes allow access to specific data about a single
 /// patient" (<https://hl7.org/fhir/smart-app-launch/scopes-and-launch-context.html>),
@@ -361,19 +371,13 @@ fn start_of(
 /// and a patient that names no person reaches no data (no specification
 /// governs the mapping from a compartment to an EHR: our own design).
 pub(crate) async fn compartment_ehrs(
-    facade: &Facade,
     patients: &crate::facade::patients::Patients<'_>,
     patient: &str,
 ) -> Result<Vec<EhrId>, Refusal> {
     let Some(person) = patients.known_person(patient).await? else {
         return Ok(Vec::new());
     };
-    let found = facade
-        .store()
-        .ehr_of(&person)
-        .await
-        .map_err(|error| write::store_refusal(&error))?;
-    Ok(found.into_iter().collect())
+    Ok(patients.ehrs(&person).await?)
 }
 
 /// Resolves the subject parameters and `_id` to their persons through
@@ -403,13 +407,7 @@ async fn resolve(
                     let Some(person) = patients.known_person(&id).await? else {
                         continue;
                     };
-                    facade
-                        .store()
-                        .ehr_of(&person)
-                        .await
-                        .map_err(|error| write::store_refusal(&error))?
-                        .into_iter()
-                        .collect()
+                    patients.ehrs(&person).await?
                 }
                 Subject::Identifier {
                     ref parameter,
@@ -436,13 +434,19 @@ async fn resolve(
                     {
                         continue;
                     }
-                    facade
-                        .store()
-                        .ehr_of(&person)
-                        .await
-                        .map_err(|error| write::store_refusal(&error))?
-                        .into_iter()
-                        .collect()
+                    // NOTE: no specification governs this: our own design, the CDR is asked for a
+                    // pseudonym alone, so no other identifier reaches the address of a lookup.
+                    if person.namespace() == facade.settings().subject.namespace() {
+                        patients.ehrs(&person).await?
+                    } else {
+                        facade
+                            .store()
+                            .ehr_of(&person)
+                            .await
+                            .map_err(|error| write::store_refusal(&error))?
+                            .into_iter()
+                            .collect()
+                    }
                 }
                 Subject::Never => Vec::new(),
             };

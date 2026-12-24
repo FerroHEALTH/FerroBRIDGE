@@ -19,6 +19,8 @@ mod inbound;
 mod subjects;
 
 use crate::config::{self, Settings};
+use crate::mappings::shipped::Library;
+use crate::mappings::shipped::provision::Keeper;
 use crate::serve_until;
 use crate::state::AppState;
 use crate::terminology::Translator;
@@ -72,7 +74,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let open = guarded_surfaces(
             settings.facade.is_some(),
             settings.operator.is_some(),
-            settings.operations.enabled && settings.mapping_directory.is_some(),
+            settings.operations.enabled && settings.maps_fhir(),
         );
         if !open.is_empty() {
             tracing::warn!(
@@ -112,7 +114,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
     if settings.operator.is_some() {
         let operator = build_operator(
             settings,
-            state.cdr(),
+            (state.cdr(), state.shipped()),
             state.store(),
             state.facade().cloned(),
             state.operations_handle().cloned(),
@@ -399,7 +401,7 @@ async fn start_audit(
 /// runs (no specification governs the operator surface: our own design).
 async fn build_operator(
     settings: &Settings,
-    cdr: Option<&cdr::CdrClient>,
+    (cdr, shipped): (Option<&cdr::CdrClient>, Option<&Arc<Keeper>>),
     store: Option<&crate::store::Store>,
     facade: Option<Arc<facade::Facade>>,
     operations: Option<Arc<crate::operations::lane::OperationsLane>>,
@@ -407,8 +409,7 @@ async fn build_operator(
 ) -> anyhow::Result<operator::Operator> {
     use anyhow::Context;
 
-    let needs_cdr =
-        settings.mappings.is_none() && (settings.mapping_directory.is_some() || store.is_some());
+    let needs_cdr = settings.mappings.is_none() && (settings.maps_fhir() || store.is_some());
     let cdr = cdr.filter(|_| needs_cdr).cloned();
     let mut roots = Vec::new();
     if let Some(directory) = settings.mapping_directory.as_ref() {
@@ -430,6 +431,8 @@ async fn build_operator(
     let built = if let Some(store) = store {
         let reloader = operator::reload::Reloader {
             fhirconnect: settings.mapping_directory.clone(),
+            shipped: settings.shipped.clone(),
+            keeper: shipped.cloned(),
             templates: settings
                 .mappings
                 .as_ref()
@@ -473,6 +476,10 @@ async fn build_operator(
         Some(configuration) => built.with_configuration(configuration),
         None => built,
     };
+    let built = match shipped {
+        Some(keeper) => built.with_holds(Arc::clone(keeper.holds())),
+        None => built,
+    };
     tracing::info!(
         lane = "operator",
         roots = built.roots().len(),
@@ -502,16 +509,19 @@ async fn build_facade(
         .cdr()
         .cloned()
         .context("the facade needs a [cdr] section: it maps every request onto CDR operations")?;
-    let directory = settings
-        .mapping_directory
-        .as_ref()
-        .context("the facade needs [mappings] directory: it runs the mappings it finds there")?;
-    let set = facade::programs::read_set(directory).context("reading the mapping set")?;
-    let templates = facade::programs::fetch_templates(&set, &client)
+    if !settings.maps_fhir() {
+        anyhow::bail!("the facade needs [mappings] shipped or directory: it runs those mappings");
+    }
+    let directory = settings.mapping_directory.as_deref();
+    let sets = facade::programs::read_sets(&settings.shipped, directory)
+        .context("reading the mapping sets")?;
+    let library = app.shipped().map(|keeper| keeper.library());
+    let templates = facade::programs::fetch_templates(&sets, &client, library)
         .await
         .context("fetching the templates the mappings name")?;
-    let programs =
-        facade::programs::compile_set(&set, &templates).context("compiling the mapping set")?;
+    let programs = facade::programs::compile_sets(&sets, &templates)
+        .context("compiling the mapping set")?
+        .kept_by(app.shipped());
     facade::programs::check_parties(&programs, client.demographic().is_some())
         .context("checking the party contexts against [cdr] demographic")?;
     facade::programs::check_party_search(&programs, lane.party_search.as_ref())
@@ -539,11 +549,12 @@ async fn build_facade(
         "the FHIR facade serves these resource types"
     );
     let counts = startup::MappingCounts {
-        contexts: set.contexts().count(),
+        contexts: sets.iter().map(|set| set.contexts().count()).sum(),
         programs: programs.len(),
         templates: templates.len(),
     };
-    let search = facade::search::load(directory, &programs).context("reading the searches")?;
+    let search = facade::search::load_sets(&settings.shipped, directory, &programs)
+        .context("reading the searches")?;
     let state = app.store().context(
         "the facade needs a [state] section: every replica resolves its identities in the state store",
     )?;
@@ -556,7 +567,7 @@ async fn build_facade(
     let launch_tasks = owned(lane.launch_task);
     let summary = match (lane.summary.as_ref(), app.packages()) {
         (Some(summary), Some(packages)) => Some(
-            build_summary(summary, Arc::clone(packages), &programs, &client)
+            build_summary(summary, Arc::clone(packages), &programs, (&client, library))
                 .await
                 .context("building the patient summary of [facade.summary]")?,
         ),
@@ -610,13 +621,14 @@ async fn packages(
 }
 
 /// Builds the patient summary `summary` configures: the EPS project compiled
-/// against the patient summary template the CDR serves, over `packages`, so
-/// a template that cannot serve refuses the start.
+/// against the patient summary template, over `packages`. The template is the
+/// one `library` ships, or the one the CDR serves, and one that cannot serve
+/// refuses the start.
 async fn build_summary(
     summary: &config::SummarySettings,
     packages: Arc<ferrobridge_validator::set::PackageSet>,
     programs: &facade::programs::Programs,
-    client: &cdr::CdrClient,
+    (client, library): (&cdr::CdrClient, Option<&Library>),
 ) -> anyhow::Result<facade::summary::Summary> {
     use anyhow::Context;
 
@@ -626,6 +638,10 @@ async fn build_summary(
         );
     }
     let id = facade::summary::Summary::template_id();
+    if let Some(shipped) = library.and_then(|library| library.get(id)) {
+        return facade::summary::Summary::new(shipped.source(), packages, summary.operator.clone())
+            .with_context(|| format!("compiling the patient summary project against {id}"));
+    }
     let template_id =
         cdr::ids::template_id(id).with_context(|| format!("reading {id} as a template id"))?;
     let template = match client

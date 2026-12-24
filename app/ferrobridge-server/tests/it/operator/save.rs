@@ -18,6 +18,7 @@ use ferrobridge_server::check::Report;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::programs;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::mappings::Selection;
 use ferrobridge_server::mappings::files::{Language, Root};
 use ferrobridge_server::mappings::revisions::{Entry, Files, Recording, Revisions};
 use ferrobridge_server::operations::lane::OperationsLane;
@@ -140,6 +141,24 @@ struct Case {
     app: Router,
 }
 
+/// Returns the operations set of the files under `directory`, over the templates
+/// the CDR `client` serves.
+async fn operations(
+    directory: &Path,
+    client: &ferrobridge_server::cdr::CdrClient,
+) -> Result<fhirconnect::operations::programs::ProgramSet, Box<dyn Error>> {
+    let files = ferrobridge_server::mappings::tree::Tree::read(
+        ferrobridge_server::walk::mapping_files(directory)?,
+    )?;
+    Ok(ferrobridge_server::mappings::load_selection(Selection {
+        own: Some((directory, &files)),
+        shipped: &[],
+        templates: None,
+        cdr: Some(client),
+    })
+    .await?)
+}
+
 impl Case {
     /// Builds a facade and an operations lane over the provisioned fixtures,
     /// with the operator API saving into an empty state store; `None` unless
@@ -188,8 +207,9 @@ impl Case {
             .await;
         let client = crate::facade::client(&cdr);
         let set = programs::read_set(&provisioned)?;
-        let templates = programs::fetch_templates(&set, &client).await?;
-        let compiled = programs::compile_set(&set, &templates)?;
+        let templates =
+            programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+        let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         let store = Arc::new(MemoryStore::default());
         let built = Facade::new(
             compiled,
@@ -203,7 +223,7 @@ impl Case {
             ferrobridge_server::facade::search::Limits::default(),
         ));
         let lane = OperationsLane::new(
-            ferrobridge_server::mappings::load_from_cdr(&provisioned, &client).await?,
+            operations(&provisioned, &client).await?,
             "Device/ferrobridge-test",
         );
         let key = ec_key("k1", Algorithm::ES256);
@@ -221,6 +241,7 @@ impl Case {
             facade: Some(facade),
             operations: state.operations_handle().cloned(),
             structuremaps: Some(Arc::clone(&structuremaps)),
+            ..Reloader::default()
         };
         let operator = Operator::new(
             vec![

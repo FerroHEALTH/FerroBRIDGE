@@ -57,102 +57,104 @@ pub static RRG_O16_NODES: [Node; 5] = [
             max: Max::Bounded(1),
         },
         kind: GroupKind::Sequence,
-        children: &[Node::Group(Group {
-            id: "RRG_O16.5-RESPONSE.1-PATIENT",
-            position: 1,
-            name: "PATIENT",
-            cardinality: Cardinality {
-                min: 0,
-                max: Max::Bounded(1),
-            },
-            kind: GroupKind::Sequence,
-            children: &[
-                Node::Segment(SegmentRef {
-                    id: "RRG_O16.5-RESPONSE.1-PATIENT.1-PID",
-                    position: 1,
-                    segment: &crate::legacy::v2_4::segment::pid::PID,
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Bounded(1),
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "RRG_O16.5-RESPONSE.1-PATIENT.2-NTE",
-                    position: 2,
-                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Unbounded,
-                    },
-                    status: None,
-                }),
-                Node::Group(Group {
-                    id: "RRG_O16.5-RESPONSE.1-PATIENT.3-ORDER",
-                    position: 3,
-                    name: "ORDER",
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Unbounded,
-                    },
-                    kind: GroupKind::Sequence,
-                    children: &[
-                        Node::Segment(SegmentRef {
-                            id: "RRG_O16.5-RESPONSE.1-PATIENT.3-ORDER.1-ORC",
-                            position: 1,
-                            segment: &crate::legacy::v2_4::segment::orc::ORC,
-                            cardinality: Cardinality {
-                                min: 1,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Group(Group {
-                            id: "RRG_O16.5-RESPONSE.1-PATIENT.3-ORDER.2-GIVE",
-                            position: 2,
-                            name: "GIVE",
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Bounded(1),
-                            },
-                            kind: GroupKind::Sequence,
-                            children: &[
-                                Node::Segment(SegmentRef {
-                                    id: "RRG_O16.5-RESPONSE.1-PATIENT.3-ORDER.2-GIVE.1-RXG",
-                                    position: 1,
-                                    segment: &crate::legacy::v2_4::segment::rxg::RXG,
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "RRG_O16.5-RESPONSE.1-PATIENT.3-ORDER.2-GIVE.2-RXR",
-                                    position: 2,
-                                    segment: &crate::legacy::v2_4::segment::rxr::RXR,
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "RRG_O16.5-RESPONSE.1-PATIENT.3-ORDER.2-GIVE.3-RXC",
-                                    position: 3,
-                                    segment: &crate::legacy::v2_4::segment::rxc::RXC,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                            ],
-                        }),
-                    ],
-                }),
-            ],
-        })],
+        children: &[
+            Node::Group(Group {
+                id: "RRG_O16.5-RESPONSE.1-PATIENT",
+                position: 1,
+                name: "PATIENT",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "RRG_O16.5-RESPONSE.1-PATIENT.1-PID",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::pid::PID,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "RRG_O16.5-RESPONSE.1-PATIENT.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "RRG_O16.5-RESPONSE.2-ORDER",
+                position: 2,
+                name: "ORDER",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "RRG_O16.5-RESPONSE.2-ORDER.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Group(Group {
+                        id: "RRG_O16.5-RESPONSE.2-ORDER.2-GIVE",
+                        position: 2,
+                        name: "GIVE",
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "RRG_O16.5-RESPONSE.2-ORDER.2-GIVE.1-RXG",
+                                position: 1,
+                                segment: &crate::legacy::v2_4::segment::rxg::RXG,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "RRG_O16.5-RESPONSE.2-ORDER.2-GIVE.2-RXR",
+                                position: 2,
+                                segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "RRG_O16.5-RESPONSE.2-ORDER.2-GIVE.3-RXC",
+                                position: 3,
+                                segment: &crate::legacy::v2_4::segment::rxc::RXC,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
+                            }),
+                        ],
+                    }),
+                ],
+            }),
+        ],
     }),
 ];
 
