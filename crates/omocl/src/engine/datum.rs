@@ -41,6 +41,7 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::engine::clock::in_zone;
+use crate::engine::happened;
 use crate::model::ast::ConceptId;
 
 /// A decimal with the text it was read from.
@@ -160,10 +161,17 @@ pub(crate) fn read(node: &Value, zone: &TimeZone) -> Result<Option<Datum>, Datum
     match select_children(node, &segment).as_slice() {
         [time] => {
             let time = decode::<DvDateTime>(time, "DV_DATE_TIME")?;
-            Ok(Some(Datum::Moment(dated(
-                moment(&time.value, zone)?,
-                time.magnitude_status.as_deref(),
-            ))))
+            let read = dated(moment(&time.value, zone)?, time.magnitude_status.as_deref());
+            // NOTE: openEHR RM 1.1.0 data structures: the time of an interval event is its end, so a
+            // minimum in it has a day and no known clock.
+            Ok(Some(Datum::Moment(if happened::occurred(node) {
+                Moment {
+                    datetime: None,
+                    ..read
+                }
+            } else {
+                read
+            })))
         }
         _ => Ok(None),
     }

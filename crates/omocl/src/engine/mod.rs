@@ -26,6 +26,7 @@ pub mod concept;
 pub mod custom;
 mod datum;
 mod finish;
+mod happened;
 mod navigate;
 mod row;
 mod walk;
@@ -102,6 +103,8 @@ pub enum RefusalKind {
     Overflow,
     /// A `normal_range` is in another unit than the value.
     RangeUnit,
+    /// The value says nothing that happened to the person of the record.
+    LeftOut,
 }
 
 /// One refused record: which, where, and why.
@@ -273,6 +276,13 @@ pub async fn run<S: ConceptSource>(
     let mut graph = RecordGraph::new(source.clone());
     let mut refusals = Vec::new();
     for failed in &walk.failed {
+        if failed.refused.kind == RefusalKind::LeftOut {
+            graph.report_mut().leave_out(
+                MappingName::new(failed.mapping.clone())?,
+                failed.refused.message.clone(),
+            );
+            continue;
+        }
         refusals.push(refusal(
             &failed.mapping,
             failed.record,
@@ -433,7 +443,7 @@ fn unmapped(
     composition: &CanonicalComposition,
 ) -> Result<Vec<UnmappedField>, EngineError> {
     let mut fields = Vec::new();
-    for element in navigate::valued_elements(composition.value()) {
+    for element in navigate::fields(composition.value()) {
         if walk.consumed.contains(&element) {
             continue;
         }

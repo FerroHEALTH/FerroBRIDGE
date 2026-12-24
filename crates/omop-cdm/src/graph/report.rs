@@ -161,12 +161,20 @@ pub struct Report {
     zero_relationship_links: u64,
     unmapped: Vec<UnmappedField>,
     refusals: Vec<Refusal>,
+    left_out: BTreeMap<(MappingName, String), u64>,
 }
 
 impl Report {
     /// Records a refused record.
     pub fn refuse(&mut self, refusal: Refusal) {
         self.refusals.push(refusal);
+    }
+
+    /// Records that a record of `mapping` was left out for `reason`: what it
+    /// says did not happen to the person.
+    pub fn leave_out(&mut self, mapping: MappingName, reason: String) {
+        let entry = self.left_out.entry((mapping, reason)).or_default();
+        *entry = entry.saturating_add(1);
     }
 
     /// Records a source field no mapping wrote.
@@ -223,6 +231,12 @@ impl Report {
     #[must_use]
     pub fn unmapped_fields(&self) -> &[UnmappedField] {
         &self.unmapped
+    }
+
+    /// Returns the records left out, by mapping and reason.
+    #[must_use]
+    pub fn left_out(&self) -> &BTreeMap<(MappingName, String), u64> {
+        &self.left_out
     }
 
     /// Returns the refused records.

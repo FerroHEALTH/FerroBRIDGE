@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Whether a value says something that happened to the person of the record.
+//!
+//! The CDM holds "Clinical Events that happened to the Person" (CDM v5.4,
+//! `OBSERVATION_PERIOD`), and THEMIS has a drug record made only for "actions
+//! that suggest the drug was administered to the patient"
+//! (<https://ohdsi.github.io/Themis/multiple_drug_admin_actions.html>). No CDM
+//! column says whose entry a row is, that a value summarises a period, or that
+//! an action was not performed, so such a value writes no row and is counted by
+//! its reason. OMOCL is silent on all three: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the OMOCL engine reads openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+
+use jiff::Span;
+use jiff::Timestamp;
+use jiff::ZonedDateTime;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+use serde_json::Value;
+
+/// The identifier of the openEHR terminology.
+const OPENEHR: &str = "openehr";
+
+/// Returns why a value below `nodes`, itself among them, writes no row; `None`
+/// when it says something that happened to the person.
+pub(crate) fn left_out<'a>(
+    nodes: impl Iterator<Item = &'a Value>,
+    zone: &TimeZone,
+) -> Option<&'static str> {
+    nodes
+        .filter_map(|node| Some((node.get("_type")?.as_str()?, node)))
+        .find_map(|(class, node)| {
+            another(node).or_else(|| match class {
+                "ACTION" => unperformed(node),
+                "INTERVAL_EVENT" => summary(node, zone),
+                _ => None,
+            })
+        })
+}
+
+/// Returns the reason an entry about someone else writes no row.
+fn another(entry: &Value) -> Option<&'static str> {
+    let subject = entry.get("subject")?;
+    // NOTE: openEHR RM 1.1.0 ehr, ENTRY.subject: the class says whose entry it is, never an
+    // `external_ref`; a PARTY_RELATED of the relationship 0 (self) names the patient too.
+    let own = match subject.get("_type")?.as_str()? {
+        "PARTY_SELF" => true,
+        "PARTY_RELATED" => code(subject.get("relationship")) == Some("0"),
+        _ => false,
+    };
+    (!own).then_some("the entry is about someone other than the patient")
+}
+
+/// Returns the reason an `ACTION` in its state writes no row.
+///
+/// The states are those of the instruction state machine (openEHR RM 1.1.0 ehr,
+/// "The Standard Instruction State Machine").
+fn unperformed(action: &Value) -> Option<&'static str> {
+    match code(action.pointer("/ism_transition/current_state")) {
+        // active and completed
+        Some("245" | "532") => None,
+        // initial, planned, postponed, cancelled and scheduled
+        Some("524" | "526" | "527" | "528" | "529") => Some("the action was not performed"),
+        // NOTE: suspended and aborted record that a begun action stopped, and no new event; the CDM
+        // has no status for it, and THEMIS makes no record of it.
+        Some("530" | "531") => Some("the action records a stop"),
+        // expired: "the action may have completed, been cancelled, or never occurred"
+        Some("533") => Some("nobody says the action was performed"),
+        _ => Some("the state of the action is not known"),
+    }
+}
+
+/// Returns the reason an `INTERVAL_EVENT` of its function writes no row.
+fn summary(event: &Value, zone: &TimeZone) -> Option<&'static str> {
+    if occurred(event) {
+        return (!within_a_day(event, zone))
+            .then_some("a minimum, maximum or mode of an interval that spans several days");
+    }
+    match code(event.get("math_function")) {
+        // NOTE: openEHR RM 1.1.0 data structures, INTERVAL_EVENT.math_function: "Default value
+        // 640|actual|", a value as it was measured.
+        None | Some("640") => None,
+        _ => Some("the value summarises an interval"),
+    }
+}
+
+/// Returns `true` when `event` holds a value that did occur in its interval, at
+/// a time it does not say: a minimum (145), a maximum (144) or a mode (267).
+///
+/// A mean, a median, a total, a change or a variation is computed from the
+/// measured values, so no moment had it.
+pub(crate) fn occurred(event: &Value) -> bool {
+    event.get("_type").and_then(Value::as_str) == Some("INTERVAL_EVENT")
+        && matches!(
+            code(event.get("math_function")),
+            Some("144" | "145" | "267")
+        )
+}
+
+/// Returns whether the interval of `event` lies in one day of `zone`.
+///
+/// `EVENT.time` is the end of an interval event (openEHR RM 1.1.0 data
+/// structures, "Interval Events"), and `width` its length.
+fn within_a_day(event: &Value, zone: &TimeZone) -> bool {
+    let text = |pointer: &str| event.pointer(pointer).and_then(Value::as_str);
+    let interval = || -> Option<(ZonedDateTime, ZonedDateTime)> {
+        let end = at(text("/time/value")?, zone)?;
+        let width: Span = text("/width/value")?.parse().ok()?;
+        Some((end.checked_sub(width).ok()?, end))
+    };
+    interval().is_some_and(|(start, end)| start.date() == end.date())
+}
+
+/// Returns the instant `text` names, read in `zone` when it has no offset.
+fn at(text: &str, zone: &TimeZone) -> Option<ZonedDateTime> {
+    if let Ok(instant) = text.parse::<Timestamp>() {
+        return Some(instant.to_zoned_datetime(zone.clone()));
+    }
+    // NOTE: a text that is no date and time legitimately names no instant here, and the column
+    // that reads it refuses the record.
+    text.parse::<DateTime>()
+        .ok()?
+        .to_zoned_datetime(zone.clone())
+        .ok()
+}
+
+/// Returns the code of a `DV_CODED_TEXT` of the openEHR terminology.
+fn code(coded: Option<&Value>) -> Option<&str> {
+    let code = coded?.get("defining_code")?;
+    let terminology = code.pointer("/terminology_id/value")?.as_str()?;
+    (terminology == OPENEHR).then(|| code.get("code_string")?.as_str())?
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::tz::{Offset, TimeZone};
+    use serde_json::{Value, json};
+
+    use super::left_out;
+
+    /// A term `code` of `terminology`.
+    fn term(terminology: &str, code: &str) -> Value {
+        json!({"defining_code": {"terminology_id": {"value": terminology}, "code_string": code}})
+    }
+
+    /// Why a value below `node` writes no row, two hours east of UTC.
+    fn why(node: &Value) -> Option<&'static str> {
+        let zone = TimeZone::fixed(Offset::constant(2));
+        left_out(std::iter::once(node), &zone)
+    }
+
+    #[test]
+    fn a_relationship_of_self_is_the_patient() {
+        let related = |relationship: Value| {
+            json!({"_type": "OBSERVATION",
+                   "subject": {"_type": "PARTY_RELATED", "relationship": relationship}})
+        };
+        assert_eq!(None, why(&related(term("openehr", "0"))));
+        for other in [term("openehr", "3"), term("local", "0"), json!({})] {
+            assert!(why(&related(other.clone())).is_some(), "{other}");
+        }
+    }
+
+    #[test]
+    fn an_extreme_counts_only_when_its_interval_lies_in_one_day() {
+        let event = |function: &str, time: &str, width: &str| {
+            json!({"_type": "INTERVAL_EVENT", "math_function": term("openehr", function),
+                   "time": {"value": time}, "width": {"value": width}})
+        };
+        for function in ["144", "145", "267"] {
+            assert_eq!(
+                None,
+                why(&event(function, "2026-10-02T16:00:00+02:00", "PT8H"))
+            );
+            // 22:30Z is 00:30 of the next day there, so the interval spans two days.
+            assert!(why(&event(function, "2026-10-02T22:30:00Z", "PT1H")).is_some());
+            assert!(why(&event(function, "2026-10-02T16:00:00", "PT24H")).is_some());
+            assert!(why(&event(function, "2026-10-02T16:00:00", "unknown")).is_some());
+        }
+        for function in ["146", "147", "148", "149", "268", "521", "522"] {
+            assert!(why(&event(function, "2026-10-02T16:00:00", "PT1H")).is_some());
+        }
+        assert_eq!(None, why(&event("640", "2026-10-02T16:00:00", "PT48H")));
+    }
+}

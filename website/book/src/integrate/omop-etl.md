@@ -308,6 +308,24 @@ The run report counts the committed compositions tied to a visit, those
 inside no visit, and those inside several that the facility did not decide.
 A run without `[etl.visits]` ties nothing and counts nothing.
 
+## What is left out
+
+An OMOP row says that something happened to the person it names. An entry that says
+something else writes no row, and the run report counts it under `left_out` by reason:
+
+- An entry about someone else, such as a foetus, a donor or a relative
+  (`ENTRY.subject`).
+- A value that summarises an interval: a mean, a median, a total or a change. A
+  minimum, maximum or mode did occur, so it is written with its day when the interval
+  lies in one day, and left out otherwise.
+- An action that was not performed (planned, scheduled, postponed or cancelled), that
+  expired, or that records a stop (suspended or aborted). If your system records only
+  the stop, the start is lost with it: check that count against your data.
+
+An action in the state active counts as performed. That is a limit of what the state can
+say: a step such as a review also leaves an action active, and each archetype gives its
+steps codes of its own, so the state does not tell a dose given from a review done.
+
 ## Results below or above a limit
 
 A `DV_QUANTITY` or `DV_COUNT` can be bounded: "< 5 mg/L" holds 5 with the
