@@ -1947,6 +1947,7 @@ dependencies = [
 name = "ferrobridge-hl7v2"
 version = "0.62.0"
 dependencies = [
+ "allocation-counter",
  "bytes",
  "chumsky",
  "encoding_rs",

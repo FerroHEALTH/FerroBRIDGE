@@ -80,6 +80,9 @@ uuid = { workspace = true, optional = true }
 [dev-dependencies]
 # The suites also drive an STU3 terminology server.
 ferrobridge-term = { workspace = true, features = ["client", "stu3", "r4"] }
+# The allocations of one mapped segment are counted on the global allocator of the
+# test binary, which the crate installs (#3033).
+allocation-counter.workspace = true
 ferrobridge-testkit.workspace = true
 # The R4 core definitions a mapped resource is validated against.
 ferrobridge-validator.workspace = true
