@@ -22,18 +22,28 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/MedicationStatement
 
 mappings:
-  # NOTE: CKM INSTRUCTION.medication_order.v3 at0112 holds the order status "generally used in
-  # non-prescription contexts", and no published crosswalk pairs an order with the R4
-  # medication-statement-status codes, so the status stays `unknown`.
-  - name: "status"
+  # NOTE: CKM INSTRUCTION.medication_order.v3 at0112 holds the order status, for "representing a
+  # FHIR Medication statement"; R4 requires a status, so an order without one is `unknown`.
+  - name: "statusAbsent"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "activities[at0001]/description[at0002]/items[at0113]/items[openEHR-EHR-CLUSTER.medication_order_summary.v0]/items[at0001]"
+      operator: "empty"
     manual:
       - name: "unknown"
         fhir:
           - path: "status"
             value: "unknown"
+
+  - name: "status"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/activities[at0001]/description[at0002]/items[at0113]/items[openEHR-EHR-CLUSTER.medication_order_summary.v0]"
+    slotArchetype: "CLUSTER.medication_order_summary.v0.MedicationStatement"
 
   # NOTE: FHIR R4 extension-data-absent-reason.html: MedicationStatement-eu-eps requires
   # effective[x], so an order whose details state no start writes the period `unknown`.

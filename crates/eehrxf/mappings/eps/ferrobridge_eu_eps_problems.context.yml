@@ -22,6 +22,7 @@ context:
   archetypes:
     - "SECTION.adhoc.v1"
     - "EVALUATION.problem_diagnosis.v1"
+    - "CLUSTER.problem_qualifier.v2.Condition"
   extensions:
     - "ferrobridge_eu_eps_problems_section"
   start: "SECTION.adhoc.v1"

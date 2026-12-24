@@ -23,4 +23,5 @@ context:
     id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0"
   archetypes:
     - "INSTRUCTION.medication_order.v3.MedicationStatement"
+    - "CLUSTER.medication_order_summary.v0.MedicationStatement"
   start: "INSTRUCTION.medication_order.v3.MedicationStatement"

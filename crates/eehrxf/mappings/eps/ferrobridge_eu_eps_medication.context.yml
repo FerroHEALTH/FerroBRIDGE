@@ -23,6 +23,7 @@ context:
   archetypes:
     - "SECTION.adhoc.v1"
     - "INSTRUCTION.medication_order.v3.MedicationStatement"
+    - "CLUSTER.medication_order_summary.v0.MedicationStatement"
     - "ACTION.medication.v1.MedicationStatement"
   extensions:
     - "ferrobridge_eu_eps_medication_section"
