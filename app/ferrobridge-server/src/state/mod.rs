@@ -517,8 +517,7 @@ impl AppState {
                 sources_without_domains: self
                     .sources()
                     .filter(|_| lane.name == "hl7v2")
-                    .map(|sources| sources.undomained())
-                    .unwrap_or_default(),
+                    .map_or_default(|sources| sources.undomained()),
             })
             .collect();
         crate::build_info::info(lanes)
