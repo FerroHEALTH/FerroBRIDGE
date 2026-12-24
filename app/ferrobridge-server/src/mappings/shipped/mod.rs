@@ -21,11 +21,12 @@ use std::sync::Arc;
 use eehrxf::mappings::Project;
 use fhirconnect::model::load::MappingSet;
 use openehr_adl::assemble::parse_artefact;
+use openehr_adl::opt::ProfileSpec;
+use openehr_adl::opt::profile_opt;
 use openehr_adl::parse::Dialect;
 use openehr_adl::print::PrintError;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
-use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::PathError;
 use openehr_mapping_core::template::TemplateSource;
@@ -35,6 +36,7 @@ use crate::mappings::Error;
 use crate::mappings::adl::ADL14_EXTENSION;
 use crate::mappings::adl::AdlError;
 use crate::mappings::adl::AdlTree;
+use crate::mappings::adl::Built;
 use crate::mappings::compile;
 use crate::mappings::tree::Tree;
 use crate::mappings::tree::fhirconnect_set;
@@ -199,10 +201,12 @@ pub struct Template {
     id: String,
     /// The text the CDR stores.
     text: Text,
-    /// The template as the CDR serves it once stored.
+    /// The template the mappings are compiled against.
     source: TemplateSource,
     /// The index of that template.
     index: Arc<WebTemplateIndex>,
+    /// The index of the template as the CDR serves it once stored.
+    served: Arc<WebTemplateIndex>,
 }
 
 impl Template {
@@ -221,16 +225,22 @@ impl Template {
         }
     }
 
-    /// Returns the template as the CDR serves it once stored.
+    /// Returns the template the mappings are compiled against.
     #[must_use]
     pub const fn source(&self) -> &TemplateSource {
         &self.source
     }
 
-    /// Returns the index of the template as the CDR serves it once stored.
+    /// Returns the index the mappings are compiled against.
     #[must_use]
     pub const fn index(&self) -> &Arc<WebTemplateIndex> {
         &self.index
+    }
+
+    /// Returns the index of the template as the CDR serves it once stored.
+    #[must_use]
+    pub const fn served(&self) -> &Arc<WebTemplateIndex> {
+        &self.served
     }
 }
 
@@ -276,37 +286,46 @@ impl Library {
                 })?;
             if wanted.remove(index.template_id()) {
                 let id = index.template_id().to_owned();
+                let index = Arc::new(index);
                 templates.insert(
                     id.clone(),
                     Template {
                         id,
                         text: Text::Opt14(xml),
                         source,
-                        index: Arc::new(index),
+                        served: Arc::clone(&index),
+                        index,
                     },
                 );
             }
         }
         if !wanted.is_empty() {
-            let mut tree = AdlTree::default();
+            // NOTE: no specification governs this: our own design; a mapping names the nodes of the
+            // CKM archetypes as published, in ADL 1.4, and the CDR stores the same nodes in ADL 2.
+            let mut published = AdlTree::default();
+            let mut converted = AdlTree::default();
             for &(file, text) in sources::ADL {
                 let path: &Path = file.as_ref();
-                let inserted = if crate::walk::has_extension(path, &[ADL14_EXTENSION]) {
-                    tree.insert_converted(text)
-                } else {
-                    tree.insert(path, text)
-                };
-                inserted.map_err(|source| LibraryError::Adl {
-                    file: file.to_owned(),
-                    source,
-                })?;
+                published
+                    .insert(path, text)
+                    .and_then(|()| {
+                        if crate::walk::has_extension(path, &[ADL14_EXTENSION]) {
+                            converted.insert_converted(text)
+                        } else {
+                            converted.insert(path, text)
+                        }
+                    })
+                    .map_err(|source| LibraryError::Adl {
+                        file: file.to_owned(),
+                        source,
+                    })?;
             }
-            for built in tree.build_only(&wanted) {
-                let operational = built.template.map_err(|source| LibraryError::Adl {
-                    file: built.file.display().to_string(),
-                    source,
-                })?;
-                let template = adl2(operational, built.parent.as_deref())?;
+            for (published, converted) in published
+                .build_only(&wanted)
+                .into_iter()
+                .zip(converted.build_only(&wanted))
+            {
+                let template = adl2(published, converted)?;
                 wanted.remove(template.id());
                 templates.insert(template.id.clone(), template);
             }
@@ -355,34 +374,65 @@ impl Library {
     }
 }
 
-/// Returns `built`, whose source specialises `parent`, as the ADL 2 text the
-/// CDR stores, with the index of what the CDR serves for that text.
-fn adl2(built: OperationalTemplate, parent: Option<&str>) -> Result<Template, LibraryError> {
-    let id = built.archetype_id.physical_id();
+/// Returns the template `published`, with its ADL 2 form `converted` as the
+/// text the CDR stores.
+///
+/// The text keeps the languages the source of the template defines its own
+/// terms in: a term set with codes missing in one of its languages is invalid
+/// (AOM2 `master07` VTLC), and OPT2 `master04` §Language Filtering lets an
+/// operational template leave languages out.
+fn adl2(published: Built, converted: Built) -> Result<Template, LibraryError> {
+    let file = published.file.display().to_string();
+    let failed = |source| LibraryError::Adl {
+        file: file.clone(),
+        source,
+    };
+    let raw = published.template.map_err(failed)?;
+    let id = raw.template.archetype_id.physical_id();
+    let indexed = |source: &TemplateSource| {
+        WebTemplateIndex::build(source)
+            .map(Arc::new)
+            .map_err(|source| LibraryError::Index {
+                template: id.clone(),
+                source: Box::new(source),
+            })
+    };
+    let source = TemplateSource::Opt2 {
+        resolved_id: id.clone(),
+        template: Box::new(raw.template),
+        prohibited_attributes: raw.prohibited_attributes,
+    };
+    let index = indexed(&source)?;
+    let stored = profile_opt(
+        &converted.template.map_err(failed)?.template,
+        &ProfileSpec {
+            keep_languages: Some(converted.languages),
+            ..ProfileSpec::default()
+        },
+    )
+    .map_err(|source| failed(AdlError::Opt { source }))?;
     let artefact = Archetype::AuthoredArchetype(Box::new(AuthoredArchetype::OperationalTemplate(
-        Box::new(built),
+        Box::new(stored),
     )));
     let text = openehr_adl::print::print(&artefact).map_err(|source| LibraryError::Print {
         template: id.clone(),
         source,
     })?;
-    let text = match parent {
-        Some(parent) => with_parent(&text, &id, parent),
+    let text = match converted.parent {
+        Some(parent) => with_parent(&text, &id, &parent),
         None => text,
     };
     let served = served(&text).map_err(|report| LibraryError::ReadBack {
         template: id.clone(),
         report,
     })?;
-    let index = WebTemplateIndex::build(&served).map_err(|source| LibraryError::Index {
-        template: id.clone(),
-        source: Box::new(source),
-    })?;
+    let served = indexed(&served)?;
     Ok(Template {
-        id,
         text: Text::Adl2(text),
-        source: served,
-        index: Arc::new(index),
+        source,
+        index,
+        served,
+        id,
     })
 }
 

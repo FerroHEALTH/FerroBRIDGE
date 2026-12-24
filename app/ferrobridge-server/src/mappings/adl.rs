@@ -27,7 +27,7 @@ use openehr_adl::opt::RawOpt;
 use openehr_adl::opt::create_opt;
 use openehr_adl::parse::Dialect;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
-use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
+use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_mapping_core::template::TemplateSource;
 
 /// The extension of an archetype in ADL 1.4.
@@ -71,8 +71,10 @@ pub(super) struct Built {
     pub(super) file: PathBuf,
     /// The archetype the root specialises, as its source writes it.
     pub(super) parent: Option<String>,
+    /// The languages its source defines its terms in.
+    pub(super) languages: Vec<String>,
     /// The operational template.
-    pub(super) template: Result<OperationalTemplate, AdlError>,
+    pub(super) template: Result<RawOpt, AdlError>,
 }
 
 /// The ADL files of a template directory, parsed.
@@ -157,7 +159,8 @@ impl AdlTree {
                 ids.contains(&source.archetype_id).then(|| Built {
                     file: path.clone(),
                     parent: source.parent_archetype_id,
-                    template: self.operational(root).map(|raw| raw.template),
+                    languages: languages(root),
+                    template: self.operational(root),
                 })
             })
             .collect()
@@ -167,4 +170,17 @@ impl AdlTree {
     fn operational(&self, root: &Archetype) -> Result<RawOpt, AdlError> {
         create_opt(root, &self.repository).map_err(|source| AdlError::Opt { source })
     }
+}
+
+/// Returns the languages `root` defines its terms in.
+fn languages(root: &Archetype) -> Vec<String> {
+    let terminology = match root {
+        Archetype::AuthoredArchetype(authored) => match authored.as_ref() {
+            AuthoredArchetype::AuthoredArchetype(archetype) => &archetype.terminology,
+            AuthoredArchetype::Template(template) => &template.terminology,
+            AuthoredArchetype::OperationalTemplate(template) => &template.terminology,
+        },
+        Archetype::TemplateOverlay(overlay) => overlay.terminology.as_ref(),
+    };
+    terminology.term_definitions.keys().cloned().collect()
 }

@@ -137,7 +137,7 @@ impl Keeper {
             }
             held => held?,
         };
-        if same(&held, template.index()) {
+        if same(&held, template.served()) {
             Ok(())
         } else {
             Err(Error::TemplateDiffers {

@@ -7,6 +7,7 @@
 //! `definition_template_adl1.4_upload` and `definition_template_adl2_upload`).
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::Path;
 
@@ -22,7 +23,6 @@ use ferrobridge_server::mappings;
 use ferrobridge_server::mappings::Selection;
 use ferrobridge_server::mappings::compile::TemplateEntry;
 use ferrobridge_server::mappings::compile::TemplateOrigin;
-use ferrobridge_server::mappings::compile::directory_templates;
 use ferrobridge_server::mappings::shipped;
 use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_server::mappings::shipped::Shipped;
@@ -31,13 +31,21 @@ use ferrobridge_server::mappings::shipped::provision::Keeper;
 use ferrobridge_server::mappings::tree::Tree;
 use ferrobridge_testkit::containers;
 use http::StatusCode;
+use openehr_adl::adl14::convert::ConvertConfig;
+use openehr_adl::adl14::convert::parse_and_convert;
+use openehr_adl::adl14::log::ConversionLog;
 use openehr_adl::assemble::parse_artefact;
 use openehr_adl::meta::summarize;
 use openehr_adl::parse::Dialect;
+use openehr_adl::validate::bindings::NoTerminologyResolver;
 use openehr_adl::validate::catalogue::Severity;
-use openehr_adl::validate::validate_source_integrity;
+use openehr_adl::validate::rm::ProductionRmModel;
+use openehr_adl::validate::validate_source;
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
+use openehr_am::v2_4::aom2::constraint_model::c_complex_object::CComplexObject;
+use openehr_am::v2_4::aom2::constraint_model::c_object::CObject;
+use openehr_am::v2_4::aom2::terminology::archetype_terminology::ArchetypeTerminology;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -86,45 +94,115 @@ fn template_sources() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates")
 }
 
-/// Returns where the Web Template nodes `before` and `after` differ in a path,
-/// a name, a code, a term or a constraint, below the flat path `at`.
-///
-/// The conversion of an archetype into ADL 2 gives a value node an identifier
-/// that ADL 1.4 leaves out, so a `nodeId` that `before` lacks is no difference.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Web Template is compared as the JSON it is served as"
-)]
-fn differences(
-    at: &str,
-    before: &serde_json::Value,
-    after: &serde_json::Value,
-    found: &mut Vec<String>,
+/// Returns the definition and the terminology of the archetype `artefact`.
+fn archetype_of(
+    artefact: &Archetype,
+) -> Result<(&CComplexObject, &ArchetypeTerminology), Box<dyn Error>> {
+    if let Archetype::AuthoredArchetype(authored) = artefact
+        && let AuthoredArchetype::AuthoredArchetype(archetype) = authored.as_ref()
+    {
+        return Ok((&archetype.definition, &archetype.terminology));
+    }
+    Err("the file is no archetype".into())
+}
+
+/// Adds the path and the RM type of `object` and of every object below it to
+/// `found`, `path` its own. A step names the node by its identifier when
+/// `known` holds it, so an identifier the conversion made is left out.
+fn paths(
+    object: &CComplexObject,
+    path: &str,
+    known: &dyn Fn(&str) -> bool,
+    found: &mut BTreeSet<(String, String)>,
 ) {
-    use serde_json::Value;
-    match (before, after) {
-        (Value::Object(old), Value::Object(new)) => {
-            let at = old
-                .get("id")
-                .and_then(Value::as_str)
-                .map_or_else(|| at.to_owned(), |id| format!("{at}/{id}"));
-            let keys: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
-            for key in keys {
-                match (old.get(key), new.get(key)) {
-                    (None, Some(_)) if key == "nodeId" => {}
-                    (Some(old), Some(new)) => differences(&format!("{at}.{key}"), old, new, found),
-                    (old, new) => found.push(format!("{at}.{key}: {old:?} is now {new:?}")),
+    let CComplexObject::CComplexObject(data) = object else {
+        return;
+    };
+    found.insert((path.to_owned(), data.rm_type_name.clone()));
+    for attribute in data.attributes.iter().flatten() {
+        let step = |id: &str| {
+            let name = &attribute.rm_attribute_name;
+            if known(id) {
+                format!("{path}/{name}[{id}]")
+            } else {
+                format!("{path}/{name}")
+            }
+        };
+        for child in attribute.children.iter().flatten() {
+            match child {
+                CObject::CComplexObject(object) => {
+                    let id = match object {
+                        CComplexObject::CComplexObject(data) => data.node_id.as_str(),
+                        CComplexObject::CArchetypeRoot(root) => root.node_id.as_str(),
+                    };
+                    paths(object, &step(id), known, found);
+                }
+                CObject::ArchetypeSlot(slot) => {
+                    found.insert((step(&slot.node_id), slot.rm_type_name.clone()));
+                }
+                CObject::CComplexObjectProxy(proxy) => {
+                    found.insert((step(&proxy.node_id), proxy.rm_type_name.clone()));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn the_adl_2_form_of_an_archetype_keeps_its_paths_and_its_terms() -> Result<(), Box<dyn Error>> {
+    // The mappings name the paths and codes of the archetypes as CKM publishes them, in ADL 1.4,
+    // and a CDR stores their ADL 2 form.
+    let files = ferrobridge_server::walk::files(&template_sources(), |path| {
+        ferrobridge_server::walk::has_extension(path, &["adl"])
+    })?;
+    assert!(files.len() > 40, "{} archetypes", files.len());
+    let mut changed = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file)?;
+        let published =
+            parse_artefact(&text, Dialect::Adl14).map_err(|errors| format!("{errors:?}"))?;
+        let converted = parse_and_convert(
+            &text,
+            &ConvertConfig::default(),
+            &mut ConversionLog::default(),
+        )?;
+        let (before, terms) = archetype_of(&published)?;
+        let (after, kept) = archetype_of(&converted)?;
+        let known = |id: &str| {
+            terms
+                .term_definitions
+                .values()
+                .any(|codes| codes.contains_key(id))
+        };
+        let (mut old, mut new) = (BTreeSet::new(), BTreeSet::new());
+        paths(before, "", &known, &mut old);
+        paths(after, "", &known, &mut new);
+        let name = file.file_name().ok_or("a file name")?.to_string_lossy();
+        changed.extend(
+            old.symmetric_difference(&new)
+                .map(|(path, rm_type)| format!("{name}: {rm_type} {path}")),
+        );
+        for (language, codes) in &terms.term_definitions {
+            for (code, term) in codes {
+                let now = kept
+                    .term_definitions
+                    .get(language)
+                    .and_then(|codes| codes.get(code));
+                if now.map(|now| (&now.text, &now.description))
+                    != Some((&term.text, &term.description))
+                {
+                    changed.push(format!("{name}: the term {code} in {language}"));
                 }
             }
         }
-        (Value::Array(old), Value::Array(new)) if old.len() == new.len() => {
-            for (old, new) in old.iter().zip(new) {
-                differences(at, old, new, found);
-            }
-        }
-        _ if before == after => {}
-        _ => found.push(format!("{at}: {before} is now {after}")),
     }
+    assert!(
+        changed.is_empty(),
+        "{} changes: {changed:#?}",
+        changed.len()
+    );
+    Ok(())
 }
 
 /// Returns what the `adl2` route serves for the operational template `text`.
@@ -175,7 +253,6 @@ async fn mount_adl2(cdr: &MockServer, id: &str, text: &str) -> Result<(), Box<dy
 fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(), Box<dyn Error>> {
     let names: Vec<&str> = Shipped::all().map(Shipped::name).collect();
     let library = library(&names)?;
-    let built = directory_templates(&template_sources())?;
     let mut compared = 0_usize;
     let mut refused: Vec<String> = Vec::new();
     for template in library.iter() {
@@ -184,7 +261,7 @@ fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(),
         };
         compared += 1;
         let id = template.id();
-        match validate_source_integrity(text, Dialect::Adl2, None) {
+        match validate_source(text, None, &ProductionRmModel, &NoTerminologyResolver) {
             Ok(issues) => refused.extend(
                 issues
                     .iter()
@@ -193,20 +270,6 @@ fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(),
             ),
             Err(errors) => refused.push(format!("{id}: {errors:?}")),
         }
-        // openEHR AM Release-2.4.0 OPT2: what the CDR serves for the text has the paths, names,
-        // codes and terms of the template over the archetypes as CKM publishes them, ADL 1.4.
-        let source = built
-            .indexes
-            .get(id)
-            .ok_or_else(|| format!("{id} is in the template directory"))?;
-        let mut found = Vec::new();
-        differences(
-            id,
-            &serde_json::to_value(&source.web_template().tree)?,
-            &serde_json::to_value(&template.index().web_template().tree)?,
-            &mut found,
-        );
-        refused.extend(found.into_iter().take(20));
     }
     assert!(refused.is_empty(), "{refused:#?}");
     assert_eq!(
