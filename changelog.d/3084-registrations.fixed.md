@@ -1,0 +1,1 @@
+- An HL7 v2 patient message (ADT) whose patient the inbound intake stored is answered `AA`, also when no mapping takes another part of it. It was registered and answered `AE`, so the sender took a registration that worked for one that failed. With `[inbound]` off the refusal now says so, and the failures queue lists it as `patient-not-registered`.

@@ -397,7 +397,7 @@ const PATIENT_SPECIMEN: &str = "P";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OtherSpecimen {
     /// The segment, its place among the segments of its id, and the field.
-    pub at: (&'static str, usize, usize),
+    pub at: (String, usize, usize),
     /// The role the message names.
     pub role: String,
 }
@@ -425,7 +425,7 @@ pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
                     .filter_map(|role| role.component(component)?.subcomponent(1))
                     .find(|role| *role != PATIENT_SPECIMEN)
                     .map(|role| OtherSpecimen {
-                        at: (id, sequence, position),
+                        at: (id.to_owned(), sequence, position),
                         role: role.to_owned(),
                     })
             })
