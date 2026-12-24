@@ -1,0 +1,73 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# Documents over HL7 v2
+
+**Audience:** those who judge how a letter, a report or a scan is stored, and
+those who want a mapping of their own.
+
+FerroBRIDGE ships a mapping and a template for a document that arrives as
+MDM^T02. Each document becomes one composition with its content unchanged. No
+specification governs the set: it is FerroBRIDGE's own design, on two published
+archetypes of the openEHR Clinical Knowledge Manager.
+
+- The mapping is the FHIRconnect project `mappings/hl7v2-document/`, which
+  `eehrxf::mappings::hl7v2::DOCUMENT` embeds. It reads a FHIR `DocumentReference`
+  that claims the profile
+  `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-document`.
+- The template is `ferrobridge_document.v1.0.0`, in OPT 1.4 and English, at
+  `templates/hl7v2-document/ferrobridge_document.opt`. The CDR needs it before the
+  first document.
+
+## What is stored where
+
+| In the message | In the composition |
+|---|---|
+| The document number (TXA-12) | Report ID |
+| The type (TXA-2) | Content name of each part |
+| The file name (TXA-16) | Identifier of each part |
+| When the activity took place (TXA-4), else when it was written (TXA-6) | The start of the context |
+| When it was written (TXA-6) | Created |
+| Who wrote it (TXA-9), else who performed the activity (TXA-5) | Composer |
+| Its completion, availability and confidentiality (TXA-17, -19 and -18) | Status, one for each, with the code of the message |
+| A file (OBX of type `ED`) | A media file with the bytes the sender encoded |
+| Text (OBX of type `TX`, `FT` or `ST`) | A media file of plain text |
+| A note (NTE) on a part | A text of its own, right after that part |
+
+The lines of a text that share their OBX-3 and OBX-4 are one text. A coded or a
+numeric part stands in the text as its name or its number with the unit.
+
+The CKM publishes no entry archetype for a whole document. The content therefore
+stands in the context of the composition, as `CLUSTER.media_file.v1`, and a query
+over entries does not find it. This one does:
+
+```sql
+SELECT c/context/start_time/value,
+       f/items[at0002]/value/value,
+       f/items[at0001]/value/media_type/code_string
+FROM EHR e
+  CONTAINS COMPOSITION c[openEHR-EHR-COMPOSITION.report.v1]
+    CONTAINS CLUSTER f[openEHR-EHR-CLUSTER.media_file.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
+
+## What is refused
+
+A document is stored whole or not at all. The answer is `AE` with the place of the
+part when:
+
+- a file names no media type. The type is what the message writes as `type/subtype`,
+  such as `application` in ED.2 and `pdf` in ED.3. `PDF` alone is not enough;
+- a file does not decode in the encoding it names (`Base64` or `Hex`);
+- a part is a pointer to a file elsewhere (`RP`), which the bridge does not fetch.
+
+## What an application has to read
+
+A document whose availability is `UN`, "unavailable for patient care", is stored with
+that status. The application on top decides whether to show it. The confidentiality of
+a document is stored as well, and who may read it is for the CDR's own access control.
+
+## What it does not carry
+
+The person assigned to sign (TXA-10), the one who signed and when (TXA-22), the
+transcriptionist and the receivers of a copy are not stored.

@@ -7,18 +7,25 @@
 //! The guide's `segment-obx-to-documentreference` writes `content.data` and
 //! `content.url`, which FHIR R4 does not have (they are the attachment's), gives
 //! a text the media type `application/text`, and leaves the title and the status
-//! of a document without TXA-19 open. So the run writes the content itself. No
+//! of a document without TXA-19 open. Its map of the header writes TXA-3, a code of
+//! HL7 table 0191, where FHIR has a media type. So the run writes the content itself
+//! and drops what the guide's rows wrote there. No
 //! specification governs that: our own design.
 //!
 //! An `ED` is one attachment with the bytes the sender encoded. HL7 v2.5.1 §9.3
 //! prefers one OBX for each headed block, and many senders write one for each
 //! line, so the texts that follow one another under one OBX-3 and OBX-4 are one
 //! attachment, a line each.
+//!
+//! A note (NTE) on a block is a text of its own after it, under the block's name. The
+//! segments are read in the order of the message, so a part that the definition of
+//! its version gives no place (#3140) keeps its own.
 
 use std::sync::Arc;
 
 use fhir_types::codec::Value;
 
+use crate::map::convert::primitive;
 use crate::map::encapsulated::{Encapsulated, plain};
 use crate::map::run::{Base, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
@@ -30,8 +37,12 @@ const STRUCTURE: &str = "MDM_T02";
 /// The resource a document becomes.
 const DOCUMENT: &str = "DocumentReference";
 
-/// The guide's map whose rows this module stands in for.
-const GUIDE_ROWS: &str = "segment-obx-to-documentreference";
+/// The guide's maps whose rows this module stands in for, which count nothing as
+/// unknown here.
+const GUIDE_ROWS: [&str; 2] = [
+    "segment-obx-to-documentreference",
+    "segment-nte-to-documentreference",
+];
 
 /// The rows the content is written under.
 const CONTENT: RowRef = RowRef {
@@ -40,12 +51,22 @@ const CONTENT: RowRef = RowRef {
     target: "content.attachment",
 };
 
-/// The row the status of a document without TXA-19 is written under.
+/// The rows the statuses of a document are written under.
 const STATUS: RowRef = RowRef {
     map: "ferrobridge-mdm-content",
-    source: "TXA-19",
+    source: "TXA",
     target: "status",
 };
+
+/// The row the time of the documented activity is written under.
+const TIME: RowRef = RowRef {
+    map: "ferrobridge-mdm-content",
+    source: "TXA-4",
+    target: "context.period.start",
+};
+
+/// The extension that keeps the code a message wrote beside FHIR's own.
+const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
 
 /// One attachment of a document, with where it begins.
 struct Part {
@@ -92,12 +113,17 @@ impl Run<'_> {
             return;
         };
         if let Some(document) = self.resources.get_mut(resource) {
-            document.writes.retain(|write| write.row.map != GUIDE_ROWS);
+            document.writes.retain(|write| {
+                write
+                    .slots
+                    .first()
+                    .is_none_or(|slot| &*slot.name != "content")
+            });
         }
         self.outcomes.retain(
-            |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if row.map == GUIDE_ROWS),
+            |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if GUIDE_ROWS.contains(&row.map)),
         );
-        self.current(resource);
+        self.header(resource);
         for (index, part) in self.parts(resource).into_iter().enumerate() {
             let data = match part.body {
                 Body::File(file) => file,
@@ -126,30 +152,89 @@ impl Run<'_> {
         }
     }
 
-    /// Writes the status of a document whose sender leaves out TXA-19.
+    /// Writes what the header of the document (TXA) says and no row of the guide
+    /// carries into FHIR R4.
     ///
-    /// FHIR R4 requires `DocumentReference.status`, "the status of this document
-    /// reference", and a message that brings a document brings its current one.
-    fn current(&mut self, resource: usize) {
-        let Some(at) = self
-            .parsed
-            .message()
-            .segments()
+    /// The guide writes TXA-17 into `docStatus` as it stands, which is no code of
+    /// FHIR's `composition-status`, and an availability other than `AV` into the
+    /// extension alone. Here each status keeps the message's own code beside FHIR's,
+    /// in the extension the guide names for it, and no table of ours turns one into
+    /// the other. No specification governs that: our own design.
+    fn header(&mut self, resource: usize) {
+        let segments = self.parsed.message().segments();
+        let Some((index, header)) = segments
             .iter()
-            .position(|segment| segment.id() == "TXA")
-            .map(|index| self.parsed.location(index).with_field(19))
+            .enumerate()
+            .find(|(_, segment)| segment.id() == "TXA")
         else {
             return;
         };
-        let leaf = Base {
-            resource,
-            slots: vec![Slot {
-                name: Arc::from("status"),
-                key: String::new(),
-            }],
-        };
-        let value = Pending::Ready(Value::String(String::from("current")));
-        self.write(&leaf, value, &at, &STATUS, true);
+        if let Some(document) = self.resources.get_mut(resource) {
+            document.writes.retain(|write| {
+                write.row.source != "TXA-17"
+                    && !(write.row.source == "TXA-19" && write.slots.len() > 1)
+            });
+        }
+        let at = |field: usize| self.parsed.location(index).with_field(field);
+        let (completion, availability) = (at(17), at(19));
+        let mut writes: Vec<(Location, &'static RowRef, Vec<&str>, Value)> = Vec::new();
+        for (field, at, element, table) in [
+            (17, &completion, "docStatus", "0271"),
+            (19, &availability, "status", "0273"),
+        ] {
+            let Some(code) = header.text(field) else {
+                continue;
+            };
+            let concept = [element, "extension", "valueCodeableConcept", "coding"];
+            writes.push((
+                at.clone(),
+                &STATUS,
+                vec![element, "extension", "url"],
+                Value::String(String::from(SENT)),
+            ));
+            for (member, value) in [
+                (
+                    "system",
+                    format!("http://terminology.hl7.org/CodeSystem/v2-{table}"),
+                ),
+                ("code", String::from(code)),
+            ] {
+                let path = concept.into_iter().chain([member]).collect();
+                writes.push((at.clone(), &STATUS, path, Value::String(value)));
+            }
+        }
+        // NOTE: FHIR R4 DocumentReference.status is 1..1, "the status of this document reference",
+        // and a message that brings a document and no availability brings its current one.
+        if header.text(19).is_none() {
+            writes.push((
+                availability,
+                &STATUS,
+                vec!["status"],
+                Value::String(String::from("current")),
+            ));
+        }
+        // NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed; a
+        // document without one has the time it was created, TXA-6.
+        let performed = [4, 6].into_iter().find_map(|field| {
+            let time = primitive("dateTime", header.text(field)?).ok()?;
+            Some((at(field), time))
+        });
+        if let Some((at, time)) = performed {
+            writes.push((at, &TIME, vec!["context", "period", "start"], time));
+        }
+        for (at, row, path, value) in writes {
+            let leaf = Base {
+                resource,
+                slots: path
+                    .into_iter()
+                    .map(|name| Slot {
+                        name: Arc::from(name),
+                        key: String::new(),
+                    })
+                    .collect(),
+            };
+            self.write(&leaf, Pending::Ready(value), &at, row, false);
+        }
     }
 
     /// Returns the attachments of the message in its order.
@@ -169,9 +254,15 @@ impl Run<'_> {
             .encoding_characters()
             .chars()
             .collect();
-        let escape = delimiters.get(2).copied();
         let mut parts: Vec<Part> = Vec::new();
         for (index, segment) in self.parsed.message().segments().iter().enumerate() {
+            if segment.id() == "NTE" {
+                let at = self.parsed.location(index).with_field(3);
+                if let Some(note) = note(segment, at, &parts, &delimiters) {
+                    parts.push(note);
+                }
+                continue;
+            }
             let Some(field) = segment.field(5).filter(|_| segment.id() == "OBX") else {
                 continue;
             };
@@ -207,7 +298,7 @@ impl Run<'_> {
                 let Some(line) = line(segment, value, &delimiters) else {
                     continue;
                 };
-                let line = escape.map_or_else(|| line.clone(), |escape| plain(&line, escape));
+                let line = read(&line, &delimiters);
                 if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
                     lines.push(line);
                     self.joined
@@ -226,6 +317,27 @@ impl Run<'_> {
         }
         parts
     }
+}
+
+/// The note `segment` writes on the last of `parts`, `None` for one on no block of
+/// the document or with no text.
+fn note(segment: &Segment, at: Location, parts: &[Part], delimiters: &[char]) -> Option<Part> {
+    let on = parts.last()?;
+    let lines: Vec<String> = segment
+        .field(3)
+        .filter(|text| text.is_valued())?
+        .repetitions()
+        .iter()
+        .map(|line| read(&whole(line, delimiters), delimiters))
+        .collect();
+    Some(Part {
+        title: on.title.clone(),
+        body: Body::Text {
+            under: (String::from("NTE"), at.sequence.to_string()),
+            lines,
+        },
+        at,
+    })
 }
 
 /// The name OBX-3 gives a block: its text, else its code.
@@ -259,6 +371,13 @@ fn line(segment: &Segment, value: &Repetition, delimiters: &[char]) -> Option<St
         }
         _ => None,
     }
+}
+
+/// The plain text of `line`, its formatting commands read.
+fn read(line: &str, delimiters: &[char]) -> String {
+    delimiters
+        .get(2)
+        .map_or_else(|| String::from(line), |escape| plain(line, *escape))
 }
 
 /// The text of a value whose type has no components, put together again where the

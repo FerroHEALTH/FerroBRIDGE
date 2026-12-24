@@ -18,8 +18,16 @@ const PDF: &str = "JVBERi0xLjcKJSVFT0Y=";
 
 /// Maps an MDM^T02 whose TXA is `header` and whose OBX segments are `content`.
 async fn run(header: &str, content: &[&str]) -> Mapped {
+    run_in("2.5.1", header, content).await
+}
+
+/// Maps the message [`run`] does in the HL7 version `version`.
+async fn run_in(version: &str, header: &str, content: &[&str]) -> Mapped {
+    let msh = format!(
+        "MSH|^~\\&|DOCS|NORTHHOSP|EHR|SOUTHCLINIC|20260925100000+0200||MDM^T02^MDM_T02|MSG00087|P|{version}"
+    );
     let mut segments = vec![
-        "MSH|^~\\&|DOCS|NORTHHOSP|EHR|SOUTHCLINIC|20260925100000+0200||MDM^T02^MDM_T02|MSG00087|P|2.5.1",
+        msh.as_str(),
         "EVN||20260925095900+0200",
         "PID|1||PAT-0087^^^NORTHHOSP^MR||Doe^Sam^^^^^L||19751111|U",
         "PV1|1|O",
@@ -144,4 +152,69 @@ async fn a_document_without_an_availability_is_the_current_one() {
         .map(|document| document.get("status").and_then(Value::as_str))
         .collect();
     assert_eq!(status, [Some("current")]);
+}
+
+// NOTE: the definition of MDM_T02 of 2.8 to 2.8.2 lacks the group of OBX and NTE, so the parts after
+// a note have no place in it (#3140).
+#[tokio::test]
+async fn a_note_between_two_parts_costs_no_part_of_the_document() {
+    let content = [
+        "OBX|1|TX|1^Findings^L||Seen today.||||||F",
+        "NTE|1||Dictated by phone.",
+        "OBX|2|TX|2^Plan^L||Rest.||||||F",
+        "NTE|2||To be signed.",
+        "OBX|3|TX|3^Advice^L||Come back.||||||F",
+    ];
+    // The base64 of each text of the message, in its order.
+    let whole = [
+        ("Findings", "text/plain", "U2VlbiB0b2RheS4="),
+        ("Findings", "text/plain", "RGljdGF0ZWQgYnkgcGhvbmUu"),
+        ("Plan", "text/plain", "UmVzdC4="),
+        ("Plan", "text/plain", "VG8gYmUgc2lnbmVkLg=="),
+        ("Advice", "text/plain", "Q29tZSBiYWNrLg=="),
+    ];
+    for version in ["2.4", "2.5.1", "2.8", "2.8.1", "2.8.2", "2.9"] {
+        let mapped = run_in(version, TXA, &content).await;
+        assert_eq!(attachments(&mapped), whole, "{version}");
+        assert_eq!(lost(&mapped), Vec::<String>::new(), "{version}");
+    }
+}
+
+#[tokio::test]
+async fn a_status_keeps_the_code_of_the_message_beside_the_one_of_fhir() {
+    let header = "TXA|1|DS|TX|20260925095000+0200||20260925100000+0200||||||DOC-0087|||||LA||AV";
+    let mapped = run(header, &["OBX|1|TX|1^Note^L||Seen today.||||||F"]).await;
+    let documents = resources(mapped.bundle(), "DocumentReference");
+    let [document] = documents.as_slice() else {
+        panic!("{} documents, not one", documents.len());
+    };
+    let sent = |element: &str| {
+        let coding = document
+            .get(element)?
+            .get("extension")?
+            .as_array()?
+            .first()?
+            .get("valueCodeableConcept")?
+            .get("coding")?
+            .as_array()?
+            .first()?;
+        Some((
+            coding.get("system")?.as_str()?.to_owned(),
+            coding.get("code")?.as_str()?.to_owned(),
+        ))
+    };
+    let system = |table: &str| format!("http://terminology.hl7.org/CodeSystem/v2-{table}");
+    assert_eq!(sent("_docStatus"), Some((system("0271"), "LA".to_owned())));
+    assert_eq!(sent("_status"), Some((system("0273"), "AV".to_owned())));
+    assert_eq!(
+        document.get("status").and_then(Value::as_str),
+        Some("current")
+    );
+    assert_eq!(document.get("docStatus"), None);
+    assert_eq!(
+        document
+            .get("context")
+            .and_then(|context| context.get("period")?.get("start")?.as_str()),
+        Some("2026-09-25T09:50:00+02:00")
+    );
 }
