@@ -7,7 +7,9 @@
 //! The guide's `segment-obx-to-documentreference` writes `content.data` and
 //! `content.url`, which FHIR R4 does not have (they are the attachment's), gives
 //! a text the media type `application/text`, and leaves the title and the status
-//! of a document without TXA-19 open. So the run writes the content itself. No
+//! of a document without TXA-19 open. Its map of the header writes TXA-3, a code of
+//! HL7 table 0191, where FHIR has a media type. So the run writes the content itself
+//! and drops what the guide's rows wrote there. No
 //! specification governs that: our own design.
 //!
 //! An `ED` is one attachment with the bytes the sender encoded. HL7 v2.5.1 §9.3
@@ -35,7 +37,8 @@ const STRUCTURE: &str = "MDM_T02";
 /// The resource a document becomes.
 const DOCUMENT: &str = "DocumentReference";
 
-/// The guide's maps whose rows this module stands in for.
+/// The guide's maps whose rows this module stands in for, which count nothing as
+/// unknown here.
 const GUIDE_ROWS: [&str; 2] = [
     "segment-obx-to-documentreference",
     "segment-nte-to-documentreference",
@@ -110,9 +113,12 @@ impl Run<'_> {
             return;
         };
         if let Some(document) = self.resources.get_mut(resource) {
-            document
-                .writes
-                .retain(|write| !GUIDE_ROWS.contains(&write.row.map));
+            document.writes.retain(|write| {
+                write
+                    .slots
+                    .first()
+                    .is_none_or(|slot| &*slot.name != "content")
+            });
         }
         self.outcomes.retain(
             |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if GUIDE_ROWS.contains(&row.map)),
