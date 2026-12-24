@@ -78,10 +78,6 @@ async fn a_sender_that_names_another_senders_domain_is_refused_and_nothing_is_as
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_source_stored_without_domains_rejects_each_message_so_the_sender_keeps_it()
 -> Result<(), Box<dyn Error>> {
     let mut lane = face_settings(true);

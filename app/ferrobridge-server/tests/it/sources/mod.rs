@@ -128,10 +128,6 @@ async fn a_change_on_one_replica_is_in_force_on_another_after_the_notification()
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_source_stored_without_patient_domains_is_named_until_a_change_adds_them()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -187,9 +183,10 @@ async fn a_source_stored_without_patient_domains_is_named_until_a_change_adds_th
         )
         .await?;
     assert!(listened.notified_after(seen, Duration::from_secs(10)).await);
-    assert!(changed.document().missing.is_empty());
-    assert!(
-        sources.undomained().is_empty(),
+    assert_eq!(Vec::<String>::new(), changed.document().missing);
+    assert_eq!(
+        Vec::<String>::new(),
+        sources.undomained(),
         "the change is in force without a restart"
     );
     Ok(())
