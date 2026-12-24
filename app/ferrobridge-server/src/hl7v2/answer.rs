@@ -430,7 +430,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
             String::from(UNKNOWN),
         );
     }
-    if refused.cause() == Some(Cause::NumberReused) {
+    if refused.number_reused() {
         let text = refused
             .issues()
             .iter()

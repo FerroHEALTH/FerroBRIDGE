@@ -188,6 +188,13 @@ impl Refused {
         self
     }
 
+    /// Returns whether the sender used the number of a committed message for
+    /// another one.
+    #[must_use]
+    pub const fn number_reused(&self) -> bool {
+        matches!(self.cause, Some(Cause::NumberReused))
+    }
+
     /// Returns the cause a lane names in words of its own, when it has one.
     #[must_use]
     pub const fn cause(&self) -> Option<Cause> {
