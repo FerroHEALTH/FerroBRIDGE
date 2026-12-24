@@ -146,31 +146,33 @@ fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(),
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/eehrxf/templates"),
     )?;
     let mut compared = 0_usize;
+    let mut refused: Vec<String> = Vec::new();
     for template in library.iter() {
         let TemplateForm::Adl2(text) = template.form() else {
             continue;
         };
-        let issues = validate_source_integrity(text, Dialect::Adl2, None)
-            .map_err(|errors| format!("{}: {errors:?}", template.id()))?;
-        let refused: Vec<String> = issues
-            .iter()
-            .filter(|issue| issue.severity == Severity::Error)
-            .map(|issue| format!("{issue:?}"))
-            .collect();
-        assert!(refused.is_empty(), "{}: {refused:?}", template.id());
+        compared += 1;
+        let id = template.id();
+        match validate_source_integrity(text, Dialect::Adl2, None) {
+            Ok(issues) => refused.extend(
+                issues
+                    .iter()
+                    .filter(|issue| issue.severity == Severity::Error)
+                    .map(|issue| format!("{id}: {} {:?}", issue.message, issue.path)),
+            ),
+            Err(errors) => refused.push(format!("{id}: {errors:?}")),
+        }
         // openEHR AM Release-2.4.0 OPT2: the operational template written out
         // has the nodes a CDR builds from the template and its archetypes.
         let source = built
             .indexes
-            .get(template.id())
-            .ok_or_else(|| format!("{} is in the template directory", template.id()))?;
-        assert!(
-            nodes(source) == nodes(template.index()),
-            "{} reads back as another template",
-            template.id()
-        );
-        compared += 1;
+            .get(id)
+            .ok_or_else(|| format!("{id} is in the template directory"))?;
+        if nodes(source) != nodes(template.index()) {
+            refused.push(format!("{id} reads back as another template"));
+        }
     }
+    assert!(refused.is_empty(), "{refused:#?}");
     assert_eq!(
         10, compared,
         "seven templates and three definitions are ADL 2"
