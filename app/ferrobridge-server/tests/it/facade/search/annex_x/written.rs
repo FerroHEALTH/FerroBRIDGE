@@ -315,3 +315,70 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     Ok(())
 }
+
+/// Three resources whose status takes back what they say: a refuted
+/// diagnosis, a stopped medicine and a weight entered in error, each as the
+/// element that says so.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn taken_back() -> [(&'static str, &'static str, serde_json::Value); 3] {
+    [
+        (
+            "EHDSCondition",
+            "verificationStatus",
+            serde_json::json!({ "coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+                "code": "refuted"
+            }]}),
+        ),
+        ("EHDSMedicationUse", "status", serde_json::json!("stopped")),
+        ("EHDSObservation", "status", serde_json::json!("entered-in-error")),
+    ]
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_status_that_takes_the_content_back_is_kept_or_refused() -> Result<(), Box<dyn Error>> {
+    // FHIR R4 conformance-rules.html §2.1.0.4: a modifier element cannot be safely ignored.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
+    let mut failed = Vec::new();
+    for (name, element, value) in taken_back() {
+        let group = super::group_named(name)?;
+        let mut resource = about(group.resource.clone(), &format!("SYN-BACK-{name}"));
+        resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+        resource[element] = value.clone();
+        let (status, created) = call(
+            app_over(&facade),
+            Request::post(format!("/fhir/{}", group.resource_type))
+                .header(header::CONTENT_TYPE, "application/fhir+json")
+                .body(Body::from(resource.to_string()))?,
+        )
+        .await?;
+        if status == StatusCode::UNPROCESSABLE_ENTITY {
+            continue;
+        }
+        let id = created["id"].as_str().unwrap_or_default();
+        let (_, read) = call(
+            app_over(&facade),
+            Request::get(format!("/fhir/{}/{id}", group.resource_type)).body(Body::empty())?,
+        )
+        .await?;
+        if read[element] != value {
+            failed.push(format!(
+                "{}.{element}: sent {value}, answered {status}, read back {}",
+                group.resource_type, read[element]
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    Ok(())
+}
