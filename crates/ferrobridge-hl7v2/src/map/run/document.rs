@@ -227,6 +227,20 @@ impl Run<'_> {
             .and_then(|field| field.repetitions().first());
         let part =
             |position: usize| kind.and_then(|kind| kind.component(position)?.subcomponent(1));
+        // The chapter's own example leaves the `&` of "history & physical" unescaped (§9.7).
+        let joint: String = self
+            .parsed
+            .message()
+            .delimiters()
+            .encoding_characters()
+            .chars()
+            .skip(3)
+            .take(1)
+            .collect();
+        let name = kind
+            .and_then(|kind| kind.component(2))
+            .filter(|name| name.is_valued())
+            .map(|name| name.subcomponents().join(&joint));
         if let Some(code) = part(1).filter(|_code| part(3).is_none()) {
             if let Some(document) = self.resources.get_mut(resource) {
                 document
@@ -236,7 +250,7 @@ impl Run<'_> {
             for (member, value) in [
                 ("system", Some(TYPES)),
                 ("code", Some(code)),
-                ("display", part(2)),
+                ("display", name.as_deref()),
             ] {
                 if let Some(value) = value {
                     let value = Value::String(String::from(value));
