@@ -223,7 +223,7 @@ impl<'a> Compiler<'a> {
         scope: &Scope,
     ) -> Option<String> {
         let resolved = Self::anchored(written, scope)?;
-        match self.locate(&resolved) {
+        match self.locate(&resolved, scope.value.as_ref()) {
             Err(LocateError::Excluded(message)) => Some(message),
             _ => None,
         }
@@ -247,7 +247,7 @@ impl<'a> Compiler<'a> {
             return false;
         };
         if !matches!(
-            self.locate(&resolved),
+            self.locate(&resolved, scope.value.as_ref()),
             Err(LocateError::Unknown(_) | LocateError::Excluded(_))
         ) {
             return false;

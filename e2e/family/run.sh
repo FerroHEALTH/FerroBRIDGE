@@ -610,7 +610,6 @@ logs() {
   docker compose logs --no-color --tail=1000 >&2
 }
 
-# Keeps the packages, which a next run need not fetch again.
 down() {
   docker compose down -v --remove-orphans
   rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/shipped"

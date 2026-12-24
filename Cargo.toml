@@ -55,6 +55,8 @@ openehr-rm = "0.19.0"
 openehr-base = "0.19.0"
 # anyhow is a binary-only error type (.claude/rules/rust-style.md).
 anyhow = "1.0.104"
+# The OPT 1.4 types of openehr-its keep a description in an IndexMap.
+indexmap = "2.14.2"
 # The forwarder ratchet parses the hand-written Rust (tools/forwarders).
 syn = { version = "3.0.6", default-features = false, features = ["full", "parsing", "printing"] }
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }

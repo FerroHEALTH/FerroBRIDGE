@@ -295,6 +295,9 @@ macro_rules! shipped {
     };
 }
 
+#[cfg(feature = "laboratory")]
+pub mod hl7v2;
+
 /// The HL7 Europe Medication Prescription and Dispense 1.0.0 project.
 ///
 /// It maps over FerroBRIDGE's medication template: `MedicationRequest-eu-mpd`
@@ -934,6 +937,8 @@ const SHIPPED: &[Project] = &[
     IMAGING,
     #[cfg(feature = "laboratory")]
     LABORATORY,
+    #[cfg(feature = "laboratory")]
+    hl7v2::LABORATORY,
     #[cfg(feature = "laboratory")]
     TEST_REPORT,
     #[cfg(feature = "patient-summary")]
