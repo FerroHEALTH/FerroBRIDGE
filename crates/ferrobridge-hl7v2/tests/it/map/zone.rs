@@ -54,7 +54,7 @@ async fn mapped(
     let parsed = support::parsed(&message);
     map(
         Reading::from(&parsed).in_zone(zone),
-        support::corpus(),
+        support::shipped(),
         Some(&client),
     )
     .await
