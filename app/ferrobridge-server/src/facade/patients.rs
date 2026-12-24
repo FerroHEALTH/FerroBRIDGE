@@ -33,6 +33,27 @@ use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::PseudonymError;
 use crate::terminology::Translator;
 
+/// What a lookup finds for a subject.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Found {
+    /// The person.
+    Person(PersonId),
+    /// A patient who has no pseudonym, so no record is kept under one.
+    Unrecorded,
+    /// Nobody: an id that names no person, or no party the CDR holds.
+    Nobody,
+}
+
+/// What a question to the identity source is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// To write a record, so the patient gets a pseudonym when they have
+    /// none.
+    Write,
+    /// To look a patient up, which leaves nothing behind.
+    Look,
+}
+
 /// What resolving a subject to its person reaches: the identity source, the
 /// identity map, and the `Patient` party context with the CDR it reads.
 #[derive(Debug)]
@@ -54,7 +75,8 @@ pub struct Patients<'a> {
 }
 
 impl Patients<'_> {
-    /// Returns the person `subject` is.
+    /// Returns the person `subject` is, for a record about to be written: the
+    /// patient gets a pseudonym when they have none.
     ///
     /// # Errors
     ///
@@ -62,12 +84,38 @@ impl Patients<'_> {
     /// failed pseudonym query.
     pub async fn person(&self, subject: Subject) -> Result<PersonId, Refused> {
         match subject {
-            Subject::Identified(source) => self.pseudonym(&source).await,
+            Subject::Identified(source) => self
+                .link
+                .identity()
+                .pseudonym(&source, &self.on_behalf)
+                .await
+                .map_err(|error| refused(&error)),
             Subject::Patient(id) => self.person_of_patient(&id).await,
         }
     }
 
-    /// Returns the person the `Patient` with logical id `id` is.
+    /// Returns the person `subject` is, `None` for a patient who has no
+    /// pseudonym and so no record. Nobody gets one by this question.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Patients::person`].
+    pub async fn look_up(&self, subject: Subject) -> Result<Option<PersonId>, Refused> {
+        let (found, id) = match subject {
+            Subject::Identified(source) => {
+                (self.asked_for(&source, Ask::Look).await?, String::new())
+            }
+            Subject::Patient(id) => (self.of_party(&id, Ask::Look).await?, id),
+        };
+        match found {
+            Found::Person(person) => Ok(Some(person)),
+            Found::Unrecorded => Ok(None),
+            Found::Nobody => Err(self.nobody(&id)),
+        }
+    }
+
+    /// Returns the person the `Patient` with logical id `id` is, for a record
+    /// about to be written.
     ///
     /// Under a `Patient` party context the party is read, its identifier in
     /// the first accepted domain asked of the identity source, and the answer
@@ -83,22 +131,16 @@ impl Patients<'_> {
     /// holds, the refusals of the party read and of a failed pseudonym
     /// query, and a `500` when the identity map cannot be used.
     pub async fn person_of_patient(&self, id: &str) -> Result<PersonId, Refused> {
-        if self.programs.party(PATIENT).is_none() {
-            return self.link.person_of_pseudonym(id).map_err(|error| {
-                unprocessable(IssueType::Value, ferrohealth_server::run::chain(&error))
-            });
+        match self.of_party(id, Ask::Write).await? {
+            Found::Person(person) => Ok(person),
+            Found::Unrecorded | Found::Nobody => Err(self.nobody(id)),
         }
-        self.known_person(id).await?.ok_or_else(|| {
-            unprocessable(
-                IssueType::NotFound,
-                format!("{PATIENT}/{id} names no {PATIENT} party the CDR holds"),
-            )
-        })
     }
 
     /// Returns the person the `Patient` with logical id `id` is, as
     /// [`Patients::person_of_patient`] resolves it, `None` for an id that
-    /// names no person or no party the CDR holds.
+    /// names no person or no party the CDR holds, and for a patient who has
+    /// no pseudonym. Nobody gets one by this question.
     ///
     /// # Errors
     ///
@@ -106,16 +148,26 @@ impl Patients<'_> {
     /// query, a `422` for a party with no identifier in an accepted domain,
     /// and a `500` when the identity map cannot be used.
     pub async fn known_person(&self, id: &str) -> Result<Option<PersonId>, Refused> {
+        Ok(match self.of_party(id, Ask::Look).await? {
+            Found::Person(person) => Some(person),
+            Found::Unrecorded | Found::Nobody => None,
+        })
+    }
+
+    /// Returns what the `Patient` with logical id `id` names, asking the
+    /// identity source for `ask`.
+    async fn of_party(&self, id: &str, ask: Ask) -> Result<Found, Refused> {
         let Some(loaded) = self.programs.party(PATIENT) else {
             // NOTE: an id that cannot be a pseudonym legitimately names no person.
-            return Ok(self.link.person_of_pseudonym(id).ok());
+            let person = self.link.person_of_pseudonym(id).ok();
+            return Ok(person.map_or(Found::Nobody, Found::Person));
         };
         if let Some(person) = self.already(id) {
-            return Ok(Some(person));
+            return Ok(Found::Person(person));
         }
         // NOTE: an id that cannot be a party uid legitimately names no party.
         let Ok(uid) = HierObjectId::new(id) else {
-            return Ok(None);
+            return Ok(Found::Nobody);
         };
         let class = loaded.program().party().ok_or_else(|| {
             Refused::new(
@@ -137,6 +189,7 @@ impl Patients<'_> {
                 .store
                 .person_of_party(id)
                 .await
+                .map(|person| person.map_or(Found::Nobody, Found::Person))
                 .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
         let accepted = crate::facade::party::accept(loaded, PATIENT, id, &held)?;
@@ -154,14 +207,17 @@ impl Patients<'_> {
                 )
             })?;
         let Subject::Identified(source) = subject else {
-            return Ok(None);
+            return Ok(Found::Nobody);
         };
-        let person = self.pseudonym(&source).await?;
+        let found = self.asked_for(&source, ask).await?;
+        let Found::Person(person) = found else {
+            return Ok(found);
+        };
         self.record(id, &person).await?;
         if let Ok(mut asked) = self.asked.lock() {
             asked.insert(id.to_owned(), person.clone());
         }
-        Ok(Some(person))
+        Ok(Found::Person(person))
     }
 
     /// Records `person` as the person of the party `id`, unless the map holds
@@ -222,12 +278,29 @@ impl Patients<'_> {
         }
     }
 
-    /// Asks the identity source for the pseudonym of `source`.
-    async fn pseudonym(&self, source: &SourceIdentifier) -> Result<PersonId, Refused> {
-        self.link
-            .identity()
-            .pseudonym(source, &self.on_behalf)
-            .await
+    /// Returns the refusal of the logical id `id`, which names nobody: it
+    /// cannot be a pseudonym, or names no party the CDR holds.
+    fn nobody(&self, id: &str) -> Refused {
+        match self.link.person_of_pseudonym(id) {
+            Err(error) if self.programs.party(PATIENT).is_none() => {
+                unprocessable(IssueType::Value, ferrohealth_server::run::chain(&error))
+            }
+            _ => unprocessable(
+                IssueType::NotFound,
+                format!("{PATIENT}/{id} names no {PATIENT} party the CDR holds"),
+            ),
+        }
+    }
+
+    /// Asks the identity source for the pseudonym of `source`, for `ask`.
+    async fn asked_for(&self, source: &SourceIdentifier, ask: Ask) -> Result<Found, Refused> {
+        let identity = self.link.identity();
+        let found = match ask {
+            Ask::Write => identity.pseudonym(source, &self.on_behalf).await.map(Some),
+            Ask::Look => identity.recorded(source, &self.on_behalf).await,
+        };
+        found
+            .map(|person| person.map_or(Found::Unrecorded, Found::Person))
             .map_err(|error| refused(&error))
     }
 }

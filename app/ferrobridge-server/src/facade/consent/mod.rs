@@ -487,7 +487,15 @@ pub async fn subject(
             })
         })?;
     let patients = facade.patients(client, access);
-    let person = patients.person(subject).await?;
+    // NOTE: no specification governs this: our own design; a consent is about a record that exists, so
+    // asking for it gives nobody a pseudonym.
+    let person = patients.look_up(subject).await?.ok_or_else(|| {
+        reply::refusal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::NotFound)
+                .diagnosing("the patient has no pseudonym, so the CDR holds no EHR for them"),
+        )
+    })?;
     compartment::admit_person(&patients, access, permission, CONSENT, Some(&person)).await?;
     let ehr = ehr::resolve(client, facade.store(), &person, ehr::Policy::Existing)
         .await

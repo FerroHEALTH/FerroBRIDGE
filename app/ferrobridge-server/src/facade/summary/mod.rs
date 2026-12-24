@@ -76,6 +76,7 @@ use crate::facade::party;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::identity::ehr;
+use crate::identity::subject::Subject;
 
 /// The resource type the operation is defined on.
 pub const PATIENT: &str = "Patient";
@@ -237,8 +238,9 @@ pub(crate) async fn document(
     party::party_id(PATIENT, id).map_err(|_refused| unknown(id))?;
     let client = facade.client_for(headers, access).await?;
     let patients = facade.patients(&client, access);
-    let person = patients.person_of_patient(id).await?;
-    let (patient, gathered) = Box::pin(held(facade, &client, &loaded, (id, &person))).await?;
+    let person = patients.look_up(Subject::Patient(id.to_owned())).await?;
+    let (patient, gathered) =
+        Box::pin(held(facade, &client, &loaded, (id, person.as_ref()))).await?;
     let timestamp = jiff::Timestamp::now().to_string();
     let base = facade.settings().base_url.trim_end_matches('/').to_owned();
     let identifier = uuid::Uuid::new_v5(
@@ -279,8 +281,16 @@ pub(crate) async fn document(
             internal(format!("the patient summary could not be encoded: {error}"))
         })?;
         for kind in entry_kinds(&object, &assembled.authored) {
-            compartment::admit_person(&patients, access, Permission::Read, &kind, Some(&person))
-                .await?;
+            match &person {
+                Some(person) => {
+                    let named = Some(person);
+                    compartment::admit_person(&patients, access, Permission::Read, &kind, named)
+                        .await?;
+                }
+                // NOTE: no specification governs this: our own design; a patient with no pseudonym has
+                // no record, so the summary tells of the party alone, which the token names by its id.
+                None => party::admit(access, Permission::Read, &kind, Some(id))?,
+            }
         }
         let findings = findings(summary, facade, form, &object).await?;
         if findings.is_empty() {
@@ -361,7 +371,7 @@ async fn held(
     facade: &Facade,
     client: &CdrClient,
     loaded: &crate::facade::programs::Loaded,
-    (id, person): (&str, &crate::identity::PersonId),
+    (id, person): (&str, Option<&crate::identity::PersonId>),
 ) -> Result<(Patient, Gathered), Refusal> {
     let uid = party::party_id(PATIENT, id)?;
     let (demographic, class) = party::reach(client, loaded)?;
@@ -374,6 +384,11 @@ async fn held(
     )
     .await?;
     let patient = patient_of(&rendered)?;
+    // NOTE: no specification governs this: our own design; a patient with no EHR, or no pseudonym to
+    // keep one under, has an empty record, which says nothing about what the patient has.
+    let Some(person) = person else {
+        return Ok((patient, eehrxf::record::gather(&[])));
+    };
     let compositions =
         match ehr::resolve(client, facade.store(), person, ehr::Policy::Existing).await {
             Ok(ensured) => {
@@ -384,8 +399,6 @@ async fn held(
                 );
                 record::compositions(client, &ensured.id).await?
             }
-            // NOTE: no specification governs this: our own design; a patient with no EHR has an
-            // empty record, which says nothing about what the patient has.
             Err(ehr::EhrError::Absent { .. }) => Vec::new(),
             Err(error) => {
                 return Err(Refusal::from(crate::facade::ingest::refusal::ehr_refusal(

@@ -500,3 +500,77 @@ async fn a_merge_and_its_undo_in_the_patient_index_reach_the_patients_address()
     );
     Ok(())
 }
+
+/// An identity source that makes a pseudonym for whoever names its domain, as
+/// `FerroPIX` does, and answers a question that names none with the
+/// identifiers it holds: here one in another domain.
+struct MintsWhenNamed;
+
+impl wiremock::Respond for MintsWhenNamed {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        if String::from_utf8_lossy(&request.body).contains("targetSystem") {
+            crate::support::pseudonym_answer(super::summary::NAMESPACE, PSEUDONYM)
+        } else {
+            crate::support::pseudonym_answer("urn:oid:2.999.8", "synthetic-other-0001")
+        }
+    }
+}
+
+/// `targetSystem` is optional (`PIXm` 3.1.0 §2:3.83.4.1.2.2): a lookup leaves
+/// it out, so it gives nobody a pseudonym, and reads no record then.
+#[tokio::test]
+async fn a_summary_of_a_patient_without_a_pseudonym_is_empty_and_makes_none()
+-> Result<(), Box<dyn Error>> {
+    let term = MockServer::start().await;
+    let Some(harness) = super::summary::harness(&term).await? else {
+        return Ok(());
+    };
+    super::summary::mount_terminology(&term).await;
+    super::summary::mount_record(&harness.cdr, &[]).await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(crate::support::PIX_PATH))
+        .respond_with(MintsWhenNamed)
+        .with_priority(1)
+        .mount(&harness.cdr)
+        .await;
+    let uid = super::summary::UID;
+    let request = Request::get(format!("/fhir/Patient/{uid}/$summary")).body(Body::empty())?;
+    let (status, body) = call(app_over(&harness.facade), request).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert!(
+        ehr_calls(&harness.cdr).await.is_empty(),
+        "no record is looked for"
+    );
+    assert_eq!(
+        None,
+        harness.facade.store().person_of_party(uid).await?,
+        "nothing is recorded of the patient"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lookup_finds_the_pseudonym_that_exists_and_a_write_makes_one()
+-> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(crate::support::PIX_PATH))
+        .respond_with(MintsWhenNamed)
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    crate::support::mount_pseudonym(&server, super::summary::NAMESPACE).await;
+    let identity = crate::support::identity_source_accepting(
+        &format!("{}/pix", server.uri()),
+        super::summary::NAMESPACE,
+        &[crate::support::SOURCE_DOMAIN],
+    );
+    let source = identity.source(Some(crate::support::SOURCE_DOMAIN), "synthetic-0001")?;
+    let system = ihe_atna::user::OnBehalfOf::System;
+    let person = PersonId::new(super::summary::NAMESPACE, PSEUDONYM)?;
+    assert_eq!(None, identity.recorded(&source, &system).await?);
+    assert_eq!(person, identity.pseudonym(&source, &system).await?);
+    assert_eq!(Some(person), identity.recorded(&source, &system).await?);
+    Ok(())
+}
