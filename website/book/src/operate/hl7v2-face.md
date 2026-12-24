@@ -480,6 +480,7 @@ ERR-3 and the text in ERR-8.
 | The ingest committed the message | `AA` | none |
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
+| A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
@@ -568,6 +569,27 @@ it. To look for one:
 Those versions did not read MSH-11 either and kept no trace of it, so only the
 sender's own list can tell which of its earlier messages were tests or quality
 controls.
+
+### Corrected and withdrawn results
+
+HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11).
+The face does not find the result it stored before, so a person has to act on
+each of these (#3073):
+
+- **A corrected result (`C`)** carries the value that replaces the earlier one.
+  It is stored, as corrected, in a composition of its own, and the result it
+  replaces stays in the record beside it. A site whose senders
+  send `C` needs a procedure: find the earlier result in the patient's record
+  and correct it in the CDR.
+- **A withdrawn result (`D` or `W`)** says that a result sent before is to be
+  deleted or is wrong, for example because it was sent for the wrong patient. It
+  is answered `AE`, nothing of the message is stored, and the failures queue
+  lists it as `result-withdrawn`. The record still holds the earlier result, so
+  correct it by hand. A new result in the same message is not stored either: the
+  sender sends it on its own.
+
+Check the failures queue for `result-withdrawn` every day, since the sender's own
+screen may not show the refusal.
 
 ### A batch file
 

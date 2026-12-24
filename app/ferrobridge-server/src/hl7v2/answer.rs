@@ -66,6 +66,9 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
+    /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
+    /// among the OBX segments.
+    Withdrawn(usize),
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
@@ -240,6 +243,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
         ),
+        Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => {
             let (error, text) = of_number(refusal.why);
@@ -297,6 +301,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             },
             of_number(refusal.why).1,
         )),
+        Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::Lost(_) => Some((
             "value-lost",
             "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
@@ -325,6 +330,19 @@ const fn of_number(why: Why) -> (ErrorCode, &'static str) {
             "the patient number has not the form the source of this sender gives, so it is no number of a patient",
         ),
     }
+}
+
+/// What a person has to do about a withdrawn result.
+const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
+
+/// Returns the answer to a message whose OBX at `sequence` withdraws a result.
+fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
+    let error = Error {
+        location: Some(Location::segment("OBX", sequence).with_field(11)),
+        code: ErrorCode::Application,
+        text: String::from(WITHDRAWN),
+    };
+    (Code::Error, vec![error])
 }
 
 /// Returns the `ERR` of the result at `at`, whose value the run lost.
@@ -357,8 +375,8 @@ fn of_processing(id: Option<&str>) -> (Code, Vec<Error>) {
 
 /// Returns the answer to a message with `specimen`, which is not a patient's.
 fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
-    let (segment, sequence, field) = specimen.at;
-    let location = Location::segment(segment, sequence).with_field(field);
+    let (segment, sequence, field) = &specimen.at;
+    let location = Location::segment(segment, *sequence).with_field(*field);
     (
         Code::Error,
         vec![Error {
