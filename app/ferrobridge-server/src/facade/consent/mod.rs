@@ -486,8 +486,9 @@ pub async fn subject(
                 )
             })
         })?;
-    let person = facade.patients(client, access).person(subject).await?;
-    compartment::admit_person(facade, access, permission, CONSENT, Some(&person)).await?;
+    let patients = facade.patients(client, access);
+    let person = patients.person(subject).await?;
+    compartment::admit_person(&patients, access, permission, CONSENT, Some(&person)).await?;
     let ehr = ehr::resolve(client, facade.store(), &person, ehr::Policy::Existing)
         .await
         .map_err(|error| Refusal::from(crate::facade::ingest::refusal::ehr_refusal(&error)))?
