@@ -148,6 +148,21 @@ impl Shipped {
     }
 }
 
+/// Says which party contexts the sets `shipped` run without.
+pub fn say_left_out(shipped: &[Shipped]) {
+    for set in shipped {
+        let left_out: Vec<&str> = set.left_out().collect();
+        if !left_out.is_empty() {
+            tracing::info!(
+                lane = "facade",
+                set = set.name(),
+                contexts = left_out.join(","),
+                "[cdr] demographic is off, so the shipped set serves no patient, professional, related person or organisation from the CDR"
+            );
+        }
+    }
+}
+
 /// Loads each of `shipped` as a mapping set of its own, in the order given.
 ///
 /// # Errors

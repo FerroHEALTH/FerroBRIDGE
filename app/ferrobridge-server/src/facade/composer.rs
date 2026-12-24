@@ -3,8 +3,8 @@
 
 //! The composer and the healthcare provider a facade write names.
 //!
-//! The composer is the professional the caller's token identifies by its IHE IUA health professional identifier or its
-//! `fhirUser`, or the machine it authenticates.
+//! The composer is the professional the caller's token identifies by
+//! its IHE IUA health professional identifier or its `fhirUser`, or the machine it authenticates.
 //!
 //! Regulation (EU) 2025/327 Art 13(4) has the record "identify the health
 //! professional and healthcare provider that carried out such registration

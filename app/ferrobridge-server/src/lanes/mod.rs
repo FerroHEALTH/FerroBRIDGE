@@ -19,9 +19,8 @@ mod inbound;
 mod subjects;
 
 use crate::config::{self, Settings};
-use crate::mappings::shipped::Library;
-use crate::mappings::shipped::Shipped;
 use crate::mappings::shipped::provision::Keeper;
+use crate::mappings::shipped::{self, Library};
 use crate::serve_until;
 use crate::state::AppState;
 use crate::terminology::Translator;
@@ -474,21 +473,6 @@ async fn build_operator(
     Ok(built)
 }
 
-/// Says which party contexts the sets `shipped` run without.
-fn say_left_out(shipped: &[Shipped]) {
-    for set in shipped {
-        let left_out: Vec<&str> = set.left_out().collect();
-        if !left_out.is_empty() {
-            tracing::info!(
-                lane = "facade",
-                set = set.name(),
-                contexts = left_out.join(","),
-                "[cdr] demographic is off, so the shipped set serves no patient, professional, related person or organisation from the CDR"
-            );
-        }
-    }
-}
-
 /// Builds the FHIR facade this deployment mounts and returns it with what its
 /// mapping set loaded.
 ///
@@ -514,7 +498,7 @@ async fn build_facade(
     let directory = settings.mapping_directory.as_deref();
     let sets = facade::programs::read_sets(&settings.shipped, directory)
         .context("reading the mapping sets")?;
-    say_left_out(&settings.shipped);
+    shipped::say_left_out(&settings.shipped);
     let library = app.shipped().map(|keeper| keeper.library());
     let templates = facade::programs::fetch_templates(&sets, &client, library)
         .await
