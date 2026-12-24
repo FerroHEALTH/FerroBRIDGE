@@ -2888,7 +2888,7 @@ moves its watermark, so with idempotent `PUT` and `DELETE` entries
 (<https://hl7.org/fhir/R4/http.html#transaction>) and one leader per lane
 each effect lands once at the endpoint. The inbound sources (`0008`)
 are versioned rows: one write validates the kind's document, appends the
-version with its committer, derives the tenants and MLLP routes and
+version with its committer and the reason (`0017`), derives the tenants and MLLP routes and
 notifies `ferrobridge_sources`, and each replica reloads the named source
 into a snapshot behind one pointer swap; a source names its secrets, which
 resolve through the `[secrets]` directory of `ferrohealth-secret`. The
@@ -3498,12 +3498,16 @@ draft upstream change.
   of ITI-83 by its identifier in an accepted domain. ITI-83 takes one
   `sourceIdentifier` (PIXm 3.1.0 §2:3.83.4.1.2.1) and the order of
   `Patient.identifier` carries no meaning, so the bridge asks by the first
-  domain of the ordered `source_domains` list the `Patient` carries one in,
+  domain of the caller's ordered list the `Patient` carries one in,
   and an identifier without a system, or none in an accepted domain, is a
-  `422` naming the list (our own design). A failed query is a typed refusal
+  `422` naming the list (our own design). Each caller has one list and no
+  list adds to another: a caller of the facade `source_domains`, an MLLP
+  source the `patient_domains` of its own document, a tenant its
+  `identifier_system`, so one sender never names a patient by the numbers of
+  another (our own design). A failed query is a typed refusal
   naming the upstream status, and never an EHR under another subject: `422`
-  when the identity source knows no such patient or holds no single
-  pseudonym, `503` on a timeout, a transport failure, a `429` or a `5xx`, and
+  when the identity source knows no such patient, does not know the domain
+  (PIXm 3.1.0 §2:3.83.4.2.2.3), or holds no single pseudonym, `503` on a timeout, a transport failure, a `429` or a `5xx`, and
   `502` otherwise (R4 http.html leaves an upstream failure to the server: our
   own design). A patient-scoped token's launch patient and every search
   subject resolve the same way, the identity map first and on a miss the

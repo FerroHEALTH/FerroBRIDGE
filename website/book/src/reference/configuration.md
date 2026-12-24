@@ -1109,7 +1109,7 @@ The identity source every EHR subject is asked of, when one is configured. Optio
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
 | `pseudonym_domain` | string | `""` | `FERROBRIDGE__IDENTITY_SOURCE__PSEUDONYM_DOMAIN` | The identifier system of the pseudonym every EHR subject is, the ITI-83 `targetSystem`. |
-| `source_domains` | array of string | `[]` | `FERROBRIDGE__IDENTITY_SOURCE__SOURCE_DOMAINS` | The identifier systems a source identifier may be in, in the order a Patient's identifiers are chosen by. |
+| `source_domains` | array of string | `[]` | `FERROBRIDGE__IDENTITY_SOURCE__SOURCE_DOMAINS` | The identifier systems a caller of the FHIR facade may name a patient in, in the order a Patient's identifiers are chosen by. An inbound source names its own. |
 
 ## `[identity_source.cache]`
 

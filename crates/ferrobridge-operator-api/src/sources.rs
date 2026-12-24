@@ -55,6 +55,11 @@ pub struct Source {
     pub version: u64,
     /// The kind's document.
     pub document: serde_json::Value,
+    /// The settings of the document that are not named and without which the
+    /// source takes no message, for a source stored before they were asked
+    /// for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
     /// Who wrote the head version: the subject of the operator's token.
     pub updated_by: String,
     /// When, RFC 3339 UTC.
@@ -85,6 +90,10 @@ pub struct SourceVersion {
     pub deleted: bool,
     /// Who committed it.
     pub committer: String,
+    /// Why, as the committer said; absent on a version written before a
+    /// reason was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// When, RFC 3339 UTC.
     pub committed_at: String,
 }

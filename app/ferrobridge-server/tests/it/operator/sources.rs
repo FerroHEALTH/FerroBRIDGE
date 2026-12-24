@@ -31,6 +31,9 @@ use crate::inbound::nedap_ons;
 /// The value of the synthetic HMAC key, which no row or answer may carry.
 const KEY_VALUE: &str = "synthetic-hmac-key-value-7f3a";
 
+/// Why the cases write a source.
+const REASON: &str = "the ward moved to another system";
+
 /// A case over a state store and a `[secrets]` directory holding
 /// `webhook-key`, with the container and the directory kept for it.
 struct Sourced {
@@ -71,6 +74,43 @@ async fn sourced() -> Result<Option<Sourced>, Box<dyn Error>> {
         store,
         _kept: (postgres, secrets),
     }))
+}
+
+impl Case {
+    /// Sends a write of a source as [`Case::send`] does, with [`REASON`] in
+    /// the `ferrobridge-reason` header.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    async fn write_source(
+        &self,
+        method: Method,
+        path: &str,
+        scope: &str,
+        if_match: Option<&str>,
+        body: Option<&serde_json::Value>,
+    ) -> Result<http::Response<axum::body::Body>, Box<dyn Error>> {
+        let mut builder = http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header("ferrobridge-reason", REASON);
+        if let Some(tag) = if_match {
+            builder = builder.header(http::header::IF_MATCH, tag);
+        }
+        let body = match body {
+            Some(body) => axum::body::Body::from(serde_json::to_vec(body)?),
+            None => axum::body::Body::empty(),
+        };
+        let request = builder
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(body)?;
+        Ok(self
+            .app
+            .clone()
+            .oneshot(super::bearing(request, &self.token(scope)))
+            .await?)
+    }
 }
 
 /// A webhook source named `name` with one tenant per entry of `tenants`.
@@ -123,6 +163,24 @@ async fn tenants(store: &Store, id: &str) -> Result<Vec<String>, Box<dyn Error>>
     .await?)
 }
 
+/// Holds every version of `versions` to its committer and its reason.
+fn attributed(versions: &Versions) {
+    assert!(
+        versions
+            .versions
+            .iter()
+            .all(|version| !version.committer.is_empty() && version.committer != "-"),
+        "every version names its committer: {versions:?}"
+    );
+    assert!(
+        versions
+            .versions
+            .iter()
+            .all(|version| version.reason.as_deref() == Some(REASON)),
+        "every version names its reason, the deletion's too: {versions:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_if_match()
 -> Result<(), Box<dyn Error>> {
@@ -130,7 +188,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
         return Ok(());
     };
     let created = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -145,7 +203,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
     let path = format!("/operator/sources/{}", source.id);
 
     let changed = case
-        .send(
+        .write_source(
             Method::PUT,
             &path,
             OPERATOR,
@@ -159,7 +217,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
     assert_eq!(vec!["t1", "t2"], tenants(&store, &source.id).await?);
 
     let stale = case
-        .send(
+        .write_source(
             Method::PUT,
             &path,
             OPERATOR,
@@ -169,7 +227,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
         .await?;
     assert_eq!(StatusCode::PRECONDITION_FAILED, stale.status());
     let missing = case
-        .send(
+        .write_source(
             Method::PUT,
             &path,
             OPERATOR,
@@ -180,7 +238,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
     assert_eq!(StatusCode::PRECONDITION_REQUIRED, missing.status());
 
     let disabled = case
-        .send(
+        .write_source(
             Method::PUT,
             &path,
             OPERATOR,
@@ -193,11 +251,11 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
     assert!(!source.enabled, "a PUT with enabled false disables it");
 
     let stale_delete = case
-        .send(Method::DELETE, &path, OPERATOR, Some("\"2\""), None)
+        .write_source(Method::DELETE, &path, OPERATOR, Some("\"2\""), None)
         .await?;
     assert_eq!(StatusCode::PRECONDITION_FAILED, stale_delete.status());
     let deleted = case
-        .send(Method::DELETE, &path, OPERATOR, Some(&tag), None)
+        .write_source(Method::DELETE, &path, OPERATOR, Some(&tag), None)
         .await?;
     assert_eq!(StatusCode::NO_CONTENT, deleted.status());
     let gone = case.get(&path, Some(OPERATOR)).await?;
@@ -221,13 +279,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
         vec![(1, false), (2, false), (3, false), (4, true)],
         numbered
     );
-    assert!(
-        versions
-            .versions
-            .iter()
-            .all(|version| !version.committer.is_empty() && version.committer != "-"),
-        "every version names its committer: {versions:?}"
-    );
+    attributed(&versions);
     Ok(())
 }
 
@@ -244,7 +296,7 @@ async fn a_document_naming_a_missing_secret_or_a_taken_name_is_refused()
     let mut missing = webhook("ons-missing", true, &[]);
     missing["document"]["verify"]["keys"] = json!([{"secret": "no-such-key"}]);
     let refused = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -256,7 +308,7 @@ async fn a_document_naming_a_missing_secret_or_a_taken_name_is_refused()
     let mut malformed = webhook("ons-malformed", true, &[]);
     malformed["document"]["verify"]["scheme"] = json!("md5");
     let refused = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -266,7 +318,7 @@ async fn a_document_naming_a_missing_secret_or_a_taken_name_is_refused()
         .await?;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
     let first = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -276,7 +328,7 @@ async fn a_document_naming_a_missing_secret_or_a_taken_name_is_refused()
         .await?;
     assert_eq!(StatusCode::CREATED, first.status());
     let again = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -308,12 +360,93 @@ async fn a_document_naming_a_missing_secret_or_a_taken_name_is_refused()
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_write_without_a_reason_is_refused_and_changes_nothing() -> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, _kept, .. }) = sourced().await? else {
+        return Ok(());
+    };
+    let body = webhook("ons-why", true, &[]);
+    let created = case
+        .write_source(
+            Method::POST,
+            "/operator/sources",
+            OPERATOR,
+            None,
+            Some(&body),
+        )
+        .await?;
+    let (tag, source) = read(created).await?;
+    let path = format!("/operator/sources/{}", source.id);
+    let other = webhook("ons-why-not", true, &[]);
+    for (method, path, tag, body) in [
+        (Method::POST, "/operator/sources", None, Some(&other)),
+        (Method::PUT, path.as_str(), Some(tag.as_str()), Some(&body)),
+        (Method::DELETE, path.as_str(), Some(tag.as_str()), None),
+    ] {
+        let refused = case.send(method.clone(), path, OPERATOR, tag, body).await?;
+        assert_eq!(StatusCode::BAD_REQUEST, refused.status(), "{method}");
+        let problem: serde_json::Value = serde_json::from_slice(&bytes(refused).await?)?;
+        assert!(
+            problem.to_string().contains("reason-required"),
+            "{method}: {problem}"
+        );
+    }
+    let listing = case.get("/operator/sources", Some(OPERATOR)).await?;
+    let listing: Listing = serde_json::from_slice(&bytes(listing).await?)?;
+    assert_eq!(
+        vec![("ons-why", 1)],
+        listing
+            .sources
+            .iter()
+            .map(|source| (source.name.as_str(), source.version))
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_mllp_source_without_patient_domains_is_refused() -> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, _kept, .. }) = sourced().await? else {
+        return Ok(());
+    };
+    let refused = case
+        .write_source(
+            Method::POST,
+            "/operator/sources",
+            OPERATOR,
+            None,
+            Some(&json!({
+                "name": "northlab",
+                "kind": "mllp",
+                "enabled": true,
+                "document": {"routes": [{
+                    "sending_application": "LAB",
+                    "sending_facility": "NORTHLAB",
+                    "source_cidrs": ["127.0.0.0/8"]
+                }]}
+            })),
+        )
+        .await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status());
+    let body = bytes(refused).await?;
+    assert!(String::from_utf8_lossy(&body).contains("patient_domains"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_sources_need_the_operator_scope() -> Result<(), Box<dyn Error>> {
     let Some(Sourced { case, _kept, .. }) = sourced().await? else {
         return Ok(());
     };
     let refused = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             "patient/*.read",
@@ -416,7 +549,7 @@ async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
     };
     let template = serde_json::to_value(nedap_ons::template()?)?;
     let refused = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -431,7 +564,7 @@ async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
     );
     sources.structuremaps().replace(nedap_ons::set()?);
     let created = case
-        .send(
+        .write_source(
             Method::POST,
             "/operator/sources",
             OPERATOR,
@@ -452,7 +585,7 @@ async fn the_nedap_ons_template_creates_a_working_source_once_its_map_runs()
         "credentials": {"secret": "nedap-ons-te1000-certificate"}
     }]);
     let changed = case
-        .send(
+        .write_source(
             Method::PUT,
             &format!("/operator/sources/{}", source.id),
             OPERATOR,
