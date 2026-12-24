@@ -339,6 +339,7 @@ impl Ingest<'_> {
             consumed,
             subject: offered,
             losses,
+            arrived,
         } = self
             .run_linking(program, &inbound, provenance, Some(&InBundle))
             .await
@@ -370,6 +371,7 @@ impl Ingest<'_> {
                 consumed,
                 offered,
                 losses,
+                arrived,
             }),
             subject,
         ))
@@ -401,6 +403,7 @@ impl Ingest<'_> {
             consumed,
             subject,
             losses,
+            arrived,
         } = self
             .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
             .await
@@ -420,6 +423,7 @@ impl Ingest<'_> {
         entry.consumed = consumed;
         entry.offered = subject;
         entry.losses = losses;
+        entry.arrived = arrived;
         Ok(())
     }
 }
