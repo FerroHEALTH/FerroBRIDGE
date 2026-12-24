@@ -1,0 +1,1 @@
+- **Breaking:** An ETL run is in the run history from its start, and shows how it ended: finished, broken off with what stopped it, or never ended when its process died. A run that stopped left one line in the log, and the console went on with the run before it. Run `ferrobridge cdm init` once after the upgrade: a run the history cannot record does not start (#3036).

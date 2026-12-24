@@ -219,9 +219,10 @@ the upstream answers.
 ## run-history-unavailable
 
 `503`. The run history in the bridge schema (`[cdm] bridge_schema`) could
-not be read, because the CDM database did not answer or holds no run table.
-The server log names the cause. `ferrobridge cdm init` creates a missing
-run table and leaves every other table as it is.
+not be read, or could not record a run that was asked for, which then did not
+start. The CDM database did not answer, or its run table is missing or of an
+earlier release. The server log names the cause. `ferrobridge cdm init` creates
+the run table or brings it to this release's shape, and keeps the runs in it.
 
 ## nothing-to-retry
 
@@ -233,7 +234,7 @@ retried; correct the query or the CDR and run again.
 
 `409`. Run now or a retry was asked while an ETL run goes on, on this
 replica or, with `[state]`, on another one holding the `omop-etl-run`
-lease. Nothing starts. Ask again once the run shows in the run history.
+lease. Nothing starts. Ask again once the run history shows that the run ended.
 
 ## run-lease-unavailable
 

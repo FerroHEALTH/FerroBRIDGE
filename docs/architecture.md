@@ -3058,16 +3058,32 @@ facade write the mapping refused and an HL7 v2 message answered `AE` or
 never a clinical value. A lane writes its row in the transaction that parks
 or settles its own (the dead letter, the work item), and the ETL writes
 its refusals once a run is recorded, so the queue never says what the lane
-does not. A failure is open (needs a mapping change, waiting to retry,
-parked), resolved when a later run of its lane takes the record (a retry
-run, a full run, a replay, an applied work item) or dismissed by an
-operator; a refusal again opens a resolved failure and leaves a dismissed
+does not. A refusal that names no composition (a row of the query that cannot be
+read, a visit, also one of the load after the change feed) is one failure per
+mapping and reason under its newest run: the next run counts one more try, and
+no retry can read it. A failure is open (needs a mapping change, waiting to retry,
+parked), resolved when a later run of its lane takes the record (an ETL run
+that committed the composition or found it committed, a replay, an applied work
+item) or dismissed by an operator. A full run or a retry that would have read the
+record and did not resolves nothing: the composition may be deleted, moved or out
+of the query, so the failure stays open with a `not-seen` step (`0016`) for a
+person to look at; a refusal again opens a resolved failure and leaves a dismissed
 one dismissed. `failure_history` keeps every step. An operator's retry or
 dismissal goes through the failure's lane: a retry run of the selected
 compositions under the ETL lease, the dead letter's decision, the work
 item's, while a facade or HL7 v2 failure, whose body the bridge does not
 keep, waits for its sender to send it again; assignment and notes change
 the queue alone, and each action writes an audit line.
+
+**A run's record.** No specification governs the run history: our own design. An
+ETL run is in the run table of the bridge schema before it reads anything, and a
+run that cannot be recorded there does not start, so no run goes on unseen. It is
+recorded again when it ends: finished with its report, or broken off with the name
+of what stopped it (the CDR, the CDM database, the terminology server, the
+settings, the closing checks or a lost lease). The history keeps that name alone,
+since an error's text may repeat what a source answered; the log has the reason.
+The connection that writes a run holds a PostgreSQL advisory lock on it, so a run
+with no end and no lock is one whose process died, and it reads as never ended.
 
 **The operator action record.** No specification governs it: our own
 design. Every change an operator makes through the operator API is kept in

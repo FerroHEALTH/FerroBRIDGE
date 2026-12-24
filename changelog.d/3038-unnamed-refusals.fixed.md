@@ -1,0 +1,1 @@
+- A refusal that names no composition, such as a row that cannot be read or a refused visit, is in the failures queue under its run, also one of the load after the change feed. The empty queue no longer says that every record was mapped; it names the last run (#3038).

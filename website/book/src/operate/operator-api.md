@@ -231,11 +231,14 @@ each vocabulary of the `vocabulary` table with its `version` and
 
 The [OMOP ETL](../integrate/omop-etl.md#the-run-history) runs the bridge schema
 keeps, newest first, as `{"runs": [...], "total": <count>}`. The query takes
-`kind`, `state` (`finished` for a run that refused no record, `refusals` for
-one that did), `offset` (0 by default) and `limit` (50 by default and at
+`kind`, `state` (`finished` for a finished run that refused no record, `refusals`
+for one that did, `running`, `broken_off` or `never_ended`), `offset` (0 by default) and `limit` (50 by default and at
 most), and `total` counts the runs the filters select over every page. Each
 run names its `id`, its `kind` (`compositions` for `etl run`, `fhir` for
-`etl fhir`), when it `started` and `finished` (RFC 3339 UTC), its `compositions` (`read`,
+`etl fhir`), its `progress` (`running`, `finished`, `broken_off`, or `never_ended`
+for a run whose process died), what `stopped` a run that broke off (`cdr`, `cdm`,
+`terminology`, `settings`, `checks` or `lease`), when it `started` and `finished`
+or broke off (RFC 3339 UTC; no `finished` while it goes on or when it never ended), its `compositions` (`read`,
 `committed`, `skipped` and `refused`), the `rows` it wrote over every table,
 its `refusals`, and the compositions it `removed` because the CDR reports
 them deleted. A bridge with no `[cdm]` answers `404`, and one whose CDM
@@ -264,8 +267,9 @@ and the name `ferrobridge-run-<id>.json`.
 
 Run now: starts the `etl run` job in the server's process, over the
 configured `[etl]` query and the OMOCL set of the running revision, and
-answers `202` with `{"id": "<run id>"}` at once. The run shows in the
-listing once it finished. A second start while a run goes on answers `409`
+answers `202` with `{"id": "<run id>"}` once the listing shows the run. A run the
+history cannot record does not start and answers `503`
+([`run-history-unavailable`](problems.md#run-history-unavailable)). A second start while a run goes on answers `409`
 ([`run-in-progress`](problems.md#run-in-progress)); with `[state]` the run
 holds the `omop-etl-run` lease, so no other replica starts one beside it,
 and a lease the state store cannot give answers `503`
@@ -287,7 +291,8 @@ operator, the run and the run it retries.
 ## `GET /operator/failures`
 
 The failures queue: one entry per record a lane could not map or deliver,
-newest seen first. An OMOP ETL run adds each composition it refused, a
+newest seen first. An OMOP ETL run adds each composition it refused, and each
+refusal that names no composition once per mapping and reason, a
 change-feed consumer each event it parked, the inbound engine each work
 item it parked, the FHIR facade each write its mapping refused (by
 `Type/id`, or by type, mapping and cause when the resource has no id), and
@@ -295,12 +300,13 @@ the HL7 v2 face each message it answered `AE` or `AR` (by sender and
 MSH-10), once per record: a lane that fails the record again counts one
 more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`), the `record` by id, the `mapping`, a
-`reason_code` (`mapping-refused`, `parked`, `reference-unfetched`,
+`reason_code` (`mapping-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest
-`resolved` or `dismissed` step of its history, with when, by whom and why.
+`resolved` or `dismissed` step of its history, with when, by whom and why. An
+open entry whose record the last run did not read names that step in `not_seen`.
 It never carries a clinical value. The bridge keeps the queue in the state
 store, so a bridge without `[state]` answers `404`.
 
@@ -314,9 +320,12 @@ at most). The answer holds the page, the `total` the filters select and the
 or a lane the queue does not know answers `400`
 ([`bad-failures-request`](problems.md#bad-failures-request)).
 
-A failure is resolved when a later run of its lane takes the record: a
-retry run or a full `etl run` that does not refuse the composition, a
-replayed event that finishes, a work item that is applied. A resolved
+A failure is resolved when a later run of its lane takes the record: an
+`etl run` or a retry that commits the composition or finds it committed, a
+replayed event that finishes, a work item that is applied. A run that would have
+read the composition and did not resolves nothing, since the composition may be
+deleted, moved or out of the query; the failure stays open with a `not-seen` step
+until an operator dismisses it. A resolved
 failure the lane refuses again is open again; a dismissed one stays
 dismissed.
 
@@ -339,9 +348,10 @@ while a run goes on, retrying nothing; a change-feed failure asks its dead
 letter for a retry, and an inbound failure its work item. Each retried
 failure waits to retry until its lane runs it. The facade and the HL7 v2
 face keep no copy of a record, so only its sender can send it again: such
-a failure answers `sender-resends` and nothing changes. The answer names
-what became of each failure (`done`, `unknown`, `closed` for one already
-resolved or dismissed, or `sender-resends`) and the started `run`. A
+a failure answers `sender-resends` and nothing changes. A `record-unnamed` failure
+names nothing to read again and answers `unnamed`. The answer names what became of
+each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
+`sender-resends` or `unnamed`) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
