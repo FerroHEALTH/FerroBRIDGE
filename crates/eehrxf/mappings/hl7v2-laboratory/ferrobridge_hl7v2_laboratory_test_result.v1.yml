@@ -122,199 +122,199 @@ mappings:
                         openehr: "$openehrRoot"
                       slotArchetype: "CLUSTER.laboratory_test_analyte.v1"
 
-  # NOTE: the archetype on at0073: "The values have been specifically chosen to match those in the
-  # HL7 FHIR Diagnostic report"; each row pairs two codes of one definition (R4 diagnostic-report-status).
-  - name: "status"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype/data[at0001]/events[at0002]/data[at0003]/items[at0073]"
-    manual:
-      - name: "registered"
-        fhir:
-          - path: "status"
-            value: "registered"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0107"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0107"
-          - path: "value"
-            value: "Registered"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "registered"
-      - name: "partial"
-        fhir:
-          - path: "status"
-            value: "partial"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0037"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0037"
-          - path: "value"
-            value: "Partial"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "partial"
-      - name: "preliminary"
-        fhir:
-          - path: "status"
-            value: "preliminary"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0120"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0120"
-          - path: "value"
-            value: "Preliminary"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "preliminary"
-      - name: "final"
-        fhir:
-          - path: "status"
-            value: "final"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0038"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0038"
-          - path: "value"
-            value: "Final"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "final"
-      - name: "amended"
-        fhir:
-          - path: "status"
-            value: "amended"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0040"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0040"
-          - path: "value"
-            value: "Amended"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "amended"
-      - name: "corrected"
-        fhir:
-          - path: "status"
-            value: "corrected"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0115"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0115"
-          - path: "value"
-            value: "Corrected"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "corrected"
-      - name: "appended"
-        fhir:
-          - path: "status"
-            value: "appended"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0119"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0119"
-          - path: "value"
-            value: "Appended"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "appended"
-      - name: "cancelled"
-        fhir:
-          - path: "status"
-            value: "cancelled"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0074"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0074"
-          - path: "value"
-            value: "Cancelled"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "cancelled"
-      - name: "entered-in-error"
-        fhir:
-          - path: "status"
-            value: "entered-in-error"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0116"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0116"
-          - path: "value"
-            value: "Entered in error"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "entered-in-error"
+        # NOTE: the archetype on at0073: "The values have been specifically chosen to match those in the
+        # HL7 FHIR Diagnostic report"; each row pairs two codes of one definition (R4 diagnostic-report-status).
+        - name: "status"
+          with:
+            fhir: "$resource"
+            openehr: "data[at0003]/items[at0073]"
+          manual:
+            - name: "registered"
+              fhir:
+                - path: "status"
+                  value: "registered"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0107"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0107"
+                - path: "value"
+                  value: "Registered"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "registered"
+            - name: "partial"
+              fhir:
+                - path: "status"
+                  value: "partial"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0037"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0037"
+                - path: "value"
+                  value: "Partial"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "partial"
+            - name: "preliminary"
+              fhir:
+                - path: "status"
+                  value: "preliminary"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0120"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0120"
+                - path: "value"
+                  value: "Preliminary"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "preliminary"
+            - name: "final"
+              fhir:
+                - path: "status"
+                  value: "final"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0038"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0038"
+                - path: "value"
+                  value: "Final"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "final"
+            - name: "amended"
+              fhir:
+                - path: "status"
+                  value: "amended"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0040"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0040"
+                - path: "value"
+                  value: "Amended"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "amended"
+            - name: "corrected"
+              fhir:
+                - path: "status"
+                  value: "corrected"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0115"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0115"
+                - path: "value"
+                  value: "Corrected"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "corrected"
+            - name: "appended"
+              fhir:
+                - path: "status"
+                  value: "appended"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0119"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0119"
+                - path: "value"
+                  value: "Appended"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "appended"
+            - name: "cancelled"
+              fhir:
+                - path: "status"
+                  value: "cancelled"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0074"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0074"
+                - path: "value"
+                  value: "Cancelled"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "cancelled"
+            - name: "entered-in-error"
+              fhir:
+                - path: "status"
+                  value: "entered-in-error"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "at0116"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "local"
+                - path: "defining_code/code_string"
+                  value: "at0116"
+                - path: "value"
+                  value: "Entered in error"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "status"
+                operator: "one of"
+                criteria: "entered-in-error"

@@ -474,3 +474,39 @@ fn a_kind_that_spells_no_integer_is_refused_at_load() -> Result<(), Box<dyn Erro
     );
     Ok(())
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_missing_value_of_several_types_is_a_null_flavour_and_back() -> Result<(), Box<dyn Error>> {
+    // NULL_FLAVOUR.adoc: `asked-declined` is "unknown", 253, kept in `null_reason`.
+    let index = admitting(&["DV_COUNT"])?;
+    let composition = inbound(
+        "ferrobridge_alternative_null_flavour",
+        &index,
+        &condition_with(serde_json::json!({"code": {"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "asked-declined"}]}}))?,
+    )?;
+    assert_eq!(problem_value(&index, &composition, "DV_TEXT")?, None);
+    let program = compiled_against("ferrobridge_alternative_null_flavour", &index)?;
+    let outbound = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        &composition,
+        &Seams::default(),
+        &CallContext::new(),
+    )?;
+    let resource = outbound
+        .value()
+        .to_serde_json(&mut fhir_types::codec::Path::root("Condition"))?;
+    assert_eq!(
+        resource["code"]["extension"][0]["valueCode"].as_str(),
+        Some("asked-declined"),
+        "{resource}"
+    );
+    Ok(())
+}
