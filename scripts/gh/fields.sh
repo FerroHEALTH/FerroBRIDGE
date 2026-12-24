@@ -105,6 +105,10 @@ emit() {
   else
     printf '%s\n' "$1"
   fi
+  # gh prints a GraphQL answer that carries errors, and then exits 1.
+  if printf '%s' "$1" | jq -e 'has("errors")' >/dev/null; then
+    exit 1
+  fi
 }
 case "${1:-} ${2:-}" in
   "repo view")
@@ -230,10 +234,10 @@ STUB
   mutation=ok
 
   # The answer the default GITHUB_TOKEN of a workflow gets: `organization` is
-  # null rather than an error, so a lane that trusted it would stop before it
-  # reached `gh issue create` and lose its finding.
-  types='{"data":{"organization":null}}'
-  fields='{"data":{"organization":null}}'
+  # null beside the errors that say why, and gh exits 1 on it, so a lane that
+  # took it for a failed call would lose its finding.
+  types='{"data":{"organization":null},"errors":[{"message":"Resource not accessible by integration"}]}'
+  fields="$types"
 
   run "a token that may not read the types" 0 new task medium low --title t --body b --label ci
   said "a token that may not read the types" "$work/err" "type, priority and effort"
@@ -298,11 +302,14 @@ BACKOFF="${FIELDS_BACKOFF:-1}"
 
 # gh_json ARGS…: the JSON answer of `gh ARGS…`, asked again while the call
 # fails or answers something that is no JSON, as GitHub does on a 502. A
-# GraphQL error is JSON and comes back as it is, for the caller to refuse.
+# GraphQL answer that carries errors beside its `data` comes back as it is, for
+# the caller to refuse, though gh exits 1 on it.
 gh_json() {
-  local attempt=1 wait="$BACKOFF" out
+  local attempt=1 wait="$BACKOFF" out wanted
   while :; do
-    if out="$(gh "$@" 2>/dev/null)" && printf '%s' "$out" | jq -e . >/dev/null 2>&1; then
+    wanted=.
+    out="$(gh "$@" 2>/dev/null)" || wanted='type == "object" and has("data")'
+    if printf '%s' "$out" | jq -e "$wanted" >/dev/null 2>&1; then
       printf '%s\n' "$out"
       return 0
     fi
