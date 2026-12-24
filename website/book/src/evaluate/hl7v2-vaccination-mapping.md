@@ -50,14 +50,18 @@ told from history, and by whom. The mapping holds no list of codes: a vaccine, a
 route, a site and a reason are stored as the sender wrote them, with the code
 system the message names.
 
+## What a later message does
+
+A change (RXA-21 `U`) makes a new version of the same composition and a deletion
+(`D`) deletes it. [The HL7 v2 face](../operate/hl7v2-face.md#vaccinations) says how
+it is found and when a message is refused.
+
 ## What it does not carry
 
 - Where the vaccination was given (RXA-11, RXA-27, RXA-28) and when it was entered
   (RXA-22). The run declares each as a loss.
 - The observations beside a vaccination (OBX), such as who paid for it or which
   leaflet the patient got.
-- A change or a deletion (RXA-21 `U`, `D`). Such a message is
-  [refused](../operate/hl7v2-face.md#vaccinations).
 
 ## The licence of the template
 

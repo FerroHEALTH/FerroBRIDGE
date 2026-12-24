@@ -500,7 +500,7 @@ ERR-3 and the text in ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
-| A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
+| A vaccination that cannot be stored, changed or deleted ([vaccinations](#vaccinations)) | `AE` | `207` or `101` at the RXA or ORC that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -569,10 +569,42 @@ HL7 v2 leaves the codes of RXA-9 to the sender. `NIP001` is the CDC's table and
 the one FerroBRIDGE reads. A code of another table is kept as a note, by its
 text, and says nothing about where the vaccination was given.
 
-A message that changes (`U`) or deletes (`D`) a vaccination sent before is
-answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
-lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
-hand.
+A vaccination stays one composition over every later message about it. The bridge
+finds it by its order number (ORC-3) and the issuer of that number, or the sender
+when none is named. It keeps the number as a keyed digest, never as it is.
+
+| The message | What happens |
+|---|---|
+| Adds one the bridge does not know | A new composition |
+| Adds or changes (`U`) one it knows, and says something else | A new version of the same composition |
+| Says the same again, as a registry that sends the whole list does | `AA`, and nothing is stored |
+| Deletes one (`D`) | The composition is deleted in openEHR's sense: every earlier version stays readable |
+| Is older (MSH-7) than the message that last set it | `AA`, and nothing is stored |
+| Changes one the bridge does not know | It is stored: the correction is all the bridge knows of it |
+
+Some senders give one number to several vaccinations. The vaccine and the day then
+tell them apart. A change can correct the vaccine or the day itself: it is then
+about the one vaccination of that number that stands.
+
+A person has to look at the message in these cases. It is answered `AE`, nothing of
+it is stored, and the failures queue lists it by this reason:
+
+| Reason | Why |
+|---|---|
+| `vaccination-incomplete` | An RXA names no vaccine (RXA-5) or no time (RXA-3) |
+| `vaccination-unnumbered` | It changes or deletes one, and the order has no number |
+| `vaccination-unknown` | It deletes one the bridge does not know |
+| `vaccination-ambiguous` | The number names several, and none has this vaccine and day |
+| `vaccination-other-patient` | The one it is about stands in the record of another patient. Nothing is changed in either |
+| `vaccination-gone` | The bridge stored it and no longer knows where |
+| `vaccination-unordered` | MSH-7 names no time |
+
+`vaccination-busy` is answered `AR`: another message about the same vaccination is
+being stored, so the sender sends it again. A medicine given that another message
+type changes or deletes (RXA-21 in an `RAS`) is refused as `administration-changed`.
+
+No specification governs how a receiver finds a vaccination again: this is
+FerroBRIDGE's own design.
 
 ### A repeated message
 
