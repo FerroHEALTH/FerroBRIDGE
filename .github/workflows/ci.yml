@@ -281,8 +281,7 @@ jobs:
         run: |
           set -euo pipefail
           docker compose up -d --wait state
-          docker compose exec -T state sh -c \
-            'psql "postgresql://ferrobridge:$(cat /run/state/password)@localhost/ferrobridge?sslmode=require" -c "SELECT 1"'
+          docker compose exec -T state sh -c 'psql "$(cat /run/state/url)" -c "SELECT 1"'
           before="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
           docker compose up -d --force-recreate --wait state
           after="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"

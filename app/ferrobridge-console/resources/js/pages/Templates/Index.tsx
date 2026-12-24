@@ -29,7 +29,13 @@ import { fileHref } from '@/lib/mappings';
 import type { Naming, Template, TemplateState } from '@/types/templates';
 
 /** The tone each state of a template takes. */
-const stateTones: Record<TemplateState, Tone> = { compiled: 'ok', warnings: 'warn', errors: 'bad', unavailable: 'bad', waiting: 'warn' };
+const stateTones: Record<TemplateState, Tone> = {
+    compiled: 'ok',
+    warnings: 'warn',
+    errors: 'bad',
+    unavailable: 'bad',
+    waiting: 'warn',
+};
 
 const states: readonly TemplateState[] = ['compiled', 'warnings', 'errors', 'unavailable', 'waiting'];
 

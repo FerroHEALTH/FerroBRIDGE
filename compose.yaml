@@ -416,6 +416,8 @@ services:
     volumes:
       - state-data:/var/lib/postgresql
       - state-tls:/etc/state-tls:ro
+      # Lets a person connect from inside it, with the URL the bridge has.
+      - state-ca:/etc/state-ca:ro
       - state-keys:/run/state:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "ferrobridge", "-d", "ferrobridge"]
