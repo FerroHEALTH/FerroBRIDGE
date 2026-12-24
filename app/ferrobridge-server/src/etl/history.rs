@@ -12,7 +12,8 @@
 //! history's routes. No specification governs the history: our own design.
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Progress, Refusal, Run, RunKind, RunState, RunSummary, Runs, Stop,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunState, RunSummary, Runs,
+    Stop,
 };
 use omop_cdm::runs::{History, HistoryError, RunRecord};
 use omop_cdm::writer::CdmWriter;
@@ -117,9 +118,7 @@ pub fn document(
         id: report.run_id.clone(),
         kind,
         started: started.to_string(),
-        progress: Progress::Finished,
-        stopped: None,
-        finished: Some(finished.to_string()),
+        course: Course::finished(finished.to_string()),
         compositions: Compositions {
             read: compositions.read,
             committed: compositions.committed,
@@ -172,8 +171,10 @@ pub fn begun(
         ..RunReport::new(run_id.as_str())
     };
     Run {
-        progress: Progress::Running,
-        finished: None,
+        course: Course {
+            progress: Progress::Running,
+            ..Course::default()
+        },
         ..document(&report, kind, started, started)
     }
 }
@@ -182,9 +183,11 @@ pub fn begun(
 #[must_use]
 pub fn broken(begun: Run, stop: Stop, at: jiff::Timestamp) -> Run {
     Run {
-        progress: Progress::BrokenOff,
-        stopped: Some(stop),
-        finished: Some(at.to_string()),
+        course: Course {
+            progress: Progress::BrokenOff,
+            stopped: Some(stop),
+            finished: Some(at.to_string()),
+        },
         ..begun
     }
 }
@@ -197,9 +200,7 @@ pub fn summary(run: &Run) -> RunSummary {
         id: run.id.clone(),
         kind: run.kind,
         started: run.started.clone(),
-        progress: run.progress,
-        stopped: run.stopped,
-        finished: run.finished.clone(),
+        course: run.course.clone(),
         compositions: run.compositions,
         rows: run
             .rows
@@ -225,7 +226,7 @@ pub async fn record(writer: &CdmWriter, run: &Run) -> Result<(), RecordError> {
         .record_run(&RunRecord {
             run_id: &run_id,
             started: &run.started,
-            finished: run.finished.as_deref(),
+            finished: run.course.finished.as_deref(),
             report: &report,
         })
         .await

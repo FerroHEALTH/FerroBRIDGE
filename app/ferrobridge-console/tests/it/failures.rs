@@ -6,6 +6,7 @@
 //! action reaches the bridge with what the operator chose and goes back with
 //! a notice, and each refusal answers its own page.
 
+use ferrobridge_operator_api::etl::{Compositions, Course, Progress, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
     Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Note, Outcome, OutcomeKind,
     Page, Place, Settle, Settled, State,
@@ -161,6 +162,20 @@ async fn the_open_tab_reads_its_page_of_the_queue_with_the_operators() {
 
 #[tokio::test]
 async fn a_queue_with_no_open_failure_names_the_last_run_when_the_history_answers() {
+    let never_ended = RunSummary {
+        id: String::from("run-1"),
+        kind: RunKind::Compositions,
+        started: String::from("2026-12-18T02:00:00Z"),
+        course: Course {
+            progress: Progress::NeverEnded,
+            ..Course::default()
+        },
+        compositions: Compositions::default(),
+        rows: 0,
+        refusals: 0,
+        removed: 0,
+        retries: None,
+    };
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
     let empty = Page {
@@ -180,14 +195,10 @@ async fn a_queue_with_no_open_failure_names_the_last_run_when_the_history_answer
         .await;
     Mock::given(method("GET"))
         .and(path("/operator/etl/runs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "total": 1,
-            "runs": [{
-                "id": "run-1", "kind": "compositions", "started": "2026-12-18T02:00:00Z",
-                "progress": "never_ended", "rows": 0, "refusals": 0, "removed": 0,
-                "compositions": {"read": 0, "committed": 0, "skipped": 0, "refused": 0}
-            }]
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Runs {
+            total: 1,
+            runs: vec![never_ended],
+        }))
         .up_to_n_times(1)
         .mount(&console.bridge)
         .await;
@@ -196,7 +207,10 @@ async fn a_queue_with_no_open_failure_names_the_last_run_when_the_history_answer
         .respond_with(refusal(503, "run-history-unavailable"))
         .mount(&console.bridge)
         .await;
-    for last in [serde_json::json!("never_ended"), serde_json::Value::Null] {
+    for last in [
+        serde_json::Value::from("never_ended"),
+        serde_json::Value::Null,
+    ] {
         let shown = console
             .app
             .get("/failures")

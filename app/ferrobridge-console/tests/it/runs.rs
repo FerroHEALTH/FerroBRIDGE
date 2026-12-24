@@ -8,7 +8,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Progress, Refusal, Run, RunKind, RunSummary, Runs, Stop, SweepMode,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, Runs, Stop,
+    SweepMode,
 };
 use ferrobridge_testkit::problems::refusal;
 use laravel::testing::MakesHttpRequests as _;
@@ -34,9 +35,7 @@ fn summary(id: &str, kind: RunKind, refusals: u64) -> RunSummary {
         id: id.to_owned(),
         kind,
         started: String::from("2026-12-18T02:00:00Z"),
-        progress: Progress::Finished,
-        stopped: None,
-        finished: Some(String::from("2026-12-18T02:14:06Z")),
+        course: Course::finished(String::from("2026-12-18T02:14:06Z")),
         compositions: compositions(refusals),
         rows: 540,
         refusals,
@@ -50,9 +49,7 @@ fn run() -> Run {
         id: RUN.to_owned(),
         kind: RunKind::Compositions,
         started: String::from("2026-12-18T02:00:00Z"),
-        progress: Progress::Finished,
-        stopped: None,
-        finished: Some(String::from("2026-12-18T02:14:06Z")),
+        course: Course::finished(String::from("2026-12-18T02:14:06Z")),
         compositions: compositions(1),
         rows: BTreeMap::from([(String::from("measurement"), 540)]),
         concept_zero: 4,
@@ -167,8 +164,11 @@ async fn a_run_that_broke_off_is_the_last_run_and_no_bar() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
     let broken = RunSummary {
-        progress: Progress::BrokenOff,
-        stopped: Some(Stop::Cdr),
+        course: Course {
+            progress: Progress::BrokenOff,
+            stopped: Some(Stop::Cdr),
+            finished: None,
+        },
         ..summary("run-2", RunKind::Compositions, 0)
     };
     mount(

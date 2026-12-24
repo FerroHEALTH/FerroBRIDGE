@@ -90,7 +90,7 @@ async fn overview(Lane(store): Lane<Store>) -> Result<Response, Refused> {
                     .values()
                     .fold(0_u64, |sum, rows| sum.saturating_add(*rows)),
                 id: run.id,
-                finished: run.finished?,
+                finished: run.course.finished?,
             })
         }),
         release: catalogue.release.clone(),

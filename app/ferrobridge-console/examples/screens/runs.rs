@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_operator_api::etl::{
-    Compositions, Deletions, Progress, Refusal, Run, RunKind, RunSummary, Runs, Stop, SweepMode,
+    Compositions, Course, Deletions, Progress, Refusal, Run, RunKind, RunSummary, Runs, Stop,
+    SweepMode,
 };
 
 /// The runs of the list, newest first: id, kind, start, finish, read,
@@ -110,9 +111,11 @@ pub(super) fn runs() -> Runs {
                     id: id.to_owned(),
                     kind,
                     started: started.to_owned(),
-                    progress,
-                    stopped,
-                    finished: (progress != Progress::NeverEnded).then(|| finished.to_owned()),
+                    course: Course {
+                        progress,
+                        stopped,
+                        finished: (progress != Progress::NeverEnded).then(|| finished.to_owned()),
+                    },
                     compositions: Compositions {
                         read,
                         committed: rows.min(read),
@@ -156,9 +159,7 @@ pub(super) fn run() -> Run {
         id: id.to_owned(),
         kind,
         started: started.to_owned(),
-        progress: Progress::Finished,
-        stopped: None,
-        finished: Some(finished.to_owned()),
+        course: Course::finished(finished.to_owned()),
         compositions: Compositions {
             read,
             committed: 5526,
@@ -227,9 +228,11 @@ pub(super) fn broken() -> Run {
     Run {
         id: BROKEN.to_owned(),
         started: String::from("2026-12-14T02:00:00Z"),
-        progress: Progress::BrokenOff,
-        stopped: Some(Stop::Cdr),
-        finished: Some(String::from("2026-12-14T02:02:10Z")),
+        course: Course {
+            progress: Progress::BrokenOff,
+            stopped: Some(Stop::Cdr),
+            finished: Some(String::from("2026-12-14T02:02:10Z")),
+        },
         compositions: Compositions::default(),
         rows: BTreeMap::new(),
         concept_zero: 0,

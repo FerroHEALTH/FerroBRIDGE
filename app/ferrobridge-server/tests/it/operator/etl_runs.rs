@@ -64,8 +64,8 @@ fn a_report_becomes_its_run_document_and_summary() -> Result<(), Box<dyn Error>>
         "2026-11-03T09:01:30Z".parse()?,
     );
     assert_eq!("2026-11-03T09:00:00Z", run.started);
-    assert_eq!(Some("2026-11-03T09:01:30Z"), run.finished.as_deref());
-    assert_eq!(Progress::Finished, run.progress);
+    assert_eq!(Some("2026-11-03T09:01:30Z"), run.course.finished.as_deref());
+    assert_eq!(Progress::Finished, run.course.progress);
     assert_eq!(1, run.compositions.refused);
     assert_eq!(
         Some("the composition names no template"),
@@ -317,7 +317,7 @@ async fn a_run_is_shown_from_its_start_and_however_it_ended() -> Result<(), Box<
         let page = page(&case, uri).await?;
         assert_eq!(1, page.total, "{uri}");
         let run = page.runs.into_iter().next().ok_or("one run")?;
-        Ok((run.id, run.progress, run.stopped))
+        Ok((run.id, run.course.progress, run.course.stopped))
     };
     assert_eq!(
         (going.to_owned(), Progress::Running, None),

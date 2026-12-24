@@ -38,16 +38,9 @@ pub struct RunSummary {
     pub kind: RunKind,
     /// When it started, RFC 3339 UTC.
     pub started: String,
-    /// How far it came.
-    #[serde(default)]
-    pub progress: Progress,
-    /// What stopped it, when it broke off.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stopped: Option<Stop>,
-    /// When it finished or broke off, RFC 3339 UTC; absent while it goes on and
-    /// for a run that never ended.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub finished: Option<String>,
+    /// How far it came, and when and why it ended.
+    #[serde(flatten)]
+    pub course: Course,
     /// The compositions it read, and what became of them.
     pub compositions: Compositions,
     /// The rows it wrote over every table.
@@ -73,16 +66,9 @@ pub struct Run {
     pub kind: RunKind,
     /// When it started, RFC 3339 UTC.
     pub started: String,
-    /// How far it came.
-    #[serde(default)]
-    pub progress: Progress,
-    /// What stopped it, when it broke off.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stopped: Option<Stop>,
-    /// When it finished or broke off, RFC 3339 UTC; absent while it goes on and
-    /// for a run that never ended.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub finished: Option<String>,
+    /// How far it came, and when and why it ended.
+    #[serde(flatten)]
+    pub course: Course,
     /// The compositions it read, and what became of them.
     pub compositions: Compositions,
     /// The rows it wrote, by CDM table.
@@ -135,6 +121,33 @@ pub enum RunState {
     BrokenOff,
     /// Its process is gone and nobody recorded an end.
     NeverEnded,
+}
+
+/// How far a run came, and when and why it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Course {
+    /// How far it came; a run an earlier release recorded names none and finished.
+    #[serde(default)]
+    pub progress: Progress,
+    /// What stopped it, when it broke off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Stop>,
+    /// When it finished or broke off, RFC 3339 UTC; absent while it goes on and
+    /// for a run that never ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<String>,
+}
+
+impl Course {
+    /// Returns the course of a run that finished at `at`.
+    #[must_use]
+    pub const fn finished(at: String) -> Self {
+        Self {
+            progress: Progress::Finished,
+            stopped: None,
+            finished: Some(at),
+        }
+    }
 }
 
 /// How far a run came.
@@ -248,7 +261,7 @@ pub enum SweepMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Compositions, Deletions, Progress, Refusal, Run, RunKind, SweepMode};
+    use super::{Compositions, Course, Deletions, Refusal, Run, RunKind, SweepMode};
 
     #[test]
     fn a_run_round_trips_through_its_json() {
@@ -256,9 +269,7 @@ mod tests {
             id: String::from("0b6c5a3e-1d3f-4c7e-9a43-000000000001"),
             kind: RunKind::Compositions,
             started: String::from("2026-11-03T09:00:00Z"),
-            progress: Progress::Finished,
-            stopped: None,
-            finished: Some(String::from("2026-11-03T09:01:30Z")),
+            course: Course::finished(String::from("2026-11-03T09:01:30Z")),
             compositions: Compositions {
                 read: 3,
                 committed: 2,
@@ -285,6 +296,7 @@ mod tests {
         };
         let json = serde_json::to_value(&run).expect("the run serializes");
         assert_eq!(json["kind"], "compositions");
+        assert_eq!(json["progress"], "finished");
         assert_eq!(json["deletions"]["mode"], "skipped_incremental");
         let back: Run = serde_json::from_value(json).expect("the run reads back");
         assert_eq!(back, run);

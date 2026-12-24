@@ -242,12 +242,20 @@ fn parked(events: &ferrobridge_operator_api::events::Events) -> Vec<Attention> {
 
 /// An item for the newest run `run` when something stopped it or it never ended.
 fn stopped_run(run: &Run) -> Option<Attention> {
-    matches!(run.progress, Progress::BrokenOff | Progress::NeverEnded).then(|| Attention {
+    matches!(
+        run.course.progress,
+        Progress::BrokenOff | Progress::NeverEnded
+    )
+    .then(|| Attention {
         kind: AttentionKind::Run,
         state: AttentionState::BrokenOff,
         subject: run.id.clone(),
         count: 1,
-        since: run.finished.clone().or_else(|| Some(run.started.clone())),
+        since: run
+            .course
+            .finished
+            .clone()
+            .or_else(|| Some(run.started.clone())),
         resource: format!("/operator/etl/runs/{}", run.id),
     })
 }
@@ -260,7 +268,7 @@ fn refusing_run(run: &Run) -> Option<Attention> {
         state: AttentionState::Refusals,
         subject: run.id.clone(),
         count: refusals,
-        since: run.finished.clone(),
+        since: run.course.finished.clone(),
         resource: format!("/operator/etl/runs/{}", run.id),
     })
 }
@@ -270,7 +278,7 @@ fn refusing_run(run: &Run) -> Option<Attention> {
 fn run_counts(runs: &[RunSummary]) -> Result<Vec<Counted>, Response> {
     let mut counted = Vec::with_capacity(runs.len().saturating_mul(2));
     for run in runs {
-        let Some(ended) = run.finished.as_deref() else {
+        let Some(ended) = run.course.finished.as_deref() else {
             continue;
         };
         let finished = ended.parse::<jiff::Timestamp>().map_err(|error| {

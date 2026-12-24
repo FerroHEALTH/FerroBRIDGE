@@ -64,7 +64,7 @@ impl RunsPage {
         let bars = newest
             .runs
             .into_iter()
-            .filter(|run| run.progress == Progress::Finished)
+            .filter(|run| run.course.progress == Progress::Finished)
             .rev()
             .map(|run| Bar {
                 id: run.id,

@@ -452,8 +452,10 @@ pub async fn kept(pool: &sqlx::PgPool, report: &RunReport) -> Result<(), sqlx::E
 }
 
 /// Keeps the refusals of the `etl fhir` run `report` in the queue on `pool`, and
-/// resolves the open failures of the resources it committed. A resource it was
-/// not given is left as it stands, since a load reads the files it is given.
+/// resolves the open failures of the resources it committed.
+///
+/// A resource it was not given is left as it stands, since a load reads the files
+/// it is given.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
