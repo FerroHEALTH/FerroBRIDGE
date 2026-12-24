@@ -6,6 +6,7 @@
 //! specification governs this: our own design.
 
 use std::error::Error;
+use std::sync::atomic::Ordering;
 
 use wiremock::ResponseTemplate;
 
@@ -96,7 +97,7 @@ async fn a_number_the_identity_source_does_not_know_stores_nothing_until_it_does
 -> Result<(), Box<dyn Error>> {
     for number in ["10234", "Test patient"] {
         let running = start(true).await?;
-        let unknown = running.unknown_patient().await;
+        let registered = running.unknown_patient().await;
         let ack = running.send(&of_patient(number)?).await?;
         assert_eq!(
             vec![format!("MSA|AE|{CONTROL_ID}")],
@@ -119,7 +120,7 @@ async fn a_number_the_identity_source_does_not_know_stores_nothing_until_it_does
             "no EHR is made for {number:?}"
         );
         assert_eq!(0, running.contributions().await, "{number:?}");
-        drop(unknown);
+        registered.store(true, Ordering::SeqCst);
         let again = running.send(&of_patient(number)?).await?;
         assert_eq!(
             vec![format!("MSA|AA|{CONTROL_ID}")],
