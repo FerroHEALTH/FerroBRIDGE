@@ -141,6 +141,24 @@ struct Case {
     app: Router,
 }
 
+/// Returns the operations set of the files under `directory`, over the templates
+/// the CDR `client` serves.
+async fn operations(
+    directory: &Path,
+    client: &ferrobridge_server::cdr::CdrClient,
+) -> Result<fhirconnect::operations::programs::ProgramSet, Box<dyn Error>> {
+    let files = ferrobridge_server::mappings::tree::Tree::read(
+        ferrobridge_server::walk::mapping_files(directory)?,
+    )?;
+    Ok(ferrobridge_server::mappings::load_selection(Selection {
+        own: Some((directory, &files)),
+        shipped: &[],
+        templates: None,
+        cdr: Some(client),
+    })
+    .await?)
+}
+
 impl Case {
     /// Builds a facade and an operations lane over the provisioned fixtures,
     /// with the operator API saving into an empty state store; `None` unless
@@ -203,17 +221,8 @@ impl Case {
             catalog,
             ferrobridge_server::facade::search::Limits::default(),
         ));
-        let files = ferrobridge_server::mappings::tree::Tree::read(
-            ferrobridge_server::walk::mapping_files(&provisioned)?,
-        )?;
         let lane = OperationsLane::new(
-            ferrobridge_server::mappings::load_selection(Selection {
-                own: Some((&provisioned, &files)),
-                shipped: &[],
-                templates: None,
-                cdr: Some(&client),
-            })
-            .await?,
+            operations(&provisioned, &client).await?,
             "Device/ferrobridge-test",
         );
         let key = ec_key("k1", Algorithm::ES256);
