@@ -7,7 +7,7 @@
 //! brackets (HL7 v2.5.1 §2.12), and the export numbers its lines: the row ids
 //! of `elements.json` skip one number for each closing bracket. For many
 //! structures the export then names a parent that the syntax had closed, so
-//! ORU_R01 of 2.4 holds its orders in the visit, where HL7 v2.4 §7.3.1 places
+//! `ORU_R01` of 2.4 holds its orders in the visit, where HL7 v2.4 §7.3.1 places
 //! them after the patient. The skipped ids give the group back.
 //!
 //! A choice writes brackets and bars of its own, so the rule reads no
@@ -18,6 +18,107 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::v2::legacy::source::{ElementRow, GroupRow, VersionTables};
+
+/// The structures whose rows name a parent the abstract syntax had closed, by
+/// the file and the structure.
+// NOTE: ORU_R01 at 2.4 holds its orders in the visit, against HL7 v2.4 §7.3.1; an export defect
+// to report (FerroBRIDGE #3114).
+pub(super) const UNCLOSED: &[&str] = &[
+    "2.3.1/elements.json#CSU_C09",
+    "2.3.1/elements.json#MFR_M01",
+    "2.3.1/elements.json#OMD_O01",
+    "2.3.1/elements.json#OMN_O01",
+    "2.3.1/elements.json#OMS_O01",
+    "2.3.1/elements.json#ORD_O02",
+    "2.3.1/elements.json#ORN_O02",
+    "2.3.1/elements.json#ORS_O02",
+    "2.3.1/elements.json#PEX_P07",
+    "2.3.1/elements.json#RDO_O01",
+    "2.3.1/elements.json#RPA_I08",
+    "2.3.1/elements.json#RRO_O02",
+    "2.3.1/elements.json#SIU_S12",
+    "2.3.1/elements.json#SRM_S01",
+    "2.3.1/elements.json#SRR_S01",
+    "2.3/elements.json#ORN_O02",
+    "2.3/elements.json#RRO_O02",
+    "2.4/elements.json#ADR_A19",
+    "2.4/elements.json#ADT_A01",
+    "2.4/elements.json#ADT_A03",
+    "2.4/elements.json#ADT_A05",
+    "2.4/elements.json#ADT_A06",
+    "2.4/elements.json#DFT_P11",
+    "2.4/elements.json#EAN_U09",
+    "2.4/elements.json#EAR_U08",
+    "2.4/elements.json#MFR_M01",
+    "2.4/elements.json#NMD_N02",
+    "2.4/elements.json#NMQ_N01",
+    "2.4/elements.json#OMD_O03",
+    "2.4/elements.json#OMG_O19",
+    "2.4/elements.json#OML_O21",
+    "2.4/elements.json#OMN_O07",
+    "2.4/elements.json#OMP_O09",
+    "2.4/elements.json#OMS_O05",
+    "2.4/elements.json#ORD_O04",
+    "2.4/elements.json#ORF_R04",
+    "2.4/elements.json#ORG_O20",
+    "2.4/elements.json#ORL_O22",
+    "2.4/elements.json#ORN_O08",
+    "2.4/elements.json#ORP_O10",
+    "2.4/elements.json#ORS_O06",
+    "2.4/elements.json#ORU_R01",
+    "2.4/elements.json#OUL_R21",
+    "2.4/elements.json#PEX_P07",
+    "2.4/elements.json#QBP_K13",
+    "2.4/elements.json#QBP_Q13",
+    "2.4/elements.json#RAR_RAR",
+    "2.4/elements.json#RAS_O17",
+    "2.4/elements.json#RCI_I05",
+    "2.4/elements.json#RCL_I06",
+    "2.4/elements.json#RDE_O11",
+    "2.4/elements.json#RDR_RDR",
+    "2.4/elements.json#RDS_O13",
+    "2.4/elements.json#RER_RER",
+    "2.4/elements.json#RGR_RGR",
+    "2.4/elements.json#RGV_O15",
+    "2.4/elements.json#ROR_ROR",
+    "2.4/elements.json#RPA_I08",
+    "2.4/elements.json#RPI_I01",
+    "2.4/elements.json#RPI_I04",
+    "2.4/elements.json#RPL_I02",
+    "2.4/elements.json#RPR_I03",
+    "2.4/elements.json#RQC_I05",
+    "2.4/elements.json#RQI_I01",
+    "2.4/elements.json#RQP_I04",
+    "2.4/elements.json#RRA_O18",
+    "2.4/elements.json#RRD_O14",
+    "2.4/elements.json#RRE_O12",
+    "2.4/elements.json#RRG_O16",
+    "2.4/elements.json#RSP_K13",
+    "2.4/elements.json#RSP_K21",
+    "2.4/elements.json#RSP_K22",
+    "2.4/elements.json#RSP_K25",
+    "2.4/elements.json#RSP_Z82",
+    "2.4/elements.json#RSP_Z86",
+    "2.4/elements.json#RSP_Z88",
+    "2.4/elements.json#RSP_Z90",
+    "2.4/elements.json#RTB_K13",
+    "2.4/elements.json#RTB_Q13",
+    "2.4/elements.json#RTB_Z74",
+    "2.4/elements.json#SRM_S01",
+    "2.4/elements.json#SRR_S01",
+    "2.4/elements.json#SSU_U03",
+    "2.4/elements.json#SUR_P09",
+    "2.5.1/elements.json#OUL_R21",
+    "2.5/elements.json#CSU_C09",
+    "2.5/elements.json#ORF_R04",
+    "2.5/elements.json#OUL_R21",
+    "2.5/elements.json#OUL_R22",
+    "2.5/elements.json#OUL_R23",
+    "2.5/elements.json#OUL_R24",
+    "2.5/elements.json#QBP_K13",
+    "2.5/elements.json#SUR_P09",
+    "2.7/elements.json#OUL_R24",
+];
 
 /// The parents the row ids give, where they differ from the rows' own.
 #[derive(Debug, Default)]
