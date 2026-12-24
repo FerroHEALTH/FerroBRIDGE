@@ -92,12 +92,7 @@ fn text(value: &str) -> Value {
 
 /// Returns an object of `members`.
 fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
-    Value::Object(
-        members
-            .into_iter()
-            .map(|(name, value)| (name.to_owned(), value))
-            .collect(),
-    )
+    Value::Object(members.map(|(name, value)| (name.to_owned(), value)).into())
 }
 
 /// Returns what one part holds: what the message says of it when `edit`
