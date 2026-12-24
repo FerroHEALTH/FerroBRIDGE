@@ -185,7 +185,7 @@ pub const LAUNCH_TASK: [(Method, &str, Interaction); 4] = [
 /// [`Interaction::Unclassified`], which a guarded deployment refuses, so a
 /// route mounted without a classification fails closed (no specification
 /// governs the table: our own design).
-pub const CLASSIFIED: [(Method, &str, Interaction); 24] = [
+pub const CLASSIFIED: [(Method, &str, Interaction); 25] = [
     (Method::GET, "/metadata", Interaction::Capabilities),
     (Method::GET, SMART_CONFIGURATION, Interaction::Discovery),
     (Method::POST, "", Interaction::Transaction),

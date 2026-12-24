@@ -183,7 +183,7 @@ make_keys() {
   # The key of this script, the client that asks the questions.
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/demo/client.pem" 2>/dev/null
   client_document family-demo \
-    "system/Patient.rs system/Condition.crs system/Observation.rs system/composition-*.r system/aql-*.s system/template-*.cr" \
+    "system/*.rs system/Patient.rs system/Condition.crs system/Observation.rs system/composition-*.r system/aql-*.s system/template-*.cr" \
     "$(rsa_jwk "$WORK/demo/client.pem" family-demo RS384)" "$PIX" "$BRIDGE/fhir" "$CDR" >"$WORK/smart/family-demo.json"
 
   # The key of the hospital's login, which signs the data steward's token.
@@ -211,6 +211,20 @@ take_shipped_files() {
     cp -R "$WORK/shipped/mappings/$project" "$WORK/bridge/mappings/"
   done
   chmod -R a+rX "$WORK/bridge/mappings"
+}
+
+# The FHIR packages a patient summary is validated over, as the product's own
+# compose.yaml pins and fetches them; the bridge gets their paths.
+fetch_packages() {
+  local -a product=(docker compose -p ferrobridge-family-packages -f "$root/compose.yaml" --profile summary)
+  mkdir -p "$WORK/packages"
+  "${product[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" -v "$WORK/packages:/packages" fhir-packages ||
+    fail "the FHIR packages were not fetched"
+  "${product[@]}" down -v >/dev/null 2>&1 || true
+  printf 'FERROBRIDGE__FACADE__PACKAGES=%s\n' "$(
+    find "$WORK/packages" -name '*.tgz' -exec basename {} \; | sort |
+      jq -Rnc '[inputs | "/var/lib/ferrobridge/packages/" + .]'
+  )" >>"$WORK/bridge.env"
 }
 
 # FerroEHR's first administrator: the operator admits the hospital's staff
@@ -274,6 +288,7 @@ up() {
   sed -nE 's/^ +image: (ghcr.io[^@]+)@.*/family: with \1/p' compose.yaml
   docker image inspect "$FAMILY_BRIDGE_IMAGE" >/dev/null 2>&1 || docker pull -q "$FAMILY_BRIDGE_IMAGE"
   printf 'FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__SCOPE=%s\n' "$(cdr_scope)" >"$WORK/bridge.env"
+  fetch_packages
   docker compose up -d net
   make_keys
   take_shipped_files
@@ -490,11 +505,11 @@ lane_fhir_out() {
 }
 
 lane_summary() {
-  local id
-  patient_has_one_record || return 1
-  id="$(jq -r '.rows[0][1]' "$WORK/answer")"
-  [[ "$(bridge_fhir GET "Patient/$id/\$summary" system/Patient.rs)" == 200 ]] &&
-    jq -e '.type == "document" and ([.. | strings | select(contains("J45.9"))] | length > 0)' "$WORK/answer" >/dev/null
+  [[ "$(bridge_fhir GET "Patient/\$summary?identifier=$PATIENT_SYSTEM%7C$PATIENT_ID" "system/*.rs")" == 200 ]] &&
+    ID="$PATIENT_ID" jq -e '.type == "document"
+      and ([.. | strings | select(contains("J45.9"))] | length > 0)
+      and any(.entry[].resource | select(.resourceType == "Patient");
+        any(.identifier[]?; .value == env.ID) and (.name[0].family | length > 0))' "$WORK/answer" >/dev/null
 }
 
 second_has_a_record() { subjects && jq -e '.rows | length == 2' "$WORK/answer" >/dev/null; }
@@ -595,6 +610,7 @@ logs() {
   docker compose logs --no-color --tail=1000 >&2
 }
 
+# Keeps the packages, which a next run need not fetch again.
 down() {
   docker compose down -v --remove-orphans
   rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/shipped"

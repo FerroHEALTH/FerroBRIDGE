@@ -10,6 +10,6 @@ documents	template:r composition:c composition:r	commit_composition
 vaccinations	template:r composition:c composition:r	commit_composition
 fhir-in	template:c template:r composition:c composition:r	commit_composition
 fhir-out	template:r composition:r aql:s	query_system_wide
-summary	template:r composition:r aql:s	query_system_wide access_demographic
+summary	template:r composition:r aql:s	query_system_wide
 merge	template:r composition:c composition:r aql:s	commit_composition query_system_wide
 merge-undone	template:r composition:r aql:s	query_system_wide
