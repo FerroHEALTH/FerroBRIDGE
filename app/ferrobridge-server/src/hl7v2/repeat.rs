@@ -50,7 +50,7 @@ pub(super) fn key_of(
 
 /// Returns the device the first result that names one came from, its OBX-18 as
 /// written: IHE's analyser profile gives the model in its first repetition and
-/// the serial number in a later one (PaLM TF-2b §B.2).
+/// the serial number in a later one (`PaLM` TF-2b §B.2).
 fn device(message: &Message) -> Option<&str> {
     message
         .segments()

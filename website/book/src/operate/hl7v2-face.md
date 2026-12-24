@@ -435,7 +435,7 @@ ERR-3 and the text in ERR-8.
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
-| A specimen has a role other than `P` | `AE` | `207` at its SPM-11 or OBR-15 |
+| A specimen has a role other than `P` | `AE` | `207` at the SPM-11, OBR-15 or SAC-6 that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -472,12 +472,16 @@ is committed. The failures queue lists it as `not-production`, or as
 `processing-id-missing` when the field is empty. Set an analyser to send
 patient results only, so its quality controls never arrive.
 
-Other analysers mark a control by its specimen: IHE's analyser profile (PaLM
-TF-2b §3.29) gives SPM-11 the role `Q` for a control and `L` for a pool, in a
-production message. A message with a specimen whose role is not `P`, a
-patient's, is answered `AE` at SPM-11, or at OBR-15 where an older message has
-the role in OBR-15.7, and listed as `not-a-patient-specimen`. An empty role gives the specimen no special role (HL7 v2.5.1 §7.4.3.11), so
-its result is taken.
+Other senders mark a control by its specimen, in a production message. HL7
+v2.5.1 §13.5.3 names three places for the role of a specimen: SPM-11, OBR-15.7
+and SAC-6.7. A message in which one of them holds a role other than `P`, a
+patient's, is answered `AE` at that field and listed as
+`not-a-patient-specimen`: a control (`Q`), a calibrator (`C`) or a pool (`L`) is
+no result of one patient. A blank role is a patient's (§4.5.3.15), so its result
+is taken.
+
+A sender that marks its controls anywhere else is not recognised. Have it send
+patient results only.
 
 ### A repeated message
 

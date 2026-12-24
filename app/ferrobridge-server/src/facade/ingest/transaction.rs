@@ -29,6 +29,8 @@ use crate::facade::outcome::IssueType;
 use crate::facade::status;
 use crate::identity::ehr;
 use crate::identity::message::MessageKey;
+use crate::identity::record::CommittedSource;
+use crate::identity::record::ConsumedSource;
 use crate::identity::record::SourceVersion;
 
 use super::Commit;
@@ -329,17 +331,8 @@ impl Ingest<'_> {
         if let Some(first) = one_contribution(&committed) {
             return self.reconcile(partition, &sources, first).await;
         }
-        let seen: Vec<bool> = known
-            .iter()
-            .zip(&committed)
-            .map(|(recorded, contribution)| recorded.is_some() || contribution.is_some())
-            .collect();
-        if seen.contains(&true) {
-            return Err(partly_consumed(&partition.mapped, &seen));
-        }
-        if let Provenance::Message { key, .. } = provenance {
-            self.unused_number(key).await?;
-        }
+        self.unseen(provenance, &partition.mapped, &known, &committed)
+            .await?;
         let ehr_id = ehr::resolve(&self.client, self.store, subject, self.settings.ehr_policy)
             .await
             .map_err(|error| ehr_refusal(&error))?
@@ -383,6 +376,29 @@ impl Ingest<'_> {
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
         })
+    }
+
+    /// Refuses a Bundle an earlier delivery consumed or committed a part of,
+    /// and a message whose number its sender used before for another one.
+    async fn unseen(
+        &self,
+        provenance: &Provenance,
+        mapped: &[Mapped],
+        known: &[Option<ConsumedSource>],
+        committed: &[Option<CommittedSource>],
+    ) -> Result<(), Refused> {
+        let seen: Vec<bool> = known
+            .iter()
+            .zip(committed)
+            .map(|(recorded, contribution)| recorded.is_some() || contribution.is_some())
+            .collect();
+        if seen.contains(&true) {
+            return Err(partly_consumed(mapped, &seen));
+        }
+        match provenance {
+            Provenance::Message { key, .. } => self.unused_number(key).await,
+            Provenance::EachResource => Ok(()),
+        }
     }
 
     /// Refuses the message `key` names when its sender used the number for a

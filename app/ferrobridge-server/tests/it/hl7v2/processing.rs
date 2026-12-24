@@ -142,7 +142,7 @@ async fn a_result_of_a_patient_s_specimen_is_stored() -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-// HL7 v2.5.1 §7.4.1.15: OBR-15.7 is the specimen role of a message that carries no SPM.
+// HL7 v2.5.1 §13.5.3 and v2.4 §13.5.3 name OBR-15.7 beside SPM-11 and SAC-6.7.
 #[tokio::test]
 async fn a_control_named_in_the_order_s_specimen_source_is_never_stored()
 -> Result<(), Box<dyn Error>> {
@@ -161,6 +161,32 @@ async fn a_control_named_in_the_order_s_specimen_source_is_never_stored()
         segments(&ack, "ERR")
             .iter()
             .any(|error| error.contains("OBR^1^15")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_control_named_in_the_container_s_specimen_source_is_never_stored()
+-> Result<(), Box<dyn Error>> {
+    let message = [
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||OUL^R22^OUL_R22|MSG-V2-SAC|P|2.5.1",
+        "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
+        "SPM|1|SPC-1||BLD^Whole blood^HL70487",
+        "SAC|||CTRL-1|||BLD^^^^^^Q",
+        "OBR|1|PLC-1|FIL-1|2345-7^Glucose^LN|||20260925120000+0200",
+        "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L^mmol/L^UCUM|3.9-5.8|N|||F",
+        "",
+    ]
+    .join("\r");
+    let running = Running::start(true, Duration::ZERO).await?;
+    let ack = running.send(message.as_bytes()).await?;
+    assert_eq!(vec!["MSA|AE|MSG-V2-SAC"], segments(&ack, "MSA"), "{ack}");
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("SAC^1^6")),
         "{ack}"
     );
     assert_eq!(0, running.contributions().await);

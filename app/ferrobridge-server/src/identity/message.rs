@@ -63,7 +63,11 @@ impl MessageKey {
         Ok(Self {
             message_type: ExternalResourceId::new(message_type)?,
             id: ExternalResourceId::new(&id)?,
-            digest: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+            digest: digest
+                .iter()
+                .flat_map(|byte| [byte >> 4, byte & 0x0f])
+                .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
+                .collect(),
         })
     }
 

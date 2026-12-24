@@ -23,6 +23,7 @@ use http::StatusCode;
 
 use crate::facade::ingest::{Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::origin::OtherSpecimen;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -36,7 +37,7 @@ pub enum Settled {
     /// MSH-11 names no processing id, or this one that is not `P`.
     Processing(Option<String>),
     /// A specimen has a role other than a patient's.
-    Specimen(crate::hl7v2::origin::OtherSpecimen),
+    Specimen(OtherSpecimen),
     /// MSH-10 is empty or holds a control character, so the message cannot key
     /// the identity map.
     Unkeyed,
@@ -233,37 +234,8 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::RequiredFieldMissing,
             unidentified.to_string(),
         ),
-        // NOTE: HL7 v2.4 §2.13.1.2.1: a message whose MSH-11 is not appropriate for the
-        // receiver fails its validation, which "rejects the message", an AR.
-        Settled::Processing(None) => one(
-            Code::Reject,
-            Some(("MSH", 11)),
-            ErrorCode::RequiredFieldMissing,
-            String::from("MSH-11 is empty, so nothing says that this is a production message"),
-        ),
-        Settled::Processing(Some(id)) => one(
-            Code::Reject,
-            Some(("MSH", 11)),
-            ErrorCode::UnsupportedProcessingId,
-            format!("this receiver takes production messages (P) alone, and MSH-11 names {id}"),
-        ),
-        Settled::Specimen(specimen) => {
-            let (segment, sequence, field) = specimen.at;
-            (
-                Code::Error,
-                vec![Error {
-                    location: Some(
-                        ferrobridge_hl7v2::parse::Location::segment(segment, sequence)
-                            .with_field(field),
-                    ),
-                    code: ErrorCode::Application,
-                    text: format!(
-                        "the specimen has the role {}, and this receiver takes results of a patient's own specimen (P) alone",
-                        specimen.role
-                    ),
-                }],
-            )
-        }
+        Settled::Processing(id) => of_processing(id.as_deref()),
+        Settled::Specimen(specimen) => of_specimen(specimen),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -298,6 +270,40 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         )),
         _ => None,
     }
+}
+
+/// Returns the answer to a message whose MSH-11 is empty or names `id`.
+fn of_processing(id: Option<&str>) -> (Code, Vec<Error>) {
+    // NOTE: HL7 v2.4 §2.13.1.2.1: a message whose MSH-11 is not appropriate for the
+    // receiver fails its validation, which "rejects the message", an AR.
+    let (error, text) = match id {
+        None => (
+            ErrorCode::RequiredFieldMissing,
+            String::from("MSH-11 is empty, so nothing says that this is a production message"),
+        ),
+        Some(id) => (
+            ErrorCode::UnsupportedProcessingId,
+            format!("this receiver takes production messages (P) alone, and MSH-11 names {id}"),
+        ),
+    };
+    one(Code::Reject, Some(("MSH", 11)), error, text)
+}
+
+/// Returns the answer to a message with `specimen`, which is not a patient's.
+fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
+    let (segment, sequence, field) = specimen.at;
+    let location = ferrobridge_hl7v2::parse::Location::segment(segment, sequence).with_field(field);
+    (
+        Code::Error,
+        vec![Error {
+            location: Some(location),
+            code: ErrorCode::Application,
+            text: format!(
+                "the specimen has the role {}, and this receiver takes results of a patient's own specimen (P) alone",
+                specimen.role
+            ),
+        }],
+    )
 }
 
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at

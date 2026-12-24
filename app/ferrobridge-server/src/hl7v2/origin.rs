@@ -395,13 +395,13 @@ pub struct OtherSpecimen {
 
 /// Returns the first specimen of `message` whose role is not a patient's.
 ///
-/// The role is SPM-11 or, as older messages have it, OBR-15.7. A specimen
-/// that names none is read as the patient's (HL7 v2.5.1 §7.4.3.11: "If this
-/// field is not populated, then the specimen described has no special, or
-/// specific, role other than serving as the focus of the observation").
+/// HL7 v2.5.1 §13.5.3 marks a control by the specimen role in SPM-11, in the
+/// seventh component of OBR-15 or in that of SAC-6, and HL7 v2.4 by the last
+/// two. A blank role is a patient's: "If the value is blank, it is assumed to
+/// be a patient specimen" (HL7 v2.5.1 §4.5.3.15).
 #[must_use]
 pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
-    [("SPM", 11, 1), ("OBR", 15, 7)]
+    [("SPM", 11, 1), ("OBR", 15, 7), ("SAC", 6, 7)]
         .into_iter()
         .find_map(|(id, position, component)| {
             let segments = message
