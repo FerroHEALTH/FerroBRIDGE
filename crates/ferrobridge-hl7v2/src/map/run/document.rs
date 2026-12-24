@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use fhir_types::codec::Value;
 
+use crate::map::convert::primitive;
 use crate::map::encapsulated::{Encapsulated, plain};
 use crate::map::run::{Base, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
@@ -47,12 +48,22 @@ const CONTENT: RowRef = RowRef {
     target: "content.attachment",
 };
 
-/// The row the status of a document without TXA-19 is written under.
+/// The rows the statuses of a document are written under.
 const STATUS: RowRef = RowRef {
     map: "ferrobridge-mdm-content",
-    source: "TXA-19",
+    source: "TXA",
     target: "status",
 };
+
+/// The row the time of the documented activity is written under.
+const TIME: RowRef = RowRef {
+    map: "ferrobridge-mdm-content",
+    source: "TXA-4",
+    target: "context.period.start",
+};
+
+/// The extension that keeps the code a message wrote beside FHIR's own.
+const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
 
 /// One attachment of a document, with where it begins.
 struct Part {
@@ -106,7 +117,7 @@ impl Run<'_> {
         self.outcomes.retain(
             |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if GUIDE_ROWS.contains(&row.map)),
         );
-        self.current(resource);
+        self.header(resource);
         for (index, part) in self.parts(resource).into_iter().enumerate() {
             let data = match part.body {
                 Body::File(file) => file,
@@ -135,30 +146,89 @@ impl Run<'_> {
         }
     }
 
-    /// Writes the status of a document whose sender leaves out TXA-19.
+    /// Writes what the header of the document (TXA) says and no row of the guide
+    /// carries into FHIR R4.
     ///
-    /// FHIR R4 requires `DocumentReference.status`, "the status of this document
-    /// reference", and a message that brings a document brings its current one.
-    fn current(&mut self, resource: usize) {
-        let Some(at) = self
-            .parsed
-            .message()
-            .segments()
+    /// The guide writes TXA-17 into `docStatus` as it stands, which is no code of
+    /// FHIR's `composition-status`, and an availability other than `AV` into the
+    /// extension alone. Here each status keeps the message's own code beside FHIR's,
+    /// in the extension the guide names for it, and no table of ours turns one into
+    /// the other. No specification governs that: our own design.
+    fn header(&mut self, resource: usize) {
+        let segments = self.parsed.message().segments();
+        let Some((index, header)) = segments
             .iter()
-            .position(|segment| segment.id() == "TXA")
-            .map(|index| self.parsed.location(index).with_field(19))
+            .enumerate()
+            .find(|(_, segment)| segment.id() == "TXA")
         else {
             return;
         };
-        let leaf = Base {
-            resource,
-            slots: vec![Slot {
-                name: Arc::from("status"),
-                key: String::new(),
-            }],
-        };
-        let value = Pending::Ready(Value::String(String::from("current")));
-        self.write(&leaf, value, &at, &STATUS, true);
+        if let Some(document) = self.resources.get_mut(resource) {
+            document.writes.retain(|write| {
+                write.row.source != "TXA-17"
+                    && !(write.row.source == "TXA-19" && write.slots.len() > 1)
+            });
+        }
+        let at = |field: usize| self.parsed.location(index).with_field(field);
+        let (completion, availability) = (at(17), at(19));
+        let mut writes: Vec<(Location, &'static RowRef, Vec<&str>, Value)> = Vec::new();
+        for (field, at, element, table) in [
+            (17, &completion, "docStatus", "0271"),
+            (19, &availability, "status", "0273"),
+        ] {
+            let Some(code) = header.text(field) else {
+                continue;
+            };
+            let concept = [element, "extension", "valueCodeableConcept", "coding"];
+            writes.push((
+                at.clone(),
+                &STATUS,
+                vec![element, "extension", "url"],
+                Value::String(String::from(SENT)),
+            ));
+            for (member, value) in [
+                (
+                    "system",
+                    format!("http://terminology.hl7.org/CodeSystem/v2-{table}"),
+                ),
+                ("code", String::from(code)),
+            ] {
+                let path = concept.into_iter().chain([member]).collect();
+                writes.push((at.clone(), &STATUS, path, Value::String(value)));
+            }
+        }
+        // NOTE: FHIR R4 DocumentReference.status is 1..1, "the status of this document reference",
+        // and a message that brings a document and no availability brings its current one.
+        if header.text(19).is_none() {
+            writes.push((
+                availability,
+                &STATUS,
+                vec!["status"],
+                Value::String(String::from("current")),
+            ));
+        }
+        // NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed; a
+        // document without one has the time it was created, TXA-6.
+        let performed = [4, 6].into_iter().find_map(|field| {
+            let time = primitive("dateTime", header.text(field)?).ok()?;
+            Some((at(field), time))
+        });
+        if let Some((at, time)) = performed {
+            writes.push((at, &TIME, vec!["context", "period", "start"], time));
+        }
+        for (at, row, path, value) in writes {
+            let leaf = Base {
+                resource,
+                slots: path
+                    .into_iter()
+                    .map(|name| Slot {
+                        name: Arc::from(name),
+                        key: String::new(),
+                    })
+                    .collect(),
+            };
+            self.write(&leaf, Pending::Ready(value), &at, row, false);
+        }
     }
 
     /// Returns the attachments of the message in its order.

@@ -179,3 +179,42 @@ async fn a_note_between_two_parts_costs_no_part_of_the_document() {
         assert_eq!(lost(&mapped), Vec::<String>::new(), "{version}");
     }
 }
+
+#[tokio::test]
+async fn a_status_keeps_the_code_of_the_message_beside_the_one_of_fhir() {
+    let header = "TXA|1|DS|TX|20260925095000+0200||20260925100000+0200||||||DOC-0087|||||LA||AV";
+    let mapped = run(header, &["OBX|1|TX|1^Note^L||Seen today.||||||F"]).await;
+    let documents = resources(mapped.bundle(), "DocumentReference");
+    let [document] = documents.as_slice() else {
+        panic!("{} documents, not one", documents.len());
+    };
+    let sent = |element: &str| {
+        let coding = document
+            .get(element)?
+            .get("extension")?
+            .as_array()?
+            .first()?
+            .get("valueCodeableConcept")?
+            .get("coding")?
+            .as_array()?
+            .first()?;
+        Some((
+            coding.get("system")?.as_str()?.to_owned(),
+            coding.get("code")?.as_str()?.to_owned(),
+        ))
+    };
+    let system = |table: &str| format!("http://terminology.hl7.org/CodeSystem/v2-{table}");
+    assert_eq!(sent("_docStatus"), Some((system("0271"), "LA".to_owned())));
+    assert_eq!(sent("_status"), Some((system("0273"), "AV".to_owned())));
+    assert_eq!(
+        document.get("status").and_then(Value::as_str),
+        Some("current")
+    );
+    assert_eq!(document.get("docStatus"), None);
+    assert_eq!(
+        document
+            .get("context")
+            .and_then(|context| context.get("period")?.get("start")?.as_str()),
+        Some("2026-09-25T09:50:00+02:00")
+    );
+}
