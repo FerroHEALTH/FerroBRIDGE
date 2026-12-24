@@ -260,10 +260,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
-        Settled::PatientNumber(refusal) => {
-            let (error, text) = of_number(refusal.why);
-            one(Code::Error, Some(refusal.at), error, String::from(text))
-        }
+        Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -331,6 +328,12 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         },
         _ => None,
     }
+}
+
+/// Returns the answer to a message whose patient number is refused.
+fn refused_number(refusal: &number::Refusal) -> (Code, Vec<Error>) {
+    let (error, text) = of_number(refusal.why);
+    one(Code::Error, Some(refusal.at), error, String::from(text))
 }
 
 /// Returns the error code and the words of a patient number refused for `why`.
