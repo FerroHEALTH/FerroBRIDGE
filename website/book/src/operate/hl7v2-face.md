@@ -534,9 +534,9 @@ each of these (#3073):
 
 - **A corrected result (`C`)** carries the value that replaces the earlier one.
   It is stored, as corrected, in a composition of its own, and the result it
-  replaces stays in the record beside it. A sender that sends `C` needs a
-  procedure: look the patient's record up and mark the earlier composition as
-  the one that was replaced.
+  replaces stays in the record beside it. A site whose senders
+  send `C` needs a procedure: find the earlier result in the patient's record
+  and correct it in the CDR.
 - **A withdrawn result (`D` or `W`)** says that a result sent before is to be
   deleted or is wrong, for example because it was sent for the wrong patient. It
   is answered `AE`, nothing of the message is stored, and the failures queue
