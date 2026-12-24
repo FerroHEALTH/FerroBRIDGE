@@ -71,10 +71,12 @@ impl VisitKey {
                 facility,
             } => ["sender", application, facility, number],
         };
-        let framed: String = parts
-            .iter()
-            .map(|part| format!("{}:{part}", part.len()))
-            .collect();
+        let mut framed = String::new();
+        for part in parts {
+            framed.push_str(&part.len().to_string());
+            framed.push(':');
+            framed.push_str(part);
+        }
         Self(store.digest(PURPOSE, &framed))
     }
 
