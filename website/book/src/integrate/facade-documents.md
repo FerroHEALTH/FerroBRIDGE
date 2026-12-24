@@ -116,9 +116,38 @@ Bundle generated on demand from the latest information the CDR holds.
 - The patient is the party the loaded `Patient` party context renders, so
   its identifiers, name, date of birth and sex come from the CDR's
   demographic `PERSON`.
-- The record is every patient summary composition of the patient's EHR
-  (the `eehrxf` template `openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0`),
-  each mapped by the `eehrxf` EPS project. A code in no preferred system of
+- The record is every current composition of the patient's EHR that holds an
+  evaluation, an instruction or an action, whatever its template. An entry is
+  found by its archetype, under any section or none, and mapped by the
+  `eehrxf` EPS project:
+
+  | Section | Archetype |
+  |---|---|
+  | Problems, or past problems with a date of resolution | `EVALUATION.problem_diagnosis.v1` |
+  | Allergies and intolerances | `EVALUATION.adverse_reaction_risk.v2` |
+  | Medication summary | `INSTRUCTION.medication_order.v3` |
+  | History of procedures | `ACTION.procedure.v1` |
+  | Medical devices | `EVALUATION.device_summary.v0` |
+
+  `ACTION.medication.v1` records a medicine taken and a vaccine given alike.
+  It is listed in the medication summary under a "Medication summary" section
+  (`SECTION.adhoc.v1`) and in the immunisations under
+  `SECTION.immunisation_list.v0`. Anywhere else both sections count it and
+  neither lists it.
+- A section names the document and the date its entries come from as soon as
+  one stands outside the patient summary template
+  (`openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0`).
+- What the record holds and the summary does not list is counted in the
+  section and named by archetype, never by value: another version or a
+  specialisation of an archetype above, an entry the mapping refuses, an
+  entry that would break the document's profile, and an entry whose subject is
+  another person than the patient.
+- An entry two compositions hold is listed once when both carry the same
+  `uid`, or the same identifier of the same originating system in their
+  `FEEDER_AUDIT`, and record the same content. A `LINK` does not count, since
+  it relates two items without saying they are one. In every other case both
+  are listed.
+- A code in no preferred system of
   the eHealth Network Guidelines on Patient Summary is asked of the
   terminology server's `ConceptMap/$translate`, and every `equivalent` or
   `equal` match is added beside the recorded code.
@@ -133,11 +162,14 @@ Bundle generated on demand from the latest information the CDR holds.
   binds. The narrative says in words that nothing is recorded and that this
   does not mean the patient has none. A patient with no EHR has an empty
   record and gets the same.
-- The server never writes `nilknown` of its own accord: FHIR R4 defines it as
-  "a positive statement by a clinical user, and not a default position
-  asserted by a computer system in the lack of other information". A
-  statement such as "no known allergy" that the record holds as a coded entry
-  is carried as that entry.
+- `nilknown` stands only where the record itself states that the patient has
+  none: FHIR R4 defines it as "a positive statement by a clinical user, and
+  not a default position asserted by a computer system in the lack of other
+  information". That statement is `EVALUATION.exclusion_global.v1`, for
+  problems, medication, procedures or adverse reactions, and the narrative
+  quotes it with its document and date. The European forms give `as-text`,
+  the code draft EEHRxF Annex IV asks where only text holds the information.
+  "No known allergy" recorded as a coded entry is carried as that entry.
 - A required section no openEHR content feeds would carry `unavailable` in the
   IPS form and `unsupported` in the European forms, with a narrative saying
   this server does not supply it.
