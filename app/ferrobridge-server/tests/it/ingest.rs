@@ -113,12 +113,8 @@ async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Er
         .await;
     mount_echo(&cdr, CONTAINERS, echo).await;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(
-        std::slice::from_ref(&set),
-        &client(&cdr),
-        &ferrobridge_server::mappings::shipped::Library::default(),
-    )
-    .await?;
+    let templates =
+        programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store = Arc::new(MemoryStore::default());
     let facade_settings = crate::support::served_identity(&cdr, settings()).await;

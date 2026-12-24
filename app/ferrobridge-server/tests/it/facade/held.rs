@@ -10,7 +10,6 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_server::facade::programs;
-use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_server::mappings::shipped::holds::Fault;
 use ferrobridge_server::mappings::shipped::holds::Holds;
 use http::Method;
@@ -31,8 +30,7 @@ async fn a_write_that_needs_a_held_template_may_be_repeated_and_stores_nothing()
     let harness = harness().await;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
     let sets = std::slice::from_ref(&set);
-    let templates =
-        programs::fetch_templates(sets, &client(&harness.cdr), &Library::default()).await?;
+    let templates = programs::fetch_templates(sets, &client(&harness.cdr), None).await?;
     let holds = Arc::new(Holds::default());
     for template in templates.keys() {
         assert!(holds.hold(template, Fault::Missing, String::from("the CDR lacks it")));

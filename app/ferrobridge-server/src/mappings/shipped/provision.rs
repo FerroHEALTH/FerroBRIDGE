@@ -174,6 +174,7 @@ impl Keeper {
     }
 
     /// Looks for the held templates again until `stop` reads `true`.
+    #[must_use]
     pub fn spawn(
         self: Arc<Self>,
         stop: &tokio::sync::watch::Receiver<bool>,

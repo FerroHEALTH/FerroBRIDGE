@@ -136,13 +136,9 @@ async fn referencing_over(fixtures: &str, policy: Policy) -> Harness {
         .mount(&cdr)
         .await;
     let set = programs::read_set(std::path::Path::new(fixtures)).expect("the mapping set loads");
-    let templates = programs::fetch_templates(
-        std::slice::from_ref(&set),
-        &client(&cdr),
-        &ferrobridge_server::mappings::shipped::Library::default(),
-    )
-    .await
-    .expect("the template fetch answers");
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None)
+        .await
+        .expect("the template fetch answers");
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)
         .expect("the mapping set compiles");
     let store = Arc::new(MemoryStore::default());

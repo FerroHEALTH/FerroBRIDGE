@@ -214,12 +214,8 @@ async fn compile(context: Context) -> Result<Compiled, Box<dyn Error>> {
         }
     };
     let set = programs::read_set(&mappings)?;
-    let templates = programs::fetch_templates(
-        std::slice::from_ref(&set),
-        &client(&cdr),
-        &ferrobridge_server::mappings::shipped::Library::default(),
-    )
-    .await?;
+    let templates =
+        programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     Ok(Compiled {
         context,

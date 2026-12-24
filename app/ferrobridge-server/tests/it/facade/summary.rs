@@ -218,12 +218,7 @@ pub(crate) async fn summary_facade(
     };
     mount_person_template(cdr).await?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(
-        std::slice::from_ref(&set),
-        &client,
-        &ferrobridge_server::mappings::shipped::Library::default(),
-    )
-    .await?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     programs::check_parties(&compiled, true)?;
     let summary = Summary::new(

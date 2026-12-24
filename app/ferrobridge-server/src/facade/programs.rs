@@ -42,6 +42,7 @@ use crate::mappings::compile::TemplateCause;
 use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Shipped;
 use crate::mappings::shipped::holds::Holds;
+use crate::mappings::shipped::provision::Keeper;
 
 /// Why the mapping set did not load.
 #[derive(Debug, thiserror::Error)]
@@ -253,6 +254,16 @@ impl Programs {
     #[must_use]
     pub fn with_holds(self, holds: Arc<Holds>) -> Self {
         Self { holds, ..self }
+    }
+
+    /// Returns this registry with every program over a template `keeper` holds
+    /// waiting for it, when there is one.
+    #[must_use]
+    pub fn kept_by(self, keeper: Option<&Arc<Keeper>>) -> Self {
+        match keeper {
+            Some(keeper) => self.with_holds(Arc::clone(keeper.holds())),
+            None => self,
+        }
     }
 
     /// Checks that no hold keeps `loaded` from running.
@@ -697,8 +708,10 @@ pub fn from_compiled(
 pub async fn fetch_templates(
     sets: &[MappingSet],
     client: &crate::cdr::CdrClient,
-    library: &Library,
+    library: Option<&Library>,
 ) -> Result<BTreeMap<String, Arc<WebTemplateIndex>>, LoadError> {
+    let none = Library::default();
+    let library = library.unwrap_or(&none);
     if let Some(context) = sets
         .iter()
         .flat_map(crate::mappings::compile::roots)

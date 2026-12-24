@@ -498,17 +498,13 @@ async fn build_facade(
     let directory = settings.mapping_directory.as_deref();
     let sets = facade::programs::read_sets(&settings.shipped, directory)
         .context("reading the mapping sets")?;
-    let none = Library::default();
-    let library = app.shipped().map_or(&none, |keeper| keeper.library());
+    let library = app.shipped().map(|keeper| keeper.library());
     let templates = facade::programs::fetch_templates(&sets, &client, library)
         .await
         .context("fetching the templates the mappings name")?;
-    let programs =
-        facade::programs::compile_sets(&sets, &templates).context("compiling the mapping set")?;
-    let programs = match app.shipped() {
-        Some(keeper) => programs.with_holds(Arc::clone(keeper.holds())),
-        None => programs,
-    };
+    let programs = facade::programs::compile_sets(&sets, &templates)
+        .context("compiling the mapping set")?
+        .kept_by(app.shipped());
     facade::programs::check_parties(&programs, client.demographic().is_some())
         .context("checking the party contexts against [cdr] demographic")?;
     facade::programs::check_party_search(&programs, lane.party_search.as_ref())
@@ -615,7 +611,7 @@ async fn build_summary(
     summary: &config::SummarySettings,
     packages: Arc<ferrobridge_validator::set::PackageSet>,
     programs: &facade::programs::Programs,
-    (client, library): (&cdr::CdrClient, &Library),
+    (client, library): (&cdr::CdrClient, Option<&Library>),
 ) -> anyhow::Result<facade::summary::Summary> {
     use anyhow::Context;
 
@@ -625,7 +621,7 @@ async fn build_summary(
         );
     }
     let id = facade::summary::Summary::template_id();
-    if let Some(shipped) = library.get(id) {
+    if let Some(shipped) = library.and_then(|library| library.get(id)) {
         return facade::summary::Summary::new(shipped.source(), packages, summary.operator.clone())
             .with_context(|| format!("compiling the patient summary project against {id}"));
     }

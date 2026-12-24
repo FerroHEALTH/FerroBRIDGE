@@ -443,7 +443,7 @@ async fn a_held_template_holds_back_its_own_programs_until_the_cdr_serves_it()
     let templates = programs::fetch_templates(
         &sets,
         &client(&format!("{}/", cdr.uri()))?,
-        keeper.library(),
+        Some(keeper.library()),
     )
     .await?;
     let compiled = programs::compile_sets(&sets, &templates)?
@@ -534,7 +534,7 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
 
     let annex_x = named(&["annex-x"])?;
     let sets = programs::read_sets(&annex_x, None)?;
-    let templates = programs::fetch_templates(&sets, &client, keeper.library()).await?;
+    let templates = programs::fetch_templates(&sets, &client, Some(keeper.library())).await?;
     let compiled = programs::compile_sets(&sets, &templates)?;
     let searches = search::load_sets(&annex_x, None, &compiled)?;
     for resource_type in [
