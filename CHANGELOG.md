@@ -26,6 +26,133 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.44] - 2026-12-24
+
+This release corrects wrong data that earlier versions stored. Upgrading alone repairs none of it, so read this before you upgrade.
+
+**1. Before the upgrade: let every HL7 v2 sender empty its queue.** The bridge now recognises a repeated message in another way (#3049). A message stored before the upgrade and sent again after it is stored twice.
+
+**2. After the upgrade: fill your OMOP databases again.** Every release up to 0.0.43 wrote rows into OMOP that are wrong, and they stay until you do this.
+
+- **A result with a bound could read as exact (#3027).** "< 5 mg/L" stood in OMOP as 5.
+- **Rows for what did not happen to the patient (#3043).** An entry about someone else (a foetus, a donor, a relative) became the patient's own. A mean or a total of an interval became one measured value. An action that was planned, cancelled or stopped became a performed one.
+
+| Fault | Written by | In releases |
+|---|---|---|
+| Bound lost | `etl run`, for `OBSERVATION`, for counts and where a mapping names no operator | 0.0.4 to 0.0.43 |
+| Bound lost | `etl fhir`, through the openEHR mappings, in the same cases | 0.0.13 to 0.0.41 |
+| Bound lost | `etl fhir`, on the HL7 guide's maps, always | 0.0.42 and 0.0.43 |
+| Bound of a percentage lost between FHIR and openEHR | the FHIR and HL7 v2 routes | 0.0.3 to 0.0.43 |
+| Rows for what did not happen to the patient | `etl run` | 0.0.4 to 0.0.43 |
+| Observations about another focus, a subject that is no patient, components with no value | `etl fhir`, on the HL7 guide's maps | 0.0.42 and 0.0.43 |
+
+**What to do for OMOP**
+
+| Your database was filled by | What to do |
+|---|---|
+| `etl run` of 0.0.43 | `ferrobridge cdm init` once, then one full `etl run`, without `--resume` and without `--since` |
+| `etl run` of 0.0.42 or earlier | Make the CDM and its bridge schema again, then a full `etl run` |
+| `etl fhir` of any earlier release | Make the CDM and its bridge schema again, load `terminology/omop-values/` 0.2.0 into the terminology server, then `etl fhir` for each source |
+
+1. Turn `[omop_incremental]` off until the full run is done.
+2. Read the run report. It counts what was left out, by reason. A composition that is refused whole keeps its old rows, so solve those refusals first.
+3. A percentage such as "< 5 %" that came in over FHIR or HL7 v2 is in the CDR as exactly 5 %. FerroBRIDGE cannot find those afterwards: send them again from their source before you fill the database.
+4. Tell those who used the database. Counts, means and cohorts can differ.
+
+The book's upgrade page has the steps in full.
+
+**3. HL7 v2: look for lost results, and check what your senders send.**
+
+- **Lost results (#3049).** Two senders, or two devices behind one sender, could use the same message number. The bridge then answered the second message `AA` and never stored it. Look in the log for each `control_id` with one `message_type` that has more than one `AA`, and compare with the CDR. The HL7 v2 page of the book has the steps. Have the sender send a lost message again.
+- **Training and quality control messages (#3048).** They were stored like patient results. Earlier versions kept no trace of it, so nothing in the bridge or the CDR shows which stored results were controls. Only the sender can tell.
+- **What is refused now.** Only a message with `P` in MSH-11 is taken. A message with another value or none is answered `AR`, and a control specimen `AE`. Check that your senders fill MSH-11 before you upgrade.
+
+**The console's log.** The operator console no longer reads Laravel's log channel or the `OTEL_*` variables. `LOG_FORMAT`, `LOG_LEVEL` and `RUST_LOG` keep their meaning (#3021).
+
+**Known problems**
+
+- A corrected or withdrawn HL7 v2 result (OBX-11 `C`, `D` or `W`) is stored beside the result it replaces and does not change it (#3073).
+- An HL7 v2 result sent as text (OBX-2 `ST`, `FT` or `TX`) can lose its value, and one with status `R` can be dropped, while the sender is answered `AA`. The repair is planned for 0.0.45 (#3050).
+
+**The reference suite of the HL7 guide.** 58 of its 68 applicable assertions pass. Two contradict the guide (#3023), and eight read an allergy that is no valid R4 resource (#3044). FerroBRIDGE makes no claim of conformance to the guide. The book's page "Departures from the FHIR to OMOP guide" lists what a load does differently.
+
+The crates move to `fhirconnect` 0.30.1, `eehrxf` 0.75.1 and `ferrobridge-hl7v2` 0.63.0.
+
+### Added
+
+- `etl fhir` is held to the reference test suite the HL7 FHIR to OMOP guide points
+  to, at a pinned commit: 58 of its 68 applicable R4 assertions pass. Two of the
+  others contradict the guide (#3023), and eight read an allergy that is no valid R4
+  resource (#3044). The suite check names all ten with their issue (#2960).
+- Each `etl run` and `etl fhir` records what it was made with: the FerroBRIDGE
+  version, the CDM version, the release of the OHDSI vocabulary and, for `etl fhir`,
+  the version of the HL7 FHIR to OMOP guide. The run report, the run history, the
+  operator API and the console's run page show them (#2967).
+- The book lists every departure of `etl fhir` from the maps of the HL7 FHIR to OMOP
+  guide with its reason, and the CDM tables a load fills (#2968).
+- `etl fhir` writes a `DEATH` row for a patient with a date of death; a month or a
+  year alone is written on its last day, as THEMIS asks. The run report counts the
+  deaths with no date, the patient records no longer in use and the conditions that
+  are over with no end date. An allergy keeps its clinical status in
+  `qualifier_source_value` (#2973).
+- `etl fhir` writes race and ethnicity from the US Core extensions, by the rules of the
+  HL7 FHIR to OMOP guide. A person with several races gets the concept "More than one
+  race" and an `OBSERVATION` row for each, dated by the last visit in the input. The
+  FHIR package `terminology/omop-values/` moves to 0.2.0 with the two maps this
+  needs: load it into the terminology server again, since `etl fhir` refuses to start
+  without them (#3000).
+- A `NOTE` that `etl fhir` writes for a long text result names the observation or
+  measurement it belongs to in `note_event_id` and `note_event_field_concept_id`,
+  when the loaded vocabulary holds the vocabulary `CDM`. The run report counts the
+  notes that could not name their row (#3011).
+- A Caddy overlay of the quickstart, `compose.caddy.yaml` with its `Caddyfile`, serves the bridge and its console over HTTPS on one host name. Caddy is then the only service with a published port (#3020).
+
+### Changed
+
+- The README and the book's introduction say that FHIR goes to OMOP through the maps
+  of the HL7 FHIR to OMOP guide, with no openEHR in between (#2924).
+- `etl fhir` brings several FHIR sources together in one OMOP database. The name in
+  `[etl] source` is part of the key of every row, so the `Patient/1` of two hospitals
+  stays two people, each with their own visits and providers. Run the job once for
+  each source. A second source was refused. A database filled by 0.0.43 or earlier has
+  keys without the source and is refused: make the CDM and its bridge schema again and
+  load it again (#3004).
+- On `@ferrohealth/ui` 0.34.9 a card's title in the console is a heading for a screen reader, and the sidebar opens the group of the page you land on (#3006).
+- **Breaking:** The console writes the family's log to standard output and no longer reads Laravel's log channel or the `OTEL_*` variables. `LOG_FORMAT` and `LOG_LEVEL` or `RUST_LOG` keep their meaning. Each request has one line with its route, status, duration and id, and no line names a path or a query (#3021).
+- The console runs on Laravel for Rust 0.5.0 (#3021).
+- The console is built on `@ferrohealth/ui` 0.35.0 and a page loads only the components it draws: the first visit to the sign-in page takes 308 kB of script and style instead of 485 kB (gzip) (#3021).
+- Mapping an HL7 v2 segment copies less: the row names, the segment id and the rows of a map are read from the loaded maps instead of copied for each value, and the path of each value is looked up once instead of once for each of its steps. In `ferrobridge-hl7v2` 0.63.0 `RowRef`, `Map::id`, `Row::source`, `Row::target_code` and the ids of `Mapped::applied` are `&'static str`, and `Location::segment` is a `Cow<'static, str>` (#3033).
+- The console is built on `@ferrohealth/ui` 0.35.5: a dialog and its buttons stay on a small screen, also with the keyboard open, and a day without a time is that day in every time zone (#3036).
+
+### Fixed
+
+- The console's Runs page reaches every recorded run: `GET /operator/etl/runs` takes `kind`, `state`, `offset` and `limit` and answers the `total` the filters select, where it stopped at the newest 50 before. The audit trail's CSV holds every action the filters select and no longer stops at 10,000 rows (#2995).
+- A day of the audit trail's Date filter is a day in the time zone the page shows times in, for the list and the export, and no longer a UTC day (#2997).
+- The console's overview counts every OMOP ETL run that finished today or yesterday, where it read only the newest 50 runs before (#3006).
+- A sign-in the bridge no longer accepts is said to be that in the console, with a way to sign out and in again. The page called the bridge unavailable before (#3015).
+- Behind a proxy that ends TLS, a refused form in the console goes back to its own page over `https`. Name the proxy in the console's new `[server] trusted_proxies`. It is empty by default, and a forwarded header from any other address is ignored (#3020).
+- A result with a bound, such as "< 5 mg/L", no longer reads as an exact 5.
+  `etl fhir` lost it always, and `etl run` where the OMOCL mapping names no
+  `operator_concept_id`. `MEASUREMENT` now always has the operator, and
+  `OBSERVATION`, which has no column for it, holds the text `<5` and no number. A
+  percentage keeps its bound between openEHR and FHIR, both ways. Fill your OMOP
+  databases again to get the bounds; percentages that came in over FHIR or HL7 v2 have to
+  be sent again too. The upgrade page of the book says how (#3027).
+- On a phone, a figure or a time under the first cell of a table row in the console stands with its column's name, such as "Last run: 412" on the OMOP tables page. It stood there alone (#3032).
+- **Breaking:** Run `ferrobridge cdm init` once against each CDM database after the upgrade. Until then no `etl run` or `etl fhir` starts, and the refusal names this command. An ETL run is now in the run history from its start and shows how it ended: finished, broken off with what stopped it, or never ended when its process died. Before, a run that stopped left one line in the log, and the console went on with the run before it (#3036).
+- A run resolves a failure only when it committed the composition or found it committed. A full run closed every failure it did not refuse, also one whose composition the query no longer returned. Such a failure now stays open and says that the last run did not read it, until an operator dismisses it (#3037).
+- A refusal that names no composition, such as a row that cannot be read or a refused visit, is in the failures queue under its run, also one of the load after the change feed. The empty queue no longer says that every record was mapped; it names the last run (#3038).
+- A FHIR resource that `etl fhir` refuses is in the failures queue, and the report and the run's page name it by its `type/id`, or by its place in the input when it has no id. They named it by a derived UUID, and the queue did not hold it. The report counts the refused resources by type. Both `etl run` and `etl fhir` close on standard error with how many records they read and refused (#3040).
+- An OMOP database no longer gets a row for what did not happen to the person. `etl run`
+  wrote an entry about someone else, such as a foetus or a donor, as the patient's own; a
+  mean or a total of an interval as one measured value; and an action that was planned,
+  cancelled or stopped as performed. `etl fhir` did not read `Observation.focus`, a subject
+  that is no patient, or a component whose value is absent. Each is now left out and
+  counted in the run report by its reason. Every release up to 0.0.43 wrote such rows, so
+  fill your OMOP databases again: the upgrade page of the book says how (#3043).
+- The HL7 v2 face takes production messages alone. A training, debugging or quality control message (MSH-11 other than `P`) was mapped and stored like a patient result; it is now answered `AR` at MSH-11, nothing of it is stored, and the failures queue says why. A message with an empty MSH-11 is refused the same way. A result of a specimen that is not a patient's own, such as a control or a pool (SPM-11, OBR-15.7 or SAC-6.7 other than `P`), is answered `AE` and not stored either. Earlier versions kept no trace of MSH-11, so only the sender can tell which of its earlier messages were tests or controls. In `ferrobridge-hl7v2` 0.63.0 `ErrorCode` gains `UnsupportedProcessingId` (`202`) and `DuplicateKeyIdentifier` (`205`), and `Message` gains `processing_id` (#3048).
+- Two HL7 v2 senders, or two devices behind one sender, that use the same message number no longer lose a result. The bridge took them for one message, answered the second `AA` and never stored it. A repeat is now recognised by the sender, the device, the message type, MSH-10 and the content; a sender that uses a number again for another message is answered `AE` at MSH-10, and the failures queue says why. No page of the bridge shows what earlier versions lost: the HL7 v2 page of the book says how to look for it in the log and the CDR. A message committed before the upgrade and sent again after it is stored a second time, so let every sender empty its queue first (#3049).
+
 ## [0.0.43] - 2026-12-23
 
 Both OMOP routes lost the concept of a record that is older than the vocabulary's entry for it. This release repairs that, and it completes much of what `ferrobridge etl fhir` left out in 0.0.42. **Load every OMOP database again.**
@@ -8686,7 +8813,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.44...HEAD
+[0.0.44]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...v0.0.44
 [0.0.43]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...v0.0.41
