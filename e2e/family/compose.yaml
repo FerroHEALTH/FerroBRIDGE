@@ -1,0 +1,186 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The family demo: the released images of FerroEHR, FerroPIX, FerroTERM and
+# FerroSMART with one FerroBRIDGE image, driven by run.sh. No specification
+# governs a cross-product demo: our own design.
+#
+# Every service joins the network namespace of `net`, so each product reaches
+# the others on localhost, as you do through the published ports. A product
+# admits a plain http issuer on a loopback host alone, and no database is
+# reachable from outside the namespace, so the databases take no password.
+#
+# FerroSMART signs every token of a machine. The bridge is a client of its own
+# there: at FerroPIX it is the Patient Identity Source and the pseudonym
+# consumer, and at FerroEHR it holds the rights rights.tsv lists and no other.
+# A demo on your own machine, never a deployment.
+#
+#   127.0.0.1:8070  FerroPIX      127.0.0.1:8083  FerroTERM
+#   127.0.0.1:8081  FerroEHR      127.0.0.1:8090  FerroBRIDGE
+#   127.0.0.1:8280  FerroSMART
+
+name: ferrobridge-family
+
+x-hardened: &hardened
+  network_mode: service:net
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  tmpfs:
+    - /tmp
+
+# A database that lives as long as the demo, on the namespace's loopback.
+x-postgres: &postgres
+  image: &postgres-image postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+  network_mode: service:net
+  command: [postgres, -c, listen_addresses=127.0.0.1]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /var/lib/postgresql
+
+x-health: &health
+  interval: 3s
+  timeout: 5s
+  retries: 60
+  start_period: 5s
+
+services:
+  # Holds the namespace and its ports, and sends the HL7 v2 messages.
+  net:
+    image: *postgres-image
+    entrypoint: [sleep, infinity]
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8070:8070"
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8083:8083"
+      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:8280:8280"
+
+  ferroehr-postgres:
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc16@sha256:5818742015f8a7e4bbc179ced666645ca447b64c372756777df68f5feef2196b
+    network_mode: service:net
+    command: [postgres, -c, listen_addresses=127.0.0.1]
+    environment:
+      PGPORT: "5401"
+      POSTGRES_HOST_AUTH_METHOD: trust
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5401", -U, ferroehr, -d, ferroehr]
+
+  ferroehr:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc16@sha256:69e432aed6a3d1ca4554b23a0d9affe6dfe5b8d76d39df1c0b70bd3e4b640e9b
+    depends_on:
+      ferroehr-postgres: { condition: service_healthy }
+    environment:
+      FERROEHR_CONFIG: /etc/ferroehr/ferroehr.toml
+      FERROEHR__SERVER__LISTEN: 0.0.0.0:8081
+      FERROEHR__DATABASE__URL: postgres://ferroehr@127.0.0.1:5401/ferroehr?sslmode=disable
+      FERROEHR__RECORD__SUBJECT_INDEX: local
+      FERROEHR__USAGE_REPORT__ENABLED: "false"
+    volumes:
+      - ./ferroehr.toml:/etc/ferroehr/ferroehr.toml:ro
+      - ./.work/ehr:/run/demo:ro
+
+  ferrosmart-postgres:
+    <<: *postgres
+    environment:
+      PGPORT: "5402"
+      POSTGRES_USER: ferrosmart
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5402", -U, ferrosmart, -d, ferrosmart]
+
+  ferrosmart:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferrosmart:0.25.0@sha256:a9e91289cbaccc80598b7156ae8b70cf4388f19b6a980671b7847857457190e9
+    depends_on:
+      ferrosmart-postgres: { condition: service_healthy }
+    environment:
+      FERROSMART_CONFIG: /etc/ferrosmart/ferrosmart.toml
+      FERROSMART__SERVER__LISTEN: 0.0.0.0:8280
+      FERROSMART__TELEMETRY__FORMAT: json
+    volumes:
+      - ./ferrosmart.toml:/etc/ferrosmart/ferrosmart.toml:ro
+      - ./.work/smart:/run/demo:ro
+
+  ferropix-postgres:
+    <<: *postgres
+    environment:
+      PGPORT: "5403"
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      # FerroPIX refuses to connect as a superuser.
+      - ./ferropix-role.sql:/docker-entrypoint-initdb.d/10-ferropix-role.sql:ro
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5403", -U, ferropix, -d, ferropix]
+
+  ferropix:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferropix:0.0.70@sha256:eb43d3719645c2319c9fe7446d42e0228da2d56d4815ffe85c9ba7605cdf7b63
+    depends_on:
+      ferropix-postgres: { condition: service_healthy }
+    environment:
+      FERROPIX_CONFIG: /etc/ferropix/ferropix.toml
+      FERROPIX__SERVER__LISTEN: 0.0.0.0:8070
+      FERROPIX__TELEMETRY__FORMAT: json
+      FERROPIX__USAGE_REPORT__ENABLED: "false"
+    volumes:
+      - ./ferropix.toml:/etc/ferropix/ferropix.toml:ro
+      - ./.work/pix:/run/demo:ro
+      # The audit spool, owned by the image's user.
+      - ferropix-state:/var/lib/ferropix
+
+  ferroterm:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferroterm:0.8.2@sha256:a772f9c80848f0532b494ff8955d86953b6b4870cf7b7dce24d91820d93e0389
+    environment:
+      FERROTERM__SERVER__LISTEN: 0.0.0.0:8083
+      # HL7's version 2 tables and their maps to FHIR, which the image carries.
+      FERROTERM__TERMINOLOGY__CODE_SYSTEMS: /usr/share/ferroterm/hl7v2
+      FERROTERM__TELEMETRY__FORMAT: json
+      FERROTERM__USAGE_REPORT__ENABLED: "false"
+
+  ferrobridge-postgres:
+    <<: *postgres
+    environment:
+      PGPORT: "5404"
+      POSTGRES_USER: ferrobridge
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5404", -U, ferrobridge, -d, ferrobridge]
+
+  ferrobridge:
+    <<: *hardened
+    image: ${FAMILY_BRIDGE_IMAGE:?run.sh names the image}
+    depends_on:
+      ferrobridge-postgres: { condition: service_healthy }
+    environment:
+      FERROBRIDGE_CONFIG: /etc/ferrobridge/ferrobridge.toml
+      FERROBRIDGE__SERVER__LISTEN: 0.0.0.0:8090
+      FERROBRIDGE__TELEMETRY__FORMAT: json
+      FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
+    # The scope the bridge asks for at the CDR, which run.sh reads from
+    # rights.tsv.
+    env_file:
+      - path: ./.work/bridge.env
+        required: false
+    volumes:
+      - ./ferrobridge.toml:/etc/ferrobridge/ferrobridge.toml:ro
+      - ./.work/bridge:/run/demo:ro
+
+volumes:
+  ferropix-state:

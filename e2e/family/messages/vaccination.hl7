@@ -1,0 +1,4 @@
+MSH|^~\&|VAX|EXAMPLE|EHR|EXAMPLE|20261204090000+0100||VXU^V04^VXU_V04|DEMO-VAX-1|P|2.5.1
+PID|1||DEMO-0001^^^&2.999.1.1&ISO^PI||Voorbeeld^Anna^^^^^L||19800101|F
+ORC|RE||DEMO-VAX-ORDER-1|||||||||DR-1^Dokter^Dana^^^^^^&2.999.8&ISO
+RXA|0|1|20261204090000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||00^New immunization record^NIP001|DR-1^Dokter^Dana^^^^^^&2.999.8&ISO|||||DEMO-LOT-1||||CP|A

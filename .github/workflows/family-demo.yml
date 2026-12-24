@@ -1,0 +1,142 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The family demo (e2e/family/run.sh): the released images of FerroEHR,
+# FerroPIX, FerroTERM and FerroSMART with one FerroBRIDGE image, one made-up
+# patient, and a step per lane that sends one input and looks for its result.
+#
+# release.yml calls it with the image it is about to tag, so a result that is
+# missing stops the tags and the release. On a pull request that touches a
+# lane it runs with an image built from the change. A lane that waits on an
+# issue (e2e/family/lanes.tsv) shows a warning, and fails once it works and the
+# file still names the issue. No specification governs this: our own design.
+name: Family demo
+
+on:
+  workflow_call:
+    inputs:
+      bridge-digest:
+        description: The digest of the pushed ferrobridge image index to run.
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/family-demo.yml"
+      - "Cargo.lock"
+      - "app/ferrobridge-server/src/**"
+      - "crates/eehrxf/mappings/**"
+      - "crates/eehrxf/templates/**"
+      - "crates/ferrobridge-hl7v2/src/**"
+      - "crates/fhirconnect/src/**"
+      - "docker/Dockerfile"
+      - "e2e/family/**"
+
+permissions: {}
+
+concurrency:
+  group: family-demo-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_BUILD_JOBS: "2"
+
+jobs:
+  demo:
+    name: the family's images, lane by lane
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read # pull the digest the release pushed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A pull request: the image docker/Dockerfile makes, from an unoptimised
+      # static binary of this change.
+      - uses: ./.github/actions/setup-rust
+        if: inputs.bridge-digest == ''
+        with:
+          target: x86_64-unknown-linux-musl
+      - name: Build the FerroBRIDGE image of this change
+        if: inputs.bridge-digest == ''
+        run: |
+          set -euo pipefail
+          bash scripts/ci/apt-install.sh musl-tools
+          cargo build --locked -p ferrobridge-server --target x86_64-unknown-linux-musl
+          mkdir -p dist/linux_amd64/eehrxf
+          cp target/x86_64-unknown-linux-musl/debug/ferrobridge dist/linux_amd64/ferrobridge
+          strip dist/linux_amd64/ferrobridge
+          cp -R crates/eehrxf/mappings crates/eehrxf/templates dist/linux_amd64/eehrxf/
+          docker buildx build --load --platform linux/amd64 -f docker/Dockerfile -t ferrobridge:candidate .
+          echo "FAMILY_BRIDGE_IMAGE=ferrobridge:candidate" >> "$GITHUB_ENV"
+
+      # A release: the digest it pushed and has not tagged.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.bridge-digest != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Take the image the release pushed
+        if: inputs.bridge-digest != ''
+        env:
+          DIGEST: ${{ inputs.bridge-digest }}
+        run: |
+          set -euo pipefail
+          case "$DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::no pushed digest for ferrobridge" >&2; exit 1 ;;
+          esac
+          echo "FAMILY_BRIDGE_IMAGE=ghcr.io/ferrohealth/ferrobridge@$DIGEST" >> "$GITHUB_ENV"
+
+      - name: Start the products
+        id: up
+        env:
+          FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
+        run: bash e2e/family/run.sh up
+
+      # Each lane is its own step and runs whatever the others found.
+      - name: Patients over HL7 v2 (registration)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane registration
+      - name: A registration is answered AA (registration-answer)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane registration-answer
+      - name: Laboratory over HL7 v2 (laboratory)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane laboratory
+      - name: The visit over HL7 v2 (visit)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane visit
+      - name: Documents over HL7 v2 (documents)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane documents
+      - name: Vaccinations over HL7 v2 (vaccinations)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane vaccinations
+      - name: FHIR in (fhir-in)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane fhir-in
+      - name: FHIR out (fhir-out)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane fhir-out
+      - name: The patient summary (summary)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane summary
+      - name: Two persons merged over HL7 v2 (merge)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane merge
+      - name: The merge undone in FerroPIX (merge-undone)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane merge-undone
+
+      # The table every lane is in, on the page of the run.
+      - name: What every lane found
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh report
+
+      - name: The logs of the products
+        if: ${{ !cancelled() }}
+        run: bash e2e/family/run.sh logs

@@ -360,3 +360,187 @@ fn an_untyped_date_time_goes_into_the_date_time_alternative_in_either_template_o
     }
     Ok(())
 }
+
+/// Returns the diagnosis template with the problem name an `ELEMENT` whose
+/// value admits `DV_TEXT` and each of `classes`.
+fn admitting(classes: &[&str]) -> Result<WebTemplateIndex, Box<dyn Error>> {
+    let source = ferrobridge_testkit::fixtures::DIAGNOSE_OPT;
+    let (head, rest) = source
+        .split_once("<node_id>at0002</node_id>")
+        .ok_or("the template carries the problem name")?;
+    let (constraint, tail) = rest
+        .split_once("</children>")
+        .ok_or("the text constraint closes")?;
+    let added = classes.iter().fold(String::new(), |added, class| {
+        added
+            + &format!(
+                "<children xsi:type=\"C_COMPLEX_OBJECT\"><rm_type_name>{class}</rm_type_name>\
+                 <occurrences><lower_included>true</lower_included>\
+                 <upper_included>true</upper_included><lower_unbounded>false</lower_unbounded>\
+                 <upper_unbounded>false</upper_unbounded><lower>1</lower><upper>1</upper>\
+                 </occurrences><node_id></node_id></children>"
+            )
+    });
+    let opt = openehr_its::opt14::from_xml(&format!(
+        "{head}<node_id>at0002</node_id>{constraint}</children>{added}{tail}"
+    ))?;
+    Ok(WebTemplateIndex::build(&TemplateSource::Opt14(Box::new(
+        opt,
+    )))?)
+}
+
+/// Returns the synthetic `Condition` with `more` beside its own elements.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn condition_with(more: serde_json::Value) -> Result<Value, Box<dyn Error>> {
+    let mut parsed: serde_json::Value =
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
+    let object = parsed.as_object_mut().ok_or("the Condition is an object")?;
+    object.remove("onsetDateTime");
+    if let serde_json::Value::Object(more) = more {
+        object.extend(more);
+    }
+    Ok(Value::from_serde_json(parsed))
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_path_below_a_value_means_the_class_its_parent_converts() -> Result<(), Box<dyn Error>> {
+    // RM data_types §DV_ORDERED: both the date and time and the count have a normal range.
+    let index = admitting(&["DV_DATE_TIME", "DV_COUNT"])?;
+    let composition = inbound(
+        "ferrobridge_alternative_tail",
+        &index,
+        &condition_with(serde_json::json!({
+            "recordedDate": "2026-09-02T08:00:00+02:00",
+            "onsetPeriod": {"start": "2026-09-01T08:00:00+02:00",
+                "end": "2026-09-03T08:00:00+02:00"}}))?,
+    )?;
+    let written = problem_value(&index, &composition, "DV_DATE_TIME")?
+        .ok_or("the date and time alternative holds the value")?;
+    assert_eq!(
+        written["value"].as_str(),
+        Some("2026-09-02T08:00:00+02:00"),
+        "{written}"
+    );
+    assert_eq!(
+        written["normal_range"]["lower"]["value"].as_str(),
+        Some("2026-09-01T08:00:00+02:00"),
+        "{written}"
+    );
+    assert_eq!(problem_value(&index, &composition, "DV_COUNT")?, None);
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_ratio_is_written_part_by_part_with_its_kind() -> Result<(), Box<dyn Error>> {
+    // DV_PROPORTION.adoc: numerator and denominator, and "manual mapping should cover" the type.
+    let index = admitting(&["DV_PROPORTION", "DV_COUNT"])?;
+    let composition = inbound(
+        "ferrobridge_ratio",
+        &index,
+        &condition_with(serde_json::json!({"extension": [{
+            "url": "http://example.org/ferrobridge/titre",
+            "valueRatio": {"numerator": {"value": 1, "comparator": "<"},
+                "denominator": {"value": 80}}}]}))?,
+    )?;
+    let written = problem_value(&index, &composition, "DV_PROPORTION")?
+        .ok_or("the proportion alternative holds the value")?;
+    assert_eq!(written["numerator"].as_f64(), Some(1.0), "{written}");
+    assert_eq!(written["denominator"].as_f64(), Some(80.0), "{written}");
+    assert_eq!(written["type"].as_i64(), Some(0), "{written}");
+    assert_eq!(written["magnitude_status"].as_str(), Some("<"), "{written}");
+    Ok(())
+}
+
+#[test]
+fn a_kind_that_spells_no_integer_is_refused_at_load() -> Result<(), Box<dyn Error>> {
+    let index = admitting(&["DV_PROPORTION"])?;
+    let refused = compiled_against("ferrobridge_ratio_worded", &index)
+        .err()
+        .ok_or("the word is no integer")?;
+    assert!(
+        refused.to_string().contains("fc-uncarried-tail"),
+        "{refused}"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_missing_value_of_several_types_is_a_null_flavour_and_back() -> Result<(), Box<dyn Error>> {
+    // NULL_FLAVOUR.adoc: `asked-declined` is "unknown", 253, kept in `null_reason`.
+    let index = admitting(&["DV_COUNT"])?;
+    let composition = inbound(
+        "ferrobridge_alternative_null_flavour",
+        &index,
+        &condition_with(serde_json::json!({"code": {"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "asked-declined"}]}}))?,
+    )?;
+    assert_eq!(problem_value(&index, &composition, "DV_TEXT")?, None);
+    let program = compiled_against("ferrobridge_alternative_null_flavour", &index)?;
+    let outbound = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        &composition,
+        &Seams::default(),
+        &CallContext::new(),
+    )?;
+    let resource = outbound
+        .value()
+        .to_serde_json(&mut fhir_types::codec::Path::root("Condition"))?;
+    assert_eq!(
+        resource["code"]["extension"][0]["valueCode"].as_str(),
+        Some("asked-declined"),
+        "{resource}"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_concept_is_a_coded_text_and_without_a_code_a_text() -> Result<(), Box<dyn Error>> {
+    // RM data_types §DV_CODED_TEXT: `defining_code` is mandatory. Beside a count the two texts are
+    // alternatives of their own; alone the Web Template joins them into one open coded node.
+    let coded = serde_json::json!({"coding": [{"system": "http://example.org/codes",
+        "code": "SYN-1", "display": "Synthetic"}]});
+    let named = serde_json::json!({"text": "Synthetic"});
+    for classes in [&["DV_CODED_TEXT"][..], &["DV_CODED_TEXT", "DV_COUNT"][..]] {
+        let index = admitting(classes)?;
+        for (code, class) in [(&coded, "DV_CODED_TEXT"), (&named, "DV_TEXT")] {
+            let composition = inbound(
+                "ferrobridge_open_code",
+                &index,
+                &condition_with(serde_json::json!({"code": code}))?,
+            )?;
+            let held: Vec<serde_json::Value> = index
+                .nodes()
+                .filter(|node| node.aql_path().as_str() == format!("{PROBLEM}/value"))
+                .filter_map(|node| index.read(&composition, node, &[]).transpose())
+                .collect::<Result<_, _>>()?;
+            let [value] = held.as_slice() else {
+                return Err(format!("{} values, not one", held.len()).into());
+            };
+            assert_eq!(value["_type"].as_str(), Some(class), "{classes:?}: {value}");
+            assert_eq!(value["value"].as_str(), Some("Synthetic"), "{value}");
+        }
+    }
+    Ok(())
+}
