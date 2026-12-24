@@ -1,0 +1,2 @@
+- An MLLP source can name the identifier system of a patient number without an assigning authority (`patient_number_system`). The number is asked of the identity source as it came. A number the identity source does not know and a result without a patient are answered `AE` at PID-3, store nothing, make no patient and no EHR, and are listed in the failures queue as `patient-unknown` and `patient-number-missing`.
+- An MLLP source can name the places its sender marks a quality control in, beside the standard's (`control_marks`), so such a result is never stored as a patient's.

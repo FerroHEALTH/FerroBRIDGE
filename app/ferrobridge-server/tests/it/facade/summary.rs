@@ -3,7 +3,7 @@
 
 //! `Patient/[id]/$summary` over a `wiremock` CDR and terminology server: the
 //! patient read through the reference CDR's patient `PERSON`, the record
-//! read as the patient summary compositions of the patient's EHR, the
+//! read as the compositions of the patient's EHR a query names, the
 //! document written in the IPS 2.0.1 form or the HL7 Europe Patient Summary
 //! form and validated against its `Bundle` profile before it is served
 //! (HL7 IPS 2.0.1, `OperationDefinition/summary`).
@@ -12,6 +12,8 @@
     clippy::disallowed_types,
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
+
+mod record;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -291,8 +293,8 @@ pub(crate) fn person(sex: &str) -> serde_json::Value {
     })
 }
 
-/// Mounts the synthetic patient, its EHR and `compositions` as the patient
-/// summary compositions the EHR holds.
+/// Mounts the synthetic patient, its EHR and `compositions` as what the EHR
+/// holds: the query that names each version, and the read of each.
 pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::Value]) {
     mount_patient(cdr, &person("at11")).await;
     Mock::given(matchers::method("GET"))
@@ -305,22 +307,19 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
         .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
         .mount(cdr)
         .await;
-    let rows: Vec<serde_json::Value> = compositions
-        .iter()
-        .enumerate()
-        .map(|(position, composition)| {
-            serde_json::json!([composition, format!("summary-{position}::synthetic.cdr::1")])
-        })
-        .collect();
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for composition in compositions {
+        let version = composition["uid"]["value"].as_str().unwrap_or_default();
+        rows.push(serde_json::json!([version]));
+        super::stub::mount_version_read(cdr, version, composition).await;
+    }
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
         .and(matchers::body_string_contains(EHR_ID))
-        .and(matchers::body_string_contains(
-            FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
-        ))
+        .and(matchers::body_string_contains("SELECT DISTINCT"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "q": "synthetic",
-            "columns": [{ "name": "c", "path": "c" }, { "name": "version_uid", "path": "/uid/value" }],
+            "columns": [{ "name": "version_uid", "path": "/uid/value" }],
             "rows": rows
         })))
         .mount(cdr)
