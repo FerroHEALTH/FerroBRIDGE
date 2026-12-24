@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`OUL_R22`], one `static` so a structure with the same tree links to it.
-pub static OUL_R22_NODES: [Node; 6] = [
+pub static OUL_R22_NODES: [Node; 7] = [
     Node::Segment(SegmentRef {
         id: "OUL_R22.1-MSH",
         position: 1,
@@ -244,83 +244,83 @@ pub static OUL_R22_NODES: [Node; 6] = [
                                 },
                                 status: None,
                             }),
-                            Node::Group(Group {
-                                id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT",
+                        ],
+                    }),
+                    Node::Group(Group {
+                        id: "OUL_R22.6-SPECIMEN.4-ORDER.5-RESULT",
+                        position: 5,
+                        name: "RESULT",
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        kind: GroupKind::Sequence,
+                        children: &[
+                            Node::Segment(SegmentRef {
+                                id: "OUL_R22.6-SPECIMEN.4-ORDER.5-RESULT.1-OBX",
+                                position: 1,
+                                segment: &crate::legacy::v2_5::segment::obx::OBX,
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "OUL_R22.6-SPECIMEN.4-ORDER.5-RESULT.2-TCD",
+                                position: 2,
+                                segment: &crate::legacy::v2_5::segment::tcd::TCD,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Bounded(1),
+                                },
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "OUL_R22.6-SPECIMEN.4-ORDER.5-RESULT.3-SID",
                                 position: 3,
-                                name: "RESULT",
+                                segment: &crate::legacy::v2_5::segment::sid::SID,
                                 cardinality: Cardinality {
                                     min: 0,
                                     max: Max::Unbounded,
                                 },
-                                kind: GroupKind::Sequence,
-                                children: &[
-                                    Node::Segment(SegmentRef {
-                                        id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT.1-OBX",
-                                        position: 1,
-                                        segment: &crate::legacy::v2_5::segment::obx::OBX,
-                                        cardinality: Cardinality {
-                                            min: 1,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT.2-TCD",
-                                        position: 2,
-                                        segment: &crate::legacy::v2_5::segment::tcd::TCD,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT.3-SID",
-                                        position: 3,
-                                        segment: &crate::legacy::v2_5::segment::sid::SID,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Unbounded,
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT.4-NTE",
-                                        position: 4,
-                                        segment: &crate::legacy::v2_5::segment::nte::NTE,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Unbounded,
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT.5-CTI",
-                                        position: 5,
-                                        segment: &crate::legacy::v2_5::segment::cti::CTI,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Unbounded,
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OUL_R22.6-SPECIMEN.4-ORDER.4-TIMING_QTY.3-RESULT.6-DSC",
-                                        position: 6,
-                                        segment: &crate::segment::dsc::DSC,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                ],
+                                status: None,
+                            }),
+                            Node::Segment(SegmentRef {
+                                id: "OUL_R22.6-SPECIMEN.4-ORDER.5-RESULT.4-NTE",
+                                position: 4,
+                                segment: &crate::legacy::v2_5::segment::nte::NTE,
+                                cardinality: Cardinality {
+                                    min: 0,
+                                    max: Max::Unbounded,
+                                },
+                                status: None,
                             }),
                         ],
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "OUL_R22.6-SPECIMEN.4-ORDER.6-CTI",
+                        position: 6,
+                        segment: &crate::legacy::v2_5::segment::cti::CTI,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
                     }),
                 ],
             }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "OUL_R22.7-DSC",
+        position: 7,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

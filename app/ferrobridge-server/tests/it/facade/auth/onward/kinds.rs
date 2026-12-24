@@ -141,6 +141,46 @@ async fn a_patient_s_own_token_is_exchanged_at_the_smart_issuer() -> Result<(), 
     Ok(())
 }
 
+/// An EHR the CDR refuses to the person whose token it was asked with is
+/// answered as none: the search says nothing of whether it exists.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_record_the_cdr_refuses_to_the_person_is_not_mentioned() -> Result<(), Box<dyn Error>> {
+    let world = World::start(Grant::Standard, "").await?;
+    let issued = mount_ferrosmart_exchange(&world, PATIENT).await;
+    world.mount_own_token().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/ehr"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&world.harness.cdr)
+        .await;
+    let token = mint(
+        &world.key,
+        &patient_claims(&world, PATIENT, "patient/Condition.rs"),
+    );
+    let response = crate::facade::raw(
+        crate::facade::auth::secured(
+            &world.harness,
+            &crate::facade::auth::authority(world.trusted.clone()).await,
+        ),
+        crate::facade::auth::bearing(crate::facade::auth::get("/fhir/Condition"), &token),
+    )
+    .await?;
+    assert_eq!(http::StatusCode::OK, response.status());
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
+    let body: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(Some(0), body["total"].as_u64(), "{body}");
+    assert!(
+        body["entry"].as_array().is_none_or(Vec::is_empty),
+        "nothing is said of the refusal: {body}"
+    );
+    assert_every_call_under(&world.cdr_calls().await, &issued);
+    Ok(())
+}
+
 /// Sends `GET path` with `token` to a facade over the patient summary
 /// fixtures and the world's CDR, with the synthetic record mounted, and
 /// returns the answer; `None` when the profile packages are not fetched.

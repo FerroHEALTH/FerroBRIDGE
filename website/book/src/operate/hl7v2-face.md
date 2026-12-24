@@ -73,11 +73,12 @@ read and committed. Its document:
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
 | `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none |
+| `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
-| `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one of `[identity_source] source_domains` ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
@@ -92,9 +93,34 @@ read and committed. Its document:
         "certificate_subject": "northlab.example.org" }
     ],
     "profiles": { "Observation": "https://example.org/fhir/StructureDefinition/lab-result" },
+    "patient_domains": ["https://example.org/fhir/sid/mrn"],
     "ehr_policy": "create_on_first_write"
   }
 }
+```
+
+A sender names a patient only in the `patient_domains` of its own source. A
+message whose PID-3 names the patient in no such domain is answered `AE`,
+also when another source or `[identity_source] source_domains` names the
+domain, so one sender cannot write to a patient by the numbers of another.
+Nothing is asked of the identity source then, and nothing is written. The
+bridge asks about the number as it came: whether the domain and the number
+exist is the identity source's to say, and one it does not know is answered
+`AE` too.
+
+A source that a release before v0.0.44 stored has no `patient_domains`. Each of
+its messages is answered `AR` and enters the failures queue as
+`patient-domains-missing`, so the sender keeps the message and sends it again.
+The log names such a source at the start, `/health/info` lists it under
+`sources_without_domains` of the `hl7v2` lane, and the operator API answers it
+with `"missing": ["patient_domains"]`. One change of the source adds them, with
+no restart. Send its own `document` with the field added, and its `ETag`:
+
+```sh
+curl -X PUT https://bridge.example.org/operator/sources/<id> \
+  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1"' \
+  -H 'Ferrobridge-Reason: name the patient domains' \
+  -H 'Content-Type: application/json' -d @source.json
 ```
 
 Each message is routed by MSH-3 and MSH-4 (HL7 v2.9 §2.14.9) to its source,
@@ -192,12 +218,14 @@ the patient with the identity source and ensure its one EHR
 ([The inbound intake](../integrate/inbound.md)):
 
 - A01, A04, A05 and A08 (IHE ITI-8) and A28 and A31 (IHE ITI-30) store the
-  message's `Patient` as an upsert, keeping only its identifiers, names,
-  birth date, gender and deceased status.
+  message's `Patient` as an upsert, keeping only its names, birth date,
+  gender and deceased status, and its identifiers in the source's
+  `patient_domains`.
 - A40 and A47 store the source's merge statement: the prior identifier in
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
   source as a Resolve Duplicate. MRG-1 must name the same assigning
-  authority as PID-3; otherwise the message is answered `AE` at MRG-1.
+  authority as PID-3; otherwise the message is answered `AE` at MRG-1. The
+  first identifier of PID-3 must be in the source's `patient_domains`.
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
   (EVN-2, or MSH-7 without it) before the one its patient already applied or waits on is
@@ -673,8 +701,9 @@ the CDR and terminology hosts it reaches, and `/health/readiness` carries an
 `/health/info` lists every lane under `lanes`; the `hl7v2` lane carries its
 `listen` address and `up`, whether the TLS listener accepts connections now
 (both absent when no TLS listener runs),
-and `plain` with the plain listener's `listen` and `up` when one is
-configured. Readiness carries an `hl7v2-plain-listener` indicator beside the
+`plain` with the plain listener's `listen` and `up` when one is
+configured, and `sources_without_domains` when a source names no
+`patient_domains`. Readiness carries an `hl7v2-plain-listener` indicator beside the
 `hl7v2-listener` of the TLS one, each only while its listener is configured.
 The senders are listed by `GET /operator/sources`. The
 facade's `CapabilityStatement` adds one sentence to `implementation.description`

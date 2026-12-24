@@ -10,6 +10,7 @@
 
 mod answers;
 mod display;
+mod hl7v2_laboratory;
 mod laboratory;
 mod lane;
 mod refusals;

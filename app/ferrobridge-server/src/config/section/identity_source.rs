@@ -28,8 +28,9 @@ pub struct IdentitySource {
     /// The identifier system of the pseudonym every EHR subject is, the
     /// ITI-83 `targetSystem`.
     pub pseudonym_domain: String,
-    /// The identifier systems a source identifier may be in, in the order a
-    /// Patient's identifiers are chosen by.
+    /// The identifier systems a caller of the FHIR facade may name a patient
+    /// in, in the order a Patient's identifiers are chosen by. An inbound
+    /// source names its own.
     pub source_domains: Vec<String>,
     /// The replica's cache of the pseudonyms the identity source answered,
     /// kept true by its PMIR feed; absent, every lookup asks the source.

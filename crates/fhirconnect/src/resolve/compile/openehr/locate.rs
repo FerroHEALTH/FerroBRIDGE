@@ -5,6 +5,7 @@
 //! below it.
 
 use openehr_mapping_core::index::ResolvedNode;
+use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::template::PathError;
 use openehr_rm::v1_2::paths::RmPath;
 
@@ -28,9 +29,14 @@ impl<'a> Compiler<'a> {
     /// the reference model or through a structure the template compacted away.
     /// A segment the template carries nowhere and that constrains a node
     /// identity is refused. No specification governs this: our own design.
+    ///
+    /// Where several alternatives of a polymorphic `ELEMENT` carry the path, it
+    /// means `value`, the one an enclosing method converts into: an openEHR path
+    /// has no way to name a class, and the parent has settled it.
     pub(in crate::resolve::compile) fn locate(
         &self,
         path: &RmPath,
+        value: Option<&FlatId>,
     ) -> Result<Reached<'a>, LocateError> {
         let total = path.segments.len();
         for taken in (0..=total).rev() {
@@ -49,8 +55,13 @@ impl<'a> Compiler<'a> {
                 Ok(node) => node,
                 Err(PathError::AmbiguousPath { .. }) => {
                     let candidates = self.template.all_at_rm_path(&prefix);
-                    match *carrying(&candidates, &rest).as_slice() {
-                        [only] => only,
+                    let carrying = carrying(&candidates, &rest);
+                    let settled = carrying
+                        .iter()
+                        .find(|node| value.is_some_and(|value| node.flat_id() == value));
+                    match (carrying.as_slice(), settled) {
+                        (&[only], _) => only,
+                        (_, Some(&settled)) => settled,
                         _ => return Err(self.ambiguity(&prefix, &candidates)),
                     }
                 }

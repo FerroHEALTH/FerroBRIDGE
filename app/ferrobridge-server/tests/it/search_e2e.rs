@@ -50,8 +50,8 @@ async fn a_patient_search_pages_the_committed_conditions_back_from_a_real_cdr()
     crate::facade_e2e::upload_template(cdr.base_url()).await?;
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let catalog = search::load(std::path::Path::new(FIXTURES), &compiled)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
@@ -143,8 +143,8 @@ async fn a_crossed_code_and_system_pair_matches_no_composition_on_a_real_cdr()
     crate::kds::write_mappings(directory.path())?;
     std::fs::write(directory.path().join("kds.search.yml"), KDS_SEARCH)?;
     let set = programs::read_set(directory.path())?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let catalog = search::load(directory.path(), &compiled)?;
     let memory = Arc::new(MemoryStore::default());
     let store: Arc<dyn Store> = Arc::<MemoryStore>::clone(&memory);

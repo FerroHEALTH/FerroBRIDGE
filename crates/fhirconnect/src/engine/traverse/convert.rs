@@ -223,17 +223,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some((openehr, view)) = found else {
             return Ok(());
         };
-        let node = openehr.node();
         let Some(view) = self.translated(mapping, view, Output::openehr(openehr, input))? else {
             return Ok(());
         };
         if !openehr.tail().segments.is_empty() {
             return self.convert_tail(mapping, target, openehr, &view, binding);
         }
+        let text = self.text_place(openehr, &view);
+        let openehr = text.as_ref().unwrap_or(openehr);
+        let node = openehr.node();
         let held = self.held(&binding.openehr, node.flat_id());
         let mut produced = cell::put(
             &view,
-            node.rm_type(),
+            openehr.value_class(),
             held.as_ref(),
             self.binding_of(node).as_deref(),
             self.index.ordinal_options(node).unwrap_or_default(),

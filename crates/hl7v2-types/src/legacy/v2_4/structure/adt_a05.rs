@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`ADT_A05`], one `static` so a structure with the same tree links to it.
-pub static ADT_A05_NODES: [Node; 15] = [
+pub static ADT_A05_NODES: [Node; 20] = [
     Node::Segment(SegmentRef {
         id: "ADT_A05.1-MSH",
         position: 1,
@@ -178,99 +178,99 @@ pub static ADT_A05_NODES: [Node; 15] = [
                 },
                 status: None,
             }),
+        ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADT_A05.16-GT1",
+        position: 16,
+        segment: &crate::legacy::v2_4::segment::gt1::GT1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Group(Group {
+        id: "ADT_A05.17-INSURANCE",
+        position: 17,
+        name: "INSURANCE",
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
             Node::Segment(SegmentRef {
-                id: "ADT_A05.15-PROCEDURE.3-GT1",
+                id: "ADT_A05.17-INSURANCE.1-IN1",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::in1::IN1,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "ADT_A05.17-INSURANCE.2-IN2",
+                position: 2,
+                segment: &crate::legacy::v2_4::segment::in2::IN2,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "ADT_A05.17-INSURANCE.3-IN3",
                 position: 3,
-                segment: &crate::legacy::v2_4::segment::gt1::GT1,
+                segment: &crate::legacy::v2_4::segment::in3::IN3,
                 cardinality: Cardinality {
                     min: 0,
                     max: Max::Unbounded,
                 },
                 status: None,
             }),
-            Node::Group(Group {
-                id: "ADT_A05.15-PROCEDURE.4-INSURANCE",
+            Node::Segment(SegmentRef {
+                id: "ADT_A05.17-INSURANCE.4-ROL",
                 position: 4,
-                name: "INSURANCE",
+                segment: &crate::legacy::v2_4::segment::rol::ROL,
                 cardinality: Cardinality {
                     min: 0,
                     max: Max::Unbounded,
                 },
-                kind: GroupKind::Sequence,
-                children: &[
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.1-IN1",
-                        position: 1,
-                        segment: &crate::legacy::v2_4::segment::in1::IN1,
-                        cardinality: Cardinality {
-                            min: 1,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.2-IN2",
-                        position: 2,
-                        segment: &crate::legacy::v2_4::segment::in2::IN2,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.3-IN3",
-                        position: 3,
-                        segment: &crate::legacy::v2_4::segment::in3::IN3,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Unbounded,
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.4-ROL",
-                        position: 4,
-                        segment: &crate::legacy::v2_4::segment::rol::ROL,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Unbounded,
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.5-ACC",
-                        position: 5,
-                        segment: &crate::legacy::v2_4::segment::acc::ACC,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.6-UB1",
-                        position: 6,
-                        segment: &crate::legacy::v2_4::segment::ub1::UB1,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "ADT_A05.15-PROCEDURE.4-INSURANCE.7-UB2",
-                        position: 7,
-                        segment: &crate::legacy::v2_4::segment::ub2::UB2,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
-                ],
+                status: None,
             }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADT_A05.18-ACC",
+        position: 18,
+        segment: &crate::legacy::v2_4::segment::acc::ACC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADT_A05.19-UB1",
+        position: 19,
+        segment: &crate::legacy::v2_4::segment::ub1::UB1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADT_A05.20-UB2",
+        position: 20,
+        segment: &crate::legacy::v2_4::segment::ub2::UB2,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

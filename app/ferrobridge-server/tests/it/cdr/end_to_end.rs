@@ -233,6 +233,40 @@ async fn commit(
     }
 }
 
+/// Commits `written` into the EHR of the synthetic subject, which it creates,
+/// and returns what the CDR answers for it, without the `uid` it assigned.
+pub(crate) async fn written_and_read(
+    client: &CdrClient,
+    written: &Composition,
+    template_id: &TemplateId,
+) -> Result<Composition, Box<dyn Error>> {
+    let ehr_id = create_ehr(client).await?;
+    let answered = client
+        .create_composition(
+            &ehr_id,
+            written,
+            &commit_context(CREATION, template_id),
+            Prefer::Minimal,
+        )
+        .await?;
+    let CompositionCreateOutcome::Created { headers, .. } = answered.outcome else {
+        return Err(format!("expected a created composition, got {:?}", answered.outcome).into());
+    };
+    let version_id = ferrobridge_server::cdr::version_from_etag(
+        "composition_create",
+        http::StatusCode::CREATED,
+        headers.etag.as_deref(),
+    )?;
+    let answered = client
+        .composition(&ehr_id, &UidBasedId::ObjectVersionId(version_id), None)
+        .await?;
+    let CompositionGetOutcome::Ok { body: mut read, .. } = answered.outcome else {
+        return Err(format!("expected the composition, got {:?}", answered.outcome).into());
+    };
+    read.uid = None;
+    Ok(read)
+}
+
 /// Reads the committed composition back and compares it with what was sent.
 ///
 /// The server assigns `uid`, which the request has none of, so the comparison

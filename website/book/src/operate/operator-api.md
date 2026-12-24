@@ -309,7 +309,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`) and the
+`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `patient-domain-unknown`, `patient-domains-missing`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest
@@ -877,8 +877,8 @@ a versioned row of the state store ([`[state]`](configuration.md#state)), so
 an operator adds, changes, disables or deletes one without a restart and
 without a new port. A bridge without `[state]` answers `404` to every route
 below. Every version is kept with its committer, the subject of the
-operator's token, a deletion included, which is the record of who configured
-each flow (GDPR Art 30).
+operator's token, and the reason, a deletion included, which is the record of
+who configured each flow (GDPR Art 30).
 
 A source carries a `name` (`A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, at most
 128 characters, unique), a `kind` (`webhook`, `fhir-subscription` or
@@ -888,10 +888,16 @@ A source carries a `name` (`A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, at most
 |---|---|
 | `webhook` | `verify`: the verifier, by `kind` (`hmac` with `algorithm`, `header`, `encoding` and `prefix`; `standard-webhooks` with `schemes`, `tolerance` and `endpoint_id`; `static-header` with `header`; `mtls` with `subjects`); `keys`: the secrets the verifier checks with, any of which verifies, newest first, none for `mtls`; `events`: the event map (`tenant`, `entity`, `rules`, `otherwise`, `dedupe` and `stamp`); `recovery`: the optional `redeliver` and `reconcile` steps; `resolve`: the optional `calls` (each a `path` with `{entity}` and `headers` whose values may name `{tenant}`), `removed_on`, `map` and `answer_limit` that read the entity as an R4 `Patient`, the map one the running revision holds; `tenants`: each `tenant`, `identifier_system`, optional `credentials` (a secret), optional `base` (the URL the `resolve` calls lie below, required with `resolve`) and `enabled`; `limits`: `body_limit` (`65536`), `concurrency` (`4`) and `max_pending` (`100000`). [The inbound intake](../integrate/inbound.md) describes each part |
 | `fhir-subscription` | optional `header`: `name` and `keys`, the `Subscription.channel.header` the sender authenticates with; optional `mtls`: the `subjects` its client certificate must carry, at least one of the two; `subscriptions`: the tenant of each subscription reference; optional `base`: the FHIR base a relative reference resolves against; `tenants` as above ([FHIR Subscription notifications](../integrate/inbound.md#fhir-subscription-notifications)) |
-| `mllp` | `routes`: each `sending_application` (MSH-3) and `sending_facility` (MSH-4), bound to a `certificate_subject`, to `source_cidrs`, or to both, every one of which a connection must prove |
+| `mllp` | `routes`: each `sending_application` (MSH-3) and `sending_facility` (MSH-4), bound to a `certificate_subject`, to `source_cidrs`, or to both, every one of which a connection must prove; `patient_domains`: the identifier systems the senders' patients are numbered in, at least one, which count for this source alone; the rest under [the senders](hl7v2-face.md#the-senders) |
 
 A secret is named, never written: `{"secret": "<name>"}` resolves through
 [`[secrets]`](configuration.md#secrets) when the source uses it.
+
+Every create, change and deletion names its reason in the
+`Ferrobridge-Reason` header, one line of at most 200 characters. A write
+without one answers `400` [`reason-required`](problems.md#reason-required)
+and changes nothing. The reason stands in the version, in the operator action
+record and in the audit line, so never name a patient in it.
 
 One write is one transaction: it validates the document, appends the
 version, updates the head row with its tenants and routes, and notifies
@@ -912,7 +918,9 @@ sequenceDiagram
 
 ### `GET /operator/sources`
 
-Every source at its head version, by name.
+Every source at its head version, by name. `missing` names a setting a source
+has to have and lacks, such as `patient_domains` on an MLLP source stored by an
+earlier release; until a change adds it, the source takes no message.
 
 ### `GET /operator/sources/{id}`
 
@@ -920,13 +928,16 @@ One source, with its version as its `ETag` (`"<version>"`).
 
 ### `GET /operator/sources/{id}/versions`
 
-Every version of one source, oldest first, a deleted source included.
+Every version of one source, oldest first, a deleted source included, each
+with its `committer`, `committed_at` and `reason`. A version written before a
+reason was asked for has no `reason`.
 
 ### `POST /operator/sources`
 
 Creates a source from `{"name", "kind", "enabled", "document"}` as version 1;
 `201` with its `Location` and `ETag`. A document that breaks a rule of its
-kind or names a secret the directory does not hold answers `422`
+kind, names a secret the directory does not hold, or is an MLLP source
+without `patient_domains` answers `422`
 [`invalid-source`](problems.md#invalid-source); a name or an MLLP route
 another source holds answers `409` [`source-conflict`](problems.md#source-conflict).
 

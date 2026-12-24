@@ -27,102 +27,104 @@ pub static NMD_N02_NODES: [Node; 2] = [
             max: Max::Unbounded,
         },
         kind: GroupKind::Sequence,
-        children: &[Node::Group(Group {
-            id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK",
-            position: 1,
-            name: "CLOCK",
-            cardinality: Cardinality {
-                min: 0,
-                max: Max::Bounded(1),
-            },
-            kind: GroupKind::Sequence,
-            children: &[
-                Node::Segment(SegmentRef {
-                    id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.1-NCK",
-                    position: 1,
-                    segment: &crate::legacy::v2_4::segment::nck::NCK,
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Bounded(1),
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.2-NTE",
-                    position: 2,
-                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Unbounded,
-                    },
-                    status: None,
-                }),
-                Node::Group(Group {
-                    id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.3-APP_STATS",
-                    position: 3,
-                    name: "APP_STATS",
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Bounded(1),
-                    },
-                    kind: GroupKind::Sequence,
-                    children: &[
-                        Node::Segment(SegmentRef {
-                            id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.3-APP_STATS.1-NST",
-                            position: 1,
-                            segment: &crate::legacy::v2_4::segment::nst::NST,
-                            cardinality: Cardinality {
-                                min: 1,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Segment(SegmentRef {
-                            id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.3-APP_STATS.2-NTE",
-                            position: 2,
-                            segment: &crate::legacy::v2_4::segment::nte::NTE,
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Unbounded,
-                            },
-                            status: None,
-                        }),
-                        Node::Group(Group {
-                            id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.3-APP_STATS.3-APP_STATUS",
-                            position: 3,
-                            name: "APP_STATUS",
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Bounded(1),
-                            },
-                            kind: GroupKind::Sequence,
-                            children: &[
-                                Node::Segment(SegmentRef {
-                                    id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.3-APP_STATS.3-APP_STATUS.1-NSC",
-                                    position: 1,
-                                    segment: &crate::legacy::v2_4::segment::nsc::NSC,
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.3-APP_STATS.3-APP_STATUS.2-NTE",
-                                    position: 2,
-                                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                            ],
-                        }),
-                    ],
-                }),
-            ],
-        })],
+        children: &[
+            Node::Group(Group {
+                id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK",
+                position: 1,
+                name: "CLOCK",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.1-NCK",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::nck::NCK,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.1-CLOCK.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.2-APP_STATS",
+                position: 2,
+                name: "APP_STATS",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.2-APP_STATS.1-NST",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::nst::NST,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.2-APP_STATS.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.3-APP_STATUS",
+                position: 3,
+                name: "APP_STATUS",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.3-APP_STATUS.1-NSC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::nsc::NSC,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "NMD_N02.2-CLOCK_AND_STATS_WITH_NOTES.3-APP_STATUS.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
     }),
 ];
 
