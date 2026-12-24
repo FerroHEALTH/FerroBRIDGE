@@ -3,7 +3,8 @@
 
 //! Every clinical type of the shipped `annex-x` set against the reference
 //! CDR, behind the `FERROBRIDGE_E2E` gate: written, found by each of its
-//! searches, and read back, with only what the server ships.
+//! searches, read back and compared field by field with what was sent, with
+//! only what the server ships.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -60,13 +61,130 @@ fn about(value: serde_json::Value, number: &str) -> serde_json::Value {
     }
 }
 
-/// Writes the resource of `group` for a patient of its own, holds each of its
-/// searches to that one resource, and reads it back.
+/// Whether `sent` and `back` state one value: numbers by their value, and
+/// dates with a time by the instant they name.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn written(facade: &Arc<Facade>, group: &Group) -> Result<(), Box<dyn Error>> {
+fn same(sent: &serde_json::Value, back: &serde_json::Value) -> bool {
+    let instant = |value: &serde_json::Value| value.as_str()?.parse::<jiff::Timestamp>().ok();
+    let decimal = |value: &serde_json::Value| value.as_f64().map(f64::to_bits);
+    sent == back
+        || decimal(sent).is_some_and(|number| decimal(back) == Some(number))
+        || instant(sent).is_some_and(|at| instant(back) == Some(at))
+}
+
+/// One resource as it was sent, with the resources it contains, and the
+/// facade it is read back from.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+struct Comparison<'a> {
+    /// The facade.
+    facade: &'a Arc<Facade>,
+    /// The resource sent, which holds the contained ones.
+    sent: &'a serde_json::Value,
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+impl Comparison<'_> {
+    /// Returns the path of every field of `sent` that `back` does not hold
+    /// with the same value, each below `at`.
+    ///
+    /// The subject travels as a number and comes back as a reference, a
+    /// contained resource comes back as a resource of its own, and an item of
+    /// a list may come back at another place, so none of the three is a loss.
+    async fn lost(
+        &self,
+        sent: &serde_json::Value,
+        back: &serde_json::Value,
+        at: &str,
+    ) -> Result<Vec<String>, Box<dyn Error>> {
+        if let Some(id) = sent["reference"]
+            .as_str()
+            .and_then(|target| target.strip_prefix('#'))
+        {
+            return self.contained(id, back, at).await;
+        }
+        match (sent, back) {
+            (serde_json::Value::Object(members), _) => {
+                let mut lost = Vec::new();
+                for (name, member) in members {
+                    let apart = matches!(name.as_str(), "contained" | "id" | "meta")
+                        || member["identifier"]["system"] == PATIENT_SYSTEM;
+                    if !apart {
+                        let below = format!("{at}.{name}");
+                        lost.extend(Box::pin(self.lost(member, &back[name], &below)).await?);
+                    }
+                }
+                Ok(lost)
+            }
+            (serde_json::Value::Array(items), _) => {
+                let held = back.as_array().map(Vec::as_slice).unwrap_or_default();
+                let mut lost = Vec::new();
+                for (position, item) in items.iter().enumerate() {
+                    let below = format!("{at}[{position}]");
+                    let mut fewest: Option<Vec<String>> = None;
+                    for candidate in held {
+                        let missing = Box::pin(self.lost(item, candidate, &below)).await?;
+                        if fewest
+                            .as_ref()
+                            .is_none_or(|least| missing.len() < least.len())
+                        {
+                            fewest = Some(missing);
+                        }
+                    }
+                    lost.extend(fewest.unwrap_or_else(|| vec![below]));
+                }
+                Ok(lost)
+            }
+            _ if same(sent, back) => Ok(Vec::new()),
+            _ => Ok(vec![format!("{at} (sent {sent}, read {back})")]),
+        }
+    }
+
+    /// Compares the contained resource `id` with the resource `back`
+    /// references.
+    async fn contained(
+        &self,
+        id: &str,
+        back: &serde_json::Value,
+        at: &str,
+    ) -> Result<Vec<String>, Box<dyn Error>> {
+        let sent = self.sent["contained"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|resource| resource["id"] == id)
+            .ok_or_else(|| format!("the fixture contains no {id}"))?;
+        let Some(reference) = back["reference"].as_str() else {
+            return Ok(vec![format!("{at} (no resource comes back for #{id})")]);
+        };
+        let (status, read) = call(
+            app_over(self.facade),
+            Request::get(format!("/fhir/{reference}")).body(Body::empty())?,
+        )
+        .await?;
+        if status != StatusCode::OK {
+            return Ok(vec![format!("{at} ({reference} answers {status})")]);
+        }
+        Box::pin(self.lost(sent, &read, &format!("{at}->{id}"))).await
+    }
+}
+
+/// Writes the resource of `group` for a patient of its own, holds each of its
+/// searches to that one resource, reads it back, and returns the fields that
+/// did not come back.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn written(facade: &Arc<Facade>, group: &Group) -> Result<Vec<String>, Box<dyn Error>> {
     let number = format!("SYN-{}", group.name);
     let mut resource = about(group.resource.clone(), &number);
     if resource.get("meta").is_none() {
@@ -124,7 +242,23 @@ async fn written(facade: &Arc<Facade>, group: &Group) -> Result<(), Box<dyn Erro
     ensure(
         read["meta"]["profile"] == serde_json::json!([group.profile]),
         || format!("the read answered the profile {}", read["meta"]["profile"]),
-    )
+    )?;
+    let sent = if posted == group.resource_type {
+        &resource
+    } else {
+        resource["contained"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|contained| contained["resourceType"] == group.resource_type)
+            .ok_or("the fixture contains the type")?
+    };
+    Comparison {
+        facade,
+        sent: &resource,
+    }
+    .lost(sent, &read, group.resource_type)
+    .await
 }
 
 #[tokio::test]
@@ -160,8 +294,12 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     );
     let mut failed = Vec::new();
     for group in groups().into_iter().chain([diagnostic_report()]) {
-        if let Err(error) = written(&facade, &group).await {
-            failed.push(format!("{}: {error}", group.name));
+        match written(&facade, &group).await {
+            Ok(lost) => failed.extend(
+                lost.into_iter()
+                    .map(|field| format!("{}: {field} does not come back", group.name)),
+            ),
+            Err(error) => failed.push(format!("{}: {error}", group.name)),
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));

@@ -159,14 +159,13 @@ fn condition(
         })?;
     let alternatives: Vec<WhereExpr> = match (&filter.test, parameter.kind()) {
         (Test::Token(values), ParameterType::Token) => {
-            let places: Vec<(IdentifiedPath, Option<IdentifiedPath>)> =
-                std::iter::once((path, parameter.system_path(&alias)))
-                    .chain(
-                        parameter
-                            .mapping_paths(&alias)
-                            .map(|(code, system)| (code, Some(system))),
-                    )
-                    .collect();
+            let places: Vec<Place> = std::iter::once((path, parameter.system_path(&alias)))
+                .chain(
+                    parameter
+                        .mapping_paths(&alias)
+                        .map(|(code, system)| (code, Some(system))),
+                )
+                .collect();
             values
                 .iter()
                 .map(|token| {
@@ -216,6 +215,10 @@ fn condition(
     })
 }
 
+/// Where one coding of a coded value is read: its code path, and its system path
+/// when the value has one.
+type Place = (IdentifiedPath, Option<IdentifiedPath>);
+
 /// Returns the alternatives of one token value: a condition per place of
 /// `places`, each the code path and the system path of a coding, that it
 /// holds the value.
@@ -230,10 +233,7 @@ fn condition(
 fn token_condition(
     conditions: &mut Conditions,
     token: &Token,
-    (places, systems): (
-        &[(IdentifiedPath, Option<IdentifiedPath>)],
-        &std::collections::BTreeMap<String, String>,
-    ),
+    (places, systems): (&[Place], &std::collections::BTreeMap<String, String>),
     name: &str,
 ) -> Result<Vec<WhereExpr>, CriteriaError> {
     // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
