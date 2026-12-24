@@ -38,6 +38,7 @@ use super::keys::{self, System};
 use super::note;
 use super::priority::Hierarchy;
 use super::race;
+use super::screen;
 use super::stated;
 use super::tables::{self, Moved};
 use super::tally::Untranslated;
@@ -177,6 +178,8 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
     if resource.get("medicationReference").is_some() {
         return Err(Stop::Medicine);
     }
+    let present = screen::present(resource);
+    let resource = present.as_ref().unwrap_or(resource);
     let instance = fhir_types::codec::Value::from_serde_json(resource.clone());
     let id = resource
         .get("id")
@@ -184,6 +187,11 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         .unwrap_or_default();
     let root = format!("{kind}/{id}");
     let mut mapped = Mapped::of(source);
+    if present.is_some() {
+        mapped
+            .stated
+            .push("a component with no value, which writes no row");
+    }
     for route in guide.routes(kind) {
         let mut output = guide
             .engine()
@@ -200,15 +208,7 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         let mut placed = Vec::new();
         let mut bounds = Bounds::new();
         if !output.questions.is_empty() {
-            let date = written
-                .iter()
-                .find_map(|row| record_date(row, clock.zone))
-                .ok_or_else(|| {
-                    format!(
-                        "{} writes {root} with no date to resolve its codes on",
-                        route.name
-                    )
-                })?;
+            let date = resolved_on(&written, clock.zone, (route, &root))?;
             let left = answer((concepts, values), &mut output, &date, route).await?;
             mapped.untranslated.extend(left.untranslated);
             placed = left.placed;
@@ -272,6 +272,28 @@ pub async fn graph<C: ConceptSource + Hierarchy, V: ValueSource>(
         }
     }
     Ok(mapped)
+}
+
+/// Returns the date the codes of `written` are resolved on, the first its rows
+/// hold.
+///
+/// # Errors
+///
+/// Returns why when no row holds one.
+fn resolved_on(
+    written: &[Written<'_>],
+    zone: &TimeZone,
+    (route, root): (&Route, &str),
+) -> Result<CdmDate, String> {
+    written
+        .iter()
+        .find_map(|row| record_date(row, zone))
+        .ok_or_else(|| {
+            format!(
+                "{} writes {root} with no date to resolve its codes on",
+                route.name
+            )
+        })
 }
 
 /// A row the route writes beside a map's own: its table, its columns and its

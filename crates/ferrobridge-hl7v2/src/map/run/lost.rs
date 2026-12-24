@@ -72,22 +72,16 @@ impl Run<'_> {
     }
 }
 
-/// Whether an `Observation` holds a value, its own, a component's or an
-/// attached one.
+/// Whether an `Observation` holds a value, its own or a component's.
+///
+/// The guide writes a document of an OBX-5 (`ED`, `RP`) into an extension of
+/// FHIR R5. An R4 reader may ignore an extension it does not know
+/// (<https://hl7.org/fhir/R4/extensibility.html>) and then sees a result
+/// without a value, so an attachment there is no value (#3072).
 fn holds_value(observation: &Value) -> bool {
     let valued = |element: &Value| {
-        let Value::Object(members) = element else {
-            return false;
-        };
-        members.keys().any(|name| name.starts_with("value"))
-            || members
-                .get("extension")
-                .and_then(Value::as_array)
-                .is_some_and(|extensions| {
-                    extensions
-                        .iter()
-                        .any(|extension| extension.get("valueAttachment").is_some())
-                })
+        matches!(element, Value::Object(members)
+            if members.keys().any(|name| name.starts_with("value")))
     };
     valued(observation)
         || observation
@@ -107,18 +101,17 @@ mod tests {
     }
 
     #[test]
-    fn an_observation_holds_its_own_a_component_s_or_an_attached_value() {
+    fn an_observation_holds_its_own_or_a_component_s_value() {
         for held in [
             r#"{"resourceType":"Observation","valueString":"Reactive"}"#,
             r#"{"resourceType":"Observation","component":[{"valueString":"Reactive"}]}"#,
-            r#"{"resourceType":"Observation","extension":[{"url":"u","valueAttachment":{}}]}"#,
         ] {
             assert!(holds_value(&observation(held)), "{held}");
         }
         for empty in [
             r#"{"resourceType":"Observation","status":"final"}"#,
             r#"{"resourceType":"Observation","component":[{"code":{}}]}"#,
-            r#"{"resourceType":"Observation","extension":[{"url":"u","valueString":"x"}]}"#,
+            r#"{"resourceType":"Observation","extension":[{"url":"u","valueAttachment":{}}]}"#,
         ] {
             assert!(!holds_value(&observation(empty)), "{empty}");
         }

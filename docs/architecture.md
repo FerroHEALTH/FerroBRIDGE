@@ -1983,6 +1983,31 @@ Every rule here fills a silence; OMOCL states none of them.
   library writes `procedure_start_date` where the CDM column is
   `procedure_date`; the projection maps it and the mismatch is reported
   upstream.
+- **Only what happened to the person becomes a row.** The CDM holds "Clinical Events
+  that happened to the Person" (CDM v5.4, `OBSERVATION_PERIOD`). No column of it says
+  whose entry a row is, that a value summarises a period, or that an action was not
+  performed. A record that would read such a value is left out, and the run report
+  counts it by its reason:
+
+  | openEHR | Left out | Ground |
+  |---|---|---|
+  | `ENTRY.subject` | every class but `PARTY_SELF`, and a `PARTY_RELATED` of another relationship than 0 (self); an `external_ref` proves nothing | RM 1.1.0 ehr, `ENTRY.subject` |
+  | `INTERVAL_EVENT.math_function` | a mean, median, total, change, increase, decrease or variation | RM 1.1.0 data structures: computed from the values, so no moment had it |
+  | the same | a minimum, maximum or mode of an interval that spans several days | the value occurred, and nobody knows on which day |
+  | `ACTION.ism_transition` | initial, planned, postponed, cancelled, scheduled | RM 1.1.0 ehr, state machine: not performed |
+  | the same | expired | "may have completed, been cancelled, or never occurred" |
+  | the same | suspended, aborted | the action began, and this record is of the stop |
+
+  A minimum, maximum or mode within one day is written with that day and no clock,
+  since `EVENT.time` is the end of the interval; its `math_function` is listed among the
+  fields no mapping wrote. A stop is no new event: the CDM has no status for one, THEMIS
+  makes a drug record for "actions that suggest the drug was administered"
+  (<https://ohdsi.github.io/Themis/multiple_drug_admin_actions.html>), and the guide
+  excludes a stopped procedure (§f2o-060). Where a record holds the stop alone, that
+  the action began is lost with it. `active` counts as performed, though a step such as
+  a review leaves an action active too: the step's code belongs to each archetype, so
+  the state cannot tell. An `INSTRUCTION.expiry_time` is listed as unwritten. OMOCL is
+  silent on all of this: our own design.
 - **A bounded number is never written as an exact one.** `magnitude_status` says that
   "< 5 mg/L" is a bound (RM 1.1.0 `DV_QUANTIFIED`). `MEASUREMENT` takes it in
   `operator_concept_id`, and the engine writes that column for a mapping that names no
@@ -2477,6 +2502,13 @@ The shape:
   value stands in `value_as_string` as `<5` and `value_as_number` stays empty, on this
   route as on that of section 5.4. A vaccine dose with a comparator, which FHIR R4 does
   not admit, is refused. That `OBSERVATION` takes text is our own design.
+- **Someone else in the patient's record.** An observation whose `focus` is not its
+  subject, or that carries the extension `observation-focusCode`, is about a foetus, a
+  donor or a relative (R4 `Observation.focus`), and a `Group`, `Device` or `Location`
+  as subject is no patient. Each is excluded and counted: `focus` can also name a body
+  structure of the patient, and it cannot be told apart from a foetus by the reference.
+  A component with a `dataAbsentReason` writes no row and is counted, as the guide
+  excludes an observation with one. The CDM has no column for either: our own design.
 - **Known modifiers.** An `Immunization` with `isSubpotent` true is refused,
   since its row would count a dose that does not protect as a full one, and so
   is a `Patient` with a `link` of type `replaced-by`, a record that "must no

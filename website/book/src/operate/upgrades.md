@@ -67,3 +67,37 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Upgrading to the state store](upgrade-state-store.md): the release that
   moved the bridge's own state into PostgreSQL removed every key that named
   a local file.
+- [Filling an OMOP database again](#filling-an-omop-database-again-0044): 0.0.44 corrects
+  rows that every earlier release wrote wrongly.
+
+### Filling an OMOP database again (0.0.44)
+
+Releases up to 0.0.43 wrote two kinds of wrong rows into an OMOP database. A result with
+a bound, such as "< 5 mg/L", could stand there as exactly 5. A row could also say that
+something happened to the patient which did not: an entry about someone else, a mean of an
+interval, an action that was only planned. Upgrading changes no row that is already there.
+
+| Your database was filled by | What to do |
+|---|---|
+| `etl run` of 0.0.43 | One full `etl run`, without `--resume` and without `--since`. It writes the rows of every composition again |
+| `etl run` of 0.0.42 or earlier | Make the CDM and its bridge schema again, then a full `etl run` |
+| `etl fhir` of any earlier release | Make the CDM and its bridge schema again, then `etl fhir` for each source |
+
+1. Turn `[omop_incremental]` off until the full run is done. It reads only compositions
+   that change, so it does not correct the others.
+2. Back up the database.
+3. To make it again, drop the schemas `[cdm] schema` and `[cdm] bridge_schema`, run
+   `ferrobridge cdm init` and load the vocabulary with `ferrobridge vocab load`. This
+   removes every row in them, also those another tool wrote, and people get new
+   `person_id` values. Without this step, run `ferrobridge cdm init` once all the same.
+4. Load the data and read the run report. It counts what was left out, by reason. A
+   composition that is refused whole keeps the rows an earlier release wrote, so solve
+   those refusals before you use the database.
+5. Tell those who took data from the database before. Counts, means and cohorts can differ.
+
+**Percentages in the CDR.** Releases 0.0.3 to 0.0.43 also lost the bound of a percentage
+between FHIR and openEHR, both ways. A result of "< 5 %" that came in over FHIR or HL7 v2
+is stored in the CDR as exactly 5 %. FerroBRIDGE cannot recognise such a value
+afterwards: when a source sends bounded percentages, send those results again before you
+fill the OMOP database. A percentage that was read over FHIR had lost its bound only in
+the answer, so read it again.

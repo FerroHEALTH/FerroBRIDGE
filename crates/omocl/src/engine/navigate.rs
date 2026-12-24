@@ -14,9 +14,11 @@
     reason = "the OMOCL engine reads openEHR canonical JSON, the value seam of openehr-mapping-core"
 )]
 
+use openehr_sdt::flat::navigate::InstanceStep;
 use openehr_sdt::flat::navigate::Navigator;
 use serde_json::Value;
 
+use crate::engine::happened;
 use crate::resolve::program::Hop;
 
 /// One step of an instance path.
@@ -45,6 +47,12 @@ impl<'a> Instance<'a> {
     /// Returns the node.
     pub(crate) fn value(&self) -> &'a Value {
         self.found.value()
+    }
+
+    /// Returns every node from below the composition root to this one, itself
+    /// included.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = &'a Value> {
+        self.found.steps().iter().map(InstanceStep::value)
     }
 
     /// Returns the instance path, every segment with the 1-based position of
@@ -122,15 +130,17 @@ fn render(steps: &[Step]) -> String {
     rendered
 }
 
-/// Returns the instance path of every `ELEMENT` of the composition that
-/// carries a value, in document order.
-pub(crate) fn valued_elements(composition: &Value) -> Vec<String> {
+/// Returns the instance path of every field of the composition a mapping may
+/// leave unwritten, in document order: each `ELEMENT` with a value, the
+/// `expiry_time` of an `INSTRUCTION`, and the `math_function` of an interval
+/// whose value has no known time.
+pub(crate) fn fields(composition: &Value) -> Vec<String> {
     let mut found = Vec::new();
     collect(composition, &mut Vec::new(), &mut found);
     found
 }
 
-/// Collects the valued elements under one node.
+/// Collects the fields under one node.
 fn collect(node: &Value, steps: &mut Vec<Step>, found: &mut Vec<String>) {
     let Value::Object(object) = node else {
         return;
@@ -141,6 +151,12 @@ fn collect(node: &Value, steps: &mut Vec<Step>, found: &mut Vec<String>) {
             found.push(render(steps));
         }
         return;
+    }
+    if class == Some("INSTRUCTION") && object.contains_key("expiry_time") {
+        found.push(render(steps) + "/expiry_time");
+    }
+    if happened::occurred(node) {
+        found.push(render(steps) + "/math_function");
     }
     for (attribute, child) in object {
         let items: Vec<&Value> = match *child {
@@ -168,5 +184,28 @@ fn collect(node: &Value, steps: &mut Vec<Step>, found: &mut Vec<String>) {
             collect(item, steps, found);
             steps.pop();
         }
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the composition is canonical JSON written for the case"
+)]
+mod tests {
+    use serde_json::json;
+
+    use super::fields;
+
+    #[test]
+    fn a_field_no_mapping_can_name_is_among_the_fields() {
+        let composition = json!({"_type": "COMPOSITION", "content": [
+            {"_type": "INSTRUCTION", "archetype_node_id": "openEHR-EHR-INSTRUCTION.synthetic.v1",
+             "expiry_time": {"_type": "DV_DATE_TIME", "value": "2026-10-02T10:00:00Z"}},
+            {"_type": "INSTRUCTION", "archetype_node_id": "openEHR-EHR-INSTRUCTION.synthetic.v1"}]});
+        assert_eq!(
+            vec!["/content[openEHR-EHR-INSTRUCTION.synthetic.v1 and 1]/expiry_time"],
+            fields(&composition)
+        );
     }
 }

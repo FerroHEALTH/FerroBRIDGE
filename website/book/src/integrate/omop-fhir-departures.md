@@ -49,6 +49,7 @@ them. [Loading FHIR into the CDM](omop-fhir-load.md) describes each.
 |---|---|---|
 | Row ids | It assigns each id and keeps it for the next run. | The maps leave the ids to the implementer. |
 | Status | A resource that did not happen reaches no map. | The guide asks for it (§f2o-060 to §f2o-063); its maps read no status. |
+| Someone other than the patient | An observation with another `focus` is left out. | The database has no column for whom a row is about, and the guide has no rule for `focus`. |
 | Uncertain diagnoses | A provisional, differential or refuted condition is left out. | The guide asks for an `OBSERVATION` with a qualifier and has no map for one. |
 | Conditions that are over | They stay in `CONDITION_OCCURRENCE`. | The guide's text sends them to `OBSERVATION` and calls that provisional; its map does what the load does. |
 | Table of a row | The domain of the concept decides it. | The guide asks for it (§f2o-037); each map has a fixed table. |

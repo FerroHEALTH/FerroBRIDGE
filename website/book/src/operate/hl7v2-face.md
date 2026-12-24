@@ -653,14 +653,23 @@ acknowledged, and the connection closes, within the same
   connection, or for a plain device to the network address it connects
   from; the sending application (MSH-3) is not checked.
 
-## Until a mapping context covers the guide's resources
+## What a site needs before a result is stored
 
-No published FHIRconnect context in the tree maps the resources the guide and
-its corrections write for the message families (ADT, BAR, ORU, OUL, ORM, OML
-and ORL, MDM, SIU, VXU):
-the published contexts do not compile in-tree for lack of their templates
-(issue #258). Until one does, a message's Bundle reaches the ingest service and
-is refused for lack of a program: the sender gets `AE` with one `ERR` per
-entry, and nothing is committed. To take messages before then, write a context
-for the resources you need, claim its profile under `profiles`, and load it
-with the facade's mapping set.
+**No message reaches the record with what FerroBRIDGE ships today.** The image
+carries a FHIRconnect project for laboratory reports
+(`eehrxf/mappings/laboratory`, for the profile DiagnosticReport-eu-lab 2.1.0 and
+the template `ferrobridge_laborbericht.v1.0.0`). It reads the results through
+`DiagnosticReport.result` and needs the number of the report, and the guide's
+Bundle has neither (#3052). A ready set for laboratory results is #3079.
+
+Until then the sender gets `AE` with one `ERR` per entry, and nothing is
+committed. To take messages before that:
+
+1. Write a FHIRconnect context for the resources you need, such as one
+   `Observation` for each result, over a template of yours.
+2. Put the template into the CDR, and name the directory of the context in
+   `[mappings] directory`.
+3. Claim the profile of the context under `profiles` of the sender's source.
+4. Load the [value maps](#loading-the-value-maps).
+5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
+   the Bundle.
