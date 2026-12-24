@@ -229,7 +229,7 @@ async fn admit(
     patients: &crate::facade::patients::Patients<'_>,
     (access, operator): (&ferrohealth_smart::resource::Access, Option<&str>),
     resource_type: &str,
-    person: &crate::identity::PersonId,
+    person: &PersonId,
 ) -> Result<(), Refusal> {
     if operator.is_some_and(|operator| access.has_scope(operator)) {
         return Ok(());
