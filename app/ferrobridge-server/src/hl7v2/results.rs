@@ -26,7 +26,7 @@ fn row(observation: &Value) -> Observed {
     let (value, unit) = value_of(observation);
     Observed {
         test: code.and_then(name_of),
-        codes: code.map(codings).unwrap_or_default(),
+        codes: code.map_or_default(codings),
         value,
         unit,
         at: text(observation, "effectiveDateTime")
