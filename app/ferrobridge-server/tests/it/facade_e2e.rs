@@ -52,8 +52,8 @@ async fn the_facade_commits_a_condition_and_reads_it_back_from_a_real_cdr()
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
 
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let programs = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let programs = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(Facade::new(
@@ -136,8 +136,8 @@ async fn an_update_following_the_read_etag_commits_the_next_version_on_a_real_cd
     upload_template(cdr.base_url()).await?;
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let programs = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let programs = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(Facade::new(
@@ -448,8 +448,8 @@ async fn the_facade_round_trips_the_kds_condition_through_a_real_cdr() -> Result
     let directory = tempfile::tempdir()?;
     crate::kds::write_mappings(directory.path())?;
     let set = programs::read_set(directory.path())?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let programs = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let programs = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(Facade::new(
@@ -612,8 +612,8 @@ async fn a_transaction_reads_each_entry_back_and_if_none_exist_guards_its_re_sen
     upload_template(cdr.base_url()).await?;
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let programs = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let programs = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let (_pix, subject) = crate::support::per_identifier(&[]).await;
     let facade = Arc::new(Facade::new(

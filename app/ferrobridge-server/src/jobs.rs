@@ -55,6 +55,38 @@ pub(crate) fn logical_model_command(
     }
 }
 
+/// Writes the templates of the shipped sets `names` into `directory` and
+/// prints each file.
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the files written are the job's output on stdout, and a refusal goes to stderr"
+)]
+pub(crate) fn mapping_templates_command(
+    directory: &std::path::Path,
+    names: &[String],
+) -> std::process::ExitCode {
+    let written = config::resolve::mappings::shipped(names)
+        .map_err(|error| error.to_string())
+        .and_then(|sets| {
+            crate::mappings::shipped::library(&sets)
+                .and_then(|library| library.write_to(directory))
+                .map_err(|error| ferrohealth_server::run::chain(&error))
+        });
+    match written {
+        Ok(files) => {
+            for file in files {
+                println!("{}", file.display());
+            }
+            std::process::ExitCode::SUCCESS
+        }
+        Err(reason) => {
+            eprintln!("ferrobridge mapping templates: {reason}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
 /// Applies the CDM DDL and the bridge schema to the configured database, and
 /// prints what it found and did.
 ///
@@ -348,7 +380,7 @@ pub(crate) async fn mapping_check_command(
 ) -> Result<bool, CheckFailure> {
     use anyhow::Context;
 
-    let needs_cdr = settings.mapping_directory.is_some() && settings.mappings.is_none();
+    let needs_cdr = settings.maps_fhir() && settings.mappings.is_none();
     let cdr = match settings.cdr.as_ref() {
         Some(config) if needs_cdr => Some(
             crate::cdr::CdrClient::new(config)

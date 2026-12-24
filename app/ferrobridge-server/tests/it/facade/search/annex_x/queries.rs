@@ -108,7 +108,7 @@ async fn the_statement_lists_each_group_s_searches() -> Result<(), Box<dyn Error
         .ok_or("the statement names resources")?;
     for (resource_type, parameters) in [
         ("AllergyIntolerance", &["patient"][..]),
-        ("Condition", &["patient", "onset-date"][..]),
+        ("Condition", &["patient", "code", "onset-date"][..]),
         ("Procedure", &["patient", "date"][..]),
         ("MedicationStatement", &["patient"][..]),
         ("Immunization", &["patient", "date"][..]),

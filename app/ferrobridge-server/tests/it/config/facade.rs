@@ -486,7 +486,7 @@ fn the_subject_link_names_the_pseudonym_domain_and_the_source_domains_in_order()
     assert_eq!("urn:oid:2.999.9", link.namespace());
     assert_eq!(
         ["urn:oid:2.999.2", "urn:oid:2.999.1"],
-        link.identity().source_domains()
+        link.identity().source_domains().accepted()
     );
     let identity = settings
         .identity_source
