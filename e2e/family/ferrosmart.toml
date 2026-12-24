@@ -27,3 +27,7 @@ kind = "fhir"
 [[ferrosmart.resource]]
 base = "http://localhost:8090/fhir"
 kind = "fhir"
+
+[[ferrosmart.resource]]
+base = "http://localhost:8081/ferroehr/rest/openehr/v1"
+kind = "openehr"

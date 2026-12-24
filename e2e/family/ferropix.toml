@@ -16,6 +16,16 @@ data_key_file = "/run/demo/data-key"
 issuer = "http://localhost:8280"
 audience = ["http://localhost:8070/fhir"]
 
+# The hospital's own login, where the data steward signs in. No login page runs
+# here: run.sh signs the steward's token with the key this file publishes.
+[auth.issuer.staff]
+issuer = "https://login.hospital.example"
+audience = ["http://localhost:8070/fhir"]
+jwks_file = "/run/demo/staff.jwks.json"
+
+[operator]
+enabled = true
+
 [[trust.issuer]]
 issuer = "ferrosmart"
 clients = ["ferrobridge"]

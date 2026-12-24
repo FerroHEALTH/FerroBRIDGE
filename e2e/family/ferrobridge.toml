@@ -7,6 +7,16 @@
 [cdr.endpoint]
 url = "http://localhost:8081/ferroehr/rest/openehr/v1"
 
+# The bridge signs in at FerroSMART as itself. Its scope is in the environment
+# (compose.yaml), read from rights.tsv.
+[cdr.endpoint.credentials.oauth]
+issuer = "http://localhost:8280"
+client_id = "ferrobridge"
+client_auth = "private_key_jwt"
+private_key_file = "/run/demo/client.pem"
+kid = "ferrobridge"
+resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
+
 [terminology.endpoint]
 url = "http://localhost:8083/r4"
 

@@ -10,6 +10,7 @@
 #   e2e/family/run.sh             start, run every lane, stop
 #   e2e/family/run.sh up          start the products and leave them running
 #   e2e/family/run.sh lane NAME   run one lane of lanes.tsv against them
+#   e2e/family/run.sh report      print what every lane found, as a table
 #   e2e/family/run.sh logs        print the state and the logs of the products
 #   e2e/family/run.sh down        stop them and remove their data
 #
@@ -20,6 +21,9 @@
 # missing result fails the run, unless lanes.tsv names the issue the lane
 # waits on. A waiting lane that finds its result fails too, so the change that
 # makes it work takes the issue out of lanes.tsv and turns the gate on.
+#
+# FerroEHR runs with its sign-in on, and the bridge gets the rights that
+# rights.tsv lists for the lanes that work, and no other.
 #
 # The demo gives the bridge only files the image ships and packages HL7
 # publishes: no mapping, template or code map of a test directory. Needs bash,
@@ -39,6 +43,8 @@ readonly TERM_BASE=http://localhost:8083
 readonly BRIDGE=http://localhost:8090
 readonly PATIENT_SYSTEM=urn:oid:2.999.1.1
 readonly PATIENT_ID=DEMO-0001
+readonly SECOND_ID=DEMO-0002
+readonly STAFF=https://login.hospital.example
 readonly PSEUDONYMS=urn:oid:2.999.30
 readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core
 # How long a result may take to arrive, in seconds.
@@ -128,6 +134,51 @@ fetch_packages() {
   fi
 }
 
+# rights FIELD: the rights of the lanes that work, each once: field 2 of
+# rights.tsv holds the SMART on openEHR permissions, field 3 the operations
+# FerroEHR grants.
+rights() {
+  local field="$1"
+  awk -F'\t' -v field="$field" '
+    /^#/ { next }
+    FNR == NR { if ($2 == "-") works[$1] = 1; next }
+    $1 in works { count = split($field, right, " "); for (i = 1; i <= count; i++) if (right[i] != "-") print right[i] }
+  ' lanes.tsv rights.tsv | sort -u
+}
+
+# cdr_scope: those permissions as SMART on openEHR scopes, such as
+# system/composition-*.cr.
+cdr_scope() {
+  rights 2 | awk -F: '{ held[$1] = held[$1] $2 }
+    END { for (family in held) { out = ""
+      for (i = 1; i <= 5; i++) { p = substr("cruds", i, 1); if (index(held[family], p)) out = out p }
+      print "system/" family "-*." out } }' | sort | paste -sd " " -
+}
+
+# rsa_jwk KEY KID ALG: the public JWK of an RSA key.
+rsa_jwk() {
+  local modulus
+  modulus="$(openssl rsa -in "$1" -noout -modulus 2>/dev/null)"
+  jq -n --arg kid "$2" --arg alg "$3" --arg n "$(printf '%s' "${modulus#Modulus=}" | xxd -r -p | base64url)" \
+    '{kty: "RSA", kid: $kid, alg: $alg, use: "sig", n: $n, e: "AQAB"}'
+}
+
+# basic_user NAME FILE: draws a password, keeps it for this script and writes
+# its Argon2id hash (RFC 9106) to FILE. The PostgreSQL image's OpenSSL derives
+# it, since a machine's own may be too old.
+basic_user() {
+  local name="$1" file="$2" password salt hash
+  password="$(openssl rand -hex 16)"
+  salt="$(openssl rand -hex 8)"
+  printf '%s' "$password" >"$WORK/demo/$name"
+  hash="$(docker compose exec -T net openssl kdf -keylen 32 -kdfopt "pass:$password" \
+    -kdfopt "salt:$salt" -kdfopt iter:2 -kdfopt memcost:19456 -kdfopt lanes:1 -binary ARGON2ID |
+    openssl base64 -A | tr -d '=')"
+  # shellcheck disable=SC2016 # the dollar signs are the PHC string's own
+  printf '$argon2id$v=19$m=19456,t=2,p=1$%s$%s' \
+    "$(printf '%s' "$salt" | openssl base64 -A | tr -d '=')" "$hash" >"$file"
+}
+
 # client_document ID SCOPE JWK RESOURCE...: one client of FerroSMART.
 client_document() {
   local id="$1" scope="$2" jwk="$3"
@@ -139,8 +190,8 @@ client_document() {
 }
 
 make_keys() {
-  local point modulus password salt hash
-  mkdir -p "$WORK/smart" "$WORK/pix" "$WORK/bridge/mappings" "$WORK/demo"
+  local point
+  mkdir -p "$WORK/smart" "$WORK/pix" "$WORK/ehr" "$WORK/bridge/mappings" "$WORK/demo"
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$WORK/smart/signing.pem" 2>/dev/null
   openssl rand -base64 32 >"$WORK/pix/data-key"
   # The production profile reads its database URL from a file alone.
@@ -155,27 +206,20 @@ make_keys() {
   point="$(jq -n --arg x "$(head -c 48 "$WORK/point" | base64url)" \
     --arg y "$(tail -c 48 "$WORK/point" | base64url)" \
     '{kty: "EC", crv: "P-384", kid: "ferrobridge", use: "sig", x: $x, y: $y}')"
-  client_document ferrobridge "system/Patient.cruds" "$point" "$PIX" >"$WORK/smart/ferrobridge.json"
+  client_document ferrobridge "system/Patient.cruds $(cdr_scope)" "$point" "$PIX" "$CDR" >"$WORK/smart/ferrobridge.json"
 
   # The key of this script, the client that asks the questions.
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/demo/client.pem" 2>/dev/null
-  modulus="$(openssl rsa -in "$WORK/demo/client.pem" -noout -modulus 2>/dev/null)"
-  client_document family-demo "system/Patient.rs system/Condition.crs" \
-    "$(jq -n --arg n "$(printf '%s' "${modulus#Modulus=}" | xxd -r -p | base64url)" \
-      '{kty: "RSA", kid: "family-demo", use: "sig", n: $n, e: "AQAB"}')" \
-    "$PIX" "$BRIDGE/fhir" >"$WORK/smart/family-demo.json"
+  client_document family-demo \
+    "system/Patient.rs system/Condition.crs system/Observation.rs system/composition-*.r system/aql-*.s system/template-*.cr" \
+    "$(rsa_jwk "$WORK/demo/client.pem" family-demo RS384)" "$PIX" "$BRIDGE/fhir" "$CDR" >"$WORK/smart/family-demo.json"
 
-  # The operator's password and its Argon2id hash (RFC 9106), which the
-  # PostgreSQL image's OpenSSL derives, since a machine's own may be too old.
-  password="$(openssl rand -hex 16)"
-  salt="$(openssl rand -hex 8)"
-  printf '%s' "$password" >"$WORK/demo/operator"
-  hash="$(docker compose exec -T net openssl kdf -keylen 32 -kdfopt "pass:$password" \
-    -kdfopt "salt:$salt" -kdfopt iter:2 -kdfopt memcost:19456 -kdfopt lanes:1 -binary ARGON2ID |
-    openssl base64 -A | tr -d '=')"
-  # shellcheck disable=SC2016 # the dollar signs are the PHC string's own
-  printf '$argon2id$v=19$m=19456,t=2,p=1$%s$%s' \
-    "$(printf '%s' "$salt" | openssl base64 -A | tr -d '=')" "$hash" >"$WORK/bridge/operator.phc"
+  # The key of the hospital's login, which signs the data steward's token.
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/demo/staff.pem" 2>/dev/null
+  jq -n --argjson jwk "$(rsa_jwk "$WORK/demo/staff.pem" staff RS256)" '{keys: [$jwk]}' >"$WORK/pix/staff.jwks.json"
+
+  basic_user operator "$WORK/bridge/operator.phc"
+  basic_user admin "$WORK/ehr/admin.phc"
   # The containers run as users of their own, which have to read the files.
   chmod -R a+rX "$WORK"
 }
@@ -196,10 +240,26 @@ take_shipped_files() {
   chmod -R a+rX "$WORK/bridge/mappings"
 }
 
+# grant CLIENT OPERATION...: writes the client of FerroSMART into FerroEHR as an
+# AGENT that performs a ROLE with these operations, as its administrator.
+grant() {
+  local client="$1" party agent
+  shift
+  for party in agent role; do
+    jq -n --arg party "$party" --arg issuer "$SMART" --arg client "$client" --arg agent "${agent:-}" \
+      -f ferroehr-client.jq --args "$@" >"$WORK/party.json"
+    [[ "$(call POST "$CDR/demographic/$party" -u "admin:$(cat "$WORK/demo/admin")" \
+      -H 'Content-Type: application/json' -H 'Prefer: return=representation' \
+      --data-binary "@$WORK/party.json")" == 201 ]] || fail "FerroEHR did not take the $party of $client"
+    agent="${agent:-$(jq -r '.uid.value | split("::")[0]' "$WORK/answer")}"
+  done
+}
+
 upload_templates() {
   local template status
   for template in ${TEMPLATES[@]+"${TEMPLATES[@]}"}; do
     status="$(call POST "$CDR/definition/template/adl1.4" -H 'Content-Type: application/xml' \
+      -H "Authorization: Bearer $(token "$CDR" "system/template-*.cr")" \
       --data-binary "@$WORK/shipped/templates/$template")"
     [[ "$status" == 201 ]] || fail "FerroEHR answered $status to the template $template"
   done
@@ -207,16 +267,19 @@ upload_templates() {
 
 up() {
   local status tool
+  local -a operations
   for tool in curl jq openssl tar xxd docker; do
     command -v "$tool" >/dev/null || fail "$tool is not installed"
   done
   [[ ! -d "$WORK/smart" ]] || fail "the demo is up already; stop it with $0 down"
   mkdir -p "$WORK"
   : >"$WORK/answer"
+  : >"$WORK/report.tsv"
   say "FerroBRIDGE is $FAMILY_BRIDGE_IMAGE"
   sed -nE 's/^ +image: (ghcr.io[^@]+)@.*/family: with \1/p' compose.yaml
   docker image inspect "$FAMILY_BRIDGE_IMAGE" >/dev/null 2>&1 || docker pull -q "$FAMILY_BRIDGE_IMAGE"
   fetch_packages
+  printf 'FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__SCOPE=%s\n' "$(cdr_scope)" >"$WORK/bridge.env"
   docker compose up -d net
   make_keys
   take_shipped_files
@@ -227,6 +290,10 @@ up() {
   wait_for FerroPIX "http://localhost:8070/health/readiness"
   wait_for FerroTERM "$TERM_BASE/health"
   wait_for FerroEHR "http://localhost:8081/health/readiness"
+  say "FerroBRIDGE may do this in FerroEHR: $(cdr_scope), with $(rights 3 | paste -sd " " -)"
+  read -r -a operations <<<"$(rights 3 | paste -sd " " -)"
+  grant ferrobridge "${operations[@]}"
+  grant family-demo query_system_wide
   upload_templates
   docker compose up -d ferrobridge
   wait_for FerroBRIDGE "$BRIDGE/health/readiness"
@@ -239,20 +306,40 @@ up() {
 
 # ---- the questions ----------------------------------------------------------
 
+# jwt KEY KID DIGEST CLAIMS: a JWT under an RSA key, RS256 or RS384.
+jwt() {
+  local key="$1" kid="$2" digest="$3" claims="$4" signed
+  signed="$(jq -cjn --arg kid "$kid" --arg alg "RS$digest" --arg typ "$([[ "$kid" == staff ]] && echo at+jwt || echo JWT)" \
+    '{alg: $alg, typ: $typ, kid: $kid}' | base64url).$(jq -cj . <<<"$claims" | base64url)"
+  printf '%s.%s' "$signed" \
+    "$(printf '%s' "$signed" | openssl dgst "-sha$digest" -sign "$key" -binary | base64url)"
+}
+
 # token RESOURCE SCOPE: a token of FerroSMART by SMART Backend Services, under
 # an RS384 client assertion.
 token() {
-  local resource="$1" scope="$2" now signed
-  now="$(date +%s)"
-  signed="$(printf '{"alg":"RS384","typ":"JWT","kid":"family-demo"}' | base64url).$(
-    jq -cjn --arg aud "$SMART/token" --arg jti "$(openssl rand -hex 16)" --argjson exp "$((now + 240))" \
-      '{iss: "family-demo", sub: "family-demo", aud: $aud, jti: $jti, exp: $exp}' | base64url)"
-  signed="$signed.$(printf '%s' "$signed" | openssl dgst -sha384 -sign "$WORK/demo/client.pem" -binary | base64url)"
+  local resource="$1" scope="$2" assertion
+  assertion="$(jwt "$WORK/demo/client.pem" family-demo 384 "$(
+    jq -n --arg aud "$SMART/token" --arg jti "$(openssl rand -hex 16)" \
+      '{iss: "family-demo", sub: "family-demo", aud: $aud, jti: $jti, exp: (now | floor + 240)}')")"
   [[ "$(call POST "$SMART/token" -d grant_type=client_credentials --data-urlencode "scope=$scope" \
     --data-urlencode "resource=$resource" \
     -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
-    -d "client_assertion=$signed")" == 200 ]] || return 1
+    -d "client_assertion=$assertion")" == 200 ]] || return 1
   jq -er .access_token "$WORK/answer"
+}
+
+# steward METHOD PATH [CURL_ARGS...]: a call to FerroPIX as its data steward, a
+# person, under a token of the hospital's login.
+steward() {
+  local method="$1" path="$2" bearer
+  shift 2
+  bearer="$(jwt "$WORK/demo/staff.pem" staff 256 "$(
+    jq -n --arg iss "$STAFF" --arg aud "$PIX" --arg jti "$(openssl rand -hex 16)" \
+      '{iss: $iss, aud: $aud, sub: "demo-steward", client_id: "demo-console", jti: $jti,
+        fhirUser: "Practitioner/demo-steward", scope: "openid __ferropix.steward",
+        iat: (now | floor), exp: (now | floor + 240)}')")"
+  call "$method" "http://localhost:8070/operator/$path" -H "Authorization: Bearer $bearer" "$@"
 }
 
 # send MESSAGE: sends messages/MESSAGE.hl7 over MLLP and keeps the
@@ -268,22 +355,32 @@ send() {
   sed 's/^/family:   /' "$WORK/$message.ack"
 }
 
+cdr_token() { token "$CDR" "system/aql-*.s system/composition-*.r"; }
+
 aql() {
-  [[ "$(call POST "$CDR/query/aql" -H 'Content-Type: application/json' \
+  local bearer
+  bearer="$(cdr_token)" || return 1
+  [[ "$(call POST "$CDR/query/aql" -H "Authorization: Bearer $bearer" -H 'Content-Type: application/json' \
     --data "$(jq -n --arg q "$1" '{q: $q}')")" == 200 ]]
 }
 
-patient_is_indexed() {
-  local bearer
+# index_names VALUE FAMILY: whether FerroPIX answers the number VALUE with one
+# active person of that family name.
+index_names() {
+  local value="$1" bearer
   bearer="$(token "$PIX" system/Patient.rs)" || return 1
-  [[ "$(call GET "$PIX/Patient" -G --data-urlencode "identifier=$PATIENT_SYSTEM|$PATIENT_ID" \
+  [[ "$(call GET "$PIX/Patient" -G --data-urlencode "identifier=$PATIENT_SYSTEM|$value" \
     -H "Authorization: Bearer $bearer" -H 'Accept: application/fhir+json')" == 200 ]] || return 1
-  jq -e '[.entry[]? | .resource | select(.resourceType == "Patient" and .name[0].family == "Voorbeeld")]
-    | length == 1' "$WORK/answer" >/dev/null
+  FAMILY="$2" jq -e '[.entry[]? | .resource | select(.resourceType == "Patient" and .active != false)]
+    | length == 1 and .[0].name[0].family == env.FAMILY' "$WORK/answer" >/dev/null
+}
+
+subjects() {
+  aql "SELECT s/subject/external_ref/namespace AS namespace, s/subject/external_ref/id/value AS id FROM EHR e CONTAINS EHR_STATUS s"
 }
 
 patient_has_one_record() {
-  aql "SELECT s/subject/external_ref/namespace AS namespace, s/subject/external_ref/id/value AS id FROM EHR e CONTAINS EHR_STATUS s" &&
+  subjects &&
     P="$PSEUDONYMS" jq -e '.rows | length == 1 and .[0][0] == env.P' "$WORK/answer" >/dev/null
 }
 
@@ -309,7 +406,7 @@ bridge_fhir() {
 
 lane_registration() {
   send registration
-  eventually patient_is_indexed || { say "FerroPIX does not hold the patient"; return 1; }
+  eventually index_names "$PATIENT_ID" Voorbeeld || { say "FerroPIX does not hold the patient"; return 1; }
   eventually patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
 }
 
@@ -334,7 +431,8 @@ lane_visit() {
   read -r ehr visit < <(jq -r '[.rows[] | select([.[1] | .. | strings | select(contains("DEMO-VISIT-1"))] | length > 0)]
     | select(length == 1) | .[0] | select(.[1].context.end_time == null and (.[1] | tojson | contains("WARD-2")))
     | "\(.[0]) \(.[1].uid.value | split("::")[0])"' "$WORK/answer") || return 1
-  [[ "$(call GET "$CDR/ehr/$ehr/versioned_composition/$visit/revision_history" -H 'Accept: application/json')" == 200 ]] &&
+  [[ "$(call GET "$CDR/ehr/$ehr/versioned_composition/$visit/revision_history" \
+    -H "Authorization: Bearer $(cdr_token)" -H 'Accept: application/json')" == 200 ]] &&
     jq -e '.items | length >= 4' "$WORK/answer" >/dev/null
 }
 
@@ -374,13 +472,74 @@ lane_summary() {
     jq -e '.type == "document" and ([.. | strings | select(contains("J45.9"))] | length > 0)' "$WORK/answer" >/dev/null
 }
 
+second_has_a_record() { subjects && jq -e '.rows | length == 2' "$WORK/answer" >/dev/null; }
+
+# results_are PSEUDONYM VALUES: whether a FHIR search finds exactly these result
+# values, a sorted JSON array, for the person.
+results_are() {
+  local person="$1" want="$2"
+  [[ "$(bridge_fhir GET "Observation?patient=$person" system/Observation.rs)" == 200 ]] || return 1
+  WANT="$want" jq -e '[.entry[]?.resource | select(.resourceType == "Observation") | .valueQuantity.value // empty]
+    | sort == (env.WANT | fromjson)' "$WORK/answer" >/dev/null
+}
+
+# A second person is registered and has a result, the two numbers turn out to be
+# one person, and a result comes in under the old number.
+lane_merge() {
+  patient_has_one_record || return 1
+  jq -r '.rows[0][1]' "$WORK/answer" >"$WORK/first.person"
+  send registration-second
+  eventually index_names "$SECOND_ID" Proef || { say "FerroPIX does not hold the second person"; return 1; }
+  eventually second_has_a_record || { say "FerroEHR holds no record for the second person"; return 1; }
+  jq -r --arg first "$(cat "$WORK/first.person")" '.rows[][1] | select(. != $first)' "$WORK/answer" >"$WORK/second.person"
+  send laboratory
+  send laboratory-before
+  send merge
+  eventually index_names "$SECOND_ID" Voorbeeld || { say "FerroPIX did not merge the two persons"; return 1; }
+  say "FerroPIX answers both numbers with one person"
+  send laboratory-after
+  results_are "$(cat "$WORK/first.person")" "[5.4, 6.1, 7.2]"
+}
+
+lane_merge_undone() {
+  local merge version
+  [[ -s "$WORK/second.person" ]] || { say "run the lane merge first"; return 1; }
+  [[ "$(steward GET "merges?state=active")" == 200 ]] || { say "FerroPIX does not list its merges"; return 1; }
+  merge="$(jq -er '.rows[0].id' "$WORK/answer")" || { say "FerroPIX holds no merge to undo"; return 1; }
+  [[ "$(steward GET "merges/preview?revert=$merge")" == 200 ]] || { say "FerroPIX does not preview the undo"; return 1; }
+  version="$(jq -er .survivor.version "$WORK/answer")"
+  [[ "$(steward POST "merges/$merge/revert" -H 'Content-Type: application/json' \
+    --data "$(jq -n --arg version "$version" '{survivor_version: $version, reason: "two persons after all"}')")" == 200 ]] ||
+    { say "FerroPIX did not undo the merge"; return 1; }
+  eventually index_names "$SECOND_ID" Proef || { say "FerroPIX still answers one person"; return 1; }
+  say "FerroPIX answers each number with its own person again"
+  results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
+}
+
 # ---- running them -----------------------------------------------------------
 
 lanes() { grep -v '^#' lanes.tsv; }
 
+# found LANE RESULT ASKS WAITS: prints the outcome and keeps it for the table.
+found() {
+  say "$2, $1: $3${4:+. Waits on $4.}"
+  printf '%s\t%s\t%s\t%s\n' "$@" >>"$WORK/report.tsv"
+}
+
+# The table of every lane, in CI the summary of the run.
 report() {
-  say "$1"
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then echo "- $1" >>"$GITHUB_STEP_SUMMARY"; fi
+  {
+    echo "### The family demo, lane by lane"
+    echo
+    echo "| Lane | Result | What it asks | Waits on |"
+    echo "|---|---|---|---|"
+    awk -F'\t' '
+      FNR == NR { result[$1] = $2; next }
+      /^#/ { next }
+      { found = $1 in result ? result[$1] : "not run"
+        print "| `" $1 "` | " (found == "FOUND" ? "found" : found == "MISSING" ? "**missing**" : found) " | " $3 " | " ($2 == "-" ? "" : $2) " |" }
+    ' "$WORK/report.tsv" lanes.tsv
+  } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
 lane() {
@@ -392,15 +551,16 @@ lane() {
   : >"$WORK/answer"
   if "lane_${name//-/_}"; then
     if [[ "$waits" != - ]]; then
-      report "FOUND, $name: the result is there, and lanes.tsv still says it waits on $waits. Put - in its place."
+      found "$name" FOUND "$asks" "$waits"
+      echo "family: FAIL $name works, and lanes.tsv still says it waits on $waits. Put - in its place." >&2
       return 1
     fi
-    report "FOUND, $name: $asks"
+    found "$name" FOUND "$asks" ""
   elif [[ "$waits" != - ]]; then
-    report "MISSING, $name: $asks. Waits on $waits."
+    found "$name" MISSING "$asks" "$waits"
     if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::warning title=$name is missing::waits on $waits"; fi
   else
-    report "MISSING, $name: $asks"
+    found "$name" MISSING "$asks" ""
     fail "$name: the result is not there"
   fi
 }
@@ -413,8 +573,8 @@ logs() {
 # Keeps the packages, which a next run need not fetch again.
 down() {
   docker compose down -v --remove-orphans
-  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/shipped"
-  rm -f "${WORK:?}"/*.ack
+  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/shipped"
+  rm -f "${WORK:?}"/*.ack "${WORK:?}"/*.person "${WORK:?}/report.tsv" "${WORK:?}/bridge.env"
 }
 
 all() {
@@ -424,6 +584,7 @@ all() {
   while IFS=$'\t' read -r name _; do
     bash "$here/run.sh" lane "$name" </dev/null || failed=1
   done < <(lanes)
+  report
   if [[ "$failed" -ne 0 ]]; then
     logs
     exit 1
@@ -434,10 +595,11 @@ case "${1:-all}" in
   all) all ;;
   up) up ;;
   lane) lane "${2:?name a lane of lanes.tsv}" ;;
+  report) report ;;
   logs) logs ;;
   down) down ;;
   *)
-    echo "usage: e2e/family/run.sh [up | lane NAME | logs | down]" >&2
+    echo "usage: e2e/family/run.sh [up | lane NAME | report | logs | down]" >&2
     exit 2
     ;;
 esac

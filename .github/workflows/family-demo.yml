@@ -126,6 +126,17 @@ jobs:
       - name: The patient summary (summary)
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         run: bash e2e/family/run.sh lane summary
+      - name: Two persons merged over HL7 v2 (merge)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane merge
+      - name: The merge undone in FerroPIX (merge-undone)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane merge-undone
+
+      # The table every lane is in, on the page of the run.
+      - name: What every lane found
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh report
 
       - name: The logs of the products
         if: ${{ !cancelled() }}

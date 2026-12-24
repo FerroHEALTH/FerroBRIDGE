@@ -10,10 +10,10 @@
 # admits a plain http issuer on a loopback host alone, and no database is
 # reachable from outside the namespace, so the databases take no password.
 #
-# FerroSMART signs every token. The bridge is a client of its own there, and
-# both the Patient Identity Source and the pseudonym consumer at FerroPIX.
-# FerroEHR runs with its sign-in off: a demo on your own machine, never a
-# deployment.
+# FerroSMART signs every token of a machine. The bridge is a client of its own
+# there: at FerroPIX it is the Patient Identity Source and the pseudonym
+# consumer, and at FerroEHR it holds the rights rights.tsv lists and no other.
+# A demo on your own machine, never a deployment.
 #
 #   127.0.0.1:8070  FerroPIX      127.0.0.1:8083  FerroTERM
 #   127.0.0.1:8081  FerroEHR      127.0.0.1:8090  FerroBRIDGE
@@ -83,11 +83,14 @@ services:
     depends_on:
       ferroehr-postgres: { condition: service_healthy }
     environment:
+      FERROEHR_CONFIG: /etc/ferroehr/ferroehr.toml
       FERROEHR__SERVER__LISTEN: 0.0.0.0:8081
       FERROEHR__DATABASE__URL: postgres://ferroehr@127.0.0.1:5401/ferroehr?sslmode=disable
-      FERROEHR__AUTH__ENABLED: "false"
       FERROEHR__RECORD__SUBJECT_INDEX: local
       FERROEHR__USAGE_REPORT__ENABLED: "false"
+    volumes:
+      - ./ferroehr.toml:/etc/ferroehr/ferroehr.toml:ro
+      - ./.work/ehr:/run/demo:ro
 
   ferrosmart-postgres:
     <<: *postgres
@@ -171,6 +174,11 @@ services:
       FERROBRIDGE__SERVER__LISTEN: 0.0.0.0:8090
       FERROBRIDGE__TELEMETRY__FORMAT: json
       FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
+    # The scope the bridge asks for at the CDR, which run.sh reads from
+    # rights.tsv.
+    env_file:
+      - path: ./.work/bridge.env
+        required: false
     volumes:
       - ./ferrobridge.toml:/etc/ferrobridge/ferrobridge.toml:ro
       - ./.work/bridge:/run/demo:ro

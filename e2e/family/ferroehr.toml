@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# FerroEHR in the family demo, with its sign-in on. It reads the tokens
+# FerroSMART signs, and what a client may do is a grant it holds itself. One
+# administrator writes those grants. Every key is on
+# <https://ferroehr.eu/docs/>.
+
+[server]
+public_base_url = "http://localhost:8081"
+
+[auth]
+enabled = true
+
+[auth.issuer.ferrosmart]
+issuer = "http://localhost:8280"
+
+[[auth.basic.users]]
+user = "admin"
+password_hash_file = "/run/demo/admin.phc"
+
+[authz.rbac]
+first_admin = "admin"
+
+# The healthcare provider this record system belongs to, an example.
+[authz.party_binding]
+provider = { issuer = "urn:oid:2.999.7", id = "example-hospital" }
+
+[authz.grants]
+allowed = ["commit_composition", "query_system_wide", "access_demographic", "read_change_feed"]
