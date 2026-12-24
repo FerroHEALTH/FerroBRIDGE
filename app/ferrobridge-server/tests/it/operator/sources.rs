@@ -163,6 +163,24 @@ async fn tenants(store: &Store, id: &str) -> Result<Vec<String>, Box<dyn Error>>
     .await?)
 }
 
+/// Holds every version of `versions` to its committer and its reason.
+fn attributed(versions: &Versions) {
+    assert!(
+        versions
+            .versions
+            .iter()
+            .all(|version| !version.committer.is_empty() && version.committer != "-"),
+        "every version names its committer: {versions:?}"
+    );
+    assert!(
+        versions
+            .versions
+            .iter()
+            .all(|version| version.reason.as_deref() == Some(REASON)),
+        "every version names its reason, the deletion's too: {versions:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_if_match()
 -> Result<(), Box<dyn Error>> {
@@ -261,20 +279,7 @@ async fn a_source_and_its_tenants_are_created_changed_disabled_and_deleted_with_
         vec![(1, false), (2, false), (3, false), (4, true)],
         numbered
     );
-    assert!(
-        versions
-            .versions
-            .iter()
-            .all(|version| !version.committer.is_empty() && version.committer != "-"),
-        "every version names its committer: {versions:?}"
-    );
-    assert!(
-        versions
-            .versions
-            .iter()
-            .all(|version| version.reason.as_deref() == Some(REASON)),
-        "every version names its reason, the deletion's too: {versions:?}"
-    );
+    attributed(&versions);
     Ok(())
 }
 
