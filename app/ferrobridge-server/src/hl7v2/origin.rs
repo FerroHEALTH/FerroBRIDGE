@@ -326,9 +326,10 @@ const AUTHORS: [(&str, usize); 2] = [("TXA", 9), ("TXA", 5)];
 /// `XCN` data type it was read from (our own design).
 const XCN: &str = "XCN";
 
-/// Returns the clinician `message` names, a document's author first, then the
-/// first of EVN-5, OBX-16, ORC-12 and OBR-16 that names one: XCN.3 and XCN.2 the name, XCN.1 the id,
-/// and the assigning authority (XCN.9) its namespace.
+/// Returns the clinician `message` names, a document's author first.
+///
+/// Then the first of EVN-5, OBX-16, ORC-12 and OBR-16 that names one: XCN.3 and
+/// XCN.2 the name, XCN.1 the id, and the assigning authority (XCN.9) its namespace.
 ///
 /// With an assigning authority the id is also the composer's identifier:
 /// XCN.9 is the authority that issued it (`DV_IDENTIFIER.issuer`, "Authority
