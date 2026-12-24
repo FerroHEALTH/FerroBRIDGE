@@ -47,7 +47,7 @@ fn sent(table: &str, code: &str) -> Value {
 }
 
 /// The Bundle of one document that holds `content`, with `more` beside it.
-fn bundle(content: Value, more: Value) -> Value {
+fn bundle(content: &Value, more: Value) -> Value {
     let mut document = json!({
         "resourceType": "DocumentReference",
         "meta": {"profile": ["https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-document"]},
@@ -92,7 +92,7 @@ fn letter() -> Value {
 
 #[test]
 fn a_pdf_is_stored_with_the_bytes_that_were_sent() -> Result<(), Box<dyn Error>> {
-    let composition = stored(&bundle(letter(), json!({})))?;
+    let composition = stored(&bundle(&letter(), json!({})))?;
     assert_eq!(
         Some("openEHR-EHR-COMPOSITION.report.v1"),
         composition["archetype_node_id"].as_str()
@@ -125,7 +125,7 @@ fn a_pdf_is_stored_with_the_bytes_that_were_sent() -> Result<(), Box<dyn Error>>
 #[test]
 fn a_text_and_a_pdf_of_one_message_are_one_document() -> Result<(), Box<dyn Error>> {
     let composition = stored(&bundle(
-        json!([
+        &json!([
             {"attachment": {"contentType": "text/plain", "data": TEXT, "title": "Findings"}},
             {"attachment": {"contentType": "application/pdf", "data": PDF, "title": "Scan"}}]),
         json!({}),
@@ -146,7 +146,7 @@ fn a_text_and_a_pdf_of_one_message_are_one_document() -> Result<(), Box<dyn Erro
 #[test]
 fn every_status_is_stored_with_the_code_of_the_message() -> Result<(), Box<dyn Error>> {
     let composition = stored(&bundle(
-        letter(),
+        &letter(),
         json!({"securityLabel": [{"coding": [{
             "system": "http://terminology.hl7.org/CodeSystem/v2-0272", "code": "R"}]}]}),
     ))?;
@@ -178,7 +178,7 @@ fn every_status_is_stored_with_the_code_of_the_message() -> Result<(), Box<dyn E
 #[test]
 fn a_document_has_its_number_its_author_and_its_times() -> Result<(), Box<dyn Error>> {
     let composition = stored(&bundle(
-        letter(),
+        &letter(),
         json!({"author": [{"display": "Synthetic Author"}]}),
     ))?;
     let number = composition["context"]["other_context"]["items"]
