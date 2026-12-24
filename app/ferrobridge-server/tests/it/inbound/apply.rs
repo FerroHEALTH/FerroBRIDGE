@@ -606,7 +606,7 @@ async fn an_hl7v2_merge_carried_in_its_event_reaches_the_identity_source_as_reso
             document: serde_json::json!({"routes": [{
                 "sending_application": "ADMIT", "sending_facility": "NORTHHOSP",
                 "source_cidrs": ["127.0.0.0/8"]
-            }]}),
+            }], "patient_domains": [LOCAL]}),
         },
     )
     .await?;

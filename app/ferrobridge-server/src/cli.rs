@@ -145,6 +145,16 @@ pub enum Mapping {
         #[arg(long)]
         vocabulary: bool,
     },
+    /// Writes the templates of the mapping sets the server ships to files, for
+    /// the administrator of the CDR to load.
+    Templates {
+        /// The directory to write them into, made when it is missing.
+        #[arg(long, value_name = "DIR")]
+        directory: PathBuf,
+        /// The sets, by the names `[mappings] shipped` takes.
+        #[arg(value_name = "SET", required = true)]
+        names: Vec<String>,
+    },
     /// Writes the logical model of one schema of an `OpenAPI` document, a
     /// `StructureDefinition` of `kind = logical`, to stdout.
     LogicalModel {
@@ -323,6 +333,32 @@ mod tests {
             let cli = Cli::try_parse_from(argv).expect("the subcommand parses");
             assert_eq!(expected, cli.command, "{argv:?}");
         }
+    }
+
+    #[test]
+    fn the_templates_job_takes_its_sets_beside_the_global_set_option() {
+        let cli = Cli::try_parse_from([
+            "ferrobridge",
+            "mapping",
+            "templates",
+            "--directory",
+            "out",
+            "--set",
+            "telemetry.format=json",
+            "annex-x",
+            "mpd",
+        ])
+        .expect("the subcommand parses");
+        assert_eq!(1, cli.config.sets.len());
+        assert_eq!(
+            Command::Mapping {
+                command: Mapping::Templates {
+                    directory: PathBuf::from("out"),
+                    names: vec![String::from("annex-x"), String::from("mpd")],
+                },
+            },
+            cli.command
+        );
     }
 
     #[test]

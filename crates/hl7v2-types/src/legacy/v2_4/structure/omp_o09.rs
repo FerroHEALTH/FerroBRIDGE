@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`OMP_O09`], one `static` so a structure with the same tree links to it.
-pub static OMP_O09_NODES: [Node; 3] = [
+pub static OMP_O09_NODES: [Node; 4] = [
     Node::Segment(SegmentRef {
         id: "OMP_O09.1-MSH",
         position: 1,
@@ -98,209 +98,205 @@ pub static OMP_O09_NODES: [Node; 3] = [
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE",
+                ],
+            }),
+            Node::Group(Group {
+                id: "OMP_O09.3-PATIENT.5-INSURANCE",
+                position: 5,
+                name: "INSURANCE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.3-PATIENT.5-INSURANCE.1-IN1",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::in1::IN1,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.3-PATIENT.5-INSURANCE.2-IN2",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::in2::IN2,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.3-PATIENT.5-INSURANCE.3-IN3",
                         position: 3,
-                        name: "INSURANCE",
+                        segment: &crate::legacy::v2_4::segment::in3::IN3,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.3-PATIENT.6-GT1",
+                position: 6,
+                segment: &crate::legacy::v2_4::segment::gt1::GT1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.3-PATIENT.7-AL1",
+                position: 7,
+                segment: &crate::legacy::v2_4::segment::al1::AL1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+        ],
+    }),
+    Node::Group(Group {
+        id: "OMP_O09.4-ORDER",
+        position: 4,
+        name: "ORDER",
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Unbounded,
+        },
+        kind: GroupKind::Sequence,
+        children: &[
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.4-ORDER.1-ORC",
+                position: 1,
+                segment: &crate::legacy::v2_4::segment::orc::ORC,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.4-ORDER.2-RXO",
+                position: 2,
+                segment: &crate::legacy::v2_4::segment::rxo::RXO,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.4-ORDER.3-NTE",
+                position: 3,
+                segment: &crate::legacy::v2_4::segment::nte::NTE,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.4-ORDER.4-RXR",
+                position: 4,
+                segment: &crate::legacy::v2_4::segment::rxr::RXR,
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "OMP_O09.4-ORDER.5-COMPONENT",
+                position: 5,
+                name: "COMPONENT",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.4-ORDER.5-COMPONENT.1-RXC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::rxc::RXC,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.4-ORDER.5-COMPONENT.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
                         cardinality: Cardinality {
                             min: 0,
                             max: Max::Unbounded,
                         },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.1-IN1",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::in1::IN1,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.2-IN2",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::in2::IN2,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.3-IN3",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::in3::IN3,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.4-GT1",
-                                position: 4,
-                                segment: &crate::legacy::v2_4::segment::gt1::GT1,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.5-AL1",
-                                position: 5,
-                                segment: &crate::legacy::v2_4::segment::al1::AL1,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Group(Group {
-                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER",
-                                position: 6,
-                                name: "ORDER",
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Unbounded,
-                                },
-                                kind: GroupKind::Sequence,
-                                children: &[
-                                    Node::Segment(SegmentRef {
-                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.1-ORC",
-                                        position: 1,
-                                        segment: &crate::legacy::v2_4::segment::orc::ORC,
-                                        cardinality: Cardinality {
-                                            min: 1,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.2-RXO",
-                                        position: 2,
-                                        segment: &crate::legacy::v2_4::segment::rxo::RXO,
-                                        cardinality: Cardinality {
-                                            min: 1,
-                                            max: Max::Bounded(1),
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.3-NTE",
-                                        position: 3,
-                                        segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Unbounded,
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Segment(SegmentRef {
-                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.4-RXR",
-                                        position: 4,
-                                        segment: &crate::legacy::v2_4::segment::rxr::RXR,
-                                        cardinality: Cardinality {
-                                            min: 1,
-                                            max: Max::Unbounded,
-                                        },
-                                        status: None,
-                                    }),
-                                    Node::Group(Group {
-                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT",
-                                        position: 5,
-                                        name: "COMPONENT",
-                                        cardinality: Cardinality {
-                                            min: 0,
-                                            max: Max::Bounded(1),
-                                        },
-                                        kind: GroupKind::Sequence,
-                                        children: &[
-                                            Node::Segment(SegmentRef {
-                                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.1-RXC",
-                                                position: 1,
-                                                segment: &crate::legacy::v2_4::segment::rxc::RXC,
-                                                cardinality: Cardinality {
-                                                    min: 1,
-                                                    max: Max::Unbounded,
-                                                },
-                                                status: None,
-                                            }),
-                                            Node::Segment(SegmentRef {
-                                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.2-NTE",
-                                                position: 2,
-                                                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                                cardinality: Cardinality {
-                                                    min: 0,
-                                                    max: Max::Unbounded,
-                                                },
-                                                status: None,
-                                            }),
-                                            Node::Group(Group {
-                                                id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.3-OBSERVATION",
-                                                position: 3,
-                                                name: "OBSERVATION",
-                                                cardinality: Cardinality {
-                                                    min: 0,
-                                                    max: Max::Unbounded,
-                                                },
-                                                kind: GroupKind::Sequence,
-                                                children: &[
-                                                    Node::Segment(SegmentRef {
-                                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.3-OBSERVATION.1-OBX",
-                                                        position: 1,
-                                                        segment:
-                                                            &crate::legacy::v2_4::segment::obx::OBX,
-                                                        cardinality: Cardinality {
-                                                            min: 1,
-                                                            max: Max::Bounded(1),
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                    Node::Segment(SegmentRef {
-                                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.3-OBSERVATION.2-NTE",
-                                                        position: 2,
-                                                        segment:
-                                                            &crate::legacy::v2_4::segment::nte::NTE,
-                                                        cardinality: Cardinality {
-                                                            min: 0,
-                                                            max: Max::Unbounded,
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                    Node::Segment(SegmentRef {
-                                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.3-OBSERVATION.3-FT1",
-                                                        position: 3,
-                                                        segment:
-                                                            &crate::legacy::v2_4::segment::ft1::FT1,
-                                                        cardinality: Cardinality {
-                                                            min: 0,
-                                                            max: Max::Unbounded,
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                    Node::Segment(SegmentRef {
-                                                        id: "OMP_O09.3-PATIENT.4-PATIENT_VISIT.3-INSURANCE.6-ORDER.5-COMPONENT.3-OBSERVATION.4-BLG",
-                                                        position: 4,
-                                                        segment:
-                                                            &crate::legacy::v2_4::segment::blg::BLG,
-                                                        cardinality: Cardinality {
-                                                            min: 0,
-                                                            max: Max::Bounded(1),
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                ],
-                                            }),
-                                        ],
-                                    }),
-                                ],
-                            }),
-                        ],
+                        status: None,
                     }),
                 ],
+            }),
+            Node::Group(Group {
+                id: "OMP_O09.4-ORDER.6-OBSERVATION",
+                position: 6,
+                name: "OBSERVATION",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.4-ORDER.6-OBSERVATION.1-OBX",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::obx::OBX,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "OMP_O09.4-ORDER.6-OBSERVATION.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.4-ORDER.7-FT1",
+                position: 7,
+                segment: &crate::legacy::v2_4::segment::ft1::FT1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "OMP_O09.4-ORDER.8-BLG",
+                position: 8,
+                segment: &crate::legacy::v2_4::segment::blg::BLG,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
             }),
         ],
     }),

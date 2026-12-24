@@ -8,8 +8,9 @@
 //! versions; `POST` creates one; `PUT` and `DELETE` take `If-Match` with the
 //! `ETag` they replace, and a stale one answers `412` (RFC 9110 §13.1.1); a
 //! missing one answers `428` (RFC 6585 §3). Disabling is a `PUT` with
-//! `"enabled": false`. The committer of every version is the subject of the
-//! operator's token. No specification governs the operator surface: our own
+//! `"enabled": false`. Every write names its reason in the
+//! `Ferrobridge-Reason` header, and each version keeps it with its committer,
+//! the subject of the operator's token. No specification governs the operator surface: our own
 //! design.
 
 use std::sync::Arc;
@@ -25,11 +26,11 @@ use uuid::Uuid;
 use super::guard;
 use super::lane::{Lane, Optional as _};
 use super::refused::Refused;
-use super::save::subject_of;
+use super::save::{reason, subject_of};
 use crate::problem::Kind;
 use crate::sources::Sources;
 use crate::sources::document::Document;
-use crate::sources::store::WriteError;
+use crate::sources::store::{Commit, WriteError};
 
 /// The sources a request reads and writes, `None` without `[state]`.
 type Held = State<Option<Arc<Sources>>>;
@@ -96,6 +97,14 @@ fn expected(headers: &HeaderMap, missing: &'static str) -> Result<Option<i64>, R
         Matched::Any => Ok(None),
         Matched::Version(version) => Ok(Some(version)),
     }
+}
+
+/// Returns the reason `headers` name, or the refusal of a write without one.
+fn reasoned(headers: &HeaderMap) -> Result<String, Refused> {
+    reason(headers).ok_or(Refused::Problem(
+        Kind::ReasonRequired,
+        "a change of a source names its reason in the Ferrobridge-Reason header, one line of at most 200 characters",
+    ))
 }
 
 /// Returns the document `write` carries, checked against its kind, or the
@@ -197,22 +206,32 @@ async fn versions(State(sources): Held, Path(id): Path<String>) -> Result<Respon
 /// `Location` and `ETag`.
 async fn create(
     State(sources): Held,
+    headers: HeaderMap,
     access: ferrohealth_smart::resource::Access,
     axum::Json(write): axum::Json<Write>,
 ) -> Result<Response, Refused> {
     let sources = sources.ok_or(Sources::OFF)?;
+    let reason = reasoned(&headers)?;
     let document = validated(&sources, &write)?;
     let subject = subject_of(&access);
     let created = sources
         .store()
-        .create(&write, &document, subject)
+        .create(
+            &write,
+            &document,
+            Commit {
+                committer: subject,
+                reason: &reason,
+            },
+        )
         .await
         .map_err(|error| refused(&error))?;
     guard::audited!(
         subject,
         "create-source",
         StatusCode::CREATED,
-        source = created.id.to_string().as_str()
+        source = created.id.to_string().as_str(),
+        reason = reason.as_str()
     )
     .await;
     let mut response = answered(&created, StatusCode::CREATED);
@@ -236,18 +255,29 @@ async fn change(
         &headers,
         "a change names the version it replaces in If-Match",
     )?;
+    let reason = reasoned(&headers)?;
     let document = validated(&sources, &write)?;
     let subject = subject_of(&access);
     let changed = sources
         .store()
-        .update(id, expected, &write, &document, subject)
+        .update(
+            id,
+            expected,
+            &write,
+            &document,
+            Commit {
+                committer: subject,
+                reason: &reason,
+            },
+        )
         .await
         .map_err(|error| refused(&error))?;
     guard::audited!(
         subject,
         "change-source",
         StatusCode::OK,
-        source = id.to_string().as_str()
+        source = id.to_string().as_str(),
+        reason = reason.as_str()
     )
     .await;
     Ok(answered(&changed, StatusCode::OK))
@@ -266,17 +296,26 @@ async fn remove(
         &headers,
         "a deletion names the version it replaces in If-Match",
     )?;
+    let reason = reasoned(&headers)?;
     let subject = subject_of(&access);
     sources
         .store()
-        .delete(id, expected, subject)
+        .delete(
+            id,
+            expected,
+            Commit {
+                committer: subject,
+                reason: &reason,
+            },
+        )
         .await
         .map_err(|error| refused(&error))?;
     guard::audited!(
         subject,
         "delete-source",
         StatusCode::NO_CONTENT,
-        source = id.to_string().as_str()
+        source = id.to_string().as_str(),
+        reason = reason.as_str()
     )
     .await;
     Ok(StatusCode::NO_CONTENT.into_response())
