@@ -52,6 +52,7 @@ use fhir_types::codec::{DecodeError, DecodeErrorKind, Value};
 use fhirconnect::tree::error::{ParseError, ResolveError, WriteError};
 
 use crate::map::convert::ConvertError;
+use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
 use crate::map::terminology::Terminology;
@@ -776,6 +777,9 @@ impl Mapped {
 /// ([`Terminology::max_age`]) takes the held answer, and any other is
 /// searched on the server's identifier registry.
 ///
+/// `types` holds the media types the site gives the names its sender writes for a
+/// file, none when it names none.
+///
 /// # Errors
 ///
 /// Returns [`MapError::NoMessageMap`] when the corpus has no message map for
@@ -790,8 +794,9 @@ pub async fn map(
     parsed: &Parsed,
     maps: &Maps,
     terminology: Option<&Terminology>,
+    types: &MediaTypes,
 ) -> Result<Mapped, MapError> {
-    let mut run = run::Run::new(maps, parsed);
+    let mut run = run::Run::new(maps, parsed).with_media_types(types);
     run.message()?;
     let translations = run.translate(terminology.map(Terminology::client)).await?;
     run.register(terminology).await?;

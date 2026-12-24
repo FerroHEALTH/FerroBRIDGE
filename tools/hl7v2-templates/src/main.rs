@@ -42,7 +42,7 @@ struct Template {
 }
 
 /// The templates this tool writes.
-const TEMPLATES: [Template; 3] = [
+const TEMPLATES: &[Template] = &[
     Template {
         path: "crates/eehrxf/templates/hl7v2-document/ferrobridge_document.opt",
         archetypes: &document::ARCHETYPES,
@@ -90,7 +90,7 @@ fn main() -> Result<()> {
     };
     let root = root();
     let mut out = io::stdout().lock();
-    for template in &TEMPLATES {
+    for template in TEMPLATES {
         let name = template.path;
         let path = root.join(name);
         let written = template.written(&root)?;
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn each_committed_template_is_its_definitions_output() {
         let root = root();
-        for template in &TEMPLATES {
+        for template in TEMPLATES {
             let name = template.path;
             let committed =
                 std::fs::read_to_string(root.join(name)).expect("the committed template reads");
@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn a_definition_writes_the_same_bytes_twice() {
         let root = root();
-        for template in &TEMPLATES {
+        for template in TEMPLATES {
             assert_eq!(
                 template.written(&root).expect("writes"),
                 template.written(&root).expect("writes again")

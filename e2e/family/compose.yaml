@@ -63,7 +63,7 @@ services:
       - "127.0.0.1:8280:8280"
 
   ferroehr-postgres:
-    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc15@sha256:7cead098f7e30726e9d7c57b29daf9ce42c3afda9c56b83ce45d6d7136b22af7
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc16@sha256:5818742015f8a7e4bbc179ced666645ca447b64c372756777df68f5feef2196b
     network_mode: service:net
     command: [postgres, -c, listen_addresses=127.0.0.1]
     environment:
@@ -79,7 +79,7 @@ services:
 
   ferroehr:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc15@sha256:27bd5285a493c458ba2bbe4c010828ba8eff57e65f5d3b4869451ab797291a00
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc16@sha256:69e432aed6a3d1ca4554b23a0d9affe6dfe5b8d76d39df1c0b70bd3e4b640e9b
     depends_on:
       ferroehr-postgres: { condition: service_healthy }
     environment:
@@ -145,14 +145,13 @@ services:
 
   ferroterm:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroterm:0.8.0@sha256:b14a4afc91217e32dd5ae2a2cf916705f3040a0a8077b7ed562c7d8ce4ce3ee0
+    image: ghcr.io/ferrohealth/ferroterm:0.8.2@sha256:a772f9c80848f0532b494ff8955d86953b6b4870cf7b7dce24d91820d93e0389
     environment:
       FERROTERM__SERVER__LISTEN: 0.0.0.0:8083
-      FERROTERM__TERMINOLOGY__CODE_SYSTEMS: '["/data/packages/hl7.terminology.r4/package","/data/packages/hl7.fhir.uv.v2mappings/package","/data/packages/hl7v2-values/package"]'
+      # HL7's version 2 tables and their maps to FHIR, which the image carries.
+      FERROTERM__TERMINOLOGY__CODE_SYSTEMS: /usr/share/ferroterm/hl7v2
       FERROTERM__TELEMETRY__FORMAT: json
       FERROTERM__USAGE_REPORT__ENABLED: "false"
-    volumes:
-      - ./.work/packages:/data/packages:ro
 
   ferrobridge-postgres:
     <<: *postgres

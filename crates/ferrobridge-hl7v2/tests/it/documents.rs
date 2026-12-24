@@ -6,6 +6,7 @@
 //!
 //! Every message, person, number and document here is invented.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
 use fhir_types::codec::Value;
 
@@ -40,6 +41,7 @@ async fn run_in(version: &str, header: &str, content: &[&str]) -> Mapped {
         &support::parsed(&fixtures::message(&bytes)),
         support::shipped(),
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps")
@@ -217,4 +219,36 @@ async fn a_status_keeps_the_code_of_the_message_beside_the_one_of_fhir() {
             .and_then(|context| context.get("period")?.get("start")?.as_str()),
         Some("2026-09-25T09:50:00+02:00")
     );
+}
+
+#[tokio::test]
+async fn a_type_without_a_system_is_a_code_of_hl7_s_own_table() {
+    for (written, code, display) in [
+        ("DS", "DS", None),
+        ("HP^history & physical", "HP", Some("history & physical")),
+    ] {
+        let header = format!("TXA|1|{written}|TX|20260925095000+0200||||||||DOC-0087|||||LA");
+        let mapped = run(&header, &["OBX|1|TX|1^Note^L||Seen today.||||||F"]).await;
+        let coding = resources(mapped.bundle(), "DocumentReference")
+            .into_iter()
+            .find_map(|document| {
+                document
+                    .get("type")?
+                    .get("coding")?
+                    .as_array()?
+                    .first()
+                    .cloned()
+            })
+            .expect("the document has its type");
+        let text = |name: &str| coding.get(name).and_then(Value::as_str);
+        assert_eq!(
+            (text("system"), text("code"), text("display")),
+            (
+                Some("http://terminology.hl7.org/CodeSystem/v2-0270"),
+                Some(code),
+                display
+            ),
+            "{written}"
+        );
+    }
 }

@@ -4,7 +4,7 @@
 # scripts/vendor/ckm-hl7v2-xml.sh
 #
 # Vendors the published CKM archetypes of the templates for HL7 v2 messages
-# (#3079, #3087, #3088), in the CKM's own XML form (ITS-XML Archetype.xsd),
+# (#3079, #3086, #3087, #3088), in the CKM's own XML form (ITS-XML Archetype.xsd),
 # into crates/eehrxf/templates/ckm/hl7v2-xml/
 # (.claude/rules/vendored-inputs.md). The OPT 1.4 writer of openehr-its reads
 # this form; tools/hl7v2-templates writes the templates from it.
@@ -34,6 +34,9 @@ item="CKM archetypes of the HL7 v2 templates (XML)"
 dest="crates/eehrxf/templates/ckm/hl7v2-xml"
 rest="https://ckm.openehr.org/ckm/rest/v1/archetypes"
 licence="https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt"
+# reason_for_encounter states the 3.0 licence, whose section 4(b) lets an adaptation
+# take a later version, so a template of it is under 4.0 as the others are.
+licence3="https://creativecommons.org/licenses/by-sa/3.0/legalcode.txt"
 # CKM id, archetype id, revision.
 archetypes=(
   "1013.1.1324 openEHR-EHR-COMPOSITION.report-result.v1 1.1.0"
@@ -46,6 +49,8 @@ archetypes=(
   "1013.1.123 openEHR-EHR-ACTION.medication.v1 1.6.0"
   "1013.1.5947 openEHR-EHR-CLUSTER.medication.v2 2.0.6"
   "1013.1.5948 openEHR-EHR-CLUSTER.dosage.v2 2.0.3"
+  "1013.1.120 openEHR-EHR-COMPOSITION.encounter.v1 1.0.12"
+  "1013.1.290 openEHR-EHR-EVALUATION.reason_for_encounter.v1 1.0.3"
 )
 
 pin="$(corpus_pin_cell "$item")"
@@ -63,14 +68,20 @@ for row in "${archetypes[@]}"; do
   grep -qF "<value>$name</value>" "$file" || die "$cid is not $name"
   grep -qF "id=\"revision\">$revision<" "$file" ||
     die "$name is no longer at revision $revision"
-  grep -qF 'Creative Commons Attribution-ShareAlike 4.0' "$file" ||
-    die "$name does not state CC BY-SA 4.0"
+  case "$name" in
+    openEHR-EHR-EVALUATION.reason_for_encounter.v1) version=3.0 ;;
+    *) version=4.0 ;;
+  esac
+  grep -qF "Creative Commons Attribution-ShareAlike $version" "$file" ||
+    die "$name does not state CC BY-SA $version"
   listing="$listing
-- \`$name.xml\` revision $revision from <$rest/$cid/xml>, sha256 \`$(corpus_sha256 "$file")\`"
+- \`$name.xml\` revision $revision, CC BY-SA $version, from <$rest/$cid/xml>, sha256 \`$(corpus_sha256 "$file")\`"
 done
 corpus_download "$licence" "$tmp/out/LICENSE" || die "download of the licence failed"
 grep -q 'Attribution-ShareAlike 4.0 International' "$tmp/out/LICENSE" ||
   die "the licence text is not CC BY-SA 4.0"
+corpus_download "$licence3" "$tmp/out/LICENSE-CC-BY-SA-3.0" || die "download of the 3.0 licence failed"
+grep -q 'ShareAlike 3.0' "$tmp/out/LICENSE-CC-BY-SA-3.0" || die "the licence text is not CC BY-SA 3.0"
 
 got="$(corpus_tree_digest "$tmp/out")"
 [ "$got" = "$want" ] || die "the archetypes hash to $got, the pin records $want"
@@ -98,14 +109,16 @@ docs/VERSIONS.md, and re-run the script.
 - Tree digest (sha256 over the sorted per-file \`sha256  path\` listing,
   \`PROVENANCE.md\` excluded): \`$got\`
 - Fetched: $fetched
-- Upstream licence: Creative Commons Attribution-ShareAlike 4.0 International,
-  which each archetype states in its own description; its text is
-  \`LICENSE\` beside this file, from <$licence>
+- Upstream licence: Creative Commons Attribution-ShareAlike, 4.0 International or
+  3.0 as each archetype states in its own description and the list below repeats;
+  the texts are \`LICENSE\` (4.0, from <$licence>) and
+  \`LICENSE-CC-BY-SA-3.0\` (from <$licence3>)
+  beside this file
 - Copyright: openEHR Foundation, as each archetype states
-- Use: \`tools/hl7v2-templates\` writes the operational templates
-  \`ferrobridge_laboratory_report\` (#3079), \`ferrobridge_document\` (#3087) and
-  \`ferrobridge_vaccination\` (#3088) from them. Each is adapted from them, so it
-  carries the same licence
+- Use: \`tools/hl7v2-templates\` writes the operational templates of
+  laboratory reports (#3079), visits (#3086), documents (#3087) and vaccinations
+  (#3088) from them. Each is adapted from them and is under the 4.0 licence,
+  which section 4(b) of the 3.0 licence admits
 
 Files:
 $listing

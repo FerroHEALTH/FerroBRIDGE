@@ -4,6 +4,7 @@
 //! The value of a result, whatever its type: a text reaches its Observation,
 //! and a value that reaches none is named.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
 use fhir_types::codec::Value;
@@ -30,6 +31,7 @@ async fn run(version: &str, results: &[&str], corpus: &Maps) -> Mapped {
         &support::parsed(&fixtures::message(&bytes)),
         corpus,
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps")
