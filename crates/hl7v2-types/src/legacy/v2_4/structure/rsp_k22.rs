@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RSP_K22`], one `static` so a structure with the same tree links to it.
-pub static RSP_K22_NODES: [Node; 6] = [
+pub static RSP_K22_NODES: [Node; 7] = [
     Node::Segment(SegmentRef {
         id: "RSP_K22.1-MSH",
         position: 1,
@@ -98,17 +98,17 @@ pub static RSP_K22_NODES: [Node; 6] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "RSP_K22.6-QUERY_RESPONSE.4-DSC",
-                position: 4,
-                segment: &crate::segment::dsc::DSC,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RSP_K22.7-DSC",
+        position: 7,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

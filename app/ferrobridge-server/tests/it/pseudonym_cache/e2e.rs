@@ -503,9 +503,15 @@ async fn the_pseudonym_cache_follows_ferropix_through_its_pmir_feed() -> Result<
     }
     let stack = Box::pin(Stack::start()).await?;
     let source = &stack.source;
-    let a = source.source(Some(SUBJECTS), "synthetic-cache-a")?;
-    let b = source.source(Some(SUBJECTS), "synthetic-cache-b")?;
-    let c = source.source(Some(SUBJECTS), "synthetic-cache-c")?;
+    let a = source
+        .source_domains()
+        .source(Some(SUBJECTS), "synthetic-cache-a")?;
+    let b = source
+        .source_domains()
+        .source(Some(SUBJECTS), "synthetic-cache-b")?;
+    let c = source
+        .source_domains()
+        .source(Some(SUBJECTS), "synthetic-cache-c")?;
     let patient_a = patient("synthetic-cache-a", "Alpha", "1971-02-03")?;
     source.feed(&a, &patient_a).await?;
     source

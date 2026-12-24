@@ -110,7 +110,7 @@ fn loaded() -> Result<programs::Loaded, Box<dyn Error>> {
         indexes.insert(index.template_id().to_owned(), Arc::new(index));
     }
     let set = programs::read_set(Path::new(MAPPINGS))?;
-    let compiled = programs::compile_set(&set, &indexes)?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &indexes)?;
     Ok(compiled
         .by_context(CONTEXT)
         .cloned()

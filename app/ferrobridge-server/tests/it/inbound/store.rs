@@ -19,12 +19,19 @@ use ferrobridge_server::inbound::store::{
 };
 use ferrobridge_server::inbound::worker::{Attempt, Failed, Handler, Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Failure, Policy};
+use ferrobridge_server::sources::store::Commit;
 use ferrobridge_server::sources::{Source, Sources};
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
 use http::HeaderMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
+
+/// Who the cases write a source as, and why.
+pub(crate) const COMMIT: Commit<'static> = Commit {
+    committer: "operator-test",
+    reason: "a source of the case",
+};
 
 /// A replica's store on the database at `url`.
 pub(crate) async fn replica(url: &str) -> Result<Store, Box<dyn Error>> {
@@ -98,10 +105,7 @@ pub(crate) fn sources(store: &Store, secrets: &std::path::Path) -> Result<Source
 /// Creates `write` through `sources`.
 pub(crate) async fn create(sources: &Sources, write: &Write) -> Result<Source, Box<dyn Error>> {
     let document = sources.validate(write.kind, &write.document)?;
-    Ok(sources
-        .store()
-        .create(write, &document, "operator-test")
-        .await?)
+    Ok(sources.store().create(write, &document, COMMIT).await?)
 }
 
 /// The event of tenant `tenant` about entity `id`.

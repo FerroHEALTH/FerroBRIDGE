@@ -52,9 +52,10 @@ async fn query_of(query: &str) -> Result<serde_json::Value, Box<dyn Error>> {
 }
 
 #[tokio::test]
-async fn a_token_with_a_system_compares_the_translated_system_and_the_code()
+async fn a_token_with_a_system_compares_the_system_under_both_its_names_and_the_code()
 -> Result<(), Box<dyn Error>> {
-    // R4 search.html §3.1.1.4.10: [system]|[code] matches both.
+    // R4 search.html §3.1.1.4.10: [system]|[code] matches both. The facade stores a posted
+    // system as its URI (FHIRconnect 1.0.0, CODE_PHRASE.adoc), and other systems name theirs.
     let query = query_of("code=http://snomed.info/sct%7C44054006").await?;
     let text = query["q"].as_str().unwrap_or_default();
     assert!(text.contains(&format!("{SYSTEM} = $")), "{text}");
@@ -63,7 +64,7 @@ async fn a_token_with_a_system_compares_the_translated_system_and_the_code()
     assert!(values.contains(&String::from("SNOMED-CT")), "{values:?}");
     assert!(values.contains(&String::from("44054006")), "{values:?}");
     assert!(
-        !values.contains(&String::from("http://snomed.info/sct")),
+        values.contains(&String::from("http://snomed.info/sct")),
         "{values:?}"
     );
     Ok(())

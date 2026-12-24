@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`OUL_R21`], one `static` so a structure with the same tree links to it.
-pub static OUL_R21_NODES: [Node; 6] = [
+pub static OUL_R21_NODES: [Node; 7] = [
     Node::Segment(SegmentRef {
         id: "OUL_R21.1-MSH",
         position: 1,
@@ -266,29 +266,29 @@ pub static OUL_R21_NODES: [Node; 6] = [
                         },
                         status: None,
                     }),
-                    Node::Segment(SegmentRef {
-                        id: "OUL_R21.6-ORDER_OBSERVATION.6-OBSERVATION.5-CTI",
-                        position: 5,
-                        segment: &crate::legacy::v2_5::segment::cti::CTI,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Unbounded,
-                        },
-                        status: None,
-                    }),
-                    Node::Segment(SegmentRef {
-                        id: "OUL_R21.6-ORDER_OBSERVATION.6-OBSERVATION.6-DSC",
-                        position: 6,
-                        segment: &crate::segment::dsc::DSC,
-                        cardinality: Cardinality {
-                            min: 0,
-                            max: Max::Bounded(1),
-                        },
-                        status: None,
-                    }),
                 ],
             }),
+            Node::Segment(SegmentRef {
+                id: "OUL_R21.6-ORDER_OBSERVATION.7-CTI",
+                position: 7,
+                segment: &crate::legacy::v2_5::segment::cti::CTI,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "OUL_R21.7-DSC",
+        position: 7,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

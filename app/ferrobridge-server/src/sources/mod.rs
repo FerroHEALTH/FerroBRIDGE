@@ -84,6 +84,13 @@ impl Source {
         })
     }
 
+    /// Returns whether the source is an MLLP source that names no
+    /// `patient_domains`, so every message of it is rejected.
+    #[must_use]
+    pub fn undomained(&self) -> bool {
+        matches!(&self.parsed, Document::Mllp(mllp) if mllp.domains().accepted().is_empty())
+    }
+
     /// Returns the source as the operator API writes it.
     #[must_use]
     pub fn document(&self) -> ferrobridge_operator_api::sources::Source {
@@ -94,6 +101,11 @@ impl Source {
             enabled: self.enabled,
             version: self.version.cast_unsigned(),
             document: self.document.clone(),
+            missing: if self.undomained() {
+                vec![String::from("patient_domains")]
+            } else {
+                Vec::new()
+            },
             updated_by: self.updated_by.clone(),
             updated_at: self.updated_at.clone(),
         }
@@ -147,6 +159,15 @@ impl Snapshot {
             .values()
             .find(|source| source.name == name)
             .cloned()
+    }
+
+    /// Returns the name of each source that names no `patient_domains`.
+    fn undomained(&self) -> Vec<String> {
+        self.by_id
+            .values()
+            .filter(|source| source.undomained())
+            .map(|source| source.name.clone())
+            .collect()
     }
 
     /// Returns the source the MLLP sender `application` at `facility` is
@@ -207,8 +228,14 @@ impl Held {
 
     /// Reloads every source into the snapshot.
     async fn reload_all(&self) -> Result<(), sqlx::Error> {
-        let sources = self.store.list().await?;
-        self.swap(Snapshot::of(sources));
+        let snapshot = Snapshot::of(self.store.list().await?);
+        for source in snapshot.undomained() {
+            tracing::warn!(
+                source,
+                "an HL7 v2 source names no patient_domains, so its messages are rejected until a change of the source names them"
+            );
+        }
+        self.swap(snapshot);
         Ok(())
     }
 }
@@ -397,6 +424,13 @@ impl Sources {
         &self.held.store
     }
 
+    /// Returns the name of each MLLP source of the snapshot that names no
+    /// `patient_domains`.
+    #[must_use]
+    pub fn undomained(&self) -> Vec<String> {
+        self.held.current().undomained()
+    }
+
     /// Whether a lookup may answer from the snapshot.
     fn trusted(&self) -> bool {
         self.listened.is_listening() && self.held.whole.load(Ordering::Acquire)
@@ -432,7 +466,7 @@ impl Sources {
     ///
     /// # Errors
     /// Returns [`Invalid`] for a document of another shape, one that breaks
-    /// a rule of its kind, one naming a secret the directory does not hold,
+    /// a rule of its kind, an MLLP source without patient domains, one naming a secret the directory does not hold,
     /// or one whose resolution names a map the revision does not run.
     pub fn validate(&self, kind: Kind, value: &serde_json::Value) -> Result<Document, Invalid> {
         let document = Document::read(kind, value)?;
@@ -440,6 +474,13 @@ impl Sources {
             && let Some(resolution) = webhook.resolve.as_ref()
         {
             resolution.runs_on(&self.structuremaps.current())?;
+        }
+        if let Document::Mllp(mllp) = &document
+            && mllp.domains().accepted().is_empty()
+        {
+            return Err(Invalid(String::from(
+                "patient_domains names no identifier system, so no patient of the source would be taken",
+            )));
         }
         for name in document.secrets() {
             let held = self
