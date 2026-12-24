@@ -5,10 +5,13 @@
 
 **Audience:** anyone who decides whether a lane fits, before installing it.
 
-This page says for each lane what works from the release as it is, what you
-add, and what does not work yet. A lane is called working when a test shows a
-result at its end, and the last column says how close that test is to your
-installation. Each open point names its issue.
+This page describes v0.0.43, the release you can download. It says for each
+lane what works from that release as it is, what you add, and what does not
+work. A lane is called working when a test shows a result at its end, and the
+last column says how close that test is to your installation.
+
+Each open point names its issue. All of them are planned for the next release,
+v0.0.44.
 
 <!-- toc -->
 
@@ -45,6 +48,20 @@ them. Three things stand between them and a first result
 - **No test creates a clinical resource through `annex-x` in a real CDR.** Its
   reads and searches are tested with a stand-in.
 
+## Results and summaries
+
+- **A quality control is stored like a patient's result.** The HL7 v2 face of
+  v0.0.43 does not read the processing id (MSH-11), so do not let an analyser
+  send its controls to it. This is repaired for the next release
+  ([#3048](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3048)).
+- **Two senders with the same message number are taken for one,** and the
+  second result is not stored. This is repaired for the next release
+  ([#3049](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3049)).
+- **An empty section of the patient summary reads as "nothing known"**
+  (`nilknown`) when the record holds nothing about it. Do not read it as a
+  clinician's finding that there is nothing
+  ([#3102](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3102)).
+
 ## After a merge in the patient index
 
 Two persons who turn out to be one keep two EHRs in the CDR. These points are
@@ -61,7 +78,7 @@ open:
 
 ## How this page stays true
 
-The page describes the release this book is built for. A change that closes one
-of the issues above changes the page with it. A demo that runs the family's
-released images together, one lane after the other, becomes a gate of every
+A change that closes one of the issues above changes this page with it, and a
+release moves the version at its top. A demo that runs the family's released
+images together, one lane after the other, is planned as a gate of every
 release ([#3093](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3093)).
