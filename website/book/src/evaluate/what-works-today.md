@@ -79,6 +79,6 @@ open:
 ## How this page stays true
 
 A change that closes one of the issues above changes this page with it, and a
-release moves the version at its top. A demo that runs the family's released
-images together, one lane after the other, is planned as a gate of every
-release ([#3093](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3093)).
+release moves the version at its top. The family demo, `e2e/family/run.sh`, runs the
+released images of the family together, asks each lane for its result, and has to
+pass before a release is tagged ([#3093](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3093)).
