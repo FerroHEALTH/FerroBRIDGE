@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A DocumentReference of the HL7 v2 face as one report (#3087). The CKM publishes
+# no entry archetype for a whole document, so its content stands as media files
+# in the report's open slot. Our own design over the published archetypes.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: COMPOSITION.report.v1
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-COMPOSITION.report.v1
+    revision: 1.3.1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/DocumentReference
+
+mappings:
+  # NOTE: HL7 v2.5.1 §9.6.1.12: TXA-12 is "a unique document identification number assigned by the
+  # sending system".
+  - name: "number"
+    with:
+      fhir: "$resource.masterIdentifier.value"
+      openehr: "$composition/context/other_context[at0001]/items[at0002]"
+
+  # NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed.
+  - name: "activity"
+    with:
+      fhir: "$resource.context.period.start"
+      openehr: "$composition/context/start_time"
+
+  - name: "author"
+    with:
+      fhir: "$resource.author"
+      openehr: "$composition/composer"
+
+  # The archetype allows several statuses "to represent different aspects or categories". FHIR's
+  # own codes are fewer than HL7's, so the code of the message is the one that is stored.
+  - name: "completion"
+    with:
+      fhir: "$resource.docStatus.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+
+  - name: "availability"
+    with:
+      fhir: "$resource.status.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+
+  - name: "confidentiality"
+    with:
+      fhir: "$resource.securityLabel"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+
+  - name: "content"
+    with:
+      fhir: "$resource.content"
+      openehr: "$composition/context/other_context[at0001]/items[openEHR-EHR-CLUSTER.media_file.v1]"
+    followedBy:
+      mappings:
+        - name: "bytes"
+          with:
+            fhir: "attachment"
+            openehr: "items[at0001]"
+
+        - name: "title"
+          with:
+            fhir: "attachment.title"
+            openehr: "items[at0005]"
+
+        # The type, the time and the file name are the whole document's, so each part repeats them.
+        - name: "documentType"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.type"
+            openehr: "items[at0002]"
+
+        - name: "created"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.date"
+            openehr: "items[at0004]"
+
+        - name: "fileName"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.identifier"
+            openehr: "items[at0010]"

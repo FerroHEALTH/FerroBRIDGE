@@ -938,6 +938,8 @@ const SHIPPED: &[Project] = &[
     #[cfg(feature = "laboratory")]
     LABORATORY,
     #[cfg(feature = "laboratory")]
+    hl7v2::DOCUMENT,
+    #[cfg(feature = "laboratory")]
     hl7v2::LABORATORY,
     #[cfg(feature = "laboratory")]
     TEST_REPORT,

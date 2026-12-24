@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
-# scripts/vendor/ckm-laboratory-xml.sh
+# scripts/vendor/ckm-hl7v2-xml.sh
 #
-# Vendors the published CKM archetypes of the laboratory report template for
-# HL7 v2 results (#3079), in the CKM's own XML form (ITS-XML Archetype.xsd),
-# into crates/eehrxf/templates/ckm/laboratory-xml/
+# Vendors the published CKM archetypes of the templates for HL7 v2 messages
+# (#3079, #3087), in the CKM's own XML form (ITS-XML Archetype.xsd),
+# into crates/eehrxf/templates/ckm/hl7v2-xml/
 # (.claude/rules/vendored-inputs.md). The OPT 1.4 writer of openehr-its reads
-# this form; tools/laboratory-template writes the template from it.
+# this form; tools/hl7v2-templates writes the templates from it.
 #
 # The CKM serves the current revision of an archetype and no older one, so the
 # pin is the revision of each archetype below with the tree digest the
-# "CKM laboratory archetypes (XML)" row of docs/VERSIONS.md records. A
+# "CKM archetypes of the HL7 v2 templates (XML)" row of docs/VERSIONS.md records. A
 # published change fails the fetch, and the pin moves on purpose.
 #
 # Usage:
-#   scripts/vendor/ckm-laboratory-xml.sh
+#   scripts/vendor/ckm-hl7v2-xml.sh
 #
 # Requires: curl, shasum, awk.
 
@@ -30,8 +30,8 @@ cd "$root"
 
 corpus_require curl shasum awk
 
-item="CKM laboratory archetypes (XML)"
-dest="crates/eehrxf/templates/ckm/laboratory-xml"
+item="CKM archetypes of the HL7 v2 templates (XML)"
+dest="crates/eehrxf/templates/ckm/hl7v2-xml"
 rest="https://ckm.openehr.org/ckm/rest/v1/archetypes"
 licence="https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt"
 # CKM id, archetype id, revision.
@@ -42,6 +42,7 @@ archetypes=(
   "1013.1.331 openEHR-EHR-CLUSTER.specimen.v1 1.1.3"
   "1013.1.17 openEHR-EHR-CLUSTER.device.v1 1.1.6"
   "1013.1.1800 openEHR-EHR-CLUSTER.media_file.v1 1.0.6"
+  "1013.1.677 openEHR-EHR-COMPOSITION.report.v1 1.3.1"
 )
 
 pin="$(corpus_pin_cell "$item")"
@@ -81,11 +82,11 @@ cat > "$dest/PROVENANCE.md" << PROV
 <!-- This file describes vendored third-party material; the bytes beside it
      keep their upstream licence, not the licence of this repository. -->
 
-# Provenance: the CKM laboratory archetypes in XML
+# Provenance: the CKM archetypes of the HL7 v2 templates in XML
 
 $count published archetypes of the international openEHR Clinical Knowledge
 Manager, each in the CKM's own XML form, vendored verbatim by
-\`scripts/vendor/ckm-laboratory-xml.sh\` (.claude/rules/vendored-inputs.md).
+\`scripts/vendor/ckm-hl7v2-xml.sh\` (.claude/rules/vendored-inputs.md).
 Never edit a file here: change the revisions in the script and the pin in
 docs/VERSIONS.md, and re-run the script.
 
@@ -98,9 +99,9 @@ docs/VERSIONS.md, and re-run the script.
   which each archetype states in its own description; its text is
   \`LICENSE\` beside this file, from <$licence>
 - Copyright: openEHR Foundation, as each archetype states
-- Use: \`tools/laboratory-template\` writes the operational template
-  \`ferrobridge_laboratory_report\` from them (#3079). The template is adapted
-  from them, so it carries the same licence
+- Use: \`tools/hl7v2-templates\` writes the operational templates
+  \`ferrobridge_laboratory_report\` (#3079) and \`ferrobridge_document\` (#3087)
+  from them. Both are adapted from them, so they carry the same licence
 
 Files:
 $listing

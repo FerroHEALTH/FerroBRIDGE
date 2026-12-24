@@ -83,13 +83,13 @@ fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -> Value {
 
 /// The composition the shipped project makes of `bundle`.
 fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
-    super::laboratory::map_in(PROJECT, TEMPLATES, bundle)?
+    super::laboratory::map_in(PROJECT, TEMPLATES, (bundle, "DiagnosticReport"))?
         .map(|mapped| mapped.composition)
         .map_err(|error| ferrohealth_server::run::chain(&error).into())
 }
 
 /// Every object below `node` whose archetype node id is `id`.
-fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
+pub(super) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     match node {
         Value::Object(object) => {
             if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
@@ -114,7 +114,7 @@ fn analytes(composition: &Value) -> Vec<&Value> {
 }
 
 /// The one element `id` below `node`.
-fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
+pub(super) fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
     let mut found = Vec::new();
     nodes(node, id, &mut found);
     match found.as_slice() {
@@ -124,7 +124,11 @@ fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
 }
 
 /// The string at `pointer` of the one element `id` below `node`.
-fn text<'a>(node: &'a Value, id: &str, pointer: &str) -> Result<&'a str, Box<dyn Error>> {
+pub(super) fn text<'a>(
+    node: &'a Value,
+    id: &str,
+    pointer: &str,
+) -> Result<&'a str, Box<dyn Error>> {
     element(node, id)?
         .pointer(pointer)
         .and_then(Value::as_str)
