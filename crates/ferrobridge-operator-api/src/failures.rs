@@ -104,6 +104,10 @@ pub struct FailureSummary {
     /// `resolved` or `dismissed` step of its history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled: Option<Entry>,
+    /// The `not-seen` step of an open failure whose record the last run did not
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_seen: Option<Entry>,
 }
 
 /// What `GET /operator/failures/{id}` answers with: one failure whole.
@@ -174,6 +178,9 @@ pub enum EntryKind {
     Dismissed,
     /// An operator wrote a note.
     Noted,
+    /// A later run that would have read the record did not, so nobody knows whether
+    /// it maps.
+    NotSeen,
 }
 
 /// The body of `POST /operator/failures/retry` and `/dismiss`: the failures
@@ -242,4 +249,6 @@ pub enum OutcomeKind {
     /// The lane keeps no copy of the record, so only its sender can send it
     /// again; nothing changes.
     SenderResends,
+    /// Nothing names the record, so no run can read it again; nothing changes.
+    Unnamed,
 }

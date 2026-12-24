@@ -15,7 +15,7 @@ use crate::etl::tie::Tie;
 use ferrobridge_operator_api::etl::SweepMode;
 use omop_cdm::graph::{key::Source, report::Refusal, report::Report};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// The counts of one mapping.
@@ -166,6 +166,10 @@ pub struct RunReport {
     pub deletions: Deletions,
     /// Every refused record.
     pub refusals: Vec<RefusalEntry>,
+    /// The versioned compositions the run committed, or found committed at the
+    /// version it read. The failures queue reads them, and no report prints them.
+    #[serde(skip)]
+    pub taken: BTreeSet<String>,
     /// Every source field no mapping wrote.
     pub unmapped_fields: Vec<UnmappedEntry>,
     /// The rows of each CDM table whose ids the writer assigns that no entry
@@ -202,6 +206,8 @@ impl RunReport {
     /// Adds the report of one committed composition.
     pub fn committed(&mut self, source: &Source, report: &Report) {
         self.compositions.committed = self.compositions.committed.saturating_add(1);
+        self.taken
+            .insert(source.versioned_object_uid().value().to_owned());
         for ((mapping, table), rows) in report.rows() {
             add(self.rows.entry((*table).to_owned()).or_default(), *rows);
             let totals = self.mappings.entry(mapping.to_string()).or_default();

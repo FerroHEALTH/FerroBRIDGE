@@ -8,8 +8,8 @@
 //! lane and mapping, and `GET /operator/failures/{id}` answers one failure
 //! with its history and the similar open ones. `POST /operator/failures/retry`
 //! and `/dismiss` settle a selection through each failure's lane: an OMOP
-//! ETL failure by a retry run of its compositions, a change-feed failure by
-//! its dead letter's decision, an inbound failure by its work item's; a
+//! ETL failure by a retry run of its composition, when it names one, a
+//! change-feed failure by its dead letter's decision, an inbound failure by its work item's; a
 //! facade or HL7 v2 failure is sent again by its sender alone.
 //! `POST /operator/failures/assign` and `/{id}/notes` change the queue alone.
 //! Every action writes an audit line. Each route answers `404` when the
@@ -314,6 +314,7 @@ async fn settled(
     let etl: Vec<&Target> = targets
         .iter()
         .filter(|target| target.open && target.lane == failures::Lane::OmopEtl)
+        .filter(|target| decided.decision == Decision::Discard || target.is_named())
         .collect();
     let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
     for target in &etl {
@@ -346,6 +347,9 @@ async fn settled(
         let outcome = match targets.iter().find(|target| target.id == *id) {
             None => OutcomeKind::Unknown,
             Some(target) if !target.open => OutcomeKind::Closed,
+            Some(target) if decided.decision == Decision::Retry && !target.is_named() => {
+                OutcomeKind::Unnamed
+            }
             Some(target) => lane_settled(queue, target, decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });

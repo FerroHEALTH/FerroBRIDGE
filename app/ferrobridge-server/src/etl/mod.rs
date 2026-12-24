@@ -536,6 +536,7 @@ async fn compositions<M: Mapper>(
             continue;
         }
         if batch.resume && committed.get(id) == Some(source.version_uid()) {
+            report.taken.insert(id.to_owned());
             report.compositions.skipped = report.compositions.skipped.saturating_add(1);
             continue;
         }
