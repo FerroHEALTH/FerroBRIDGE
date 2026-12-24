@@ -217,6 +217,7 @@ make_keys() {
   # The key of the hospital's login, which signs the data steward's token.
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/demo/staff.pem" 2>/dev/null
   jq -n --argjson jwk "$(rsa_jwk "$WORK/demo/staff.pem" staff RS256)" '{keys: [$jwk]}' >"$WORK/pix/staff.jwks.json"
+  cp "$WORK/pix/staff.jwks.json" "$WORK/ehr/staff.jwks.json"
 
   basic_user operator "$WORK/bridge/operator.phc"
   basic_user admin "$WORK/ehr/admin.phc"
@@ -238,6 +239,28 @@ take_shipped_files() {
     cp -R "$WORK/shipped/mappings/$project" "$WORK/bridge/mappings/"
   done
   chmod -R a+rX "$WORK/bridge/mappings"
+}
+
+# FerroEHR's first administrator: the operator admits the hospital's staff
+# system, which provisions the administrator over SCIM (RFC 7644).
+provision_admin() {
+  local claims bearer
+  docker compose exec -T ferroehr /usr/local/bin/ferroehr party-binding grant \
+    --issuer "$STAFF" --client-id staff-system --operation scim_provision \
+    --element binding_issuer=urn:example:hospital-login --element token_scope=ferroehr/scim >/dev/null ||
+    fail "FerroEHR did not take the grant of the staff system"
+  claims="$(staff_claims ferroehr-staff | jq '. + {sub: "staff-system", client_id: "staff-system", scope: "ferroehr/scim"}')"
+  bearer="$(jwt "$WORK/demo/staff.pem" staff 256 "$claims")"
+  jq -n '{schemas: ["urn:ietf:params:scim:schemas:core:2.0:User",
+      "urn:ietf:params:scim:schemas:extension:ferrohealth:2.0:User"],
+    userName: "admin", name: {formatted: "Demo Administrator"},
+    "urn:ietf:params:scim:schemas:extension:ferrohealth:2.0:User": {loginIdentifier: "admin"}}' >"$WORK/admin.json"
+  eventually provisioned "$bearer" || fail "FerroEHR did not provision its administrator"
+}
+
+provisioned() {
+  [[ "$(call POST http://localhost:8081/scim/v2/Users -H "Authorization: Bearer $1" \
+    -H 'Content-Type: application/scim+json' --data-binary "@$WORK/admin.json")" == 201 ]]
 }
 
 # grant CLIENT OPERATION...: writes the client of FerroSMART into FerroEHR as an
@@ -292,6 +315,7 @@ up() {
   wait_for FerroEHR "http://localhost:8081/health/readiness"
   say "FerroBRIDGE may do this in FerroEHR: $(cdr_scope), with $(rights 3 | paste -sd " " -)"
   read -r -a operations <<<"$(rights 3 | paste -sd " " -)"
+  provision_admin
   grant ferrobridge "${operations[@]}"
   grant family-demo query_system_wide
   upload_templates
@@ -329,16 +353,20 @@ token() {
   jq -er .access_token "$WORK/answer"
 }
 
+# staff_claims AUDIENCE: the claims every token of the hospital's login shares.
+staff_claims() {
+  jq -n --arg iss "$STAFF" --arg aud "$1" --arg jti "$(openssl rand -hex 16)" \
+    '{iss: $iss, aud: $aud, jti: $jti, iat: (now | floor), exp: (now | floor + 240)}'
+}
+
 # steward METHOD PATH [CURL_ARGS...]: a call to FerroPIX as its data steward, a
 # person, under a token of the hospital's login.
 steward() {
   local method="$1" path="$2" bearer
   shift 2
-  bearer="$(jwt "$WORK/demo/staff.pem" staff 256 "$(
-    jq -n --arg iss "$STAFF" --arg aud "$PIX" --arg jti "$(openssl rand -hex 16)" \
-      '{iss: $iss, aud: $aud, sub: "demo-steward", client_id: "demo-console", jti: $jti,
-        fhirUser: "Practitioner/demo-steward", scope: "openid __ferropix.steward",
-        iat: (now | floor), exp: (now | floor + 240)}')")"
+  bearer="$(jwt "$WORK/demo/staff.pem" staff 256 "$(staff_claims "$PIX" |
+    jq '. + {sub: "demo-steward", client_id: "demo-console", fhirUser: "Practitioner/demo-steward",
+      scope: "openid __ferropix.steward"}')")"
   call "$method" "http://localhost:8070/operator/$path" -H "Authorization: Bearer $bearer" "$@"
 }
 

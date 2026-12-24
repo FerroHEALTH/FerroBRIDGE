@@ -3,7 +3,9 @@
 #
 # FerroEHR in the family demo, with its sign-in on. It reads the tokens
 # FerroSMART signs, and what a client may do is a grant it holds itself. One
-# administrator writes those grants. Every key is on
+# administrator writes those grants. The administrator is a person of the
+# hospital, whom the hospital's staff system provisions first, as FerroEHR's book
+# orders it (Operational policy, The first grant). Every key is on
 # <https://ferroehr.eu/docs/>.
 
 [server]
@@ -14,6 +16,19 @@ enabled = true
 
 [auth.issuer.ferrosmart]
 issuer = "http://localhost:8280"
+
+# The hospital's own login. No login page runs here: run.sh signs the token of
+# the staff system with the key this file publishes.
+[auth.issuer.staff]
+issuer = "https://login.hospital.example"
+audience = ["ferroehr-staff"]
+jwks_file = "/run/demo/staff.jwks.json"
+
+[auth.issuer.staff.party]
+identifier_issuer = "urn:example:hospital-login"
+identifier_type = "login"
+
+[auth.scim]
 
 [[auth.basic.users]]
 user = "admin"
@@ -26,5 +41,10 @@ first_admin = "admin"
 [authz.party_binding]
 provider = { issuer = "urn:oid:2.999.7", id = "example-hospital" }
 
+[[authz.party_binding.basic_user]]
+user = "admin"
+key_issuer = "urn:example:hospital-login"
+key = "admin"
+
 [authz.grants]
-allowed = ["commit_composition", "query_system_wide", "access_demographic", "read_change_feed"]
+allowed = ["commit_composition", "query_system_wide", "access_demographic", "read_change_feed", "scim_provision"]
