@@ -29,6 +29,7 @@ pub(super) const OPT14: &[Source] = &[
     source!("mappings/laboratory/ferrobridge_laborbericht.opt"),
     source!("templates/hl7v2-document/ferrobridge_document.opt"),
     source!("templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt"),
+    source!("templates/hl7v2-vaccination/ferrobridge_vaccination.opt"),
     source!("templates/kds-laborauftrag/KDS_Laborauftrag.opt"),
     source!("templates/kds-laborbericht/KDS_Laborbericht.opt"),
     source!("templates/organisation.opt"),
