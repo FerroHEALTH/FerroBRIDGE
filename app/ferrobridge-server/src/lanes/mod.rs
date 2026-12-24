@@ -187,8 +187,8 @@ fn reported(state: AppState, lane: &config::Hl7v2Settings, started: &StartedFace
 /// TLS, and the plain one when it is configured.
 ///
 /// A port that cannot be bound refuses the start. A terminology server that
-/// does not answer, or holds no table map, has the start tried again
-/// ([`hl7v2::tables`]).
+/// does not answer does not: the face answers `AR` until it does
+/// ([`hl7v2::tables`]), and the other lanes serve.
 async fn start_hl7v2(
     settings: &Settings,
     lane: &config::Hl7v2Settings,
@@ -200,14 +200,13 @@ async fn start_hl7v2(
         .facade()
         .cloned()
         .context("the HL7 v2 face writes through the facade, and the facade is off")?;
-    let corrected = ferrobridge_hl7v2::map::maps::Maps::corrected();
-    let maps = corrected.maps().count();
+    let maps = ferrobridge_hl7v2::map::maps::Maps::corrected()
+        .maps()
+        .count();
     let client = state.terminology().cloned().context(
         "the HL7 v2 face translates on the terminology server, and [terminology] is not set",
     )?;
-    let tables = hl7v2::tables::Tables::open(client.clone(), corrected)
-        .await
-        .context("asking the terminology server for the HL7 table maps")?;
+    let tables = hl7v2::tables::Tables::new(client.clone());
     let terminology = ferrobridge_hl7v2::map::terminology::Terminology::new(client)
         .with_max_age(lane.authority_max_age);
     let tls = match lane.tls.as_ref() {
@@ -229,6 +228,7 @@ async fn start_hl7v2(
         "the HL7 v2 face routes its senders from the state store, and [state] is not set",
     )?;
     let face = hl7v2::Face::new(facade, Some(terminology), routes)
+        .with_tables(tables.clone())
         .with_usage(Arc::clone(state.usage_window()))
         .with_traffic(Arc::clone(state.traffic()))
         .with_messages(Arc::clone(state.hl7v2_messages()))

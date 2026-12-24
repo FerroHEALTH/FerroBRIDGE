@@ -206,15 +206,19 @@ impl Respond for Tables {
 /// The assigning authority the stub's identifier registry holds.
 pub(crate) const REGISTERED: &str = "NORTHHOSP";
 
-/// Returns a terminology client over a started stub, whose identifier
-/// registry holds [`REGISTERED`] under the testkit's patient system.
-async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
-    let server = MockServer::start().await;
+/// Has `server` translate, hold `maps` of each table map and register
+/// [`REGISTERED`] under the testkit's patient system.
+async fn mount_terminology(server: &MockServer, maps: u32) {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/r4/ConceptMap"))
+        .respond_with(terminology::search_count(maps))
+        .mount(server)
+        .await;
     for route in ["/r4/ConceptMap/$translate", "/r4"] {
         Mock::given(matchers::method("POST"))
             .and(matchers::path(route))
             .respond_with(Tables)
-            .mount(&server)
+            .mount(server)
             .await;
     }
     Mock::given(matchers::method("GET"))
@@ -225,14 +229,21 @@ async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
             crate::support::PATIENT_SYSTEM,
         )]))
         .with_priority(1)
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/NamingSystem"))
         .respond_with(terminology::naming_systems(&[]))
         .with_priority(2)
-        .mount(&server)
+        .mount(server)
         .await;
+}
+
+/// Returns a terminology client over a started stub that holds every table
+/// map ([`mount_terminology`]).
+async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
+    let server = MockServer::start().await;
+    mount_terminology(&server, 1).await;
     let base = format!("{}/r4", server.uri()).parse().expect("a base url");
     let config =
         ferrobridge_term::config::Config::new(base, ferrobridge_term::config::WireVersion::R4)
@@ -396,7 +407,7 @@ pub(crate) type Wiring = (
 /// A face serving on an ephemeral port, with its terminology stub.
 struct Serving {
     /// The stub terminology server, held so it keeps answering.
-    _terminology: MockServer,
+    terminology: MockServer,
     /// Where the listener accepts.
     address: SocketAddr,
     /// Whether the listener reads up.
@@ -451,6 +462,7 @@ impl Serving {
         let messages = Arc::new(ferrobridge_server::hl7v2::messages::Messages::new(
             jiff::tz::TimeZone::UTC,
         ));
+        let tables = ferrobridge_server::hl7v2::tables::Tables::new(terminology.clone());
         let face = Face::new(
             facade,
             Some(ferrobridge_hl7v2::map::terminology::Terminology::new(
@@ -458,6 +470,7 @@ impl Serving {
             )),
             routes,
         )
+        .with_tables(tables)
         .with_usage(Arc::clone(&usage))
         .with_traffic(Arc::clone(&traffic))
         .with_messages(Arc::clone(&messages))
@@ -485,7 +498,7 @@ impl Serving {
             },
         ));
         Ok(Self {
-            _terminology: terminology_server,
+            terminology: terminology_server,
             address,
             listening,
             usage,

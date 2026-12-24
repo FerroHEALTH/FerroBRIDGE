@@ -5,25 +5,27 @@
 //!
 //! The bridge holds no code list of its own: every value of an HL7 table is
 //! translated on the `[terminology]` server through HL7's map of that table.
-//! The face starts once the server says which of them it holds. A server
-//! that does not answer yet, and one that holds none, is asked again
-//! ([`crate::boot`]); one that lacks some is reported by name, and the codes
+//! The face takes a message once the server has said which of them it holds.
+//! Until then, while the server does not answer or holds none, a message is
+//! answered `AR`, and the next one asks again; the other lanes do not wait
+//! for it. A server that lacks some maps is reported by name, and the codes
 //! of those tables stay as the sender wrote them and are counted. No
 //! specification governs this: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use ferrobridge_hl7v2::map::maps::{Kind, Map, MappedVia, Maps};
 use ferrobridge_term::client::Client;
 use ferrobridge_term::error::Error;
 use ferrohealth_health::registry::{Check, HealthIndicator, Outcome};
+use tokio::sync::Mutex;
 
 /// The code system whose content the terminology server's site licenses
 /// itself, so a map of its codes comes with no package that may be shared.
 const SNOMED_CT: &str = "http://snomed.info/sct";
 
-/// Why the face cannot start on the terminology server yet.
+/// Why the face cannot take a message yet.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum TablesError {
@@ -44,18 +46,6 @@ pub enum TablesError {
         /// How many maps were asked for.
         asked: usize,
     },
-}
-
-impl TablesError {
-    /// Returns whether the same question can be answered later: the server is
-    /// not up yet, or nobody loaded the maps yet.
-    #[must_use]
-    pub fn is_retryable(&self) -> bool {
-        match self {
-            Self::Unanswered { source, .. } => source.is_retryable(),
-            Self::NoneHeld { .. } => true,
-        }
-    }
 }
 
 /// Returns the table maps of `maps` a row translates a value through, by id.
@@ -84,17 +74,31 @@ fn licensed(map: &Map) -> bool {
         .any(|group| group.source == SNOMED_CT || group.target == SNOMED_CT)
 }
 
-/// The table maps the terminology server was found to lack.
+/// The canonical URL of each map a server lacks, by id.
+type Missing = BTreeMap<&'static str, String>;
+
+/// The table maps the terminology server holds, as it last said.
 #[derive(Debug, Clone)]
 pub struct Tables {
     /// The client the server is asked through.
     client: Client,
-    /// The canonical URL of each map it lacks, by id.
-    missing: Arc<Mutex<BTreeMap<&'static str, String>>>,
+    /// The maps the server lacks, `None` until it said which.
+    missing: Arc<Mutex<Option<Missing>>>,
 }
 
 impl Tables {
-    /// Asks the server behind `client` for each table map of `maps`.
+    /// Returns the table maps of the server behind `client`, which is not
+    /// asked yet.
+    #[must_use]
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            missing: Arc::default(),
+        }
+    }
+
+    /// Returns the ids of the maps the server lacks, asking it for each one a
+    /// message is read through until it has answered once.
     ///
     /// A map of SNOMED CT codes is left to the site: its absence is logged
     /// and not reported as a fault.
@@ -103,59 +107,49 @@ impl Tables {
     ///
     /// Returns [`TablesError::Unanswered`] when the server does not answer a
     /// search, and [`TablesError::NoneHeld`] when it holds none of the maps.
-    pub async fn open(client: Client, maps: &Maps) -> Result<Self, TablesError> {
-        let asked = asked(maps);
-        let absent = absent(
-            &client,
-            asked.iter().map(|(&id, map)| (id, map.url.clone())),
-        )
-        .await?;
-        if !asked.is_empty() && absent.len() == asked.len() {
-            return Err(TablesError::NoneHeld { asked: asked.len() });
+    pub async fn missing(&self) -> Result<Vec<&'static str>, TablesError> {
+        let mut known = self.missing.lock().await;
+        if let Some(missing) = known.as_ref() {
+            return Ok(missing.keys().copied().collect());
         }
-        let (left, missing): (BTreeMap<_, _>, BTreeMap<_, _>) = absent
-            .into_iter()
-            .partition(|(id, _)| asked.get(id).is_some_and(|map| licensed(map)));
-        if !left.is_empty() {
-            tracing::info!(
-                maps = ids(&left),
-                "the terminology server holds no map of these tables, whose codes are SNOMED CT's to license; their codes stay as sent"
-            );
-        }
-        if !missing.is_empty() {
-            tracing::warn!(
-                maps = ids(&missing),
-                "the terminology server lacks these HL7 table maps; their codes stay as sent and are counted"
-            );
-        }
-        Ok(Self {
-            client,
-            missing: Arc::new(Mutex::new(missing)),
-        })
+        let missing = first(&self.client).await?;
+        let ids = missing.keys().copied().collect();
+        *known = Some(missing);
+        Ok(ids)
     }
+}
 
-    /// Returns the ids of the maps the server was last found to lack.
-    #[must_use]
-    pub fn missing(&self) -> Vec<&'static str> {
-        self.lacking().into_keys().collect()
+/// Asks the server behind `client` for every table map of the running
+/// mapping, and returns those it lacks and a package could have given it.
+async fn first(client: &Client) -> Result<Missing, TablesError> {
+    let asked = asked(Maps::corrected());
+    let absent = absent(client, asked.iter().map(|(&id, map)| (id, map.url.clone()))).await?;
+    if absent.len() == asked.len() {
+        return Err(TablesError::NoneHeld { asked: asked.len() });
     }
-
-    /// Returns a copy of what the server lacks.
-    fn lacking(&self) -> BTreeMap<&'static str, String> {
-        // NOTE: no specification governs this: our own design; the list is replaced whole, so a
-        // poisoned lock still holds a usable one.
-        self.missing
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    let (left, missing): (Missing, Missing) = absent
+        .into_iter()
+        .partition(|(id, _)| asked.get(id).is_some_and(|map| licensed(map)));
+    if !left.is_empty() {
+        tracing::info!(
+            maps = ids(&left),
+            "the terminology server holds no map of these tables, whose codes are SNOMED CT's to license; their codes stay as sent"
+        );
     }
+    if !missing.is_empty() {
+        tracing::warn!(
+            maps = ids(&missing),
+            "the terminology server lacks these HL7 table maps; their codes stay as sent and are counted"
+        );
+    }
+    Ok(missing)
 }
 
 /// Returns `maps` without those the server behind `client` holds.
 async fn absent(
     client: &Client,
     maps: impl Iterator<Item = (&'static str, String)>,
-) -> Result<BTreeMap<&'static str, String>, TablesError> {
+) -> Result<Missing, TablesError> {
     let mut absent = BTreeMap::new();
     for (id, url) in maps {
         match client.concept_map_count(&url).await {
@@ -175,7 +169,7 @@ async fn absent(
 }
 
 /// Returns the ids of `maps` as one line.
-fn ids(maps: &BTreeMap<&'static str, String>) -> String {
+fn ids(maps: &Missing) -> String {
     maps.keys().copied().collect::<Vec<_>>().join(", ")
 }
 
@@ -184,11 +178,18 @@ impl HealthIndicator for Tables {
         "hl7v2-table-maps"
     }
 
-    /// Asks again for the maps that were missing, so a map loaded later
-    /// clears the report with no restart.
+    /// Asks again for what the server lacked, so a map loaded later clears the
+    /// report with no restart. A server that has not answered yet, or holds
+    /// none of the maps, is degraded and never down: the other lanes serve.
     fn check(&self) -> Check<'_> {
         Box::pin(async move {
-            let before = self.lacking();
+            if let Err(error) = self.missing().await {
+                return Outcome::degraded(format!(
+                    "every HL7 v2 message is answered AR: {}",
+                    crate::indicators::reason(&error)
+                ));
+            }
+            let before = self.missing.lock().await.clone().unwrap_or_default();
             if before.is_empty() {
                 return Outcome::up();
             }
@@ -201,7 +202,7 @@ impl HealthIndicator for Tables {
             } else {
                 Outcome::degraded(format!("the terminology server lacks {}", ids(&now)))
             };
-            *self.missing.lock().unwrap_or_else(PoisonError::into_inner) = now;
+            *self.missing.lock().await = Some(now);
             outcome
         })
     }

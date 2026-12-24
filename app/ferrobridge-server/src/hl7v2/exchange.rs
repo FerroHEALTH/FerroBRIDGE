@@ -220,7 +220,11 @@ impl Face {
         peer: Option<SocketAddr>,
         routed: &Routed,
     ) -> Option<Answered> {
-        let (settled, tally) = self.ingest(inbound, stamped, peer, routed).await;
+        let (settled, tally) = if self.translates().await {
+            self.ingest(inbound, stamped, peer, routed).await
+        } else {
+            (Settled::TableMaps, Tally::default())
+        };
         Self::acknowledge(
             inbound,
             &settled,
@@ -228,6 +232,21 @@ impl Face {
             stamped,
             routed.mllp().log_outcomes,
         )
+    }
+
+    /// Returns whether the terminology server holds the table maps a message
+    /// is read through, asking it until it has answered once.
+    async fn translates(&self) -> bool {
+        let Some(tables) = self.tables.as_ref() else {
+            return true;
+        };
+        match tables.missing().await {
+            Ok(_named) => true,
+            Err(error) => {
+                tracing::warn!(error = %crate::indicators::reason(&error), "no message is read without the HL7 table maps");
+                false
+            }
+        }
     }
 
     /// Returns the acknowledgment `settled` owes with its code, logging the
