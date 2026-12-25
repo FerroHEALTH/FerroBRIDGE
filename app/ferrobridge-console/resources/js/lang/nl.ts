@@ -175,7 +175,8 @@ export const nl: ConsoleMessages = {
             waiting: (subject) => `Revisie ${subject} wacht om toegepast te worden`,
             degraded: (subject) => `${subject} antwoordt beperkt`,
             down: (subject) => `${subject} is niet actief`,
-            'loses-values': (subject) => `De patiëntindex vergeet wat een bericht voor ${subject} weglaat, ook een overlijden`,
+            'loses-values': (subject) =>
+                `De patiëntindex vergeet wat een bericht voor ${subject} weglaat, ook een overlijden`,
         },
     },
     runs: {

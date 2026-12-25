@@ -174,7 +174,8 @@ export const en = {
             waiting: (subject: string) => `Revision ${subject} waits to be applied`,
             degraded: (subject: string) => `${subject} answers degraded`,
             down: (subject: string) => `${subject} is down`,
-            'loses-values': (subject: string) => `The patient index forgets what a message for ${subject} leaves out, a death too`,
+            'loses-values': (subject: string) =>
+                `The patient index forgets what a message for ${subject} leaves out, a death too`,
         },
     },
     runs: {

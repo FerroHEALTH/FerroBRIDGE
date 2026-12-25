@@ -181,7 +181,7 @@ impl Queue {
             listed!(),
             " WHERE ",
             selected!(),
-            " ORDER BY (reason_code = 'death-not-in-index') DESC, last_seen DESC, id DESC LIMIT $4 OFFSET $5"
+            " ORDER BY (reason_code IN ('death-not-in-index', 'visit-death-unclear')) DESC, last_seen DESC, id DESC LIMIT $4 OFFSET $5"
         ))
         .bind(&states)
         .bind(lane)
