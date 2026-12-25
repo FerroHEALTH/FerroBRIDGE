@@ -41,3 +41,17 @@ source_client_id = "ferrobridge"
 namespace = "urn:oid:2.999.30"
 name = "Example hospital record pseudonyms"
 consumer_client_ids = ["ferrobridge"]
+
+# The hospital's HL7 v2 feed comes over ITI-8, on the namespace's loopback. FerroPIX
+# knows the one source of a domain by MSH-3 and MSH-4.
+[hl7v2]
+enabled = true
+listen = "127.0.0.1:2577"
+
+[[hl7v2.senders]]
+application = "FERROBRIDGE"
+facility = "EXAMPLE"
+domain = "urn:oid:2.999.1.1"
+
+[terminology.endpoint]
+url = "http://localhost:8083/r4"

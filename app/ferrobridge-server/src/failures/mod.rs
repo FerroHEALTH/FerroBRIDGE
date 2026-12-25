@@ -37,6 +37,10 @@ pub const RESOURCE_REFUSED: &str = "resource-refused";
 /// The reason code of an event or an item a lane parked after its bound.
 pub const PARKED: &str = "parked";
 
+/// The reason code of a patient whose death did not get into the patient
+/// index. It stands before every other failure, whatever is newer.
+pub const DEATH_WITHHELD: &str = "death-not-in-index";
+
 /// A record a lane failed.
 #[derive(Debug, Clone)]
 pub struct Failed<'a> {

@@ -37,6 +37,7 @@ mod envelope;
 mod exchange;
 mod failed;
 pub mod intake;
+pub mod iti8;
 mod kept;
 pub mod messages;
 pub mod number;
@@ -105,6 +106,8 @@ pub struct Face {
     inbox: Option<crate::inbound::store::InboxStore>,
     /// How long a message waits for the registration of its patient.
     registration_wait: Duration,
+    /// The feed over ITI-8, whose domains' patients are stored as changes.
+    iti8: Option<Arc<crate::identity_source::iti8::Feed>>,
     /// The face's switch in the `general` register, when the bridge keeps
     /// one.
     switches: Option<crate::settings::general::Switches>,
@@ -244,6 +247,7 @@ impl Face {
             access_log: None,
             inbox: None,
             registration_wait: Duration::ZERO,
+            iti8: None,
             switches: None,
             tables: None,
         }
@@ -278,6 +282,14 @@ impl Face {
     #[must_use]
     pub const fn with_registration_wait(mut self, bound: Duration) -> Self {
         self.registration_wait = bound;
+        self
+    }
+
+    /// Returns the face whose patients go on over ITI-8 in the domains `feed`
+    /// names.
+    #[must_use]
+    pub fn with_iti8(mut self, feed: Option<Arc<crate::identity_source::iti8::Feed>>) -> Self {
+        self.iti8 = feed;
         self
     }
 
@@ -428,7 +440,7 @@ where
     let server: std::pin::Pin<Box<dyn Future<Output = ()> + Send>> = match acceptor {
         Some(acceptor) => Box::pin(listener::serve_tls(
             socket,
-            acceptor,
+            move || acceptor.clone(),
             face,
             listener.codec,
             listener.timeouts,

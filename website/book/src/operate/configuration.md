@@ -871,6 +871,48 @@ nothing is asked and a read says nothing of a merge: PIXm does not oblige a Mana
 be a Supplier. A read of the survivor does not name the merged patients, because the
 identity source does not say them.
 
+### `[identity_source.iti8]`
+
+Feeds the patients of your HL7 v2 senders to the patient index over HL7 v2 itself
+(IHE ITI-8), so a value that a message leaves out stays in the index. Without this
+table they go over ITI-104, a FHIR update of the whole patient, and what a message
+leaves out is gone ([Patient triggers](hl7v2-face.md)).
+
+**The index has to follow HL7's own rule:** a field left empty is unchanged, `""`
+deletes it (HL7 v2.4 §2.7). FerroPIX does from 0.0.72 on. ITI-8 does not ask it of an
+index, so ask the maker of another one first.
+
+```toml
+[identity_source.iti8]
+address = "pix.example.org:2575"
+receiving_application = "FERROPIX"
+receiving_facility = "EXAMPLE"
+
+[[identity_source.iti8.domains]]
+system = "https://example.org/fhir/sid/mrn"
+sending_application = "FERROBRIDGE"
+sending_facility = "EXAMPLE"
+
+[identity_source.iti8.tls]
+certificate_file = "/run/secrets/bridge.crt"
+key_file = "/run/secrets/bridge.key"
+ca_file = "/etc/ferrobridge/index-ca.pem"
+```
+
+- **Each domain is listed,** with the MSH-3 and MSH-4 the index knows its source by.
+  An index takes one source for a domain (ITI TF-2 §3.8.4.1.3). A webhook or FHIR
+  Subscription source that would feed a listed domain is refused, and one that is
+  there already refuses the start. In FerroPIX each entry is one `[[hl7v2.senders]]`.
+- **The connection is mutual TLS.** In ITI-8 nothing but the connection says who the
+  sender is. The bridge shows its certificate, and takes an index whose certificate
+  chains to `ca_file` and carries the host of `address`, or `server_name`. The
+  files are read for each connection, so a renewed certificate needs no restart.
+- **Without the `tls` table** the address has to be on this host (`localhost` or a
+  loopback address), for an index or a TLS proxy beside the bridge. Any other
+  address refuses the start.
+- **The files must be readable at the start.** A missing one is a boot error that
+  names its key.
+
 ### `[identity_source.cache]`
 
 Each replica can keep the pseudonyms the identity source answered, so a

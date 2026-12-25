@@ -68,7 +68,14 @@ pub(super) fn open_sources(settings: &Settings, state: AppState) -> anyhow::Resu
             .with_structuremaps(Arc::new(crate::structuremap::Running::new(
                 translator,
                 settings.fhirpath,
-            ))),
+            )))
+            .with_changes(
+                settings
+                    .identity_source
+                    .iter()
+                    .filter_map(|identity| identity.iti8())
+                    .flat_map(|feed| feed.domains.keys().cloned()),
+            ),
     );
     let intake = settings.inbound.map(|inbound| {
         crate::inbound::intake::Intake::new(

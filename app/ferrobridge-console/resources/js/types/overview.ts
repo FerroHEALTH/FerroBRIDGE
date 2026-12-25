@@ -5,7 +5,7 @@
 export type Counts = { mapped: number; refused: number; delivered: number };
 
 /** What an item that needs the operator is about. */
-export type AttentionKind = 'mapping' | 'change-feed' | 'run' | 'version' | 'connection';
+export type AttentionKind = 'mapping' | 'change-feed' | 'run' | 'version' | 'connection' | 'patient-feed';
 
 /** The state of an item that needs the operator. */
 export type AttentionState =
@@ -13,10 +13,11 @@ export type AttentionState =
     | 'warnings'
     | 'parked'
     | 'refusals'
-    | 'broken_off'
+    | 'broken-off'
     | 'waiting'
     | 'degraded'
-    | 'down';
+    | 'down'
+    | 'loses-values';
 
 /** The bridge's overview document (`GET /operator/overview`). */
 export type Overview = {

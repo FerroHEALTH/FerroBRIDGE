@@ -19,11 +19,12 @@ use std::time::Duration;
 use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
+use super::body::{Body, BodyError, Sealed, body_context};
 use super::event::{Change, Event};
 use crate::retry::{Decided, Decision};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
-use crate::store::seal::{KeyId, SealKeys};
+use crate::store::seal::SealKeys;
 use ferrobridge_operator_api::failures::{Lane, State};
 
 /// The entity one work item is about.
@@ -47,49 +48,6 @@ pub enum Accepted {
     /// The event is stored as superseded: its stamp is older than the one
     /// its entity applied or waits on, so it moves no work item.
     Superseded,
-}
-
-/// The record an event carries, which the store seals before it is written
-/// and its worker applies.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Body(Vec<u8>);
-
-impl Body {
-    /// Returns `bytes` as an event's body.
-    #[must_use]
-    pub const fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
-    }
-
-    /// Returns the body's bytes.
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl std::fmt::Debug for Body {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Body(..)")
-    }
-}
-
-/// Why an event's body could not be stored or read.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum BodyError {
-    /// A statement failed.
-    #[error("the inbox statement failed")]
-    Database(#[from] sqlx::Error),
-    /// The store has no `[state.seal]` keys to seal a body under.
-    #[error("the inbox has no [state.seal] keys to seal an event body under")]
-    Unsealed,
-    /// The body could not be sealed or did not open.
-    #[error("an event body could not be sealed or did not open")]
-    Seal(#[from] crate::store::seal::SealError),
-    /// The stored key id does not read.
-    #[error("an event body names a key id that does not read")]
-    KeyId,
 }
 
 /// A work item a worker holds.
@@ -228,6 +186,11 @@ impl InboxStore {
         Self { seal, ..self }
     }
 
+    /// Returns the keys an event's body is sealed under.
+    pub(super) const fn keys(&self) -> Option<&SealKeys> {
+        self.seal.as_ref()
+    }
+
     /// Returns the pool the rows are read and written through.
     #[must_use]
     pub const fn pool(&self) -> &PgPool {
@@ -283,51 +246,25 @@ impl InboxStore {
         body: &Body,
     ) -> Result<Accepted, BodyError> {
         let keys = self.seal.as_ref().ok_or(BodyError::Unsealed)?;
-        let (key_id, sealed) =
-            keys.seal(&body_context(source_id, tenant, &event.entity), &body.0)?;
+        let (key_id, sealed) = keys.seal(
+            &body_context(source_id, tenant, &event.entity),
+            body.as_bytes(),
+        )?;
         let mut tx = self.pool.begin().await?;
         let accepted = store_event(
             &mut tx,
             source_id,
             tenant,
             event,
-            Some((key_id.as_str(), sealed.as_slice())),
+            Some(Sealed {
+                key_id: key_id.as_str(),
+                bytes: sealed.as_slice(),
+                change: matches!(body, Body::Change(_)),
+            }),
         )
         .await?;
         tx.commit().await?;
         Ok(accepted)
-    }
-
-    /// Returns the opened body of the event that moved `key` to
-    /// `generation`, `None` when the item moved on or the event has none.
-    ///
-    /// # Errors
-    /// Returns [`BodyError`] when a statement fails, the store has no keys
-    /// or the body does not open.
-    pub async fn body(&self, key: &WorkKey, generation: i64) -> Result<Option<Body>, BodyError> {
-        let row: Option<(Vec<u8>, String)> = sqlx::query_as(
-            "SELECT e.body, e.body_key_id FROM inbound_work w \
-             JOIN inbound_event e ON e.id = w.event_id \
-             WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
-               AND w.generation = $4 AND e.body IS NOT NULL",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .bind(generation)
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some((sealed, key_id)) = row else {
-            return Ok(None);
-        };
-        let keys = self.seal.as_ref().ok_or(BodyError::Unsealed)?;
-        let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
-        let opened = keys.open(
-            &key_id,
-            &body_context(key.source_id, &key.tenant, &key.entity),
-            &sealed,
-        )?;
-        Ok(Some(Body(opened)))
     }
 
     /// Clears the bodies of the events of items parked longer than `kept`,
@@ -466,7 +403,11 @@ impl InboxStore {
                     lane: Lane::Inbound,
                     record_key: &crate::failures::inbound_key(&item.key),
                     record: &item.key.entity,
-                    reason_code: crate::failures::PARKED,
+                    reason_code: if reason == super::apply::DEATH_WITHHELD {
+                        crate::failures::DEATH_WITHHELD
+                    } else {
+                        crate::failures::PARKED
+                    },
                     reason,
                     mapping: None,
                     place: [None; 3],
@@ -770,16 +711,18 @@ impl InboxStore {
     }
 }
 
-/// Stores `event` of `source_id` for `tenant` in `tx`, with the sealed
-/// `body` and the id of the key it is sealed under, and moves its entity's
+/// Stores `event` of `source_id` for `tenant` in `tx`, with its sealed
+/// `body`, and moves its entity's
 /// work item to a new generation, notifying [`INBOUND`] when `tx` commits.
 ///
-/// A stored repeat changes nothing. An event that carries its record and
+/// A stored repeat changes nothing. An event that carries its whole record and
 /// whose stamp is older than the stamp its entity applied or waits on is
 /// stored as superseded, without its body, and moves no work item; stamps
 /// that are not both RFC 3339 instants are not compared. An event without a
 /// body always moves its item, since its worker reads the source's current
 /// state.
+/// So does one that carries a change, however late it comes: who orders the
+/// changes of one patient is whoever applies them.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
@@ -788,10 +731,20 @@ pub async fn store_event(
     source_id: Uuid,
     tenant: &str,
     event: &Event,
-    body: Option<(&str, &[u8])>,
+    body: Option<Sealed<'_>>,
 ) -> Result<Accepted, sqlx::Error> {
+    if body.is_some_and(|body| body.change) {
+        // The ids of one patient's changes sort as their transactions commit only when one waits for
+        // the other.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("inbound:{source_id}:{tenant}:{}", event.entity))
+            .execute(&mut **tx)
+            .await?;
+    }
     let superseded = match (event.stamp.as_deref(), body) {
-        (Some(stamp), Some(_)) => older(tx, source_id, tenant, &event.entity, stamp).await?,
+        (Some(stamp), Some(Sealed { change: false, .. })) => {
+            older(tx, source_id, tenant, &event.entity, stamp).await?
+        }
         _ => false,
     };
     let body = body.filter(|_| !superseded);
@@ -807,8 +760,8 @@ pub async fn store_event(
     .bind(&event.entity)
     .bind(change_text(event.change))
     .bind(event.stamp.as_deref())
-    .bind(body.map(|(_, sealed)| sealed))
-    .bind(body.map(|(key_id, _)| key_id))
+    .bind(body.map(|body| body.bytes))
+    .bind(body.map(|body| body.key_id))
     .bind(superseded)
     .fetch_optional(&mut **tx)
     .await?;
@@ -931,11 +884,6 @@ pub fn spawn_body_expiry(
             }
         }
     })
-}
-
-/// Returns the associated data an event body of `entity` is sealed with.
-fn body_context(source_id: Uuid, tenant: &str, entity: &str) -> Vec<u8> {
-    format!("inbound-event:{source_id}:{tenant}:{entity}").into_bytes()
 }
 
 /// Moves the work items of `entities` of `source_id` and `tenant` to a new

@@ -10,6 +10,8 @@
 //! TF-2 Table 3.20.4.1.1.1-1); the EHR is a create on the CDR over ITS-REST.
 
 use ihe_atna::balp::CREATE;
+use ihe_atna::balp::Coded;
+use ihe_atna::balp::DCM;
 use ihe_atna::balp::DESTINATION_ROLE;
 use ihe_atna::balp::DOMAIN_RESOURCE;
 use ihe_atna::balp::Described;
@@ -17,6 +19,7 @@ use ihe_atna::balp::Direction;
 use ihe_atna::balp::Entity;
 use ihe_atna::balp::EventKind;
 use ihe_atna::balp::Exchange;
+use ihe_atna::balp::IHE_TRANSACTIONS;
 use ihe_atna::balp::IMPORT;
 use ihe_atna::balp::NetworkAddress;
 use ihe_atna::balp::Outcome;
@@ -55,6 +58,37 @@ pub fn imported(source: &str, endpoint: NetworkAddress, patient: Patient<'_>) ->
         vec![entity_of(patient)],
     )
 }
+
+/// Returns the record of an ITI-8 message about `patient` sent to the index at
+/// `address`, which took it or not.
+///
+/// ITI TF-2 §3.8.5.1.1: the Source records the DICOM "Patient Record" event of
+/// ITI-8; a merge is the delete of the identifier it subsumes (§3.8.5.2.1).
+#[must_use]
+pub fn fed_over_iti8(address: &str, patient: Patient<'_>, merge: bool, taken: bool) -> Exchange {
+    let network = NetworkAddress::MachineName(address.to_owned());
+    let mut exchange = exchange(
+        (PATIENT_RECORD, vec![ITI_8]),
+        Direction::Sent {
+            server: Peer {
+                who: address.to_owned(),
+                network,
+            },
+        },
+        vec![entity_of(patient)],
+    );
+    exchange.kind.action = if merge { "D" } else { "U" };
+    if !taken {
+        exchange.outcome = Outcome::MinorFailure;
+    }
+    exchange
+}
+
+/// The DICOM event of a change to a patient's record (DICOM PS3.16 CID 400).
+const PATIENT_RECORD: Coded = Coded::fixed(DCM, "110110", "Patient Record");
+
+/// The transaction ITI-8.
+const ITI_8: Coded = Coded::fixed(IHE_TRANSACTIONS, "ITI-8", "Patient Identity Feed");
 
 /// Returns the record of the EHR `ehr_id` created for `person` in the CDR
 /// at `cdr`.
@@ -98,7 +132,7 @@ fn entity_of(patient: Patient<'_>) -> Entity {
 /// Returns the successful create the system made, of `event` and its
 /// subtypes, in `direction`, about `entities`.
 fn exchange(
-    (event_type, subtypes): (ihe_atna::balp::Coded, Vec<ihe_atna::balp::Coded>),
+    (event_type, subtypes): (Coded, Vec<Coded>),
     direction: Direction,
     entities: Vec<Entity>,
 ) -> Exchange {

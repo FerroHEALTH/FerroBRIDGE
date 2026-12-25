@@ -280,3 +280,43 @@ async fn a_secret_gone_at_runtime_fails_closed_naming_no_value() -> Result<(), B
     assert_eq!(http::StatusCode::SERVICE_UNAVAILABLE, response.status());
     Ok(())
 }
+
+// NOTE: IHE ITI TF-2 §3.8.4.1.3: the index recognises "a single Patient Identity Source per
+// domain", so a domain fed over ITI-8 is fed over nothing else.
+#[tokio::test]
+async fn a_domain_fed_over_iti_8_has_no_other_feed_and_the_others_are_named()
+-> Result<(), Box<dyn Error>> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable")?;
+    let sources = Sources::new(pool, None).with_changes([String::from("urn:example:t1")]);
+    let contested = crate::inbound::store::webhook("admission", &["t2", "t1"], 4);
+    let refused = sources
+        .validate(contested.kind, &contested.document)
+        .expect_err("t1 has its feed");
+    assert!(
+        refused.to_string().contains("urn:example:t1"),
+        "the refusal names the domain: {refused}"
+    );
+    let other = crate::inbound::store::webhook("admission", &["t2"], 4);
+    let document = Document::read(other.kind, &other.document)?;
+    assert_eq!(None, sources.contested(&document));
+
+    let of = |name: &str, domains: &[&str], enabled: bool| {
+        let mut write = mllp(name, name, "WARD-1");
+        write.enabled = enabled;
+        write.document["patient_domains"] = json!(domains);
+        ferrobridge_server::sources::Source::fixed(&write)
+    };
+    let held = [
+        of("covered", &["urn:example:t1"], true)?,
+        of("half", &["urn:example:t1", "urn:example:t3"], true)?,
+        of("off", &["urn:example:t4"], false)?,
+        ferrobridge_server::sources::Source::fixed(&other)?,
+    ];
+    assert_eq!(
+        vec!["urn:example:t3"],
+        sources.uncovered_of(&held).into_iter().collect::<Vec<_>>(),
+        "an HL7 v2 domain without the feed is named, and no other"
+    );
+    Ok(())
+}

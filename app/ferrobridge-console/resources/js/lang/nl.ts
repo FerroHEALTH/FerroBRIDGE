@@ -150,16 +150,18 @@ export const nl: ConsoleMessages = {
             run: 'Run',
             version: 'Versie',
             connection: 'Verbinding',
+            'patient-feed': 'Patiëntenstroom',
         },
         states: {
             errors: 'Fouten',
             warnings: 'Waarschuwingen',
             parked: 'Geparkeerd',
             refusals: 'Weigeringen',
-            broken_off: 'Afgebroken',
+            'broken-off': 'Afgebroken',
             waiting: 'Wacht',
             degraded: 'Beperkt',
             down: 'Niet actief',
+            'loses-values': 'Verliest waarden',
         },
         items: {
             errors: (subject, count) => (count === 1 ? `${subject} heeft 1 fout` : `${subject} heeft ${count} fouten`),
@@ -169,10 +171,12 @@ export const nl: ConsoleMessages = {
                 count === 1 ? `${subject} parkeerde 1 gebeurtenis` : `${subject} parkeerde ${count} gebeurtenissen`,
             refusals: (subject, count) =>
                 count === 1 ? `Run ${subject} weigerde 1 record` : `Run ${subject} weigerde ${count} records`,
-            broken_off: (subject) => `Run ${subject} is niet afgekomen`,
+            'broken-off': (subject) => `Run ${subject} is niet afgekomen`,
             waiting: (subject) => `Revisie ${subject} wacht om toegepast te worden`,
             degraded: (subject) => `${subject} antwoordt beperkt`,
             down: (subject) => `${subject} is niet actief`,
+            'loses-values': (subject) =>
+                `De patiëntindex vergeet wat een bericht voor ${subject} weglaat, ook een overlijden`,
         },
     },
     runs: {

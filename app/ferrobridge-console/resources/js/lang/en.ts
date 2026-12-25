@@ -148,16 +148,18 @@ export const en = {
             run: 'Run',
             version: 'Version',
             connection: 'Connection',
+            'patient-feed': 'Patient feed',
         },
         states: {
             errors: 'Errors',
             warnings: 'Warnings',
             parked: 'Parked',
             refusals: 'Refusals',
-            broken_off: 'Broken off',
+            'broken-off': 'Broken off',
             waiting: 'Waiting',
             degraded: 'Degraded',
             down: 'Down',
+            'loses-values': 'Loses values',
         },
         items: {
             errors: (subject: string, count: number) =>
@@ -168,10 +170,12 @@ export const en = {
                 count === 1 ? `${subject} parked 1 event` : `${subject} parked ${count} events`,
             refusals: (subject: string, count: number) =>
                 count === 1 ? `Run ${subject} refused 1 record` : `Run ${subject} refused ${count} records`,
-            broken_off: (subject: string) => `Run ${subject} did not finish`,
+            'broken-off': (subject: string) => `Run ${subject} did not finish`,
             waiting: (subject: string) => `Revision ${subject} waits to be applied`,
             degraded: (subject: string) => `${subject} answers degraded`,
             down: (subject: string) => `${subject} is down`,
+            'loses-values': (subject: string) =>
+                `The patient index forgets what a message for ${subject} leaves out, a death too`,
         },
     },
     runs: {

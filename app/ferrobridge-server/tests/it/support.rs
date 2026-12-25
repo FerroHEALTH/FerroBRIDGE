@@ -78,12 +78,23 @@ pub(crate) fn identity_source_accepting(
 /// As [`identity_source_accepting`], asked whether a patient was merged when
 /// `pdqm` says so.
 fn identity_source_with(
-    (base, domain): (&str, &str),
+    ends: (&str, &str),
     accepted: &[&str],
     pdqm: bool,
 ) -> Arc<ferrobridge_server::identity_source::IdentitySource> {
+    Arc::new(identity_source_of(ends, accepted, pdqm))
+}
+
+/// Returns the identity source [`identity_source_with`] shares, to be
+/// configured further.
+pub(crate) fn identity_source_of(
+    (base, domain): (&str, &str),
+    accepted: &[&str],
+    pdqm: bool,
+) -> ferrobridge_server::identity_source::IdentitySource {
     let section = ferrobridge_server::config::section::identity_source::IdentitySource {
         cache: None,
+        iti8: None,
         endpoint: ferrohealth_smart::config::endpoint::EndpointSection {
             url: ferrohealth_secret::secret_url::SecretUrl::new(base),
             ..ferrohealth_smart::config::endpoint::EndpointSection::default()
@@ -92,10 +103,7 @@ fn identity_source_with(
         source_domains: accepted.iter().copied().map(String::from).collect(),
         pdqm,
     };
-    Arc::new(
-        ferrobridge_server::config::identity_source::resolve(&section)
-            .expect("a legal identity source"),
-    )
+    ferrobridge_server::config::identity_source::resolve(&section).expect("a legal identity source")
 }
 
 /// Returns the subject link whose pseudonyms are in `namespace`, over an
