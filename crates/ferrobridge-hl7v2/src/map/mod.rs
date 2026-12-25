@@ -669,7 +669,7 @@ impl Outcome {
             Self::MissingRequired { element, .. } | Self::DanglingReference { element, .. } => {
                 element.clone()
             }
-            Self::TextRange { full_url } => full_url.clone(),
+            Self::TextRange { full_url } | Self::AmountNotKnown { full_url } => full_url.clone(),
             Self::Undecodable { resource, .. } | Self::EntryUnwritable { resource, .. } => {
                 resource.clone()
             }
