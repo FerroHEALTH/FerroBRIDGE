@@ -2644,9 +2644,10 @@ server does not know, and `Terminology::display_fallback` carries the
 deployment setting (`[terminology] display_fallback`, default `false`). Going
 into openEHR, a `DV_CODED_TEXT` whose value the cell filled from the code of
 a coding with no display asks for the display; archetype-local codes
-(`local`, `openehr`) are never asked. With no server configured the code
-stands, because the page offers it "if a term server is not an option". The
-server's `Translator` answers lookups from the same prepared rounds as
+(`local`, `openehr`) are never asked. A `DV_TEXT` whose rubric fell back to the
+code of a `Coding` or a `CodeableConcept` asks in the same way. With no server
+configured the code stands, because the page offers it "if a term server is not
+an option". The server's `Translator` answers lookups from the same prepared rounds as
 translations.
 
 **The `conceptmap` seam, as built.** The FHIRconnect engine makes no call of

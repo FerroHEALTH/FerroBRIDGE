@@ -274,9 +274,9 @@ fn written(message: &Message, position: usize, system: &str) -> Option<Value> {
         (String::from("system"), text(system)),
         (String::from("code"), text(&part(1)?)),
     ]);
-    if let Some(display) = part(2) {
-        coding.insert(String::from("display"), text(&display));
-    }
+    // The terminology server does not know a code of the site's own, so the code stands for its text.
+    let display = part(2).or_else(|| part(1))?;
+    coding.insert(String::from("display"), text(&display));
     Some(Value::Object(coding))
 }
 

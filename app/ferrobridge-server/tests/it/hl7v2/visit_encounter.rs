@@ -182,7 +182,7 @@ fn a_code_nobody_translated_is_kept_as_the_sender_wrote_it() -> Result<(), Box<d
     );
     assert_eq!(
         json!([{"coding": [{
-            "system": "http://terminology.hl7.org/CodeSystem/v2-0007", "code": "7"}]}]),
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0007", "code": "7", "display": "7"}]}]),
         shown["type"]
     );
     Ok(())
@@ -256,12 +256,12 @@ fn a_code_of_a_system_of_the_senders_own_reads_back_as_a_class() -> Result<(), B
     ]);
     let shown = shown(&merged(&message("KL|W2|7")?, (&told, None), &edits))?;
     assert_eq!(
-        json!({"system": "http://terminology.hl7.org/CodeSystem/v2-0004", "code": "KL"}),
+        json!({"system": "http://terminology.hl7.org/CodeSystem/v2-0004", "code": "KL", "display": "KL"}),
         shown["class"]
     );
     assert_eq!(
         json!([{"coding": [{
-            "system": "http://terminology.hl7.org/CodeSystem/v2-0007", "code": "7"}]}]),
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0007", "code": "7", "display": "7"}]}]),
         shown["type"]
     );
     Ok(())

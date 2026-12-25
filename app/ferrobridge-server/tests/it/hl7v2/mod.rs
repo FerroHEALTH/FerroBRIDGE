@@ -159,7 +159,8 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 }
 
 /// The table values the stub terminology server translates: the map, the code
-/// and the system, code and display it becomes. A result needs OBX-11 `F` and
+/// and the system, code and display it becomes. As FerroTERM over the published maps, a
+/// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 `F` and
 /// OBR-25 `F`, and the visit PV1-2 `I` and PV1-4 `R`.
 const TRANSLATED: [(&str, &str, [&str; 3]); 4] = [
     (
@@ -220,11 +221,25 @@ impl Respond for Tables {
             };
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
+            let system = parameter("system", "valueUri");
+            let known = TRANSLATED
+                .iter()
+                .find(|(_, _, [of, name, _])| url.is_empty() && system == *of && code == *name);
+            if let Some((_, _, [of, _, display])) = known {
+                let looked_up = terminology::lookup_body(of, display, None, &[], &[]);
+                return (200, terminology::parameters_resource(&looked_up));
+            }
             let found = TRANSLATED
                 .iter()
                 .find(|(map, from, _)| url.ends_with(map) && code == *from);
-            let parameters = if let Some((_, _, [system, code, display])) = found {
-                terminology::translate_body(&[("equivalent", system, code, display)])
+            let parameters = if let Some((_, _, [system, code, _])) = found {
+                vec![
+                    serde_json::json!({"name": "result", "valueBoolean": true}),
+                    serde_json::json!({"name": "match", "part": [
+                        {"name": "equivalence", "valueCode": "equivalent"},
+                        {"name": "concept", "valueCoding": {"system": system, "code": code}},
+                    ]}),
+                ]
             } else {
                 vec![
                     serde_json::json!({"name": "result", "valueBoolean": false}),
@@ -247,7 +262,7 @@ async fn mount_terminology(server: &MockServer, maps: u32) {
         .respond_with(terminology::search_count(maps))
         .mount(server)
         .await;
-    for route in ["/r4/ConceptMap/$translate", "/r4"] {
+    for route in ["/r4/ConceptMap/$translate", "/r4/CodeSystem/$lookup", "/r4"] {
         Mock::given(matchers::method("POST"))
             .and(matchers::path(route))
             .respond_with(Tables)
