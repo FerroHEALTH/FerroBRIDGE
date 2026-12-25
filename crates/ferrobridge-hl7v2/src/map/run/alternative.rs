@@ -183,9 +183,7 @@ impl<'a> Run<'a> {
                     Pending::Registry { lookup } => (
                         None,
                         None,
-                        self.lookups
-                            .get(*lookup)
-                            .map(|asked| asked.authority.clone()),
+                        self.lookups.get(*lookup).map(|asked| asked.name.clone()),
                     ),
                     Pending::Sibling { .. } => (None, None, None),
                 };

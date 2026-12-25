@@ -19,25 +19,29 @@ write a record or query every record.
 | Lane | Scopes of the token | Grants in FerroEHR |
 |---|---|---|
 | Patients over HL7 v2: find a record, open one | `system/template-*.r system/composition-*.cr` | `commit_composition` |
-| Results, documents and vaccinations over HL7 v2, and FHIR in | the same | `commit_composition` |
+| Results, documents and vaccinations over HL7 v2 | the same | `commit_composition` |
+| FHIR in, with `[mappings] store_templates` on | `system/template-*.cr system/composition-*.cr` | `commit_composition` |
 | A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud system/aql-*.s` | `commit_composition`, `query_system_wide` |
 | FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
-| The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`, `access_demographic` |
+| The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`; by a `Patient` id also `access_demographic` |
 
 - **Patients.** In SMART on openEHR an EHR has no scope of its own. FerroEHR
   counts it under `composition-*`, and opening one is a write.
 - **Templates.** The bridge asks the CDR for its list of templates to tell
   whether it is ready, and reads the ones its mappings name when it starts. It
-  never writes one, so it needs no right to: load them into the CDR before you
-  start the bridge.
+  writes the ones of its shipped sets only with `[mappings] store_templates`
+  on, which needs the `c` of `template-*`. Leave the key off to load them
+  yourself.
 - **`commit_composition`** names the origin (`relay` for a message about what a
   person did, `device` for a device's own registration) and each facility the
   bridge may write for. FerroEHR refuses a composition of any other facility.
+  For FHIR in that is the identifier of `[facade.custodian]`; for HL7 v2 the
+  facility the message names.
 - **`query_system_wide`** lets the client query across all records. Leave it out
   when you use no lane that searches.
 
-The first row is proven by the family demo: it runs with these rights and no
-other. The demo's file
+The family demo proves the rows of its working lanes: it runs with these rights
+and no other. The demo's file
 [`e2e/family/rights.tsv`](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/e2e/family/rights.tsv)
 holds the list per lane, and a lane that starts to work proves its own row.
 

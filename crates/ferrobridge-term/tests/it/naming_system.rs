@@ -119,3 +119,45 @@ async fn a_unique_id_holding_a_separator_is_searched_escaped()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_code_system_is_searched_as_one_and_named_by_its_uri()
+-> Result<(), Box<dyn std::error::Error>> {
+    for &version in RELEASES {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/{}/NamingSystem", release_path(version))))
+            .and(query_param("kind", "codesystem"))
+            .and(query_param("value", "I10"))
+            .respond_with(terminology::code_system_names(&[(
+                "I10",
+                "http://hl7.org/fhir/sid/icd-10",
+            )]))
+            .mount(&server)
+            .await;
+        let systems = client(&server, version)?.code_systems("I10").await?;
+        assert_eq!(
+            vec![String::from("http://hl7.org/fhir/sid/icd-10")],
+            systems
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_identifier_system_is_no_code_system() -> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/r4/NamingSystem"))
+        .respond_with(terminology::naming_systems(&[(
+            "NORTHLAB",
+            "http://example.org/sid/northlab",
+        )]))
+        .mount(&server)
+        .await;
+    let systems = client(&server, WireVersion::R4)?
+        .code_systems("NORTHLAB")
+        .await?;
+    assert_eq!(Vec::<String>::new(), systems);
+    Ok(())
+}

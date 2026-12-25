@@ -45,11 +45,11 @@ fn tls_table() -> String {
     )
 }
 
-/// A facade and a state store the HL7 v2 face can write through and route
-/// from, with `face` as its section.
+/// A facade, a state store and a terminology server the HL7 v2 face can write
+/// through, route from and translate on, with `face` as its section.
 fn bare_face(face: &str) -> String {
     format!(
-        "[auth]\nenabled = false\n\n[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n\n[identity_source]\npseudonym_domain = \"urn:oid:2.999.9\"\nsource_domains = [\"urn:oid:2.999.1\"]\nendpoint.url = \"http://127.0.0.1:9/fhir\"\n\n[facade]\nenabled = true\ncomposition_language = \"en\"\ncomposition_territory = \"GB\"\ncustodian.name = \"Synthetic Hospital\"\ncustodian.identifier_system = \"urn:oid:2.999.1.1\"\ncustodian.identifier_value = \"synthetic-hospital\"\n\n[hl7v2]\nenabled = true\n{face}"
+        "[auth]\nenabled = false\n\n[state]\nurl = \"postgres://bridge@127.0.0.1:1/state?sslmode=disable\"\n\n[terminology]\nendpoint.url = \"http://127.0.0.1:9/r4\"\n\n[identity_source]\npseudonym_domain = \"urn:oid:2.999.9\"\nsource_domains = [\"urn:oid:2.999.1\"]\nendpoint.url = \"http://127.0.0.1:9/fhir\"\n\n[facade]\nenabled = true\ncomposition_language = \"en\"\ncomposition_territory = \"GB\"\ncustodian.name = \"Synthetic Hospital\"\ncustodian.identifier_system = \"urn:oid:2.999.1.1\"\ncustodian.identifier_value = \"synthetic-hospital\"\n\n[hl7v2]\nenabled = true\n{face}"
     )
 }
 
@@ -77,10 +77,12 @@ fn an_enabled_hl7v2_face_resolves_its_listeners() -> Result<(), Box<dyn std::err
         "frame_limit = \"64KiB\"\n",
         "max_connections = 8\n",
         "authority_max_age = \"1min\"\n",
+        "registration_wait = \"0s\"\n",
     ));
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
     let face = settings.hl7v2.ok_or("the face is on")?;
     assert_eq!(Duration::from_secs(60), face.authority_max_age);
+    assert_eq!(Duration::ZERO, face.registration_wait);
     assert_eq!("0.0.0.0:2576", face.listen.to_string());
     assert_eq!(None, face.timeouts.idle);
     assert_eq!(Some(Duration::from_secs(5)), face.timeouts.frame);
@@ -107,6 +109,11 @@ fn an_hl7v2_key_is_set_through_its_environment_name() -> Result<(), Box<dyn std:
         face.authority_max_age,
         "an assigning authority is held for 10 minutes unless set"
     );
+    assert_eq!(
+        Duration::from_secs(5),
+        face.registration_wait,
+        "a message waits 5 seconds for its patient unless set"
+    );
     Ok(())
 }
 
@@ -129,6 +136,25 @@ fn an_hl7v2_face_without_the_facade_or_the_state_store_refuses_to_boot()
     match &refusal(&without_state)? {
         Error::Needs { key, needs } => {
             assert_eq!(("hl7v2.enabled", "[state]"), (key.as_str(), needs.as_str()));
+        }
+        other => return Err(format!("expected a needs error, got {other:?}").into()),
+    }
+    Ok(())
+}
+
+#[test]
+fn an_hl7v2_face_without_a_terminology_server_refuses_to_boot()
+-> Result<(), Box<dyn std::error::Error>> {
+    let without = with_face("").replace(
+        "[terminology]\nendpoint.url = \"http://127.0.0.1:9/r4\"\n\n",
+        "",
+    );
+    match &refusal(&without)? {
+        Error::Needs { key, needs } => {
+            assert_eq!(
+                ("hl7v2.enabled", "[terminology]"),
+                (key.as_str(), needs.as_str())
+            );
         }
         other => return Err(format!("expected a needs error, got {other:?}").into()),
     }

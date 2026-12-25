@@ -1,0 +1,1 @@
+- The patient summary by the patient's number: `GET /fhir/Patient/$summary?identifier=[system]|[value]`. The name, date of birth and sex come from the identity source over IHE PDQm (ITI-78), so a CDR that holds its patients by pseudonym needs no demographics.

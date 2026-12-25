@@ -33,8 +33,19 @@ facade's. `[hl7v2] enabled` with the facade off is a boot error, and so is a
 port that cannot be bound. The guide's message, segment and data type maps are
 built into the bridge. Every table value is translated on the `[terminology]`
 server, so load the guide's package and FerroBRIDGE's value package into it
-([Loading the value maps](#loading-the-value-maps)). Without a `[terminology]`
-section every table value is a counted `no-terminology` outcome.
+([Loading the value maps](#loading-the-value-maps)). The bridge holds no code
+list of its own, so `[hl7v2] enabled` without a `[terminology]` section is a
+boot error too, in `serve` and in `config check`.
+
+The bridge asks the server which of the table maps it holds before it reads the
+first message:
+
+| The terminology server | What the bridge does |
+|---|---|
+| does not answer | answers every message `AR`, so the sender sends it again, and asks anew at the next message. The readiness indicator `hl7v2-table-maps` is `degraded` and says why. The FHIR side does not wait for it |
+| holds none of the maps | the same, and the reason names the package to load |
+| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table stays as the sender wrote it and is counted |
+| lacks the maps of tables 0165, 0276, 0443 or 0488 | reads messages and logs it once. Those maps list SNOMED CT codes, so your site loads them under its own licence |
 
 ```toml
 [facade]
@@ -199,6 +210,8 @@ message says, and the setting leaves it alone.
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
 | A number it does not know | `AE` at PID-3 | `patient-unknown` |
+| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
+| A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
 | No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
 | A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
 
@@ -242,6 +255,13 @@ the patient with the identity source and ensure its one EHR
   result. The patient is registered in both cases.
 - With `[inbound]` off, a registration that carries nothing a mapping takes is
   answered `AE` and listed as `patient-not-registered`, since it did nothing.
+
+A registration is answered once the intake holds it, and applied a moment later.
+A result or a visit that arrives in between finds a patient nobody knows yet. The
+face then looks for a registration of the same identifier in the intake,
+whichever source sent it, and waits for it. The wait holds up the later messages
+of that one connection and no other connection, so they stay in order. Set
+`[hl7v2] registration_wait` under the time your senders wait for an answer.
 
 ## Devices without TLS
 
@@ -321,7 +341,15 @@ accepts again; it never stops the bridge.
    `Patient`. The guide leaves the relationships between the resources of one
    message to the implementer, and the facade selects a program by
    `meta.profile`, so these two steps are what let a message reach a mapping.
-5. The Bundle's entries go through the ingest service as one transaction. The
+5. Every reference of the message is read from the message itself. One that names an entry
+   which is not there refuses the message.
+6. Before anything is stored, each result (an `Observation`) is held against what the
+   compositions hold. When one left nothing in them, or its value is missing while the
+   mapping stores values, the whole message is answered `AE`, and the `ERR` names the
+   result by its number in the message. This holds whatever the cause, and no setting
+   turns it off. A mapping that names no value of an `Observation` leaves the values out
+   by its author's choice, and FerroBRIDGE does not refuse for it.
+7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's
    `FEEDER_AUDIT` names where it came from: the sending application (MSH-3)
@@ -357,7 +385,7 @@ accepts again; it never stops the bridge.
    `device_identifier_issuer`, and the device is the originating system. The
    device's identifier is a composer identifier issued by
    `device_identifier_issuer`.
-6. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
+8. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
    holds the message's compositions.
 
 ## Corrections to the guide
@@ -376,9 +404,8 @@ that is FerroBRIDGE's own design, and it works as follows.
   every table value by `ConceptMap/$translate` on the terminology server, and
   carries no copy of a table.
 - FerroBRIDGE's structure corrections are generated into the bridge beside
-  the guide's maps. Its value corrections are the FHIR package under
-  `terminology/hl7v2-values/` in the repository, which you load into the
-  terminology server beside the guide's package.
+  the guide's maps. The terminology server holds its
+  value corrections, which FerroTERM carries in its image.
 - A structure correction with the id or the canonical url of a guide map
   replaces that map whole. A value correction never takes a guide map's id,
   since the terminology server holds one resource per id: a corrected table
@@ -397,48 +424,54 @@ that is FerroBRIDGE's own design, and it works as follows.
 
 ### Loading the value maps
 
-Load three directories into the terminology server, each the `package`
-directory of a FHIR package: HL7 Terminology (`hl7.terminology`, which holds
-the v2 tables' code systems and the value sets the guide's table maps name
-as their source), `hl7.fhir.uv.v2mappings` 1.0.0 (both from the FHIR package
-registry), and FerroBRIDGE's value package, which you pack from
-`terminology/hl7v2-values/` of the FerroBRIDGE release you run. None of their
-ConceptMaps share an id or a canonical url. FerroTERM refuses a translation
-through a map whose source value set it does not hold, so HL7 Terminology is
-not optional.
-
-The value package's manifest is kept in the source tree as
-`fhir-package.json`, since a file named `package.json` is read as an npm
-manifest. Pack it, which writes `package/package.json` beside the maps and
-the FHIR package tarball:
-
-```sh
-scripts/terminology/pack-values.sh hl7v2-values /tmp/hl7v2-values
-# /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.2.0.tgz
-```
-
-Copy `package/` (or unpack the tarball) to the server. For FerroTERM, name
-all three in `terminology.code_systems` of FerroTERM's own configuration
-file; this block is FerroTERM's, and the bridge refuses the key:
+The terminology server needs HL7's version 2 tables, the guide's table maps and
+the corrections of both. FerroTERM 0.8.2 and later carries them in its image, so
+one line of FerroTERM's own configuration loads everything the face reads
+through:
 
 ```toml
 # FerroTERM's configuration, not the bridge's.
 [terminology]
-code_systems = [
-  "/srv/hl7.terminology/package",
-  "/srv/hl7.fhir.uv.v2mappings/package",
-  "/srv/ferrobridge-hl7v2-values/package",
-]
+code_systems = ["/usr/share/ferroterm/hl7v2"]
 ```
 
-Then point the bridge's `[terminology]` section at the server's R4 base. The
-value package holds these maps:
+In a container that is the variable
+`FERROTERM__TERMINOLOGY__CODE_SYSTEMS=/usr/share/ferroterm/hl7v2`. Then point the
+bridge's `[terminology]` section at the server's R4 base.
 
-| Map | Kind | What it changes, and why |
-|---|---|---|
-| `table-hl70202-equipment-to-contact-point-system` | added | The guide's `table-hl70202-to-contact-point-system` corrected: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
-| `table-hl70202-to-contact-point-use` | added | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
-| `table-administrative-gender-to-hl70001`, `table-name-use-to-hl70200`, `table-address-use-to-hl70190`, `table-address-type-to-hl70190`, `table-contact-point-system-to-hl70202` | added | The FHIR-to-v2 direction the PID inverse translates back through, where reading the guide's map in reverse gives several codes (#1716) |
+Four maps of the guide give SNOMED CT codes (tables 0165, 0276, 0443 and 0488).
+FerroTERM leaves them out, since it distributes no SNOMED CT content. If you may
+use SNOMED CT, take those files from the guide's package and load them as well.
+Without them a value of these tables is left out of the Bundle and counted as
+`untranslated`.
+
+With another terminology server, load the `package` directories of HL7
+Terminology 7.5.0 (`hl7.terminology`) and `hl7.fhir.uv.v2mappings` 1.0.0 from the
+FHIR package registry, and the files of `share/hl7v2/corrections/` in FerroTERM's
+repository. The corrections are:
+
+| Resource | What it corrects, and why |
+|---|---|
+| `table-hl70202-equipment-to-contact-point-system` | The guide's `table-hl70202-to-contact-point-system`: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
+| `table-hl70202-to-contact-point-use` | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
+| `NamingSystem` of LOINC, UCUM and SNOMED CT | HL7's own entries with the short name of table 0396 (`LN`, `UCUM`, `SCT`) added (#3083) |
+
+#### Writing HL7 v2 from FHIR
+
+A system that writes an HL7 v2 segment from a FHIR resource, as FerroPIX writes a
+PID, translates the other way. Five maps under `terminology/hl7v2-values/` serve
+that, for administrative gender, name use, address use, address type and contact
+point system, where the guide's maps read in reverse give several codes (#1716).
+The face does not need them. Pack them for the server that does:
+
+```sh
+scripts/terminology/pack-values.sh hl7v2-values /tmp/hl7v2-values
+# /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.3.0.tgz
+```
+
+Name `package/` in the server's `terminology.code_systems` beside the path above.
+The packed manifest is `fhir-package.json` in the source tree, since a file named
+`package.json` is read as an npm manifest.
 
 The structure corrections built into the bridge:
 
@@ -464,16 +497,24 @@ The structure corrections built into the bridge:
 | `message-orl-o22-to-bundle` | added | ORL_O22 (the laboratory order response), from the guide's OML_O21 rows under `RESPONSE`, with the MSA row into `MessageHeader.response` (#256) |
 | `message-oul-r22-to-bundle` | added | OUL_R22 (the specimen-oriented observation), from the guide's ORU_R01 rows at the OUL_R22 paths; the OBR row into a Specimen is left out, since SPM carries the specimen (#256) |
 
+A code system arrives as a short name (CWE.3, `LN` for LOINC) or an OID, and
+FHIR names it by a URI. The guide says that "the vocabulary table will give the
+actual uri" and ships none. The face asks the terminology server, as
+`NamingSystem?kind=codesystem&value=LN`, and holds the answer like that of an
+assigning authority. HL7 Terminology registers the URI and the OID of a system,
+and the short name for ICD-10 alone, so FerroTERM carries
+HL7's entries of LOINC (`LN`), UCUM (`UCUM`) and SNOMED CT (`SCT`) with it added
+(#3083). A
+name the server does not know, such as a laboratory's own `99LAB`, is written as
+the sender sent it and counted as `code-system-unresolved`. To give your
+laboratory's system a URI, load a `NamingSystem` with its short name.
+
 The operator console's HL7 v2 page lists every map the face runs on its
 ConceptMaps tab, the guide's and the corrections alike, from
 [`GET /operator/hl7v2/concept-maps`](operator-api.md#get-operatorhl7v2concept-maps).
 
 What the corrections leave to the guide, and what stays open:
 
-- CWE.3 is written into `Coding.system` as the sender sends it (`LN`). The
-  guide's comment on that row says a vocabulary table gives the URI, and the
-  guide ships no table map for HL7 table 0396, so the value stays the v2
-  mnemonic until one exists.
 - DFT_P03 has no message map. Its defining segment, FT1, has no segment map in
   the guide, so a map for the rest would acknowledge a charge message without
   its charges.
@@ -527,6 +568,8 @@ ERR-3 and the text in ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
+| The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
+| The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -543,6 +586,7 @@ ERR-3 and the text in ERR-8.
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
+| The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot

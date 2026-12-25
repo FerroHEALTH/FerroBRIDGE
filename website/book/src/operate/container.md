@@ -114,6 +114,9 @@ FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
   lets the bridge put its templates into the CDR. Leave it out when the
   administrator of the CDR loads them
   ([`[mappings]`](configuration.md#mappings)).
+- **The patients** stay in the patient index. The CDR knows each by a pseudonym,
+  so it needs no names. When your CDR holds the patients itself, set
+  `[cdr] demographic = true`, and the set serves them as `Patient` too.
 
 The patient summary is checked against the published HL7 packages before it is
 served. They keep their publishers' licences and are no part of the image, so

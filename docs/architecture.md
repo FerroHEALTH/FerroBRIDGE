@@ -1117,7 +1117,8 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **`Patient/$summary` answers the patient summary, validated before it is
   served.** `GET [base]/Patient/[id]/$summary` (HL7 IPS 2.0.1,
   `OperationDefinition/summary`) reads the patient through the `Patient`
-  party context and every current composition of the patient's EHR that can
+  party context, and `GET [base]/Patient/$summary?identifier=` from the
+  identity source over ITI-78, and every current composition of the patient's EHR that can
   hold an entry of the summary, whatever its template (`eehrxf::record`),
   as the caller (the onward exchange carries a patient's token to the CDR),
   maps them through the `eehrxf` EPS project, translates each code in no
@@ -3024,7 +3025,7 @@ sender sends the message again. The trigger set and the storage rule are
 our own design.
 A laboratory report of an HL7 v2 sender is mapped by the project
 `hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
-for each report. `tools/laboratory-template` writes the template from six
+for each report. `tools/hl7v2-templates` writes the template from six
 published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
 and it requires nothing a device beside the patient leaves out. The mapping
 holds no list of codes: a code is stored as sent, with its published system, and
@@ -3352,6 +3353,12 @@ callers. No specification governs the split: our own design.
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
   specification governs a late message: our own design, #3086).
+- `hl7v2::wait` to the inbound intake: a message whose patient the identity
+  source does not know asks the intake for a registration of the same
+  identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
+  longer than `registration_wait` with nothing held, and is then taken again or
+  answered `AR` (no specification governs a registration that is applied later:
+  our own design, #3111).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

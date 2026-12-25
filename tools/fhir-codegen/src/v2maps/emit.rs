@@ -40,6 +40,8 @@ pub struct EmitOptions {
     pub guide: PathBuf,
     /// The directory of FerroBRIDGE's structure overrides.
     pub overrides: PathBuf,
+    /// The directory of the guide's table maps FerroBRIDGE corrected.
+    pub tables: PathBuf,
     /// The directory of FerroBRIDGE's value package.
     pub values: PathBuf,
     /// The crate directory (the one holding `Cargo.toml` and `src/`).
@@ -57,7 +59,7 @@ pub struct EmitReport {
     pub guide_tables: usize,
     /// The structure overrides.
     pub overrides: usize,
-    /// The value package's table maps.
+    /// The corrected table maps and the value package's.
     pub values: usize,
     /// The files written or checked, relative to `src/map/generated/`.
     pub files: Vec<String>,
@@ -103,7 +105,8 @@ pub fn emit(options: &EmitOptions) -> Result<EmitReport, EmitError> {
     let package = manifest(&package_dir)?;
     let guide = read::directory(&package_dir)?;
     let overrides = read::directory(&options.overrides)?;
-    let values = read::directory(&options.values)?;
+    let mut values = read::directory(&options.tables)?;
+    values.extend(read::directory(&options.values)?);
     for map in overrides.values() {
         check(map, &guide, &package, false)?;
     }

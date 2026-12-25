@@ -38,6 +38,7 @@ use crate::map::notation::Label;
 use crate::map::run::datum::Datum;
 use crate::map::run::report::{Finding, Report};
 use crate::map::run::walk::collect;
+use crate::map::terminology::Registry;
 use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::{Item, Location, Parsed, Segment};
 
@@ -324,11 +325,12 @@ struct Request {
     answer: Option<ferrobridge_term::concept::Concept>,
 }
 
-/// One identifier registry search the walk asks for: the assigning
-/// authority, and the system the registry holds for it.
+/// One registry search the walk asks for: the assigning authority or the code
+/// system as the message names it, and the system the registry holds for it.
 #[derive(Debug, Clone)]
 struct Lookup {
-    authority: String,
+    registry: Registry,
+    name: String,
     at: Location,
     row: RowRef,
     answer: Option<String>,

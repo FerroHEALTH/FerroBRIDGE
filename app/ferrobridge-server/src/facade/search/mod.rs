@@ -408,6 +408,10 @@ fn check_paths(declared: &Declared) -> Result<(), DeclarationError> {
             conditions.push(aql::compare(path.clone(), CompOp::Eq, &bound));
             conditions.push(aql::not(aql::exists(path)));
         }
+        let terminology = conditions.bind("probe");
+        if let Some(path) = parameter.mapped_code(&alias, Some(&terminology)) {
+            conditions.push(aql::compare(path, CompOp::Eq, &terminology));
+        }
         if parameter.sortable()
             && let Some(path) = parameter.value_path("c")
         {

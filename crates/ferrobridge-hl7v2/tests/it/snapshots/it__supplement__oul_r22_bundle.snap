@@ -139,7 +139,7 @@ expression: pretty(mapped.bundle())
             {
               "code": "2345-7",
               "display": "Glucose",
-              "system": "LN"
+              "system": "http://loinc.org"
             }
           ]
         },
@@ -190,7 +190,7 @@ expression: pretty(mapped.bundle())
             {
               "code": "2345-7",
               "display": "Glucose",
-              "system": "LN"
+              "system": "http://loinc.org"
             }
           ]
         },
@@ -215,7 +215,7 @@ expression: pretty(mapped.bundle())
         "status": "final",
         "valueQuantity": {
           "code": "mmol/L",
-          "system": "UCUM",
+          "system": "http://unitsofmeasure.org",
           "unit": "mmol/L",
           "value": 5.4
         }

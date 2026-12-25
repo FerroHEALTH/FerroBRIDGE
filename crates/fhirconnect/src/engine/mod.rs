@@ -33,6 +33,8 @@
 
 pub mod absent;
 
+pub mod arrival;
+
 pub(crate) mod bundle;
 
 pub mod cell;

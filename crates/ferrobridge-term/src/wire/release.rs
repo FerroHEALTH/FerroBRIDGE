@@ -617,11 +617,15 @@ macro_rules! per_release {
                     .ok_or(BodyError::MissingValue { parameter: "total" })
             }
 
-            /// Returns the `uri` unique id of every `identifier` `NamingSystem`
+            /// Returns the `uri` unique id of every `NamingSystem` of `kind`
             /// the `searchset` `body` carries that is not retired and holds a
             /// unique id equal to `value`, each once, in entry order.
             #[cfg(feature = "client")]
-            pub(crate) fn identifier_systems(body: &str, value: &str) -> Result<Vec<String>, BodyError> {
+            pub(crate) fn systems(
+                body: &str,
+                kind: &str,
+                value: &str,
+            ) -> Result<Vec<String>, BodyError> {
                 let bundle = searchset(body)?;
                 let mut systems: Vec<String> = Vec::new();
                 for entry in &bundle.entry {
@@ -629,7 +633,7 @@ macro_rules! per_release {
                         continue;
                     };
                     let code = |held: &fhir_types::$release::primitives::Code| held.value.clone();
-                    if code(&naming.kind).as_deref() != Some("identifier")
+                    if code(&naming.kind).as_deref() != Some(kind)
                         || code(&naming.status).as_deref() == Some("retired")
                         || !naming
                             .unique_id

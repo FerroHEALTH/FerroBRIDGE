@@ -30,13 +30,40 @@ impl Client {
     /// its `total`; [`Error`] otherwise when the call did not reach an
     /// answer.
     pub async fn code_system_count(&self, system: &str) -> Result<u32, Error> {
-        let mut url = self.url("CodeSystem")?;
+        self.count("CodeSystem", crate::CODE_SYSTEM_SEARCH, system)
+            .await
+    }
+
+    /// Returns how many `ConceptMap` resources the server holds under the
+    /// canonical URL `url`, asked as
+    /// `GET [base]/ConceptMap?url=<url>&_summary=count`
+    /// (<https://hl7.org/fhir/R4/search.html#summary>).
+    ///
+    /// A count of `0` says the server cannot translate through the map, which
+    /// tells a code the map does not hold from a map nobody loaded.
+    ///
+    /// # Errors
+    /// As [`Client::code_system_count`].
+    pub async fn concept_map_count(&self, url: &str) -> Result<u32, Error> {
+        self.count("ConceptMap", crate::CONCEPT_MAP_SEARCH, url)
+            .await
+    }
+
+    /// Returns how many resources of `kind` the server holds under the
+    /// canonical URL `canonical`.
+    async fn count(
+        &self,
+        kind: &str,
+        operation: &'static str,
+        canonical: &str,
+    ) -> Result<u32, Error> {
+        let mut url = self.url(kind)?;
         url.query_pairs_mut()
-            .append_pair("url", &escaped(system))
+            .append_pair("url", &escaped(canonical))
             .append_pair("_summary", "count");
         let answer = self
             .execute(Call {
-                operation: crate::CODE_SYSTEM_SEARCH,
+                operation,
                 url,
                 body: None,
             })
@@ -61,18 +88,46 @@ impl Client {
     /// [`Error::Body`] when the answer is not a `searchset` `Bundle`;
     /// [`Error`] otherwise when the call did not reach an answer.
     pub async fn identifier_systems(&self, value: &str) -> Result<Vec<String>, Error> {
+        self.systems((crate::NAMING_SYSTEM_SEARCH, "identifier"), value)
+            .await
+    }
+
+    /// Returns the code systems the server registers under the unique id
+    /// `value`, asked as
+    /// `GET [base]/NamingSystem?kind=codesystem&value=<value>`
+    /// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
+    ///
+    /// The unique id is an OID, a URI, or the short name a message gives a
+    /// code system, as HL7 Terminology registers `I10` for ICD-10. Each
+    /// answer is the `uri` of a `NamingSystem`, chosen as
+    /// [`Client::identifier_systems`] chooses it.
+    ///
+    /// # Errors
+    /// Returns [`Error`] as [`Client::identifier_systems`].
+    pub async fn code_systems(&self, value: &str) -> Result<Vec<String>, Error> {
+        self.systems((crate::CODE_SYSTEM_NAME_SEARCH, "codesystem"), value)
+            .await
+    }
+
+    /// Returns the systems of the `NamingSystem`s of `kind` that hold the
+    /// unique id `value`, asked as `operation`.
+    async fn systems(
+        &self,
+        (operation, kind): (&'static str, &str),
+        value: &str,
+    ) -> Result<Vec<String>, Error> {
         let mut url = self.url("NamingSystem")?;
         url.query_pairs_mut()
-            .append_pair("kind", "identifier")
+            .append_pair("kind", kind)
             .append_pair("value", &escaped(value));
         let answer = self
             .execute(Call {
-                operation: crate::NAMING_SYSTEM_SEARCH,
+                operation,
                 url,
                 body: None,
             })
             .await?;
-        crate::decode::identifier_systems(self.config.wire_version, &answer, value)
+        crate::decode::systems(self.config.wire_version, &answer, (operation, kind), value)
     }
 
     /// Returns the first page of the value sets `search` matches, asked as

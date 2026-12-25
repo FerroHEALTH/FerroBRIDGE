@@ -183,7 +183,8 @@ and a status the operation does not document are never retried.
 DEVELOPMENT: the reads, creates, updates and deletes of `PERSON`,
 `ORGANISATION` and `ROLE`, and the facade serves every party context's
 resource type from it ([Party resources](../integrate/fhir-facade.md#party-resources)).
-A party context with the key off is a boot refusal. A Release
+With the key off, a party context of your own is a boot refusal, and a
+shipped set runs without its party contexts. A Release
 1.1.0 `PARTY` may carry `reverse_relationships`, which the development line
 removed; the bridge drops the member before it reads the party and counts the
 entries it dropped. Each entry restates a relationship the demographic
@@ -384,7 +385,8 @@ The FHIR terminology lane. The facade, the `$tofhir` and `$toopenehr`
 operations and the HL7 v2 face translate every `conceptmap` code through it.
 Going into openEHR, they also resolve the display of a coding that carries
 none through `CodeSystem/$lookup`, because a `DV_CODED_TEXT` needs a value.
-Absent, the bridge holds no terminology client, and the engines fail closed on
+The HL7 v2 face does not start without this section. For the other lanes it
+may be absent: the bridge then holds no terminology client, and the engines fail closed on
 anything that would need one: a `conceptmap` mapping refuses, and a coding
 with no display keeps its code as the value.
 
@@ -654,6 +656,11 @@ shipped = ["annex-x", "laboratory"]
 directory = "/etc/ferrobridge/mappings"
 ```
 
+`annex-x` serves patients, professionals, related persons and organisations
+only with `[cdr] demographic` on. Leave it off when FerroPIX, or another
+identity source, holds your patients: the clinical resources then name a
+patient by the pseudonym of the record.
+
 Each set loads on its own, beside the files of `directory`, so a file of your
 own may carry the name of a shipped one. A context name is one program over
 all of them: two contexts of one name refuse the start.
@@ -835,7 +842,9 @@ This lane reaches identifiable data, and the server says so once at start-up.
 writes, `Composition/$document`, the documents the MHD Document Responder
 describes, and `Patient/$summary`: the healthcare provider that holds the
 records behind the CDR, the health data holder of Regulation (EU) 2025/327,
-never the bridge. FHIR R4 `Composition.custodian` is the organisation
+never the bridge. A FHIR write that states no healthcare provider is recorded
+as this one's ([Healthcare provider](../integrate/fhir-facade.md#healthcare-provider)).
+FHIR R4 `Composition.custodian` is the organisation
 "responsible for ongoing maintenance of and access to the
 composition/document information", and HL7 Europe EU Health Data API
 `EehrxfMhdDocumentReference` requires `DocumentReference.custodian`. An
@@ -1029,13 +1038,15 @@ Each key is settable as `FERROBRIDGE__FACADE__MHD__<KEY>`.
 
 ### `[facade.summary]`
 
-The patient summary, `GET /fhir/Patient/{id}/$summary` (HL7 IPS 2.0.1,
+The patient summary, `GET /fhir/Patient/$summary?identifier=[system]|[value]`
+and `GET /fhir/Patient/{id}/$summary` (HL7 IPS 2.0.1,
 `OperationDefinition/summary`; the Integrate page,
 [Patient summary](../integrate/facade-documents.md#patientsummary-writes-the-patient-summary)).
-On, the server needs `[cdr] demographic` and a loaded `Patient` party
-context and `[facade] packages`, and fetches the `eehrxf` patient summary
-template from the CDR at boot; a template the CDR does not hold refuses the
-start.
+On, the server needs `[facade] packages`. It takes the `eehrxf` patient
+summary template from the shipped sets `annex-x` and `eps`, or else from the
+CDR at boot, where a missing template refuses the start. The form with an id
+needs `[cdr] demographic` and a loaded `Patient` party context as well, and so
+does `[shl]`.
 
 Each key is settable as `FERROBRIDGE__FACADE__SUMMARY__<KEY>`.
 
@@ -1340,8 +1351,8 @@ shl = "substantial"
 
 The HL7 v2 face's listeners: MLLP whose messages are written into the CDR
 through the facade's ingest service. It is off until `enabled` is true, and
-an enabled face needs `[facade] enabled`, [`[state]`](#state) and at least
-one listener. This lane reaches identifiable data. The senders are MLLP
+an enabled face needs `[facade] enabled`, [`[state]`](#state),
+[`[terminology]`](#terminology) and at least one listener. This lane reaches identifiable data. The senders are MLLP
 sources the operator API writes ([inbound sources](operator-api.md#inbound-sources)),
 each with its routes by MSH-3 and MSH-4 and how its messages are read and
 committed, so adding a device needs no restart and no new port. The

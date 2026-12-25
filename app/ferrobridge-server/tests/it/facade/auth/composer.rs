@@ -200,6 +200,20 @@ async fn a_machine_s_write_names_the_machine_as_the_composer() -> Result<(), Box
         "the composer names the machine its originating system names"
     );
     assert_eq!(
+        serde_json::json!({
+            "_type": "PARTY_IDENTIFIED",
+            "name": "Synthetic Hospital",
+            "identifiers": [{
+                "_type": "DV_IDENTIFIER",
+                "issuer": "urn:oid:2.999.1.1",
+                "id": "synthetic-hospital",
+                "type": "healthcare_provider_identifier"
+            }]
+        }),
+        composition["context"]["health_care_facility"],
+        "the facility names the health data holder the facade writes for"
+    );
+    assert_eq!(
         Some(CLIENT),
         composition
             .pointer("/feeder_audit/originating_system_audit/system_id")

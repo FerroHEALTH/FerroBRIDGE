@@ -1,0 +1,1 @@
+- A search by code finds a diagnosis whose codes stand in the `mappings` of its text, which is how the facade stores a posted `Condition.code`. It found none before.
