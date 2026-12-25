@@ -335,3 +335,38 @@ fn a_note_and_a_source_come_back_as_what_they_were() -> Result<(), Box<dyn Error
     assert!(told.get("note").is_none(), "{told}");
     Ok(())
 }
+
+#[test]
+fn the_vaccine_who_gave_it_and_the_dose_in_words_come_back() -> Result<(), Box<dyn Error>> {
+    let read = read_back(json!({
+        "manufacturer": {"display": "Synthetic Vaccines"},
+        "expirationDate": "2027-06-30",
+        "reasonCode": [{"coding": [{"system": "urn:oid:2.999.13", "code": "R-1",
+            "display": "Synthetic indication"}]}],
+        "performer": [{
+            "function": {"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0443", "code": "AP"}]},
+            "actor": {"display": "Nora Nurse"}}],
+        "doseQuantity": {"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/originalText",
+            "valueString": "0.5"}]}}))?;
+    for (path, wanted) in [
+        ("/manufacturer/display", "Synthetic Vaccines"),
+        ("/reasonCode/0/coding/0/code", "R-1"),
+        ("/performer/0/actor/display", "Nora Nurse"),
+        ("/doseQuantity/extension/0/valueString", "0.5"),
+    ] {
+        assert_eq!(
+            Some(wanted),
+            read.pointer(path).and_then(Value::as_str),
+            "{path}: {read}"
+        );
+    }
+    assert!(
+        read["expirationDate"]
+            .as_str()
+            .is_some_and(|date| date.starts_with("2027-06-30")),
+        "{read}"
+    );
+    Ok(())
+}

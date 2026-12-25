@@ -45,7 +45,7 @@ patient, and never as one that was.
 | Who gave it (RXA-10) | A participation of the action, as `performer` |
 | Why it was not given (RXA-18) | Reason |
 | What it was given for (RXA-19) | Clinical indication |
-| A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content` |
+| A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content`, and the Comment of the report says that there is one |
 | The order numbers (ORC-2, ORC-3) | The composition's `FEEDER_AUDIT` |
 
 A comment with a code of the CDC table `NIP001` says that the vaccination was

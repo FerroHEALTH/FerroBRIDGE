@@ -237,6 +237,10 @@ async fn a_note_beside_the_source_of_a_vaccination_is_kept_word_for_word()
         "01",
         text(action, "at0024", "/value/defining_code/code_string")?
     );
+    assert!(
+        text(&composition["context"], "at0007", "/value/value")?.contains("a note"),
+        "who reads the record sees that there is one: {composition}"
+    );
     assert_eq!(
         Some(rxa),
         composition["feeder_audit"]["original_content"]["value"].as_str(),
