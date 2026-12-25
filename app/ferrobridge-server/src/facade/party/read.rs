@@ -30,6 +30,7 @@ use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
+use crate::identity::subject::PATIENT;
 
 /// What a `GET` on one party instance answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +54,14 @@ pub(crate) async fn get(
     match get {
         Get::Latest => {
             let held = opened.latest(resource_type).await?;
-            answer(call.cx.facade, call.loaded, (resource_type, id), &held).await
+            let accepted = party::accept(call.loaded, resource_type, id, &held)?;
+            let renders = call.cx.facade.renders();
+            let mut resource =
+                party::render(renders, call.loaded, &accepted, &held.version).await?;
+            if resource_type == PATIENT {
+                party::replaced::named(&call.cx, id, &mut resource).await?;
+            }
+            Ok(answered(&resource, &held))
         }
         Get::History => history(call, &opened, (resource_type, id)).await,
     }
@@ -178,11 +186,16 @@ async fn answer(
 ) -> Result<axum::response::Response, Refusal> {
     let accepted = party::accept(loaded, resource_type, id, held)?;
     let resource = party::render(facade.renders(), loaded, &accepted, &held.version).await?;
-    Ok(reply::resource(
+    Ok(answered(&resource, held))
+}
+
+/// Returns the `200` of `resource`, rendered from the version `held` holds.
+fn answered(resource: &Object, held: &party::Held) -> axum::response::Response {
+    reply::resource(
         StatusCode::OK,
-        &resource,
+        resource,
         &[Header::entity_tag(held.version.version_tree_id().value())],
-    ))
+    )
 }
 
 /// Returns the party class `loaded` serves.
