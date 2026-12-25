@@ -376,6 +376,7 @@ fn bridge_config(config: &BridgeConfig<'_>) -> Result<String, Box<dyn Error>> {
         .collect();
     let seal = key32();
     let lookup = key32();
+    let numbers = key32();
     let mut text = format!(
         "[server]\nlisten = {listen:?}\n\n\
          {USAGE_REPORT_OFF}\n\
@@ -395,6 +396,7 @@ fn bridge_config(config: &BridgeConfig<'_>) -> Result<String, Box<dyn Error>> {
          [state]\nurl = \"{state}\"\n\n\
          [state.seal]\nlookup_key = {lookup:?}\n\n\
          [[state.seal.keys]]\nid = \"journey\"\nkey = {seal:?}\n\n\
+         [[state.numbers.keys]]\nid = \"numbers\"\nkey = {numbers:?}\n\n\
          [shl]\nenabled = true\nbase_url = {origin:?}\n\n\
          [audit]\nenabled = true\ncleartext = true\nendpoint.url = {arr:?}\n",
         listen = origin.trim_start_matches("http://"),

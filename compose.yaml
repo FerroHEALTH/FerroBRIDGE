@@ -38,7 +38,6 @@
 #   cat > config/ferrobridge.toml <<'TOML'
 #   [cdr]
 #   endpoint.url = "https://cdr.example.org/openehr/v1"
-#   demographic = true
 #
 #   [terminology]
 #   endpoint.url = "https://tx.example.org/r4"
@@ -74,6 +73,10 @@
 #   [[state.seal.keys]]
 #   id = "first"
 #   key_file = "/run/state/seal_key"
+#
+#   [[state.numbers.keys]]
+#   id = "first"
+#   key_file = "/run/state/numbers_key"
 #   TOML
 #   FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
 #     docker compose --profile facade up
@@ -385,7 +388,7 @@ services:
   #   docker compose --profile facade up
   #
   # state-tls and state-keys make everything it needs on the first start: a
-  # certificate, a password, the URL and the two keys the bridge seals its
+  # certificate, a password, the URL and the three keys the bridge seals its
   # records with. They stay on named volumes. BACK UP the state-keys volume
   # with the database: without the keys the records cannot be opened.
   state:
@@ -451,8 +454,8 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # One shot: the state store's password, its URL and the two keys of
-  # [state.seal]. A file it made before is kept.
+  # One shot: the state store's password, its URL and the keys of
+  # [state.seal] and [state.numbers]. A file it made before is kept.
   state-keys:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
     profiles: [facade]
@@ -661,8 +664,8 @@ configs:
       # SPDX-FileCopyrightText: Cadasto B.V.
       # SPDX-License-Identifier: BUSL-1.1
       #
-      # Makes each file once and keeps it: another lookup key or a lost seal
-      # key makes the store unreadable. The bridge runs as user 65532 and reads
+      # Makes each file once and keeps it: another lookup key or a lost key
+      # makes the store unreadable. The bridge runs as user 65532 and reads
       # the URL and the keys; the database reads its password. No
       # specification governs this: our own design.
       set -eu
@@ -680,7 +683,7 @@ configs:
         mv -f password.new password
         mv -f url.new url
       fi
-      for key in lookup_key seal_key; do
+      for key in lookup_key seal_key numbers_key; do
         if [ ! -s "$$key" ]; then
           openssl rand -base64 32 | tr -d '\n' > "$$key.new"
           chown 65532:65532 "$$key.new"

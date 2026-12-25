@@ -354,6 +354,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         frame_limit: 1024 * 1024,
         max_connections: core::num::NonZeroUsize::new(16).expect("a positive limit"),
         authority_max_age: Duration::from_secs(600),
+        registration_wait: Duration::from_secs(5),
         tls: Some(Tls {
             acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(
                 PKI.server_certificate().as_bytes(),
@@ -480,6 +481,7 @@ impl Serving {
         .with_messages(Arc::clone(&messages))
         .with_access_log(log, listeners.listen)
         .with_inbox(inbox)
+        .with_registration_wait(listeners.registration_wait)
         .with_failures(failures);
         // A configured plain listener is the one the case drives.
         let face = Arc::new(match listeners.plain {
@@ -783,3 +785,4 @@ mod tables;
 mod vaccination;
 mod visit;
 mod visit_encounter;
+mod waiting;

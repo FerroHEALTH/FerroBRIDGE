@@ -28,6 +28,7 @@ fn settings(url: &str) -> Result<Settings, Box<dyn std::error::Error>> {
         acquire_timeout: Duration::from_secs(5),
         identity_copy_entries: 0,
         seal: None,
+        numbers: None,
     })
 }
 
@@ -63,8 +64,38 @@ fn sealed(lookup: &str) -> Result<SealKeys, Box<dyn std::error::Error>> {
     ))
 }
 
+/// The keys patient numbers are sealed under, digesting under `lookup`.
+fn numbered(lookup: &str) -> Result<SealKeys, Box<dyn std::error::Error>> {
+    Ok(SealKeys::new(
+        (KeyId::new("numbers")?, SealingKey::from_base64(KEY_B)?),
+        Vec::new(),
+        LookupKey::new(&SealingKey::from_base64(lookup)?),
+    ))
+}
+
 /// A store on `url` with sealing keys whose lookup key is `lookup`, migrated.
 async fn open_sealed(url: &str, lookup: &str) -> Result<Store, Box<dyn std::error::Error>> {
+    let mut settings = settings(url)?;
+    settings.seal = Some(sealed(lookup)?);
+    settings.numbers = Some(numbered(lookup)?);
+    Ok(Store::open(&settings).await?)
+}
+
+/// As [`open_sealed`], the patient numbers sealed under a newer key with the older
+/// one behind it.
+async fn open_rotated(url: &str, lookup: &str) -> Result<Store, Box<dyn std::error::Error>> {
+    let mut settings = settings(url)?;
+    settings.seal = Some(sealed(lookup)?);
+    settings.numbers = Some(SealKeys::new(
+        (KeyId::new("newer")?, SealingKey::from_base64(KEY_A)?),
+        vec![(KeyId::new("numbers")?, SealingKey::from_base64(KEY_B)?)],
+        LookupKey::new(&SealingKey::from_base64(lookup)?),
+    ));
+    Ok(Store::open(&settings).await?)
+}
+
+/// As [`open_sealed`], with no keys for the patient numbers.
+async fn open_unnumbered(url: &str, lookup: &str) -> Result<Store, Box<dyn std::error::Error>> {
     let mut settings = settings(url)?;
     settings.seal = Some(sealed(lookup)?);
     Ok(Store::open(&settings).await?)

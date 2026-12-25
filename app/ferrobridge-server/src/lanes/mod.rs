@@ -17,8 +17,8 @@ mod inbound;
 mod subjects;
 
 use crate::config::{self, Settings};
-use crate::mappings::shipped::Library;
 use crate::mappings::shipped::provision::Keeper;
+use crate::mappings::shipped::{self, Library};
 use crate::state::AppState;
 use crate::terminology::Translator;
 use crate::{cdr, check, facade, operator, smart, startup};
@@ -338,6 +338,7 @@ async fn build_facade(
     let directory = settings.mapping_directory.as_deref();
     let sets = facade::programs::read_sets(&settings.shipped, directory)
         .context("reading the mapping sets")?;
+    shipped::say_left_out(&settings.shipped);
     let library = app.shipped().map(|keeper| keeper.library());
     let templates = facade::programs::fetch_templates(&sets, &client, library)
         .await
@@ -390,7 +391,7 @@ async fn build_facade(
     let launch_tasks = owned(lane.launch_task);
     let summary = match (lane.summary.as_ref(), app.packages()) {
         (Some(summary), Some(packages)) => Some(
-            build_summary(summary, Arc::clone(packages), &programs, (&client, library))
+            build_summary(summary, Arc::clone(packages), (&client, library))
                 .await
                 .context("building the patient summary of [facade.summary]")?,
         ),
@@ -450,16 +451,10 @@ async fn packages(
 async fn build_summary(
     summary: &config::SummarySettings,
     packages: Arc<ferrobridge_validator::set::PackageSet>,
-    programs: &facade::programs::Programs,
     (client, library): (&cdr::CdrClient, Option<&Library>),
 ) -> anyhow::Result<facade::summary::Summary> {
     use anyhow::Context;
 
-    if programs.party(facade::summary::PATIENT).is_none() {
-        anyhow::bail!(
-            "the patient summary reads its patient through a Patient party context, and the mapping set loads none"
-        );
-    }
     let id = facade::summary::Summary::template_id();
     if let Some(shipped) = library.and_then(|library| library.get(id)) {
         return facade::summary::Summary::new(shipped.source(), packages, summary.operator.clone())
@@ -495,6 +490,11 @@ fn start_links(settings: &Settings, state: AppState) -> anyhow::Result<AppState>
     let (Some(shl), Some(mounted)) = (settings.shl.as_ref(), state.facade()) else {
         return Ok(state);
     };
+    if mounted.programs().party(facade::summary::PATIENT).is_none() {
+        anyhow::bail!(
+            "[shl] shares the summary of the patient a token names by its Patient id, which needs [cdr] demographic and a Patient party context, and none is loaded"
+        );
+    }
     let store = state.store().context(
         "the links need a [state] section: every replica serves them from the state store",
     )?;

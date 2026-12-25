@@ -25,6 +25,7 @@ pub mod claims;
 pub mod created;
 pub mod derive;
 pub mod ehr;
+pub mod forget;
 pub mod message;
 pub mod record;
 pub mod state;
