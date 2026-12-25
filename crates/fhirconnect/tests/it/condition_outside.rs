@@ -46,7 +46,7 @@ const EVERY: &str = "ferrobridge_condition_every";
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn reading(
+pub(crate) fn reading(
     index: &WebTemplateIndex,
     events: usize,
     lots: &[&str],

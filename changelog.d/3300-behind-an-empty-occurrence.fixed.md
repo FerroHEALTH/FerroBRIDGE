@@ -1,0 +1,1 @@
+- Of an element that repeats, the occurrences behind one without a value (a null flavour) go out over FHIR too. They were left out, and named as not read.

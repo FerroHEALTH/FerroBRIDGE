@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A FerroBRIDGE-authored model mapping that gives each lot of the protocol out
+# as a note of its own: an element that repeats inside a cluster that repeats
+# (recurrence/TransformingList.adoc).
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ferrobridge_every_lot
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-OBSERVATION.ferrobridge_reading.v1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Observation
+
+mappings:
+  - name: "lot"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/protocol[at0005]/items[at0009]/items[at0010]"
+
+  - name: "status"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "final"
+        fhir:
+          - path: "status"
+            value: "final"
+
+  - name: "code"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "text"
+        fhir:
+          - path: "code.text"
+            value: "Synthetic reading"
