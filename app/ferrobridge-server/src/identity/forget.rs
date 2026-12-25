@@ -1,0 +1,217 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What the bridge keeps of a patient's number goes with the record it is
+//! kept for.
+//!
+//! A number is kept to find the compositions of an undone merge again
+//! ([`crate::identity::store::Store::numbers_of`]). An erasure in the CDR
+//! reaches the bridge as a tombstone of the change feed, and every consumer
+//! of the feed is wrapped in [`Forgetting`], so the numbers go whichever
+//! consumer runs (GDPR Art 5(1)(e) and Art 17,
+//! <https://eur-lex.europa.eu/eli/reg/2016/679/oj>). No specification governs
+//! how: our own design.
+
+use std::sync::Arc;
+
+use crate::change_feed::Event;
+use crate::change_feed::Ledger;
+use crate::change_feed::follow::{Consumer, ConsumerError};
+use crate::identity::store::{NumbersOf, Store};
+
+/// The RM type name of a composition in an erasure.
+const COMPOSITION: &str = "COMPOSITION";
+
+/// The RM type name of an erased EHR in an erasure.
+const EHR: &str = "EHR";
+
+/// A change-feed consumer that forgets the numbers of what an erasure names
+/// before the consumer it wraps takes the event.
+#[derive(Debug)]
+pub struct Forgetting {
+    /// The consumer.
+    inner: Arc<dyn Consumer>,
+    /// The identity map the numbers are kept in.
+    map: Arc<dyn Store>,
+}
+
+impl Forgetting {
+    /// Returns `inner`, forgetting in `map` first.
+    #[must_use]
+    pub fn new(inner: Arc<dyn Consumer>, map: Arc<dyn Store>) -> Self {
+        Self { inner, map }
+    }
+
+    /// Forgets the numbers of each composition the erasure `event` names, or
+    /// of the whole EHR.
+    async fn forget(&self, event: &Event) -> Result<(), ConsumerError> {
+        for version in &event.versions {
+            let container = version.vo_id.map(|uid| uid.to_string());
+            let of = match (version.kind.as_str(), &container, &event.ehr_id) {
+                (COMPOSITION, Some(container), _) => NumbersOf::Composition(container),
+                (EHR, _, Some(ehr)) => NumbersOf::Ehr(ehr.as_str()),
+                _ => continue,
+            };
+            self.map
+                .forget_numbers(of)
+                .await
+                .map_err(ConsumerError::transient)?;
+        }
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl Consumer for Forgetting {
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+
+    async fn process(&self, event: &Event) -> Result<(), ConsumerError> {
+        if event.erasure {
+            self.forget(event).await?;
+        }
+        self.inner.process(event).await
+    }
+
+    fn discard(&self) {
+        self.inner.discard();
+    }
+
+    async fn commit(&self, ledger: &mut Ledger<'_>) -> Result<(), ConsumerError> {
+        self.inner.commit(ledger).await
+    }
+
+    async fn settle(&self) -> Result<(), ConsumerError> {
+        self.inner.settle().await
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a change feed event carries canonical JSON from the CDR"
+)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::{COMPOSITION, EHR, Forgetting};
+    use crate::change_feed::follow::{Consumer, ConsumerError};
+    use crate::change_feed::{ChangedVersion, Domain, Event, Position, Seq};
+    use crate::identity::record::CompositionBinding;
+    use crate::identity::store::{MemoryStore, Store};
+    use ihe_iti::pixm::identifier::SourceIdentifier;
+
+    /// The EHR of the cases.
+    const EHR_ID: &str = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11";
+
+    /// The two compositions in it.
+    const CONTAINERS: [&str; 2] = [
+        "3c9d6a70-0000-4000-8000-00000000000e",
+        "3c9d6a70-0000-4000-8000-00000000000f",
+    ];
+
+    /// A consumer that takes every event.
+    #[derive(Debug)]
+    struct Taking;
+
+    #[async_trait::async_trait]
+    impl Consumer for Taking {
+        fn name(&self) -> &'static str {
+            "taking"
+        }
+
+        async fn process(&self, _event: &Event) -> Result<(), ConsumerError> {
+            Ok(())
+        }
+    }
+
+    /// A map that holds one number for each of [`CONTAINERS`].
+    async fn map() -> Arc<dyn Store> {
+        let map = MemoryStore::default();
+        let number = SourceIdentifier::new("urn:oid:2.999.1", "synthetic-1".into())
+            .expect("a legal identifier");
+        for container in CONTAINERS {
+            let binding = CompositionBinding {
+                ehr_id: String::from(EHR_ID),
+                versioned_object_uid: String::from(container),
+                template_id: String::from("t"),
+                resource_type: String::from("Condition"),
+                entry_path: String::from("/p"),
+                split: 0,
+                context: String::from("c"),
+                derivation: None,
+                created: None,
+            };
+            map.record_number(&binding, &number).await.expect("kept");
+        }
+        Arc::new(map)
+    }
+
+    /// An event of one `kind`, naming `container` when there is one.
+    fn event(erasure: bool, kind: &str, container: Option<&str>) -> Event {
+        Event {
+            position: Position::Outbox {
+                domain: Domain::Clinical,
+                seq: Seq::new(1),
+            },
+            erasure,
+            contribution_id: None,
+            ehr_id: Some(crate::cdr::ids::EhrId::new(EHR_ID).expect("an ehr_id")),
+            committed_at: None,
+            versions: vec![ChangedVersion {
+                vo_id: container.map(|uid| uid.parse().expect("a UUID")),
+                kind: String::from(kind),
+                sys_version: None,
+                version_tree_id: None,
+                change_type: String::from("erase"),
+                template_id: None,
+            }],
+            envelope: serde_json::Map::new(),
+        }
+    }
+
+    /// How many numbers `map` holds for each of [`CONTAINERS`].
+    async fn held(map: &Arc<dyn Store>) -> [usize; 2] {
+        let mut held = [0; 2];
+        for (count, container) in held.iter_mut().zip(CONTAINERS) {
+            *count = map.numbers_of(container).await.expect("read").len();
+        }
+        held
+    }
+
+    #[tokio::test]
+    async fn an_erased_composition_takes_its_number_along() {
+        let map = map().await;
+        let consumer = Forgetting::new(Arc::new(Taking), Arc::clone(&map));
+        let [first, _] = CONTAINERS;
+        consumer
+            .process(&event(true, COMPOSITION, Some(first)))
+            .await
+            .expect("taken");
+        assert_eq!([0, 1], held(&map).await);
+    }
+
+    #[tokio::test]
+    async fn an_erased_ehr_takes_every_number_along() {
+        let map = map().await;
+        let consumer = Forgetting::new(Arc::new(Taking), Arc::clone(&map));
+        consumer
+            .process(&event(true, EHR, None))
+            .await
+            .expect("taken");
+        assert_eq!([0, 0], held(&map).await);
+    }
+
+    #[tokio::test]
+    async fn a_change_that_erases_nothing_keeps_every_number() {
+        let map = map().await;
+        let consumer = Forgetting::new(Arc::new(Taking), Arc::clone(&map));
+        let [first, _] = CONTAINERS;
+        consumer
+            .process(&event(false, COMPOSITION, Some(first)))
+            .await
+            .expect("taken");
+        assert_eq!([1, 1], held(&map).await);
+    }
+}

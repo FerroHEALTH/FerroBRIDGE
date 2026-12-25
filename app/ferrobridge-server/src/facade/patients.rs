@@ -31,13 +31,25 @@ use crate::identity::store::Store;
 use crate::identity::store::StoreError;
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::PseudonymError;
+use crate::identity_source::demographics::DemographicsError;
 use crate::terminology::Translator;
 
+/// A subject resolved to its person, with the number it was asked under.
+#[derive(Debug, Clone)]
+pub struct Named {
+    /// The person.
+    pub person: PersonId,
+    /// The identifier the identity source was asked with, `None` for a
+    /// subject named by its pseudonym and for a party the CDR no longer
+    /// holds.
+    pub number: Option<SourceIdentifier>,
+}
+
 /// What a lookup finds for a subject.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum Found {
     /// The person.
-    Person(PersonId),
+    Person(Named),
     /// A patient who has no pseudonym, so no record is kept under one.
     Unrecorded,
     /// Nobody: an id that names no person, or no party the CDR holds.
@@ -70,8 +82,8 @@ pub struct Patients<'a> {
     pub(crate) renders: (&'a Translator, &'a dyn Demographics),
     /// Whom the identity source is asked for on behalf of.
     pub(crate) on_behalf: OnBehalfOf,
-    /// The person of each `Patient` party this request asked about.
-    pub(crate) asked: Mutex<BTreeMap<String, PersonId>>,
+    /// What each `Patient` party this request asked about is.
+    pub(crate) asked: Mutex<BTreeMap<String, Named>>,
 }
 
 impl Patients<'_> {
@@ -83,14 +95,20 @@ impl Patients<'_> {
     /// Returns the refusals of [`Patients::person_of_patient`] and of a
     /// failed pseudonym query.
     pub async fn person(&self, subject: Subject) -> Result<PersonId, Refused> {
-        match subject {
-            Subject::Identified(source) => self
-                .link
-                .identity()
-                .pseudonym(&source, &self.on_behalf)
-                .await
-                .map_err(|error| refused(&error)),
-            Subject::Patient(id) => self.person_of_patient(&id).await,
+        self.named(subject).await.map(|named| named.person)
+    }
+
+    /// Returns the person `subject` is, as [`Patients::person`] does, with the
+    /// number the identity source was asked with.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Patients::person`].
+    pub async fn named(&self, subject: Subject) -> Result<Named, Refused> {
+        let (found, id) = self.found(subject, Ask::Write).await?;
+        match found {
+            Found::Person(named) => Ok(named),
+            Found::Unrecorded | Found::Nobody => Err(self.nobody(&id)),
         }
     }
 
@@ -101,17 +119,21 @@ impl Patients<'_> {
     ///
     /// Returns the refusals of [`Patients::person`].
     pub async fn look_up(&self, subject: Subject) -> Result<Option<PersonId>, Refused> {
-        let (found, id) = match subject {
-            Subject::Identified(source) => {
-                (self.asked_for(&source, Ask::Look).await?, String::new())
-            }
-            Subject::Patient(id) => (self.of_party(&id, Ask::Look).await?, id),
-        };
+        let (found, id) = self.found(subject, Ask::Look).await?;
         match found {
-            Found::Person(person) => Ok(Some(person)),
+            Found::Person(named) => Ok(Some(named.person)),
             Found::Unrecorded => Ok(None),
             Found::Nobody => Err(self.nobody(&id)),
         }
+    }
+
+    /// Returns what `subject` names, asking the identity source for `ask`, with
+    /// the logical id it names, if any.
+    async fn found(&self, subject: Subject, ask: Ask) -> Result<(Found, String), Refused> {
+        Ok(match subject {
+            Subject::Identified(source) => (self.asked_for(source, ask).await?, String::new()),
+            Subject::Patient(id) => (self.of_party(&id, ask).await?, id),
+        })
     }
 
     /// Returns the person the `Patient` with logical id `id` is, for a record
@@ -131,10 +153,7 @@ impl Patients<'_> {
     /// holds, the refusals of the party read and of a failed pseudonym
     /// query, and a `500` when the identity map cannot be used.
     pub async fn person_of_patient(&self, id: &str) -> Result<PersonId, Refused> {
-        match self.of_party(id, Ask::Write).await? {
-            Found::Person(person) => Ok(person),
-            Found::Unrecorded | Found::Nobody => Err(self.nobody(id)),
-        }
+        self.person(Subject::Patient(id.to_owned())).await
     }
 
     /// Returns the person the `Patient` with logical id `id` is, as
@@ -149,7 +168,7 @@ impl Patients<'_> {
     /// and a `500` when the identity map cannot be used.
     pub async fn known_person(&self, id: &str) -> Result<Option<PersonId>, Refused> {
         Ok(match self.of_party(id, Ask::Look).await? {
-            Found::Person(person) => Some(person),
+            Found::Person(named) => Some(named.person),
             Found::Unrecorded | Found::Nobody => None,
         })
     }
@@ -157,13 +176,20 @@ impl Patients<'_> {
     /// Returns what the `Patient` with logical id `id` names, asking the
     /// identity source for `ask`.
     async fn of_party(&self, id: &str, ask: Ask) -> Result<Found, Refused> {
+        let unasked = |person: Option<PersonId>| {
+            person.map_or(Found::Nobody, |person| {
+                Found::Person(Named {
+                    person,
+                    number: None,
+                })
+            })
+        };
         let Some(loaded) = self.programs.party(PATIENT) else {
             // NOTE: an id that cannot be a pseudonym legitimately names no person.
-            let person = self.link.person_of_pseudonym(id).ok();
-            return Ok(person.map_or(Found::Nobody, Found::Person));
+            return Ok(unasked(self.link.person_of_pseudonym(id).ok()));
         };
-        if let Some(person) = self.already(id) {
-            return Ok(Found::Person(person));
+        if let Some(named) = self.already(id) {
+            return Ok(Found::Person(named));
         }
         // NOTE: an id that cannot be a party uid legitimately names no party.
         let Ok(uid) = HierObjectId::new(id) else {
@@ -189,7 +215,7 @@ impl Patients<'_> {
                 .store
                 .person_of_party(id)
                 .await
-                .map(|person| person.map_or(Found::Nobody, Found::Person))
+                .map(unasked)
                 .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
         let accepted = crate::facade::party::accept(loaded, PATIENT, id, &held)?;
@@ -209,15 +235,44 @@ impl Patients<'_> {
         let Subject::Identified(source) = subject else {
             return Ok(Found::Nobody);
         };
-        let found = self.asked_for(&source, ask).await?;
-        let Found::Person(person) = found else {
-            return Ok(found);
-        };
-        self.record(id, &person).await?;
-        if let Ok(mut asked) = self.asked.lock() {
-            asked.insert(id.to_owned(), person.clone());
+        let found = self.asked_for(source, ask).await?;
+        if let Found::Person(ref named) = found {
+            self.record(id, &named.person).await?;
+            if let Ok(mut asked) = self.asked.lock() {
+                asked.insert(id.to_owned(), named.clone());
+            }
         }
-        Ok(Found::Person(person))
+        Ok(found)
+    }
+
+    /// Asks the identity source for the demographics of the patient `source`
+    /// names, with the identifiers of the accepted domains alone.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `422` when the identity source answers no single active
+    /// patient, a `503` when a repeat may succeed, and a `502` for any other
+    /// failed query.
+    pub async fn demographics(&self, source: &SourceIdentifier) -> Result<Patient, Refused> {
+        self.link
+            .identity()
+            .demographics(source, &self.on_behalf)
+            .await
+            .map_err(|error| {
+                let (status, kind) = match &error {
+                    DemographicsError::Upstream(_) if error.transient() => {
+                        (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+                    }
+                    DemographicsError::Upstream(_) => {
+                        (StatusCode::BAD_GATEWAY, IssueType::Exception)
+                    }
+                    _ => (StatusCode::UNPROCESSABLE_ENTITY, IssueType::Processing),
+                };
+                Refused::new(
+                    status,
+                    Issue::error(kind).diagnosing(ferrohealth_server::run::chain(&error)),
+                )
+            })
     }
 
     /// Records `person` as the person of the party `id`, unless the map holds
@@ -242,8 +297,8 @@ impl Patients<'_> {
         }
     }
 
-    /// Returns the person this request already found for the party `id`.
-    fn already(&self, id: &str) -> Option<PersonId> {
+    /// Returns what this request already found the party `id` to be.
+    fn already(&self, id: &str) -> Option<Named> {
         // NOTE: a poisoned lock legitimately means the person is asked for again.
         self.asked.lock().ok()?.get(id).cloned()
     }
@@ -293,15 +348,19 @@ impl Patients<'_> {
     }
 
     /// Asks the identity source for the pseudonym of `source`, for `ask`.
-    async fn asked_for(&self, source: &SourceIdentifier, ask: Ask) -> Result<Found, Refused> {
+    async fn asked_for(&self, source: SourceIdentifier, ask: Ask) -> Result<Found, Refused> {
         let identity = self.link.identity();
-        let found = match ask {
-            Ask::Write => identity.pseudonym(source, &self.on_behalf).await.map(Some),
-            Ask::Look => identity.recorded(source, &self.on_behalf).await,
-        };
-        found
-            .map(|person| person.map_or(Found::Unrecorded, Found::Person))
-            .map_err(|error| refused(&error))
+        let person = match ask {
+            Ask::Write => identity.pseudonym(&source, &self.on_behalf).await.map(Some),
+            Ask::Look => identity.recorded(&source, &self.on_behalf).await,
+        }
+        .map_err(|error| refused(&error))?;
+        Ok(person.map_or(Found::Unrecorded, |person| {
+            Found::Person(Named {
+                person,
+                number: Some(source),
+            })
+        }))
     }
 }
 

@@ -143,6 +143,7 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings
         frame_limit,
         max_connections,
         authority_max_age: hl7v2.authority_max_age.get(),
+        registration_wait: hl7v2.registration_wait.get(),
         tls,
         plain,
     }))

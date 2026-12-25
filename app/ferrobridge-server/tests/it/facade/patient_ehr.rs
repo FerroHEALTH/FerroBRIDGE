@@ -509,7 +509,7 @@ async fn a_merge_and_its_undo_in_the_patient_index_reach_the_patients_address()
 /// An identity source that makes a pseudonym for whoever names its domain, as
 /// `FerroPIX` does, and answers a question that names none with the
 /// identifiers it holds: here one in another domain.
-struct MintsWhenNamed;
+pub(super) struct MintsWhenNamed;
 
 impl wiremock::Respond for MintsWhenNamed {
     fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
@@ -579,5 +579,35 @@ async fn a_lookup_finds_the_pseudonym_that_exists_and_a_write_makes_one()
     assert_eq!(None, identity.recorded(&source, &system).await?);
     assert_eq!(person, identity.pseudonym(&source, &system).await?);
     assert_eq!(Some(person), identity.recorded(&source, &system).await?);
+    Ok(())
+}
+
+/// Under a `Patient` party context the identity source is asked with the
+/// party's own identifier, which is the number a write by that address came
+/// in under.
+#[tokio::test]
+async fn a_patients_address_names_the_number_its_party_was_asked_with() -> Result<(), Box<dyn Error>>
+{
+    use ferrobridge_server::identity::subject::Subject;
+
+    let term = MockServer::start().await;
+    let Some(harness) = super::summary::harness(&term).await? else {
+        return Ok(());
+    };
+    super::summary::mount_terminology(&term).await;
+    super::summary::mount_record(&harness.cdr, &[]).await;
+    let client = harness.facade.client().clone();
+    let patients = harness
+        .facade
+        .patients(&client, &ferrohealth_smart::resource::Access::Open);
+    let named = patients
+        .named(Subject::Patient(super::summary::UID.to_owned()))
+        .await
+        .map_err(|refused| format!("the patient was refused: {refused:?}"))?;
+    assert_eq!(PSEUDONYM, named.person.id());
+    assert!(
+        named.number.is_some(),
+        "the number the identity source was asked with"
+    );
     Ok(())
 }
