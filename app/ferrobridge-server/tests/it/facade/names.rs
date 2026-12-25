@@ -14,7 +14,12 @@ use std::error::Error;
 use std::sync::Arc;
 
 use axum::body::Body;
+use eehrxf::terminology::system::OPENEHR_NAMES;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_term::client::Client;
+use ferrobridge_term::config::Config;
+use ferrobridge_term::config::WireVersion;
+use ferrobridge_testkit::containers;
 use ferrobridge_testkit::stubs::terminology;
 use http::Request;
 use http::StatusCode;
@@ -144,5 +149,25 @@ async fn a_terminology_server_that_does_not_say_is_a_502() -> Result<(), Box<dyn
     let (status, body) = read_under(&asking(&term).await?, NAME, "").await?;
     assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
     assert_eq!(first_issue(&body)["code"], "transient", "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_names_openehr_publishes_are_the_ones_the_real_server_registers()
+-> Result<(), Box<dyn Error>> {
+    // The three stand in the code so that a bridge with no terminology server knows them;
+    // this holds them to what the server answers.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let server = containers::terminology(&[], &[containers::CARRIED_V2]).await?;
+    let client = Client::new(Config::new(server.base_url("r4").parse()?, WireVersion::R4))?;
+    for (name, address) in OPENEHR_NAMES {
+        assert_eq!(
+            [address],
+            client.code_systems(name).await?.as_slice(),
+            "{name}"
+        );
+    }
     Ok(())
 }
