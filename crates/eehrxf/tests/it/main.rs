@@ -134,8 +134,7 @@ mod own;
 #[cfg(test)]
 #[cfg(all(
     feature = "openehr",
-    feature = "patient-summary",
-    feature = "discharge"
+    any(feature = "patient-summary", feature = "discharge")
 ))]
 mod problem_status;
 #[cfg(test)]

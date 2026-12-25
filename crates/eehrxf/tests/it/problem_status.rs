@@ -411,8 +411,12 @@ fn the_summary_and_the_single_resources_map_a_problem_alike() {
         mapping!("eps", "ferrobridge_problem_qualifier.v2.Condition.yml"),
         mapping!("annex-x", "ferrobridge_problem_qualifier.v2.Condition.yml")
     );
-    let opening = "  # The status rows out of openEHR exclude each other";
+    let opening = "  - name: \"certainty\"\n";
     let rows = |text: &'static str| text.split_once(opening).map(|(_, rows)| rows);
+    assert!(
+        rows(mapping!("hdr", "ferrobridge_problem_diagnosis.v1.yml")).is_some(),
+        "the rows are found"
+    );
     assert_eq!(
         rows(mapping!(
             "eps",

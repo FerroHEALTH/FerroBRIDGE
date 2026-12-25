@@ -23,7 +23,6 @@ spec:
 
 mappings:
   - name: "diagnosticStatus"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.verificationStatus.coding"
       openehr: "$archetype/items[at0004]"
@@ -84,7 +83,6 @@ mappings:
             value: "refuted"
 
   - name: "activeInactive"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0003]"
@@ -127,7 +125,6 @@ mappings:
             value: "inactive"
 
   - name: "resolutionPhase"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0083]"
@@ -170,7 +167,6 @@ mappings:
             value: "relapse"
 
   - name: "remissionStatus"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0089]"
@@ -195,7 +191,6 @@ mappings:
             value: "remission"
 
   - name: "occurrence"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0071]"
