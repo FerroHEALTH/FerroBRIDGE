@@ -109,6 +109,15 @@ pub(crate) fn spawn_followers(
     if let Some(running) = state.pseudonyms() {
         followers.push(running.holder.clone().spawn(&stop.subscribe()));
     }
+    if let (Some(misfiled), Some(store)) = (state.misfiled(), state.store()) {
+        match Arc::clone(misfiled).spawn(store, &stop.subscribe()) {
+            Ok(checking) => followers.push(checking),
+            Err(error) => tracing::warn!(
+                reason = %crate::indicators::reason(&error),
+                "the check of the records a merge may have reached could not start"
+            ),
+        }
+    }
     if let (Some(registers), Some(filter)) = (state.registers(), settings.log_filter.clone()) {
         followers.push(crate::settings::logging::spawn_applier(
             Arc::clone(registers),

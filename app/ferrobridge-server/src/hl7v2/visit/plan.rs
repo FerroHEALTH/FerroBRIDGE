@@ -272,6 +272,11 @@ fn effect(field: VisitField, standing: Option<&Mark>, said: &Said, edit: &Edit) 
     if said.at < standing.at {
         return Effect::Passed;
     }
+    // A later message that repeats the death without its time takes no time away.
+    if field == VisitField::Death && *edit == Edit::Take && matches!(standing.holds, Holds::Time(_))
+    {
+        return Effect::Confirmed;
+    }
     // NOTE: HL7 v2.4 §2.7: an A03 without PV1-45 sends no discharge time, so a stated one remains.
     if field == VisitField::End
         && standing.holds == Holds::Time(TimeSource::Stated)

@@ -429,6 +429,7 @@ impl Ingest<'_> {
             preceding,
             ..
         } = *revision;
+        self.decided(container).await?;
         let composition = splice(program, built, revision)?;
         let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;

@@ -4,9 +4,10 @@
 //! The replica's copy of the identity map's record-once rows.
 //!
 //! The rows it holds (a person's EHR, an EHR's sealed person, a sender's id
-//! and a resource's binding) are written once and never updated, so a row
-//! found once stays true: a copy needs no expiry, only a bound on its size,
-//! and it drops its oldest entry first. A row the store did not hold is
+//! and a resource's binding) are written once, so a row found once stays true:
+//! a copy needs no expiry, only a bound on its size, and it drops its oldest
+//! entry first. A composition moved to another record changes its bindings
+//! alone, and the notification of the move drops the copy on every replica. A row the store did not hold is
 //! never copied, since another replica may write it next. The copy serves
 //! only while the replica's `LISTEN` session is connected, and every connect
 //! or loss of that session drops it whole, as the state held in memory does
@@ -15,6 +16,7 @@
 
 use core::fmt;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::cdr::ids::EhrId;
@@ -158,6 +160,9 @@ impl fmt::Debug for SealedPerson {
 
 /// The copied rows, one bounded map per table.
 pub struct Rows {
+    /// How often the rows were dropped, so a binding read before a drop is not
+    /// copied after it.
+    drops: AtomicU64,
     /// A person, as its namespace and the digest of its id, to its EHR.
     pub ehrs: Bounded<(String, Vec<u8>), EhrId>,
     /// An EHR to the person it was first recorded for, sealed.
@@ -173,6 +178,7 @@ impl Rows {
     #[must_use]
     pub const fn new(entries: usize) -> Self {
         Self {
+            drops: AtomicU64::new(0),
             ehrs: Bounded::new(entries),
             subjects: Bounded::new(entries),
             internals: Bounded::new(entries),
@@ -180,8 +186,21 @@ impl Rows {
         }
     }
 
+    /// Returns how often the rows were dropped, to be read before a binding is.
+    #[must_use]
+    pub fn drops(&self) -> u64 {
+        self.drops.load(Ordering::Acquire)
+    }
+
+    /// Copies the binding read since `drops` was, unless the rows were dropped
+    /// meanwhile: a move may have changed it.
+    pub fn put_binding(&self, drops: u64, key: (String, String), binding: CompositionBinding) {
+        self.bindings.put_if(key, binding, || self.drops() == drops);
+    }
+
     /// Drops every entry of every map.
     pub fn clear(&self) {
+        self.drops.fetch_add(1, Ordering::AcqRel);
         self.ehrs.clear();
         self.subjects.clear();
         self.internals.clear();
@@ -192,6 +211,7 @@ impl Rows {
 impl fmt::Debug for Rows {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Rows")
+            .field("drops", &self.drops())
             .field("ehrs", &self.ehrs.len())
             .field("subjects", &self.subjects.len())
             .field("internals", &self.internals.len())

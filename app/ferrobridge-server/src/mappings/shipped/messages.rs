@@ -24,11 +24,18 @@ struct Messages {
 }
 
 /// Every shipped set for HL7 v2 messages, in name order.
-static MESSAGES: [Messages; 1] = [Messages {
-    set: "hl7v2-laboratory",
-    resource_type: "DiagnosticReport",
-    profile: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report",
-}];
+static MESSAGES: [Messages; 2] = [
+    Messages {
+        set: "hl7v2-laboratory",
+        resource_type: "DiagnosticReport",
+        profile: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report",
+    },
+    Messages {
+        set: "hl7v2-visit",
+        resource_type: "Encounter",
+        profile: crate::hl7v2::visit::stored::PROFILE,
+    },
+];
 
 /// Returns the sets a bridge that takes HL7 v2 messages runs when its
 /// configuration names no mapping, in name order.

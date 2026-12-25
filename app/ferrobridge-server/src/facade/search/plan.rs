@@ -13,6 +13,7 @@
 //! paths, its values bound as AQL parameters.
 
 use crate::cdr::ids::EhrId;
+use crate::cdr::versions::reads;
 use crate::facade::search::Declared;
 use crate::facade::search::aql;
 use crate::facade::search::aql::Conditions;
@@ -40,7 +41,8 @@ pub struct Resolved {
     pub ids: Vec<Vec<CompositionBinding>>,
 }
 
-/// Returns the conditions `declared` runs for `criteria`, or `None` when the
+/// Returns the conditions `declared` runs for `criteria` over `templates`, the
+/// versions of its template ([`crate::cdr::CdrClient::versions`]), or `None` when the
 /// identity map already shows it can match nothing.
 ///
 /// # Errors
@@ -48,11 +50,11 @@ pub struct Resolved {
 /// Returns [`CriteriaError::Unsupported`] for a token value naming a system
 /// on a parameter whose declaration states no system path.
 pub fn conditions(
-    declared: &Declared,
+    (declared, templates): (&Declared, &[String]),
     criteria: &Criteria,
     resolved: &Resolved,
 ) -> Result<Option<Conditions>, CriteriaError> {
-    let mut conditions = Conditions::new(declared.template_id());
+    let mut conditions = Conditions::over(declared.template_id(), templates);
     for ehrs in &resolved.ehrs {
         let alternatives: Vec<WhereExpr> = ehrs
             .iter()
@@ -66,7 +68,7 @@ pub fn conditions(
     for bindings in &resolved.ids {
         let alternatives: Vec<WhereExpr> = bindings
             .iter()
-            .filter(|binding| binding.template_id == declared.template_id())
+            .filter(|binding| reads(declared.template_id(), &binding.template_id))
             .filter_map(|binding| {
                 let ehr = conditions.bind(binding.ehr_id.as_str());
                 // NOTE: openEHR RM Common `OBJECT_VERSION_ID` is `object_id::system::tree`,

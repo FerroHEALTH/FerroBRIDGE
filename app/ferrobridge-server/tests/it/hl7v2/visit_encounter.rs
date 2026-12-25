@@ -155,3 +155,135 @@ fn a_part_that_is_cleared_is_not_stored() -> Result<(), Box<dyn Error>> {
     assert_eq!(None, merged.get("participant"));
     Ok(())
 }
+
+#[test]
+fn a_code_nobody_translated_is_kept_as_the_sender_wrote_it() -> Result<(), Box<dyn Error>> {
+    let told = Value::from_serde_json(json!({
+        "resourceType": "Encounter",
+        "status": "unknown",
+        "class": {"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        }]}
+    }));
+    let edits = BTreeMap::from([
+        (VisitField::Class, Edit::Take),
+        (VisitField::AdmissionType, Edit::Take),
+    ]);
+    let merged = merged(&message("KL^Day clinic|W2|7")?, (&told, None), &edits);
+    let shown = shown(&merged)?;
+    assert_eq!(
+        json!({
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0004",
+            "code": "KL",
+            "display": "Day clinic"
+        }),
+        shown["class"]
+    );
+    assert_eq!(
+        json!([{"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0007", "code": "7", "display": "7"}]}]),
+        shown["type"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_death_stands_until_a_message_takes_it_back() -> Result<(), Box<dyn Error>> {
+    let transfer = message("I|W2")?;
+    let death = |edit| BTreeMap::from([(VisitField::Death, edit)]);
+    let died = death(Edit::Time {
+        text: String::from("2026-03-01T08:00:00+00:00"),
+        source: TimeSource::Stated,
+    });
+    let first = merged(&transfer, (&told(), Some(&standing())), &died);
+    let stated = json!([{
+        "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death",
+        "valueDateTime": "2026-03-01T08:00:00+00:00"
+    }]);
+    assert_eq!(stated, shown(&first)?["extension"]);
+
+    let moved = BTreeMap::from([(VisitField::Place, Edit::Take)]);
+    let second = merged(&transfer, (&told(), Some(&first)), &moved);
+    assert_eq!(stated, shown(&second)?["extension"]);
+
+    let back = merged(&transfer, (&told(), Some(&second)), &death(Edit::Clear));
+    assert_eq!(None, shown(&back)?.get("extension"));
+
+    let untimed = merged(&transfer, (&told(), None), &death(Edit::Take));
+    assert_eq!(
+        json!("unknown"),
+        shown(&untimed)?["extension"][0]["valueCode"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_reason_without_a_code_system_is_a_text() -> Result<(), Box<dyn Error>> {
+    let coded = json!({"system": "http://example.org/reasons", "code": "R1"});
+    let told = Value::from_serde_json(json!({
+        "resourceType": "Encounter",
+        "reasonCode": [
+            {"coding": [{"code": "7", "display": "Synthetic reason"}]},
+            {"coding": [coded], "text": "As said"}
+        ]
+    }));
+    let edits = BTreeMap::from([(VisitField::Reason, Edit::Take)]);
+    let shown = shown(&merged(&message("I|W2")?, (&told, None), &edits))?;
+    assert_eq!(
+        json!([{"text": "Synthetic reason"}, {"coding": [coded], "text": "As said"}]),
+        shown["reasonCode"]
+    );
+    assert_eq!(
+        json!("U"),
+        shown["class"]["code"],
+        "no message gave a class"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_code_of_a_system_of_the_senders_own_reads_back_as_a_class() -> Result<(), Box<dyn Error>> {
+    let own = json!({"system": "http://example.org/classes", "code": "KL"});
+    let told = Value::from_serde_json(json!({
+        "resourceType": "Encounter",
+        "class": own,
+        "type": [{"coding": [own]}]
+    }));
+    let edits = BTreeMap::from([
+        (VisitField::Class, Edit::Take),
+        (VisitField::AdmissionType, Edit::Take),
+    ]);
+    let shown = shown(&merged(&message("KL|W2|7")?, (&told, None), &edits))?;
+    assert_eq!(
+        json!({"system": "http://terminology.hl7.org/CodeSystem/v2-0004", "code": "KL", "display": "KL"}),
+        shown["class"]
+    );
+    assert_eq!(
+        json!([{"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0007", "code": "7", "display": "7"}]}]),
+        shown["type"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_place_and_a_code_are_kept_whole_with_a_separator_in_them() -> Result<(), Box<dyn Error>> {
+    let edits = BTreeMap::from([
+        (VisitField::Class, Edit::Take),
+        (VisitField::Place, Edit::Take),
+    ]);
+    let empty = Value::from_serde_json(json!({"resourceType": "Encounter"}));
+    let place = "Eye & ear^12&2.999.4&ISO^B^^^^^^Left & back & high";
+    let fields = format!("KL^Day & night|{place}");
+    let shown = shown(&merged(&message(&fields)?, (&empty, None), &edits))?;
+    assert_eq!(json!("Day & night"), shown["class"]["display"]);
+    let own = message("KL^^^^^^^^Night clinic|W1")?;
+    let own = self::shown(&merged(&own, (&empty, None), &edits))?;
+    assert_eq!(json!("Night clinic"), own["class"]["display"]);
+    assert_eq!(
+        json!("Eye & ear, 12, B, Left & back & high"),
+        shown["location"][0]["location"]["display"]
+    );
+    Ok(())
+}

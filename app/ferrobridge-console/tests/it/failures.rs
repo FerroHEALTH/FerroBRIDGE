@@ -8,8 +8,8 @@
 
 use ferrobridge_operator_api::etl::{Compositions, Course, Progress, RunKind, RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
-    Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Note, Outcome, OutcomeKind,
-    Page, Place, Settle, Settled, State,
+    Assign, Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Move, Moved, Note, Outcome,
+    OutcomeKind, Page, Place, Settle, Settled, State,
 };
 use ferrobridge_operator_api::operator::{Language, Listed, MappingState, Owner};
 use ferrobridge_operator_api::operators::{Operator, Operators};
@@ -629,6 +629,41 @@ async fn a_dismissal_sends_the_selection_and_its_reason() {
         .await;
     dismissed.assert_session_has("notice", "failures-dismissed");
     dismissed.assert_session_has("notice_count", 1);
+}
+
+#[tokio::test]
+async fn a_move_sends_its_reason_and_says_how_it_went() {
+    for (answer, notice) in [
+        (
+            ResponseTemplate::new(200).set_body_json(Moved {
+                from: String::from("uid-1::cdr.example.org::1"),
+                to: String::from("uid-2::cdr.example.org::1"),
+            }),
+            "record-moved",
+        ),
+        (refusal(409, "not-movable"), "record-not-moved"),
+        (refusal(502, "move-stopped"), "record-move-stopped"),
+    ] {
+        let console = Console::start().await.expect("the console starts");
+        let (session, _) = console.sign_in().await.expect("the operator signs in");
+        let body = Move {
+            reason: String::from("two persons after all"),
+        };
+        Mock::given(method("POST"))
+            .and(path("/operator/failures/41/move"))
+            .and(body_json(&body))
+            .respond_with(answer)
+            .expect(1)
+            .mount(&console.bridge)
+            .await;
+        let moved = console
+            .app
+            .post("/failures/41/move")
+            .json(body)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        moved.assert_session_has("notice", notice);
+    }
 }
 
 #[tokio::test]
