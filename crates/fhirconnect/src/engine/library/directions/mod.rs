@@ -56,6 +56,15 @@ pub const DIRECTIONS: &str = "dosageToDirections";
 /// The text of the dosage.
 const TEXT: &str = "items[at0178]";
 
+/// The dose as a formula.
+const FORMULA: &str = "items[at0135]";
+
+/// The dose in another unit.
+const ALTERNATE: &str = "items[at0176]";
+
+/// The rate of the administration.
+const RATE: &str = "items[at0134]";
+
 /// How long one dose takes.
 const TAKES: &str = "items[at0102]";
 
@@ -119,6 +128,9 @@ const LIMIT_PERIOD: &str = "../../items[at0062]/items[at0051]/items[at0053]";
 /// The ports of the function.
 pub const PORTS: &[&str] = &[
     TEXT,
+    FORMULA,
+    ALTERNATE,
+    RATE,
     TAKES,
     DAILY,
     DAILY_FREQUENCY,
@@ -243,6 +255,18 @@ pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
 /// than it admits, or a concept its cell refuses.
 pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     let mut beside: Vec<String> = Vec::new();
+    // The dose and the rate as quantities are rows of their own. What R4 has no element for is
+    // said, so a dose written as a formula never goes out as no dose.
+    for (port, name) in [
+        (FORMULA, "dose formula"),
+        (ALTERNATE, "alternate dose"),
+        (RATE, "rate"),
+    ] {
+        let carried = |held: &Datum| port == RATE && held.class() == "DV_QUANTITY";
+        if let Some(held) = ports.get(port).filter(|held| !carried(held)) {
+            beside.push(format!("{name}: {}", words::value(Some(held.value()))));
+        }
+    }
     let mut dosage = Dosage {
         timing: rhythm::to_fhir(ports, &mut beside)?,
         as_needed: needed(ports)?,

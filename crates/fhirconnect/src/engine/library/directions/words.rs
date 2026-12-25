@@ -65,16 +65,26 @@ const EVENTS: [(&str, &str); 26] = [
     ("PCV", "after dinner"),
 ];
 
-/// Returns `text` with each of `said` it does not hold yet after it, `None`
-/// when there is nothing to say.
+/// Returns `text` with each of `said` after it, `None` when there is nothing to
+/// say.
+///
+/// What `text` holds already as a whole part is not said again, so a text that
+/// went out and came back does not grow. A piece of a longer part is no such
+/// part: "at most 1 g per 1 dose" does not say "at most 1 g per 1 d".
 pub(super) fn beside(text: Option<String>, said: Vec<String>) -> Option<String> {
     let mut whole: Vec<String> = text.into_iter().collect();
     for more in said {
-        if !whole.iter().any(|held| held.contains(&more)) {
+        if !whole.iter().any(|held| holds(held, &more)) {
             whole.push(more);
         }
     }
     (!whole.is_empty()).then(|| whole.join(AND))
+}
+
+/// Whether `text` holds `part` whole: as it stands, or between the signs that
+/// part one thing said from the next.
+fn holds(text: &str, part: &str) -> bool {
+    format!("{AND}{text}{AND}").contains(&format!("{AND}{part}{AND}"))
 }
 
 /// Returns the text of a concept, or else the display or the code of each of

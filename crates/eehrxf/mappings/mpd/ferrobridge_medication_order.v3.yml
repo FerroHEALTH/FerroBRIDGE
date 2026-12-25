@@ -121,7 +121,7 @@ mappings:
               - name: "overallDirectionsValue"
                 with:
                   fhir: "value.as(Markdown)"
-                  openehr: "description[at0002]/items[at0009]"
+                  openehr: "$openehrRoot"
 
               - name: "overallDirectionsUrl"
                 with:

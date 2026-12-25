@@ -40,6 +40,21 @@ is the overall amount whatever the number of repeats. So the prescription
 record of the `medication` module, which keeps only the Xt-EHR elements,
 carries no per-fill amount.
 
+Each `Dosage` keeps how the medicine is to be taken: how often and when, when
+needed and what for, how long, the dose and the rate. A rhythm that one side
+has no field for goes whole into words, in `timing.code.text` or in the timing
+description of the record, because R4 lets a reader use the words or the
+structure alone.
+
+The order holds the route and the maximum dose for all its dosages:
+
+- A prescription whose dosages have different routes, or a route on one of them
+  only, is refused. Send one prescription per route.
+- A maximum dose on one dosage is stored for the order, and comes back on each
+  of its dosages. Two different ones are refused.
+- An order with several routes or maximum doses goes out with none of them
+  picked. The text of the dosage names them all.
+
 Every `MedicationRequest` the mapping serves carries the status `unknown`.
 The order keeps its status in the CKM order summary cluster, which the
 archetype says is "generally used in non-prescription contexts". No

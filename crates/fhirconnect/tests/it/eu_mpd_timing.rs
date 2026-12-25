@@ -239,6 +239,9 @@ fn add(record: &mut Value, below: &[&str], more: Value) -> Result<(), Box<dyn Er
 /// The therapeutic direction.
 const DIRECTION: &str = "openEHR-EHR-CLUSTER.therapeutic_direction.v1";
 
+/// The dosage.
+const DOSAGE: &str = "openEHR-EHR-CLUSTER.dosage.v2";
+
 /// The repetition timing.
 const NONDAILY: &str = "openEHR-EHR-CLUSTER.timing_nondaily.v1";
 
@@ -664,6 +667,120 @@ fn limits_and_instructions_with_no_node_are_said_in_the_text() -> Result<(), Box
         held["text"],
         "{held}"
     );
+    Ok(())
+}
+
+/// A limit that reads as a piece of a longer sentence is another limit.
+#[test]
+fn a_limit_is_said_beside_a_text_that_only_resembles_it() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let mut record = way.stored(prescription(json!([dosed(json!({
+        "text": "at most 1 g per 1 dose"
+    }))?]))?)?;
+    let maximum = |magnitude: f64| {
+        cluster(
+            "at0051",
+            "Maximum dose",
+            vec![
+                element(
+                    "at0130",
+                    "Maximum amount",
+                    json!({ "_type": "DV_QUANTITY", "magnitude": magnitude, "units": "g" }),
+                ),
+                element("at0053", "Allowed period", duration("P1D")),
+            ],
+        )
+    };
+    let limits = vec![maximum(1.0), maximum(2.0)];
+    add(
+        &mut record,
+        &[],
+        cluster("at0062", "Medication safety", limits),
+    )?;
+    let read = way.read(record)?;
+    assert_eq!(
+        "at most 1 g per 1 dose; at most 1 g per 1 d; at most 2 g per 1 d",
+        read["dosageInstruction"][0]["text"],
+        "{read}"
+    );
+    Ok(())
+}
+
+/// What the text says already is not said again, so an order that goes back
+/// and forth does not grow.
+#[test]
+fn a_text_that_comes_back_with_what_was_said_stays_the_same() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let said = "One tablet; at most 1 g per administration; With food";
+    for text in ["One tablet", said] {
+        let held = way.one(&dosed(json!({
+            "text": text,
+            "additionalInstruction": [{ "text": "With food" }],
+            "maxDosePerAdministration": quantity(1, "g")
+        }))?)?;
+        assert_eq!(said, held["text"], "{held}");
+    }
+    Ok(())
+}
+
+/// A dose that is no quantity is still a dose.
+#[test]
+fn a_dose_or_a_rate_in_words_is_said_in_the_text() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let text = |value: &str| json!({ "_type": "DV_TEXT", "value": value });
+    for (node, name, value, said) in [
+        (
+            "at0135",
+            "Dose formula",
+            text("10 mg per kg"),
+            "dose formula: 10 mg per kg",
+        ),
+        (
+            "at0176",
+            "Alternate dose",
+            json!({ "_type": "DV_QUANTITY", "magnitude": 2.0, "units": "ml" }),
+            "alternate dose: 2 ml",
+        ),
+        (
+            "at0134",
+            "Administration rate",
+            text("as slowly as possible"),
+            "rate: as slowly as possible",
+        ),
+    ] {
+        let mut record = way.stored(prescription(json!([{ "sequence": 1 }]))?)?;
+        add(
+            &mut record,
+            &[DIRECTION, DOSAGE],
+            element(node, name, value),
+        )?;
+        let read = way.read(record)?;
+        assert_eq!(said, read["dosageInstruction"][0]["text"], "{read}");
+    }
+    Ok(())
+}
+
+/// A record a site stored under v1.0.0 of the template reads back whole: that
+/// version held one dosage, with its sequence, text, dose and route (openEHR AM
+/// Identification §4.4.3, a minor version adds and takes nothing away).
+#[test]
+fn a_record_under_the_first_version_of_the_template_reads_back_whole() -> Result<(), Box<dyn Error>>
+{
+    let way = Way::new()?;
+    let dosage = dosed(json!({
+        "sequence": 1,
+        "text": "One tablet twice a day",
+        "route": { "text": "Synthetic oral route" }
+    }))?;
+    let mut record = way.stored(prescription(json!([dosage]))?)?;
+    let now = way.read(record.clone())?;
+    *record
+        .pointer_mut("/archetype_details/template_id/value")
+        .ok_or("the composition names its template")? =
+        json!("openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0");
+    let read = way.read(record)?;
+    assert_eq!(json!([dosage]), read["dosageInstruction"], "{read}");
+    assert_eq!(now, read);
     Ok(())
 }
 
