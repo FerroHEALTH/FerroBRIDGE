@@ -81,7 +81,7 @@ definition
     INSTRUCTION[at0000.1] matches {
         /activities[at0001]/description[at0002]/items matches {
             use_archetype CLUSTER[at0143.1, openEHR-EHR-CLUSTER.medication.v2]
-            use_archetype CLUSTER[at0177.1, openEHR-EHR-CLUSTER.therapeutic_direction-ferrobridge.v1]
+            use_archetype CLUSTER[at0177.1, openEHR-EHR-CLUSTER.therapeutic_direction-ferrobridge.v1] occurrences matches {0..*}
             use_archetype CLUSTER[at0069.1, openEHR-EHR-CLUSTER.medication_authorisation.v0.0.1-alpha]
         }
         /activities[at0001]/description[at0002]/items[at0129]/items matches {
@@ -140,7 +140,7 @@ description
 definition
     CLUSTER[at0000.1] matches {
         /items matches {
-            use_archetype CLUSTER[at0176.1, openEHR-EHR-CLUSTER.dosage-ferrobridge.v1]
+            use_archetype CLUSTER[at0176.1, openEHR-EHR-CLUSTER.dosage-ferrobridge.v1] occurrences matches {0..*}
             use_archetype CLUSTER[at0090.1, openEHR-EHR-CLUSTER.timing_nondaily.v1] occurrences matches {0..1}
         }
     }
@@ -188,7 +188,7 @@ description
 definition
     CLUSTER[at0000.1] matches {
         /items matches {
-            use_archetype CLUSTER[at0037.1, openEHR-EHR-CLUSTER.timing_daily.v1]
+            use_archetype CLUSTER[at0037.1, openEHR-EHR-CLUSTER.timing_daily.v1] occurrences matches {0..1}
         }
     }
 

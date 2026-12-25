@@ -42,6 +42,30 @@ const CONTENT_ATTRIBUTES: &[&str] = &["timing", "expiry_time"];
 /// each repeating node down to it.
 pub(super) type Instance = (FlatId, Vec<u32>);
 
+/// What a run read going out of openEHR.
+#[derive(Debug, Default)]
+pub(super) struct Read {
+    /// Each node instance whose value the run read.
+    pub(super) nodes: BTreeSet<Instance>,
+    /// Each cluster instance the run read with all it holds.
+    pub(super) whole: Vec<Instance>,
+}
+
+impl Read {
+    /// Returns whether the run read `held`, on its own or in a cluster.
+    fn contains(&self, held: &Instance) -> bool {
+        self.nodes.contains(held)
+            || self.whole.iter().any(|(cluster, at)| {
+                held.1.starts_with(at)
+                    && held
+                        .0
+                        .as_str()
+                        .strip_prefix(cluster.as_str())
+                        .is_some_and(|below| below.starts_with('/'))
+            })
+    }
+}
+
 /// Returns the instance `positions` names of the node `flat_id`.
 pub(super) fn instance_of(flat_id: &FlatId, positions: &[RmPosition]) -> Instance {
     (
@@ -70,7 +94,7 @@ pub(super) fn unread(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     instance: &[RmPosition],
-    read: &BTreeSet<Instance>,
+    read: &Read,
 ) -> Result<Vec<Warning>, EngineError> {
     let refuse = |node: &str| {
         let node = String::from(node);
@@ -179,7 +203,7 @@ fn archetyped(node: &ResolvedNode) -> Option<&str> {
 fn element_of<'index>(
     index: &'index WebTemplateIndex,
     held: &Instance,
-    read: &BTreeSet<Instance>,
+    read: &Read,
 ) -> Option<(&'index ResolvedNode, &'index str, Option<&'static str>)> {
     if let Ok(node) = index.node_by_flat_id(&held.0) {
         if let Some(node_id) = archetyped(node) {

@@ -3,8 +3,8 @@
 # FerroBRIDGE's model mapping of the CKM CLUSTER.dosage.v2 (revision 2.0.3)
 # to a FHIR R4 Dosage. The library's dosage.v2.yml reads through mapping
 # codes under names of its own, so this one is FerroBRIDGE's: the sequence,
-# the free-text instruction, the dose as a quantity or a range, the rate and
-# the timing.
+# the dose as a quantity or a range and the rate are data-type rows, and one
+# function carries everything that says how the medicine is to be taken.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -20,11 +20,6 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Dosage
 
 mappings:
-  - name: "text"
-    with:
-      fhir: "$fhirRoot.text"
-      openehr: "$archetype/items[at0178]"
-
   - name: "sequence"
     with:
       fhir: "$fhirRoot.sequence"
@@ -76,20 +71,13 @@ mappings:
             openehr: "$openehrRoot"
           mappingCode: "ratio_to_dosage"
 
-  - name: "timing"
+  # The text, the timing, when needed, the route, the maximum doses and the
+  # instructions, of which one changes what another means: the timing and the
+  # text stand on the dosage, the repetition, the bounds and the count on the
+  # therapeutic direction around it, the routes and the maximum doses on the
+  # order (no specification defines the function: our own design).
+  - name: "directions"
     with:
       fhir: "$fhirRoot"
-      openehr: "$archetype/items[openEHR-EHR-CLUSTER.timing_daily.v1]"
-    slotArchetype: "CLUSTER.timing_daily.v1"
-
-  # A dosage with no daily timing still has its repetition and its duration.
-  - name: "timingBeside"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$fhirRoot.timing"
       openehr: "$archetype"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "items[openEHR-EHR-CLUSTER.timing_daily.v1]"
-      operator: "empty"
-    mappingCode: "timingToDaily_NonDaily_dosage"
+    mappingCode: "dosageToDirections"

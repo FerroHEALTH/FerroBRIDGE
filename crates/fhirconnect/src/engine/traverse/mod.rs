@@ -530,6 +530,10 @@ fn read_out<T: Table + ?Sized>(
     run.whole_program()?;
     if let Some(composition) = composition {
         let read = run.carried.take();
+        let read = unread::Read {
+            nodes: read,
+            whole: core::mem::take(&mut run.whole),
+        };
         let unread = unread::unread(program, root, index, composition, instance, &read)?;
         // NOTE: no specification governs this: our own design, an element a warning of the run
         // already names (a mapping it skipped) is declared once.
@@ -638,6 +642,11 @@ struct Run<'a, T: Table + ?Sized> {
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
+    /// The cluster instances a `mappingCode` function read with all they hold.
+    whole: Vec<unread::Instance>,
+    /// What the elements of the resource stated so far for each node a
+    /// function writes above the node its mapping names.
+    shared: Vec<programmed::Shared>,
 }
 
 impl<T: Table + ?Sized> Run<'_, T> {
@@ -704,6 +713,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             reads: Vec::new(),
             arrivals: Arrivals::default(),
             carried: core::cell::RefCell::default(),
+            whole: Vec::new(),
+            shared: Vec::new(),
         }
     }
 

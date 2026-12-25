@@ -32,9 +32,9 @@ impl Port {
         }
     }
 
-    /// Returns this port as one whose node repeats directly below the
-    /// mapping's `with.openehr`, so the function reads and writes one value
-    /// per instance of it.
+    /// Returns this port as one that repeats on its own, below the mapping's
+    /// `with.openehr` or below a node that one stands in, so the function
+    /// reads and writes one value per instance of it.
     #[must_use]
     pub const fn repeating(mut self) -> Self {
         self.repeats = true;

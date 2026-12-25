@@ -57,6 +57,31 @@ impl<T: Table + ?Sized> Run<'_, T> {
         );
     }
 
+    /// Says that what is stored next, until the arrivals end, comes from each
+    /// of `members` of the element of `fhir` at the occurrence of `at`.
+    pub(super) fn members_arrive(
+        &mut self,
+        writer: &str,
+        fhir: &FhirTarget,
+        (occurrence, elements): (&Occurrence, &[RmPosition]),
+        members: &[&str],
+    ) {
+        let location = self.locate_targets(Some(fhir), occurrence, None);
+        let reference = fhir
+            .level()
+            .checked_sub(1)
+            .and_then(|outer| self.references.get(outer))
+            .cloned();
+        for member in members {
+            let path = format!("{}.{member}", location.fhir().unwrap_or_default());
+            self.arrivals.begin(
+                (String::from(writer), elements.to_vec()),
+                reference.clone(),
+                location.clone().with_fhir(path),
+            );
+        }
+    }
+
     /// Warns of each one-way row a cell took for `mapping` at `occurrence`.
     pub(super) fn warn_fallbacks(
         &mut self,

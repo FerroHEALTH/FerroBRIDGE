@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! How a prescribed medicine is to be taken, into FerroBRIDGE's medication
-//! template and back: how often, how much at most, when needed, for how long
-//! and at which rate, and in words what the archetypes have no place for.
+//! template and back.
+//!
+//! R4 lets a reader take `Timing.code` or `Timing.repeat` alone
+//! (<https://hl7.org/fhir/R4/datatypes-definitions.html#Timing.code>), so a
+//! rhythm goes out whole in the one or whole in the other. Every composition
+//! the cases build is checked against the operational template.
 
 #![expect(
     clippy::disallowed_types,
@@ -11,6 +15,7 @@
 )]
 
 use core::error::Error;
+use std::sync::Arc;
 
 use fhir_types::codec::Path;
 use fhir_types::r4::schema::SCHEMAS;
@@ -19,99 +24,275 @@ use fhirconnect::engine::library::Library;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
+use fhirconnect::resolve::program::Program;
+use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::template::TemplateSource;
+use openehr_sdt::flat::validation::validate_archetype_conformance;
+use openehr_sdt::flat::webtemplate::builder_v2_4::build_web_template_v2_4;
+use openehr_sdt::flat::webtemplate::model::WebTemplate;
+use serde_json::Value;
 use serde_json::json;
 
 use crate::eu_mpd::REQUEST;
+use crate::eu_mpd::medication_source;
 use crate::eu_mpd::program;
 use crate::eu_mpd::request;
-use crate::eu_mpd::round_trip;
 use crate::laws;
 
 /// UCUM.
 const UCUM: &str = "http://unitsofmeasure.org";
 
+/// The extension that carries R5 `MedicationRequest.renderedDosageInstruction`
+/// in R4 (<https://hl7.org/fhir/R4/versions.html#extensions>).
+const RENDERED: &str = "http://hl7.org/fhir/5.0/StructureDefinition/extension-MedicationRequest.renderedDosageInstruction";
+
 /// `value` of the UCUM unit `code`.
-fn quantity(value: u32, code: &str) -> serde_json::Value {
+fn quantity(value: u32, code: &str) -> Value {
     json!({ "value": value, "unit": code, "system": UCUM, "code": code })
 }
 
-/// Sends the synthetic prescription with the one dosage `dosage` in and
-/// returns the dosage that comes back.
-fn back(dosage: &serde_json::Value) -> Result<serde_json::Value, Box<dyn Error>> {
-    let (program, index) = program(REQUEST)?;
-    let mut input = request();
-    input
+/// `dosage` with a dose of 500 mg.
+fn dosed(mut dosage: Value) -> Result<Value, Box<dyn Error>> {
+    dosage
         .as_object_mut()
-        .ok_or("the request is no object")?
-        .insert("dosageInstruction".to_owned(), json!([dosage]));
-    let out = round_trip(&program, &index, input, "MedicationRequest")
-        .map_err(|error| format!("{dosage}: {error}"))?;
-    match out
-        .resource
-        .get("dosageInstruction")
-        .and_then(serde_json::Value::as_array)
-        .map(Vec::as_slice)
-    {
-        Some([one]) => Ok(one.clone()),
-        other => Err(format!("one dosage went in and {other:?} came back").into()),
+        .ok_or("the dosage is no object")?
+        .insert(
+            "doseAndRate".to_owned(),
+            json!([{ "doseQuantity": quantity(500, "mg") }]),
+        );
+    Ok(dosage)
+}
+
+/// The prescription's way into the record and back.
+struct Way {
+    program: Arc<Program>,
+    index: WebTemplateIndex,
+    template: WebTemplate,
+}
+
+impl Way {
+    /// Compiles the program and the template.
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let (program, index) = program(REQUEST)?;
+        let TemplateSource::Opt2 {
+            template,
+            prohibited_attributes,
+            ..
+        } = medication_source()?
+        else {
+            return Err("the medication template is ADL 2".into());
+        };
+        let template = build_web_template_v2_4(&template, &prohibited_attributes)?;
+        Ok(Self {
+            program,
+            index,
+            template,
+        })
+    }
+
+    /// Stores `request` and returns the composition, which fits its template.
+    fn stored(&self, request: Value) -> Result<Value, Box<dyn Error>> {
+        let built = to_openehr(
+            &self.program,
+            &SCHEMAS,
+            &self.index,
+            &fhir_types::codec::Value::from_serde_json(request),
+            &Seams::default().with_functions(&Library),
+            &laws::defaults(),
+            &CallContext::new(),
+        )?
+        .into_value();
+        let record = built.value().clone();
+        self.fits(&record)?;
+        Ok(record)
+    }
+
+    /// Refuses a composition that does not conform to its template.
+    fn fits(&self, record: &Value) -> Result<(), Box<dyn Error>> {
+        let broken = validate_archetype_conformance(record, &self.template);
+        if broken.is_empty() {
+            return Ok(());
+        }
+        Err(format!("the composition does not fit its template: {broken:?}").into())
+    }
+
+    /// Reads `record` back as the prescription.
+    fn read(&self, record: Value) -> Result<Value, Box<dyn Error>> {
+        self.fits(&record)?;
+        let out = to_fhir(
+            &self.program,
+            &SCHEMAS,
+            &self.index,
+            &self.index.accept(record)?,
+            &Seams::default().with_functions(&Library),
+            &CallContext::new(),
+        )?;
+        Ok(out
+            .value()
+            .to_serde_json(&mut Path::root("MedicationRequest"))?)
+    }
+
+    /// Stores the prescription with `dosages` and returns the dosages that
+    /// come back.
+    fn back(&self, dosages: Value) -> Result<Vec<Value>, Box<dyn Error>> {
+        let read = self.read(self.stored(prescription(dosages)?)?)?;
+        Ok(dosages_of(&read))
+    }
+
+    /// Stores the prescription with the one dosage `dosage` and returns the
+    /// one that comes back.
+    fn one(&self, dosage: &Value) -> Result<Value, Box<dyn Error>> {
+        let held = self
+            .back(json!([dosage]))
+            .map_err(|error| format!("{dosage}: {error}"))?;
+        match held.as_slice() {
+            [one] => Ok(one.clone()),
+            other => Err(format!("one dosage went in and {other:?} came back").into()),
+        }
     }
 }
 
+/// The synthetic prescription of a named medicine with `dosages`.
+fn prescription(dosages: Value) -> Result<Value, Box<dyn Error>> {
+    let mut input = request();
+    let members = input.as_object_mut().ok_or("the request is no object")?;
+    members.remove("medicationReference");
+    members.insert(
+        "medicationCodeableConcept".to_owned(),
+        json!({ "text": "Synthetic medication" }),
+    );
+    members.insert("dosageInstruction".to_owned(), dosages);
+    Ok(input)
+}
+
+/// The dosages of a prescription.
+fn dosages_of(read: &Value) -> Vec<Value> {
+    read.get("dosageInstruction")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// One `ELEMENT` of a cluster.
+fn element(node: &str, name: &str, value: Value) -> Value {
+    json!({
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_TEXT", "value": name },
+        "archetype_node_id": node,
+        "value": value
+    })
+}
+
+/// One `CLUSTER` of the archetype or the node `node`.
+fn cluster(node: &str, name: &str, items: Vec<Value>) -> Value {
+    let mut held = json!({
+        "_type": "CLUSTER",
+        "name": { "_type": "DV_TEXT", "value": name },
+        "archetype_node_id": node,
+        "items": items
+    });
+    if node.starts_with("openEHR-")
+        && let Some(members) = held.as_object_mut()
+    {
+        members.insert(
+            "archetype_details".to_owned(),
+            json!({
+                "_type": "ARCHETYPED",
+                "archetype_id": { "_type": "ARCHETYPE_ID", "value": node },
+                "rm_version": "1.1.0"
+            }),
+        );
+    }
+    held
+}
+
+/// A `DV_DURATION`.
+fn duration(value: &str) -> Value {
+    json!({ "_type": "DV_DURATION", "value": value })
+}
+
+/// The items of the first cluster of `items` whose archetype is `archetype`.
+fn inside<'record>(items: &'record mut Value, archetype: &str) -> Option<&'record mut Value> {
+    items
+        .as_array_mut()?
+        .iter_mut()
+        .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some(archetype))?
+        .get_mut("items")
+}
+
+/// Adds `more` to the items of the order of `record`, below the clusters
+/// `below` names, outermost first.
+fn add(record: &mut Value, below: &[&str], more: Value) -> Result<(), Box<dyn Error>> {
+    let mut items = record
+        .pointer_mut("/content/0/activities/0/description/items")
+        .ok_or("the order has items")?;
+    for archetype in below {
+        items = inside(items, archetype).ok_or_else(|| format!("no {archetype}"))?;
+    }
+    items.as_array_mut().ok_or("items are a list")?.push(more);
+    Ok(())
+}
+
+/// The therapeutic direction.
+const DIRECTION: &str = "openEHR-EHR-CLUSTER.therapeutic_direction.v1";
+
+/// The repetition timing.
+const NONDAILY: &str = "openEHR-EHR-CLUSTER.timing_nondaily.v1";
+
 #[test]
 fn a_dose_when_needed_keeps_how_often_and_how_much_at_most() -> Result<(), Box<dyn Error>> {
-    let dosage = json!({
+    let dosage = dosed(json!({
         "text": "500 mg when needed, at most four times a day",
         "timing": { "repeat": {
             "frequency": 1, "frequencyMax": 4, "period": 1, "periodUnit": "d"
         }},
         "asNeededBoolean": true,
-        "doseAndRate": [{ "doseQuantity": quantity(500, "mg") }],
         "maxDosePerPeriod": {
             "numerator": quantity(2, "g"), "denominator": quantity(1, "d")
         }
-    });
-    let held = back(&dosage)?;
-    for member in [
-        "text",
-        "timing",
-        "asNeededBoolean",
-        "doseAndRate",
-        "maxDosePerPeriod",
-    ] {
-        assert_eq!(dosage[member], held[member], "{member}: {held}");
-    }
+    }))?;
+    assert_eq!(dosage, Way::new()?.one(&dosage)?);
     Ok(())
 }
 
 #[test]
 fn each_rhythm_with_a_place_comes_back_as_sent() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
     for repeat in [
         json!({ "frequency": 3, "period": 1, "periodUnit": "d" }),
         json!({ "frequency": 1, "period": 6, "periodUnit": "h" }),
         json!({ "frequency": 1, "period": 1, "periodUnit": "wk" }),
         json!({ "frequency": 1, "period": 3, "periodUnit": "mo" }),
         json!({ "frequency": 1, "period": 2, "periodUnit": "d" }),
+        json!({ "frequency": 3, "period": 1, "periodUnit": "wk" }),
+        json!({ "frequency": 1, "frequencyMax": 2, "period": 1, "periodUnit": "mo" }),
         json!({ "timeOfDay": ["08:00:00", "20:00:00"] }),
         json!({ "frequency": 1, "period": 2, "periodUnit": "d", "timeOfDay": ["08:00:00"] }),
+        json!({ "frequency": 1, "period": 1, "periodUnit": "d", "dayOfWeek": ["mon"] }),
+        json!({ "dayOfWeek": ["mon", "thu"], "timeOfDay": ["08:00:00"] }),
         json!({ "duration": 30, "durationUnit": "min", "frequency": 2, "period": 1, "periodUnit": "d" }),
         json!({ "duration": 2, "durationUnit": "h" }),
+        json!({ "count": 10, "frequency": 1, "period": 1, "periodUnit": "d" }),
+        json!({
+            "boundsDuration": quantity(7, "d"),
+            "frequency": 2, "period": 1, "periodUnit": "d"
+        }),
+        json!({
+            "boundsPeriod": { "start": "2026-03-02T00:00:00Z", "end": "2026-03-09T00:00:00Z" },
+            "frequency": 2, "period": 1, "periodUnit": "d"
+        }),
     ] {
-        let held = back(&json!({
-            "timing": { "repeat": repeat },
-            "doseAndRate": [{ "doseQuantity": quantity(1, "mg") }]
-        }))?;
-        assert_eq!(repeat, held["timing"]["repeat"], "{held}");
-        assert!(
-            held["timing"]["code"].is_null(),
-            "no words are needed: {held}"
-        );
+        let held = way.one(&dosed(json!({ "timing": { "repeat": repeat } }))?)?;
+        assert_eq!(json!({ "repeat": repeat }), held["timing"], "{held}");
     }
     Ok(())
 }
 
+/// One part with no place puts the whole rhythm in words: a structure beside
+/// them would be read as all there is.
 #[test]
-fn a_rhythm_with_no_place_comes_back_in_words_and_never_as_the_dose_alone()
--> Result<(), Box<dyn Error>> {
+fn a_rhythm_with_a_part_that_has_no_place_is_whole_in_words() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
     for (repeat, words) in [
         (
             json!({ "frequency": 3, "period": 2, "periodUnit": "d" }),
@@ -119,43 +300,94 @@ fn a_rhythm_with_no_place_comes_back_in_words_and_never_as_the_dose_alone()
         ),
         (
             json!({ "frequency": 1, "period": 4, "periodMax": 6, "periodUnit": "h" }),
-            "1 times per 4 to 6 h",
+            "every 4 to 6 h",
         ),
-        (json!({ "when": ["HS"] }), "when HS"),
-        (json!({ "dayOfWeek": ["mon", "thu"] }), "on mon, thu"),
-        (json!({ "count": 10 }), "10 times in all"),
         (
-            json!({ "boundsPeriod": { "start": "2026-03-02", "end": "2026-03-09" } }),
-            "from 2026-03-02; until 2026-03-09",
+            json!({ "frequency": 1, "period": 36, "periodUnit": "h" }),
+            "every 36 h",
+        ),
+        (
+            json!({ "frequency": 1, "period": 1, "periodUnit": "d", "when": ["HS"] }),
+            "once per 1 d; before going to sleep",
+        ),
+        (
+            json!({ "when": ["ACM"], "offset": 30, "dayOfWeek": ["mon"] }),
+            "on Monday; 30 min before breakfast",
+        ),
+        (
+            json!({
+                "frequency": 1, "period": 1, "periodUnit": "d", "count": 3, "countMax": 5
+            }),
+            "once per 1 d; 3 to 5 times in all",
+        ),
+        (
+            json!({
+                "boundsRange": { "low": quantity(5, "d"), "high": quantity(7, "d") },
+                "frequency": 1, "period": 1, "periodUnit": "d"
+            }),
+            "once per 1 d; for 5 d to 7 d",
+        ),
+        (
+            json!({
+                "boundsDuration": { "comparator": "<", "value": 7, "unit": "d" },
+                "frequency": 1, "period": 1, "periodUnit": "d"
+            }),
+            "once per 1 d; for < 7 d",
         ),
     ] {
-        let held = back(&json!({
-            "timing": { "repeat": repeat },
-            "doseAndRate": [{ "doseQuantity": quantity(1, "mg") }]
-        }))?;
-        assert_eq!(words, held["timing"]["code"]["text"], "{repeat}: {held}");
+        let held = way.one(&dosed(json!({ "timing": { "repeat": repeat } }))?)?;
+        assert_eq!(
+            json!({ "code": { "text": words } }),
+            held["timing"],
+            "{repeat}: {held}"
+        );
     }
+    Ok(())
+}
+
+/// R4 `Timing.code`: "`.repeat.bounds` still applies over the code", so the
+/// bounds keep their place beside the words.
+#[test]
+fn the_bounds_stay_beside_a_rhythm_in_words() -> Result<(), Box<dyn Error>> {
+    let held = Way::new()?.one(&dosed(json!({ "timing": { "repeat": {
+        "boundsDuration": quantity(7, "d"),
+        "frequency": 3, "period": 2, "periodUnit": "d"
+    }}}))?)?;
+    assert_eq!(
+        json!({
+            "repeat": { "boundsDuration": quantity(7, "d") },
+            "code": { "text": "3 times per 2 d" }
+        }),
+        held["timing"],
+        "{held}"
+    );
     Ok(())
 }
 
 #[test]
 fn a_timing_in_words_comes_back_in_its_words() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
     let timing = json!({ "code": { "text": "Morning and evening" } });
-    let held = back(&json!({
-        "timing": timing,
-        "doseAndRate": [{ "doseQuantity": quantity(1, "mg") }]
-    }))?;
+    let held = way.one(&dosed(json!({ "timing": timing }))?)?;
     assert_eq!(timing, held["timing"], "{held}");
+    // A code beside a rhythm that has its place reaches the reader in the text of the dosage.
+    let repeat = json!({ "frequency": 2, "period": 1, "periodUnit": "d" });
+    let held = way.one(&dosed(json!({
+        "timing": { "repeat": repeat, "code": { "text": "Twice daily with food" } }
+    }))?)?;
+    assert_eq!(json!({ "repeat": repeat }), held["timing"], "{held}");
+    assert_eq!("timing: Twice daily with food", held["text"], "{held}");
     Ok(())
 }
 
 #[test]
 fn a_dose_range_and_a_rate_keep_their_values() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
     for rate in [
         json!({ "doseRange": { "low": quantity(1, "mg"), "high": quantity(2, "mg") } }),
         json!({ "rateQuantity": quantity(200, "ml/h") }),
     ] {
-        let held = back(&json!({ "doseAndRate": [rate] }))?;
+        let held = way.one(&json!({ "doseAndRate": [rate] }))?;
         assert_eq!(rate, held["doseAndRate"][0], "{held}");
     }
     Ok(())
@@ -163,77 +395,363 @@ fn a_dose_range_and_a_rate_keep_their_values() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn what_a_medicine_is_needed_for_comes_back() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
     let pain = json!({ "text": "Synthetic pain" });
-    let held = back(&json!({
-        "asNeededCodeableConcept": pain,
-        "doseAndRate": [{ "doseQuantity": quantity(1, "mg") }]
-    }))?;
+    let record = way.stored(prescription(json!([dosed(
+        json!({ "asNeededCodeableConcept": pain })
+    )?]))?)?;
+    let stored = record.to_string();
+    assert!(stored.contains("at0024"), "as required is set: {stored}");
+    assert!(stored.contains("at0025"), "and what for: {stored}");
+    let read = way.read(record)?;
+    let held = &read["dosageInstruction"][0];
     assert_eq!(pain, held["asNeededCodeableConcept"], "{held}");
     assert!(held["asNeededBoolean"].is_null(), "one of the two: {held}");
     // A medicine taken regularly says so by leaving it out: the archetype holds True alone.
-    let regular = back(&json!({
-        "asNeededBoolean": false,
-        "doseAndRate": [{ "doseQuantity": quantity(1, "mg") }]
-    }))?;
+    let regular = way.one(&dosed(json!({ "asNeededBoolean": false }))?)?;
     assert!(regular["asNeededBoolean"].is_null(), "{regular}");
     Ok(())
 }
 
+/// What a record says of a rhythm and a `Timing.repeat` cannot is never left
+/// out beside one that reads as all there is.
 #[test]
-fn the_overall_directions_reach_the_reader() -> Result<(), Box<dyn Error>> {
-    const DIRECTIONS: &str = "Synthetic directions for the whole order";
-    let (program, index) = program(REQUEST)?;
-    let seams = Seams::default().with_functions(&Library);
-    let mut input = request();
-    let members = input.as_object_mut().ok_or("the request is an object")?;
-    members.remove("medicationReference");
-    members.remove("note");
-    input["medicationCodeableConcept"] = json!({ "text": "Synthetic medication" });
-    for structured in [true, false] {
-        let mut sent = input.clone();
-        if !structured {
-            sent.as_object_mut()
-                .ok_or("the request is an object")?
-                .remove("dosageInstruction");
-        }
-        let stored = to_openehr(
-            &program,
-            &SCHEMAS,
-            &index,
-            &fhir_types::codec::Value::from_serde_json(sent),
-            &seams,
-            &laws::defaults(),
-            &CallContext::new(),
-        )?
-        .into_value();
-        let mut record = stored.value().clone();
-        record
-            .pointer_mut("/content/0/activities/0/description/items")
-            .and_then(serde_json::Value::as_array_mut)
-            .ok_or("the order's items")?
-            .push(json!({
-                "_type": "ELEMENT",
-                "name": { "_type": "DV_TEXT", "value": "Overall directions description" },
-                "archetype_node_id": "at0009",
-                "value": { "_type": "DV_TEXT", "value": DIRECTIONS }
-            }));
-        let out = to_fhir(
-            &program,
-            &SCHEMAS,
-            &index,
-            &index.accept(record)?,
-            &seams,
-            &CallContext::new(),
+fn a_node_a_timing_has_no_place_for_is_said_with_the_whole_rhythm() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let daily = json!({ "timing": { "repeat": {
+        "frequency": 1, "period": 1, "periodUnit": "d"
+    }}});
+    let cycle = cluster(
+        "at0010",
+        "On / off cycle",
+        vec![
+            element("at0011", "On", duration("P1W")),
+            element("at0012", "Off", duration("P2W")),
+        ],
+    );
+    let month = element(
+        "at0004",
+        "Specific day of month",
+        json!({ "_type": "DV_COUNT", "magnitude": 1 }),
+    );
+    let date = element(
+        "at0001",
+        "Specific date",
+        json!({ "_type": "DV_DATE", "value": "2026-03-02" }),
+    );
+    let days = element(
+        "at0014",
+        "Days per time period",
+        json!({ "_type": "DV_QUANTITY", "magnitude": 3.0, "units": "1/wk", "precision": 0 }),
+    );
+    let described = element(
+        "at0021",
+        "Timing description",
+        json!({ "_type": "DV_TEXT", "value": "Not on public holidays" }),
+    );
+    for (node, words) in [
+        (cycle, "once per 1 d; On / off cycle (On: 1 wk, Off: 2 wk)"),
+        (month, "once per 1 d; Specific day of month: 1"),
+        (date, "once per 1 d; Specific date: 2026-03-02"),
+        (days, "once per 1 d; Days per time period: 3 1/wk"),
+        (described, "Not on public holidays; once per 1 d"),
+    ] {
+        let mut record = way.stored(prescription(json!([dosed(daily.clone())?]))?)?;
+        add(
+            &mut record,
+            &[DIRECTION],
+            cluster(NONDAILY, "Repetition timing", vec![node]),
         )?;
-        let read = out
-            .value()
-            .to_serde_json(&mut Path::root("MedicationRequest"))?;
-        let held = if structured {
-            &read["note"][0]["text"]
-        } else {
-            &read["dosageInstruction"][0]["text"]
-        };
-        assert_eq!(DIRECTIONS, held, "structured {structured}: {read}");
+        let read = way.read(record)?;
+        assert_eq!(
+            json!({ "code": { "text": words } }),
+            read["dosageInstruction"][0]["timing"],
+            "{read}"
+        );
     }
+    Ok(())
+}
+
+/// Two statements of how often that no one `Timing.repeat` holds are both
+/// said, and one dose on the day adds nothing to every so many days.
+#[test]
+fn two_statements_of_how_often_are_told_together() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    for (times, timing) in [
+        (
+            3,
+            json!({ "code": { "text": "3 times per 1 d, every 2 d" } }),
+        ),
+        (
+            1,
+            json!({ "repeat": { "frequency": 1, "period": 2, "periodUnit": "d" } }),
+        ),
+    ] {
+        let mut record = way.stored(prescription(json!([dosed(json!({
+            "timing": { "repeat": { "frequency": times, "period": 1, "periodUnit": "d" } }
+        }))?]))?)?;
+        add(
+            &mut record,
+            &[DIRECTION],
+            cluster(
+                NONDAILY,
+                "Repetition timing",
+                vec![element("at0002", "Repetition interval", duration("P2D"))],
+            ),
+        )?;
+        let read = way.read(record)?;
+        assert_eq!(timing, read["dosageInstruction"][0]["timing"], "{read}");
+    }
+    Ok(())
+}
+
+/// The order holds any number of maximum doses and R4 one to a dosage.
+#[test]
+fn two_maximum_doses_on_one_order_are_both_told() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let maximum = |magnitude: f64, period: Option<&str>| {
+        let mut items = vec![element(
+            "at0130",
+            "Maximum amount",
+            json!({ "_type": "DV_QUANTITY", "magnitude": magnitude, "units": "g" }),
+        )];
+        items.extend(period.map(|period| element("at0053", "Allowed period", duration(period))));
+        cluster("at0051", "Maximum dose", items)
+    };
+    for (limits, text) in [
+        (
+            vec![maximum(1.0, Some("PT4H")), maximum(4.0, Some("PT24H"))],
+            "at most 1 g per 4 h; at most 4 g per 24 h",
+        ),
+        (
+            vec![maximum(4.0, None)],
+            "at most 4 g, over a period the order does not state",
+        ),
+    ] {
+        let mut record = way.stored(prescription(json!([dosed(json!({}))?]))?)?;
+        add(
+            &mut record,
+            &[],
+            cluster("at0062", "Medication safety", limits),
+        )?;
+        let read = way.read(record)?;
+        let held = &read["dosageInstruction"][0];
+        assert_eq!(text, held["text"], "{held}");
+        assert!(held["maxDosePerPeriod"].is_null(), "{held}");
+    }
+    Ok(())
+}
+
+/// Each dosage of a prescription is stored, and comes back with what is its
+/// own.
+#[test]
+fn each_of_two_dosages_keeps_its_own_directions() -> Result<(), Box<dyn Error>> {
+    let limit = json!({ "numerator": quantity(4, "g"), "denominator": quantity(24, "h") });
+    let route = json!({ "text": "Synthetic oral route" });
+    let dosages = json!([
+        dosed(json!({
+            "sequence": 1,
+            "text": "First week",
+            "timing": { "repeat": {
+                "boundsDuration": quantity(7, "d"), "frequency": 1, "period": 2, "periodUnit": "d"
+            }},
+            "route": route,
+            "maxDosePerPeriod": limit
+        }))?,
+        dosed(json!({
+            "sequence": 2,
+            "text": "After that",
+            "timing": { "repeat": { "frequency": 1, "period": 1, "periodUnit": "wk" }},
+            "route": route,
+            "maxDosePerPeriod": limit
+        }))?
+    ]);
+    let way = Way::new()?;
+    let record = way.stored(prescription(dosages.clone())?)?;
+    let stored = record.to_string();
+    assert_eq!(
+        1,
+        stored.matches("\"at0091\"").count(),
+        "one route: {stored}"
+    );
+    assert_eq!(
+        1,
+        stored.matches("\"at0051\"").count(),
+        "one limit: {stored}"
+    );
+    assert_eq!(dosages, way.read(record)?["dosageInstruction"]);
+    Ok(())
+}
+
+/// The order holds the routes and the maximum doses, and nothing in it says
+/// which dosage one belongs to.
+#[test]
+fn dosages_that_differ_in_what_the_order_holds_are_refused() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let limit =
+        |grams: u32| json!({ "numerator": quantity(grams, "g"), "denominator": quantity(1, "d") });
+    for (first, second) in [
+        (
+            json!({ "route": { "text": "Synthetic intravenous route" } }),
+            json!({ "route": { "text": "Synthetic oral route" } }),
+        ),
+        (
+            json!({ "route": { "text": "Synthetic intravenous route" } }),
+            json!({}),
+        ),
+        (
+            json!({}),
+            json!({ "route": { "text": "Synthetic oral route" } }),
+        ),
+        (
+            json!({ "maxDosePerPeriod": limit(2) }),
+            json!({ "maxDosePerPeriod": limit(4) }),
+        ),
+    ] {
+        let dosages = json!([dosed(first)?, dosed(second)?]);
+        let refused = way.stored(prescription(dosages.clone())?);
+        assert!(refused.is_err(), "{dosages}: {refused:?}");
+    }
+    Ok(())
+}
+
+/// A record another application wrote may name several routes.
+#[test]
+fn several_routes_of_an_order_are_named_and_none_is_picked() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let mut record = way.stored(prescription(json!([dosed(json!({
+        "route": { "text": "Synthetic oral route" }
+    }))?]))?)?;
+    add(
+        &mut record,
+        &[],
+        element(
+            "at0091",
+            "Route",
+            json!({ "_type": "DV_TEXT", "value": "Synthetic intravenous route" }),
+        ),
+    )?;
+    let read = way.read(record)?;
+    let held = &read["dosageInstruction"][0];
+    assert!(held["route"].is_null(), "{held}");
+    assert_eq!(
+        "the order names more than one route, and not which is for this dosage: \
+         Synthetic oral route, Synthetic intravenous route",
+        held["text"],
+        "{held}"
+    );
+    Ok(())
+}
+
+/// What openEHR keeps in no node of its own stands in the text of the dosage.
+#[test]
+fn limits_and_instructions_with_no_node_are_said_in_the_text() -> Result<(), Box<dyn Error>> {
+    let held = Way::new()?.one(&dosed(json!({
+        "text": "One tablet",
+        "additionalInstruction": [{ "text": "With food" }],
+        "patientInstruction": "Drink enough water",
+        "site": { "text": "Left arm" },
+        "method": { "text": "Swallow" },
+        "maxDosePerAdministration": quantity(1, "g"),
+        "maxDosePerLifetime": quantity(50, "g")
+    }))?)?;
+    assert_eq!(
+        "One tablet; at most 1 g per administration; at most 50 g in a lifetime; \
+         site: Left arm; method: Swallow; With food; Drink enough water",
+        held["text"],
+        "{held}"
+    );
+    Ok(())
+}
+
+/// The narrative of the whole order has an element of its own, so a client
+/// that sends the order back unchanged changes nothing in the record.
+#[test]
+fn an_order_with_a_comment_and_directions_survives_being_sent_back() -> Result<(), Box<dyn Error>> {
+    const NARRATIVE: &str = "Synthetic directions for the whole order";
+    let way = Way::new()?;
+    let mut record = way.stored(prescription(json!([dosed(
+        json!({ "text": "One tablet" })
+    )?]))?)?;
+    add(
+        &mut record,
+        &[],
+        element(
+            "at0009",
+            "Overall directions description",
+            json!({ "_type": "DV_TEXT", "value": NARRATIVE }),
+        ),
+    )?;
+    let read = way.read(record)?;
+    assert_eq!(
+        json!([{ "url": RENDERED, "valueMarkdown": NARRATIVE }]),
+        read["extension"],
+        "{read}"
+    );
+    assert_eq!("A synthetic note.", read["note"][0]["text"], "{read}");
+    let again = way.read(way.stored(read.clone())?)?;
+    assert_eq!(read, again);
+    Ok(())
+}
+
+/// An order with no structured direction has its narrative as the text of the
+/// dosage too, where every reader of R4 looks.
+#[test]
+fn directions_in_words_alone_are_the_text_of_the_dosage() -> Result<(), Box<dyn Error>> {
+    const NARRATIVE: &str = "Synthetic directions for the whole order";
+    let way = Way::new()?;
+    let mut input = prescription(json!([]))?;
+    input
+        .as_object_mut()
+        .ok_or("the request is no object")?
+        .remove("dosageInstruction");
+    let mut record = way.stored(input)?;
+    add(
+        &mut record,
+        &[],
+        element(
+            "at0009",
+            "Overall directions description",
+            json!({ "_type": "DV_TEXT", "value": NARRATIVE }),
+        ),
+    )?;
+    let read = way.read(record)?;
+    assert_eq!(
+        json!([{ "text": NARRATIVE }]),
+        read["dosageInstruction"],
+        "{read}"
+    );
+    Ok(())
+}
+
+/// "Indefinite" is no bound R4 has, and it changes no rhythm.
+#[test]
+fn a_direction_that_holds_without_end_says_so_in_the_text() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let repeat = json!({ "frequency": 1, "period": 1, "periodUnit": "d" });
+    let mut record = way.stored(prescription(json!([dosed(
+        json!({ "timing": { "repeat": repeat } })
+    )?]))?)?;
+    add(
+        &mut record,
+        &[DIRECTION],
+        element(
+            "at0066",
+            "Direction duration",
+            json!({
+                "_type": "DV_CODED_TEXT",
+                "value": "Indefinite",
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                    "code_string": "at0067"
+                }
+            }),
+        ),
+    )?;
+    let read = way.read(record)?;
+    let held = &read["dosageInstruction"][0];
+    assert_eq!(json!({ "repeat": repeat }), held["timing"], "{held}");
+    assert_eq!("duration: Indefinite", held["text"], "{held}");
     Ok(())
 }

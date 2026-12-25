@@ -56,7 +56,6 @@ const PROJECT: &[&str] = &[
     "ferrobridge_medication_order.v3.yml",
     "ferrobridge_medication.v2.yml",
     "ferrobridge_dosage.v2.yml",
-    "ferrobridge_timing_daily.v1.yml",
     "ferrobridge_eu_mpd_request.yml",
     "ferrobridge_eu_mpd_medication.yml",
     "ferrobridge_eu_mpd_dispense.context.yml",
@@ -82,8 +81,14 @@ const MEDICATION_REQUEST_EU_MPD: &str =
 const MEDICATION_EU_MPD: &str = "http://hl7.eu/fhir/mpd/StructureDefinition/Medication-eu-mpd";
 
 /// Builds the index over the ADL 2 operational template of FerroBRIDGE's
-/// medication template, compiled from the vendored CKM archetypes.
+/// medication template.
 pub(crate) fn medication_template() -> Result<WebTemplateIndex, Box<dyn Error>> {
+    Ok(WebTemplateIndex::build(&medication_source()?)?)
+}
+
+/// Compiles FerroBRIDGE's medication template from the vendored CKM
+/// archetypes.
+pub(crate) fn medication_source() -> Result<TemplateSource, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
     for (file, source) in CKM_MEDICATION_ARCHETYPES {
         let archetype = openehr_adl::assemble::parse_artefact(source, Dialect::Adl14)
@@ -95,11 +100,11 @@ pub(crate) fn medication_template() -> Result<WebTemplateIndex, Box<dyn Error>> 
             .map_err(|errors| format!("the template: {errors:?}"))?;
     let raw = openehr_adl::opt::create_opt(&template, &repository)
         .map_err(|errors| format!("the operational template: {errors:?}"))?;
-    Ok(WebTemplateIndex::build(&TemplateSource::Opt2 {
+    Ok(TemplateSource::Opt2 {
         template: Box::new(raw.template),
         prohibited_attributes: raw.prohibited_attributes,
         resolved_id: String::from(FERROBRIDGE_MEDICATION_TEMPLATE_ID),
-    })?)
+    })
 }
 
 #[test]

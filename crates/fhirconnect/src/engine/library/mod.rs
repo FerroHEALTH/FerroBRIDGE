@@ -18,13 +18,12 @@
 //! data-type pages it follows.
 
 pub mod daily;
+pub mod directions;
 pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
-pub mod maximum;
 pub mod range;
 pub mod ratio;
-pub mod rhythm;
 pub mod timing;
 
 use fhir_types::codec::Json;
@@ -69,6 +68,8 @@ struct Function {
     ports: &'static [&'static str],
     /// The ports the function reads and writes one value per instance at.
     repeating: &'static [&'static str],
+    /// The members of the FHIR element the function reads, empty for all.
+    members: &'static [&'static str],
     /// The direction out of openEHR.
     to_fhir: fn(&Ports) -> Result<Option<Value>, MappingCodeError>,
     /// The direction into openEHR.
@@ -84,6 +85,7 @@ const FUNCTIONS: &[Function] = &[
         code: dosage::ADMINISTRATION_DURATION,
         ports: dosage::ADMINISTRATION_DURATION_PORTS,
         repeating: &[],
+        members: &[],
         to_fhir: dosage::administration_duration_to_fhir,
         to_openehr: dosage::administration_duration_to_openehr,
         subject: None,
@@ -92,6 +94,7 @@ const FUNCTIONS: &[Function] = &[
         code: timing::NON_DAILY,
         ports: timing::NON_DAILY_PORTS,
         repeating: &[],
+        members: &[],
         to_fhir: timing::non_daily_to_fhir,
         to_openehr: timing::non_daily_to_openehr,
         subject: None,
@@ -100,39 +103,25 @@ const FUNCTIONS: &[Function] = &[
         code: daily::DAILY,
         ports: daily::PORTS,
         repeating: daily::REPEATING_PORTS,
+        members: &[],
         to_fhir: daily::to_fhir,
         to_openehr: daily::to_openehr,
         subject: None,
     },
     Function {
-        code: rhythm::RHYTHM,
-        ports: rhythm::PORTS,
-        repeating: daily::REPEATING_PORTS,
-        to_fhir: rhythm::to_fhir,
-        to_openehr: rhythm::to_openehr,
-        subject: None,
-    },
-    Function {
-        code: rhythm::RHYTHM_OF_DOSAGE,
-        ports: rhythm::DOSAGE_PORTS,
-        repeating: &[],
-        to_fhir: rhythm::dosage_to_fhir,
-        // A `Timing` goes in through the function at the daily timing alone.
-        to_openehr: |_| Ok(Ports::new()),
-        subject: None,
-    },
-    Function {
-        code: maximum::MAXIMUM_DOSE,
-        ports: maximum::PORTS,
-        repeating: &[],
-        to_fhir: maximum::to_fhir,
-        to_openehr: maximum::to_openehr,
+        code: directions::DIRECTIONS,
+        ports: directions::PORTS,
+        repeating: directions::REPEATING_PORTS,
+        members: directions::MEMBERS,
+        to_fhir: directions::to_fhir,
+        to_openehr: directions::to_openehr,
         subject: None,
     },
     Function {
         code: range::DOSE_RANGE,
         ports: range::PORTS,
         repeating: &[],
+        members: &[],
         to_fhir: range::dose_range_to_fhir,
         to_openehr: range::dose_range_to_openehr,
         subject: None,
@@ -141,6 +130,7 @@ const FUNCTIONS: &[Function] = &[
         code: range::RANGE_TEXT,
         ports: range::PORTS,
         repeating: &[],
+        members: &[],
         to_fhir: range::range_text_to_fhir,
         to_openehr: range::range_text_to_openehr,
         subject: None,
@@ -149,6 +139,7 @@ const FUNCTIONS: &[Function] = &[
         code: ratio::DOSAGE_RATE,
         ports: ratio::PORTS,
         repeating: &[],
+        members: &[],
         to_fhir: |ports| ratio::to_fhir(ratio::DOSAGE_RATE, ports),
         to_openehr: |element| ratio::to_openehr(ratio::DOSAGE_RATE, element),
         subject: None,
@@ -157,6 +148,7 @@ const FUNCTIONS: &[Function] = &[
         code: ratio::ACTION_RATE,
         ports: ratio::PORTS,
         repeating: &[],
+        members: &[],
         to_fhir: |ports| ratio::to_fhir(ratio::ACTION_RATE, ports),
         to_openehr: |element| ratio::to_openehr(ratio::ACTION_RATE, element),
         subject: None,
@@ -165,6 +157,7 @@ const FUNCTIONS: &[Function] = &[
         code: ehr_status::EXTERNAL_REF,
         ports: &[],
         repeating: &[],
+        members: &[],
         to_fhir: ehr_status::to_fhir,
         to_openehr: ehr_status::to_openehr,
         subject: Some(ehr_status::to_subject),
@@ -221,6 +214,10 @@ impl MappingFunctions for Library {
 
     fn to_openehr(&self, code: &str, element: &Value) -> Result<Ports, MappingCodeError> {
         (function(code)?.to_openehr)(element)
+    }
+
+    fn members(&self, code: &str) -> &'static [&'static str] {
+        function(code).map_or(&[], |function| function.members)
     }
 
     fn writes_subject(&self, code: &str) -> bool {

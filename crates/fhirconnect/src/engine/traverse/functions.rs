@@ -101,6 +101,16 @@ impl Ports {
         self
     }
 
+    /// Returns these ports with `port` stated to hold nothing.
+    ///
+    /// It writes no value. At a node above the mapping's `with.openehr`, which
+    /// several elements share, it refuses beside an element that states one.
+    #[must_use]
+    pub fn with_none(mut self, port: impl Into<String>) -> Self {
+        self.0.insert(port.into(), Vec::new());
+        self
+    }
+
     /// Returns the first value at `port`, `None` when the composition holds
     /// none.
     #[must_use]
@@ -118,7 +128,7 @@ impl Ports {
     /// Returns whether no port holds a value.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.values().all(Vec::is_empty)
     }
 
     /// Returns every port and its value, in port order and each port's
@@ -169,6 +179,16 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// Returns [`MappingCodeError`] when the registry does not hold `code` or
     /// the function refuses its input.
     fn to_openehr(&self, code: &str, element: &Value) -> Result<Ports, MappingCodeError>;
+
+    /// Returns the members of its FHIR element the function `code` names
+    /// reads, a choice by its name without the type, empty for a function that
+    /// reads the element whole.
+    ///
+    /// A run says of these alone that they went into the composition, so a
+    /// member the function leaves to another mapping is not named as kept.
+    fn members(&self, _code: &str) -> &'static [&'static str] {
+        &[]
+    }
 
     /// Returns whether the function `code` names writes the subject
     /// reference of the EHR rather than template nodes
@@ -306,5 +326,17 @@ pub enum MappingCodeError {
         port: String,
         /// How many values it wrote there.
         count: usize,
+    },
+    /// Two elements of one resource state different values for the one node
+    /// they share.
+    #[error(
+        "the function {code} writes the port `{port}` for every element at once, and two of them \
+         state different values, so the record could not say which belongs to which"
+    )]
+    Shared {
+        /// The name the mapping wrote.
+        code: String,
+        /// The port both elements write.
+        port: String,
     },
 }

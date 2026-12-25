@@ -22,7 +22,6 @@ context:
     - "INSTRUCTION.medication_order.v3"
     - "CLUSTER.medication.v2"
     - "CLUSTER.dosage.v2"
-    - "CLUSTER.timing_daily.v1"
   extensions:
     - "ferrobridge_eu_mpd_request"
     - "ferrobridge_eu_mpd_medication"
