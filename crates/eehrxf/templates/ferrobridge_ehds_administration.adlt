@@ -77,7 +77,7 @@ description
 definition
     ACTION[at0000.1] matches {
         /description[at0017]/items matches {
-            use_archetype CLUSTER[at0131.1, openEHR-EHR-CLUSTER.dosage.v2]
+            use_archetype CLUSTER[at0131.1, openEHR-EHR-CLUSTER.dosage.v2] occurrences matches {0..1}
         }
     }
 

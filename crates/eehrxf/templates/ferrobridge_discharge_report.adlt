@@ -41,9 +41,9 @@ definition
             }
         }
         content matches {
-            use_archetype SECTION[at0000.2, openEHR-EHR-SECTION.adhoc-ferrobridge_diagnostic_summary.v1]
-            use_archetype SECTION[at0000.3, openEHR-EHR-SECTION.adhoc-ferrobridge_significant_procedures.v1]
-            use_archetype SECTION[at0000.4, openEHR-EHR-SECTION.adhoc-ferrobridge_discharge_medications.v1]
+            use_archetype SECTION[at0000.2, openEHR-EHR-SECTION.adhoc-ferrobridge_diagnostic_summary.v1] occurrences matches {0..1}
+            use_archetype SECTION[at0000.3, openEHR-EHR-SECTION.adhoc-ferrobridge_significant_procedures.v1] occurrences matches {0..1}
+            use_archetype SECTION[at0000.4, openEHR-EHR-SECTION.adhoc-ferrobridge_discharge_medications.v1] occurrences matches {0..1}
         }
     }
 
