@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use fhir_types::codec::Value;
+use fhir_types::r4::patient::Patient;
 use fhirconnect::engine::demographics::Demographics;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
