@@ -133,12 +133,17 @@ Vaccination guide (`myhealth.eu.fhir.euvac` 10.0.0-preview, canonical
   section of FerroBRIDGE's patient summary template, the CKM vaccination
   list. Each dose of `ACTION.medication.v1` administered (`at0006`),
   aborted (`at0158`) or omitted (`at0018`) there is a `vaccination-myhealtheu-euvac` with its
-  vaccine, time, route and comment. The sequence number (`at0025`) is
+  vaccine, its batch, time, route and comment, and the reason (`at0021`)
+  of one that was not given. The sequence number (`at0025`) is
   `protocolApplied.doseNumberPositiveInt`, and a dose without one carries a
-  data-absent-reason, which the run declares as a loss. The composition's
-  territory is the vaccination country, a `location-myhealtheu-core` the
-  profile requires (`Immunization.location` 1..1). Which territory stands
-  for the vaccination country is FerroBRIDGE's own design.
+  data-absent-reason, which the run declares as a loss. The vaccination
+  country, a `location-myhealtheu-core` the profile requires
+  (`Immunization.location` 1..1), is the country of the address the record
+  gives for the place of the vaccination: `CLUSTER.organisation.v1` with
+  `CLUSTER.address.v1` in the Extension of the action. A record that names no
+  country gives a place with a data-absent-reason, declared as a loss too. The
+  territory of the composition says where it was written, so it is never the
+  vaccination country. Where the place stands is FerroBRIDGE's own design.
 
 ```mermaid
 sequenceDiagram

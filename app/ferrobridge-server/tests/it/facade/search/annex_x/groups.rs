@@ -154,6 +154,9 @@ pub(super) fn group_immunisation() -> Group {
                 "system": "http://snomed.info/sct", "code": "1119349007", "display": "SARS-CoV-2 mRNA vaccine"
             }]},
             "occurrenceDateTime": "2026-04-01T09:00:00Z",
+            "lotNumber": "SYN-LOT-1",
+            "protocolApplied": [{ "doseNumberPositiveInt": 2 }],
+            "location": { "display": "Synthetic practice" },
             "patient": subject()
         }),
         // PCC-44 2:3.44.4.1.2.1.6.

@@ -1,0 +1,1 @@
+- The European vaccination record gives the country a dose was given in, and says that it is unknown when the record names none. It gave the country the record was written in. Over FHIR, `Immunization.location` is kept: its name, and the country of a `Location` that comes with it.

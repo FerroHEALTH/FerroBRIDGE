@@ -148,6 +148,26 @@ fn vaccinated(sequence: Option<u32>) -> String {
     composition(&[section(IMMUNISATION_LIST, &[administered(sequence)])])
 }
 
+/// A composition written in the Netherlands (its territory is `NL`) that records
+/// one dose of a named batch given in Morocco.
+fn abroad() -> String {
+    composition(&[section(
+        IMMUNISATION_LIST,
+        &[recorded(
+            Some(2),
+            &[product(&[element(
+                "at0150",
+                "Batch ID",
+                &text("SYN-LOT-1"),
+            )])],
+            Some(&[place(
+                &[element("at0001", "Name", &text("Synthetic clinic abroad"))],
+                &[element("at0006", "Country", &text("MA"))],
+            )]),
+        )],
+    )])
+}
+
 /// The administration details cluster holding the items `items`.
 fn administration(items: &[String]) -> String {
     format!(
@@ -163,6 +183,116 @@ fn carried() -> Vec<String> {
         administration(&[element("at0147", "Route", &text("Intramuscular"))]),
         element("at0024", "Comment", &text("A synthetic comment")),
     ]
+}
+
+/// A cluster of the archetype `id`, named `name`, holding the items `items`.
+fn cluster(id: &str, name: &str, items: &[String]) -> String {
+    format!(
+        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "{name}" }}, {details}, "items": [{}] }}"#,
+        items.join(","),
+        details = details(id),
+    )
+}
+
+/// The details of the vaccine given: the elements `items`.
+fn product(items: &[String]) -> String {
+    cluster(
+        "openEHR-EHR-CLUSTER.medication.v2",
+        "Vaccine details",
+        items,
+    )
+}
+
+/// The place of a vaccination: the elements `items` of it and `address` of its
+/// address.
+fn place(items: &[String], address: &[String]) -> String {
+    let mut held = items.to_vec();
+    held.push(cluster(
+        "openEHR-EHR-CLUSTER.address.v1",
+        "Address",
+        address,
+    ));
+    cluster(
+        "openEHR-EHR-CLUSTER.organisation.v1",
+        "Place of vaccination",
+        &held,
+    )
+}
+
+/// An element of one of the archetype's own codes `code`.
+fn local(node: &str, name: &str, code: &str) -> String {
+    element(
+        node,
+        name,
+        &format!(
+            r#"{{ "_type": "DV_CODED_TEXT", "value": "{code}", "defining_code": {{ "_type": "CODE_PHRASE", "terminology_id": {{ "_type": "TERMINOLOGY_ID", "value": "local" }}, "code_string": "{code}" }} }}"#
+        ),
+    )
+}
+
+/// An element holding the quantity `magnitude` of `unit`.
+fn quantity(node: &str, name: &str, magnitude: &str, unit: &str) -> String {
+    element(
+        node,
+        name,
+        &format!(r#"{{ "_type": "DV_QUANTITY", "magnitude": {magnitude}, "units": "{unit}" }}"#),
+    )
+}
+
+/// Every element of the vaccine details, the batch the project carries among them.
+fn every_detail() -> String {
+    product(&[
+        element("at0132", "Name", &text("A synthetic vaccine")),
+        element("at0071", "Form", &text("A synthetic form")),
+        local("at0142", "Category", "at0145"),
+        format!(
+            r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "Strength" }}, "archetype_node_id": "at0152", "items": [{}, {}] }}"#,
+            quantity("at0153", "Strength numerator", "5.0", "mg"),
+            quantity("at0157", "Strength denominator", "1.0", "ml"),
+        ),
+        quantity("at0115", "Strength", "5.0", "mg/ml"),
+        element("at0151", "Manufacturer", &text("A synthetic maker")),
+        element("at0150", "Batch ID", &text("SYN-LOT-1")),
+        element(
+            "at0003",
+            "Expiry",
+            r#"{ "_type": "DV_DATE_TIME", "value": "2027-06-30T00:00:00Z" }"#,
+        ),
+        quantity("at0139", "Amount", "0.5", "ml"),
+        quantity("at0148", "Alternate amount", "1.0", "1"),
+        local("at0127", "Role", "at0080"),
+        element("at0133", "Description", &text("A synthetic description")),
+    ])
+}
+
+/// Every element of the place, the name and the country the project carries
+/// among them.
+fn every_place() -> String {
+    let said = |node: &str, name: &str| element(node, name, &text("Synthetic"));
+    place(
+        &[
+            said("at0001", "Name"),
+            said("at0003", "Identifier"),
+            said("at0004", "Role"),
+            said("at0019", "Comment"),
+        ],
+        &[
+            said("at0001", "Address line"),
+            said("at0002", "City/Town"),
+            said("at0003", "District/County"),
+            said("at0004", "State/Territory/Province"),
+            said("at0005", "Postal code"),
+            element("at0006", "Country", &text("MA")),
+            said("at0021", "Geolocation code"),
+            quantity("at0007", "Latitude", "31.0", "deg"),
+            quantity("at0008", "Longitude", "-8.0", "deg"),
+            quantity("at0009", "Altitude", "450.0", "m"),
+            said("at0019", "Map URL"),
+            local("at0010", "Type", "at0011"),
+            local("at0014", "Use", "at0015"),
+            said("at0018", "Comment"),
+        ],
+    )
 }
 
 /// A composition whose one administered dose records every element of the
@@ -214,12 +344,16 @@ fn fully_recorded() -> String {
             r#"{ "_type": "DV_BOOLEAN", "value": true }"#,
         ),
         element("at0024", "Comment", &text("A synthetic comment")),
+        every_detail(),
     ];
-    let protocol = [element(
-        "at0103",
-        "Order ID",
-        r#"{ "_type": "DV_IDENTIFIER", "id": "synthetic-order-1" }"#,
-    )];
+    let protocol = [
+        element(
+            "at0103",
+            "Order ID",
+            r#"{ "_type": "DV_IDENTIFIER", "id": "synthetic-order-1" }"#,
+        ),
+        every_place(),
+    ];
     composition(&[section(
         IMMUNISATION_LIST,
         &[recorded(Some(1), &description, Some(&protocol))],
@@ -340,7 +474,7 @@ fn the_project_compiles_its_one_root_context() -> Result<(), Box<dyn Error>> {
 fn an_administered_dose_maps_to_a_euvac_vaccination() -> Result<(), Box<dyn Error>> {
     let resources = run(
         &history()?,
-        &vaccinated(Some(2)),
+        &abroad(),
         call("Patient/synthetic-subject", "Device/gateway"),
     )?;
     let immunizations = objects(&resources, "Immunization")?;
@@ -355,13 +489,14 @@ fn an_administered_dose_maps_to_a_euvac_vaccination() -> Result<(), Box<dyn Erro
         immunization["protocolApplied"][0]["doseNumberPositiveInt"],
         2
     );
+    assert_eq!(immunization["lotNumber"], "SYN-LOT-1");
     let locations = objects(&resources, "Location")?;
     let [location] = locations.as_slice() else {
         return Err(format!("{} locations", locations.len()).into());
     };
     assert_eq!(
-        location["address"]["country"], "NL",
-        "the composition's territory"
+        location["address"]["country"], "MA",
+        "where the dose was given, and never the territory the record was written in"
     );
     assert_eq!(
         immunization["location"]["reference"],
@@ -399,6 +534,82 @@ fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<d
             immunization["subpotentReason"][0]["coding"][0]["code"].as_str(),
             partial.then_some("partial"),
             "{name}"
+        );
+        let object = Json::to_json(&serde_json::from_value::<Resource>(immunization.clone())?)?;
+        check_resource(&euvac(EUVAC_IMMUNIZATION)?, "Immunization", &object)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_dose_whose_record_names_no_country_states_its_place_absent() -> Result<(), Box<dyn Error>> {
+    let (answer, warnings) = history()?.to_fhir_with_warnings(
+        &vaccinated(Some(1)),
+        &settings(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    assert!(
+        warnings.iter().any(
+            |warning| matches!(warning.loss(), Loss::Absent { reason } if reason == "unknown")
+        ),
+        "the run declares the absent place: {warnings:?}"
+    );
+    let resources: Vec<Resource> = answer
+        .bundle()
+        .entry
+        .iter()
+        .filter_map(|entry| entry.resource.clone())
+        .collect();
+    assert!(
+        objects(&resources, "Location")?.is_empty(),
+        "no place is made up from the territory"
+    );
+    let immunizations = objects(&resources, "Immunization")?;
+    let [immunization] = immunizations.as_slice() else {
+        return Err(format!("{} immunizations", immunizations.len()).into());
+    };
+    let absent = &immunization["location"]["extension"][0];
+    assert_eq!(
+        absent["url"],
+        "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+    );
+    assert_eq!(absent["valueCode"], "unknown");
+    let object = Json::to_json(&serde_json::from_value::<Resource>(immunization.clone())?)?;
+    check_resource(&euvac(EUVAC_IMMUNIZATION)?, "Immunization", &object)?;
+    Ok(())
+}
+
+#[test]
+fn a_refused_dose_says_why_and_a_given_one_claims_no_refusal() -> Result<(), Box<dyn Error>> {
+    let given = composition(&[section(
+        IMMUNISATION_LIST,
+        &[recorded(
+            Some(1),
+            &[element("at0021", "Reason", &text("A synthetic reason"))],
+            None,
+        )],
+    )]);
+    let refused = given
+        .replace("at0006", "at0018")
+        .replace("Dose administered", "Dose administration omitted");
+    for (record, status, reason) in [
+        (&refused, "not-done", Some("A synthetic reason")),
+        (&given, "completed", None),
+    ] {
+        let resources = run(
+            &history()?,
+            record,
+            call("Patient/synthetic-subject", "Device/gateway"),
+        )?;
+        let immunizations = objects(&resources, "Immunization")?;
+        let [immunization] = immunizations.as_slice() else {
+            return Err(format!("{} immunizations", immunizations.len()).into());
+        };
+        assert_eq!(immunization["status"], status);
+        assert_eq!(
+            immunization["statusReason"]["text"].as_str(),
+            reason,
+            "{status}: {immunization}"
         );
         let object = Json::to_json(&serde_json::from_value::<Resource>(immunization.clone())?)?;
         check_resource(&euvac(EUVAC_IMMUNIZATION)?, "Immunization", &object)?;

@@ -728,7 +728,7 @@ pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE: &str =
 
 /// The template identifier [`FERROBRIDGE_EHDS_RECORD_TEMPLATE`] declares.
 pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0";
 
 /// FerroBRIDGE's ADL 2 EHDS medication administration template.
 ///

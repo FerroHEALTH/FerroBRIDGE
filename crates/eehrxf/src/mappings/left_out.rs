@@ -361,6 +361,9 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
 ];
 
 /// The `euvac` project's left-out elements of the medication action.
+///
+/// The Reason (`at0021`) is carried for a dose that was not given alone, the one
+/// FHIR R4 `Immunization.statusReason` is about.
 #[cfg(feature = "vaccination")]
 pub(super) const EUVAC_LEFT_OUT: &[LeftOut] = &[
     LeftOut {
@@ -410,5 +413,117 @@ pub(super) const EUVAC_LEFT_OUT: &[LeftOut] = &[
     LeftOut {
         archetype: VACCINATION_ENTRY,
         path: "protocol[at0030]/items[at0103]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0132]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0071]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0142]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0152]/items[at0153]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0152]/items[at0157]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0115]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0151]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0003]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0139]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0148]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0127]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0133]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0003]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0004]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0019]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0001]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0002]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0003]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0004]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0005]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0021]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0007]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0008]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0009]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0019]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0010]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0014]",
+    },
+    LeftOut {
+        archetype: VACCINATION_ENTRY,
+        path: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0018]",
     },
 ];

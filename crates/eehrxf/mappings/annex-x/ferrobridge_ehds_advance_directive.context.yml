@@ -19,7 +19,7 @@ context:
     url: "http://hl7.eu/fhir/eps/StructureDefinition/consent-eu-eps"
     version: "1.0.0-ballot"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "EVALUATION.advance_care_directive.v2.Consent"
     - "CLUSTER.media_file.v1.Attachment"
