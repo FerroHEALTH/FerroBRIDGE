@@ -343,15 +343,6 @@ pub fn dosage_to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> 
     )
 }
 
-/// Writes nothing: a `Timing` goes in through [`RHYTHM`] alone.
-///
-/// # Errors
-///
-/// Never: the function has no refusal.
-pub fn dosage_to_openehr(_element: &Value) -> Result<Ports, MappingCodeError> {
-    Ok(Ports::new())
-}
-
 /// Returns the `Timing` of `repeat`, the duration of one dose and `words`,
 /// `None` when they say nothing.
 fn finished(

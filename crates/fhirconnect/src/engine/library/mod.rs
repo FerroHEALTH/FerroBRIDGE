@@ -117,7 +117,8 @@ const FUNCTIONS: &[Function] = &[
         ports: rhythm::DOSAGE_PORTS,
         repeating: &[],
         to_fhir: rhythm::dosage_to_fhir,
-        to_openehr: rhythm::dosage_to_openehr,
+        // A `Timing` goes in through the function at the daily timing alone.
+        to_openehr: |_| Ok(Ports::new()),
         subject: None,
     },
     Function {
