@@ -136,7 +136,10 @@ fn a_plan_stands_while_one_activity_does_and_an_end_wins_in_one_moment()
     assert_eq!("unknown", of(vec![done, Later::Unknown])?);
     let expired = after("openehr", &["533"]);
     assert_eq!("active", of(vec![expired.clone(), Later::NoneFound])?);
-    assert_eq!("unknown", of(vec![expired.clone(), after("openehr", &["532"])])?);
+    assert_eq!(
+        "unknown",
+        of(vec![expired.clone(), after("openehr", &["532"])])?
+    );
     assert_eq!("unknown", of(vec![expired, after("openehr", &["528"])])?);
     assert_eq!("completed", of(vec![after("openehr", &["245", "532"])])?);
     Ok(())

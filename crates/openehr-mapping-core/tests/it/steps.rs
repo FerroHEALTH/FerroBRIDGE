@@ -6,7 +6,8 @@
 
 #![expect(
     clippy::disallowed_types,
-    reason = "the tests' compositions are canonical JSON"
+    clippy::expect_used,
+    reason = "the tests' compositions are canonical JSON, read by test plumbing"
 )]
 
 use openehr_mapping_core::steps::Act;
@@ -34,7 +35,7 @@ fn instruction(archetype: &str, activities: &[&str]) -> Value {
 }
 
 /// Returns a composition of `content`.
-fn composition(content: Vec<Value>) -> Value {
+fn composition(content: &[Value]) -> Value {
     json!({ "_type": "COMPOSITION", "content": content })
 }
 
@@ -123,7 +124,7 @@ const EVENING: &str = "2026-12-01T21:00:00Z";
 
 #[test]
 fn a_step_that_names_any_version_of_the_order_belongs_to_it() {
-    let order = composition(vec![instruction(
+    let order = composition(&[instruction(
         "openEHR-EHR-INSTRUCTION.care_plan_request.v0",
         &["at0001"],
     )]);
@@ -160,10 +161,7 @@ fn a_step_that_names_any_version_of_the_order_belongs_to_it() {
 
 #[test]
 fn the_latest_step_counts_and_its_commit_when_the_times_are_one() {
-    let order = composition(vec![instruction(
-        "openEHR-EHR-INSTRUCTION.x.v1",
-        &["at0001"],
-    )]);
+    let order = composition(&[instruction("openEHR-EHR-INSTRUCTION.x.v1", &["at0001"])]);
     let step = |state, time, committed| {
         act(
             &action(ORDERS, None, "activities[at0001]", (state, time)),
@@ -201,7 +199,7 @@ fn the_latest_step_counts_and_its_commit_when_the_times_are_one() {
 
 #[test]
 fn a_step_belongs_to_the_one_of_two_orders_its_path_names() {
-    let order = composition(vec![
+    let order = composition(&[
         instruction("openEHR-EHR-INSTRUCTION.x.v1", &["at0001"]),
         instruction("openEHR-EHR-INSTRUCTION.y.v1", &["at0001"]),
         instruction("openEHR-EHR-INSTRUCTION.y.v1", &["at0001"]),
@@ -230,7 +228,7 @@ fn a_step_belongs_to_the_one_of_two_orders_its_path_names() {
 
 #[test]
 fn each_activity_has_its_own_answer() {
-    let order = composition(vec![instruction(
+    let order = composition(&[instruction(
         "openEHR-EHR-INSTRUCTION.x.v1",
         &["at0001", "at0002"],
     )]);
@@ -255,10 +253,7 @@ fn each_activity_has_its_own_answer() {
 
 #[test]
 fn a_record_not_asked_or_not_read_to_its_end_says_nothing() {
-    let order = composition(vec![instruction(
-        "openEHR-EHR-INSTRUCTION.x.v1",
-        &["at0001"],
-    )]);
+    let order = composition(&[instruction("openEHR-EHR-INSTRUCTION.x.v1", &["at0001"])]);
     for acts in [Acts::NotAsked, Acts::Newest(Vec::new())] {
         assert_eq!(vec![Later::Unknown], became(&order, 0, &acts), "{acts:?}");
     }
@@ -289,7 +284,7 @@ fn an_action_without_a_link_is_no_step_and_one_without_a_state_does_not_read() {
 
 #[test]
 fn an_entry_that_orders_nothing_has_no_answer() {
-    let order = composition(vec![json!({ "_type": "EVALUATION" })]);
+    let order = composition(&[json!({ "_type": "EVALUATION" })]);
     assert_eq!(
         Vec::<Later>::new(),
         became(&order, 0, &Acts::All(Vec::new()))

@@ -177,18 +177,13 @@ fn state(step: &Step) -> Became {
     }
 }
 
-/// Writes `CarePlan.status` from what became of the plan, by the codes R4
-/// gives a request (<https://hl7.org/fhir/R4/valueset-request-status.html>):
-/// `revoked` is "terminated prior to the known full completion", and `unknown`
-/// "does not know which of the status values currently applies".
+/// Returns the `CarePlan` whose status says what became of the plan.
 ///
-/// # Errors
-///
-/// None: every answer has a code.
-pub fn care_plan_to_fhir(
-    _ports: &Ports,
-    standing: &Standing,
-) -> Result<Option<Value>, MappingCodeError> {
+/// The codes are the ones R4 gives a request
+/// (<https://hl7.org/fhir/R4/valueset-request-status.html>): `revoked` is
+/// "terminated prior to the known full completion", and `unknown` "does not
+/// know which of the status values currently applies".
+pub(super) fn care_plan(standing: &Standing) -> Value {
     let status = match became(standing) {
         Became::Unknown | Became::Expired => "unknown",
         Became::Stands => "active",
@@ -198,7 +193,7 @@ pub fn care_plan_to_fhir(
     };
     let mut plan = Object::default();
     plan.insert(String::from("status"), Value::String(String::from(status)));
-    Ok(Some(Value::Object(plan)))
+    Value::Object(plan)
 }
 
 /// Refuses the direction into openEHR: the archetype has no place for the
