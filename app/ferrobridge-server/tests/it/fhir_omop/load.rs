@@ -41,6 +41,7 @@ pub(super) const EXTRACTED: jiff::civil::Date = jiff::civil::date(2026, 10, 3);
 /// The settings of the run.
 pub(super) fn settings() -> Result<EtlSettings, Box<dyn Error>> {
     Ok(EtlSettings {
+        code_systems: ferrobridge_server::structuremap::engine::vocabulary::Systems::default(),
         compositions: None,
         page_size: ferrobridge_server::cdr::query::PageSize::new(100)?,
         type_concept_id: 32817,
