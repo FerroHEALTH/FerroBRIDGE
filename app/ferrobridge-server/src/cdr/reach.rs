@@ -125,6 +125,18 @@ pub fn touched(touch: Touch, ehr: Option<&EhrId>, root: RootObject) {
     });
 }
 
+/// Records that the current access read the EHR `ehr`, whatever it holds.
+///
+/// A task that serves no recorded access collects nothing.
+pub fn opened(ehr: &EhrId) {
+    // NOTE: no specification governs this: our own design; a task with no recorded access
+    // around it has no reach, which is the answer and no failure.
+    let _outside = REACH.try_with(|reach| {
+        let mut reached = reach.0.lock().unwrap_or_else(PoisonError::into_inner);
+        reached.ehrs.insert(ehr.as_str().to_owned());
+    });
+}
+
 /// Returns the model ids of `composition`, with the template `template_id`
 /// when the caller knows it and the composition names none.
 #[must_use]

@@ -38,7 +38,6 @@
 #   cat > config/ferrobridge.toml <<'TOML'
 #   [cdr]
 #   endpoint.url = "https://cdr.example.org/openehr/v1"
-#   demographic = true
 #
 #   [terminology]
 #   endpoint.url = "https://tx.example.org/r4"

@@ -211,6 +211,8 @@ message says, and the setting leaves it alone.
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
 | A number it does not know | `AE` at PID-3 | `patient-unknown` |
+| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
+| A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
 | No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
 | A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
 
@@ -284,6 +286,13 @@ the patient with the identity source and ensure its one EHR
   result. The patient is registered in both cases.
 - With `[inbound]` off, a registration that carries nothing a mapping takes is
   answered `AE` and listed as `patient-not-registered`, since it did nothing.
+
+A registration is answered once the intake holds it, and applied a moment later.
+A result or a visit that arrives in between finds a patient nobody knows yet. The
+face then looks for a registration of the same identifier in the intake,
+whichever source sent it, and waits for it. The wait holds up the later messages
+of that one connection and no other connection, so they stay in order. Set
+`[hl7v2] registration_wait` under the time your senders wait for an answer.
 
 ## Devices without TLS
 
@@ -590,6 +599,8 @@ ERR-3 and the text in ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
+| The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
+| The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
