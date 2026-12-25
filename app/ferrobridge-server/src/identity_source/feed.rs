@@ -23,11 +23,13 @@ use ferrohealth_smart::guard::{AuthLayer, Requirement};
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderValue, StatusCode};
 use ihe_atna::balp::AuditRecorder;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use ihe_iti::pmir::audit::received;
 use ihe_iti::pmir::feed::{Event, Feed, ResponseId, refusal};
 use secrecy::ExposeSecret as _;
 
 use super::cache::PseudonymCache;
+use crate::identity::store::{NumbersOf, Store, StoreError};
 use crate::smart::{Routed, Smart};
 
 /// The path the identity source sends each ITI-93 message to.
@@ -40,8 +42,9 @@ const FHIR_JSON: &str = "application/fhir+json";
 const INTERACTION: &str = "pmir-feed";
 
 /// Returns the receiver of `running`'s cache, guarded by the gate of
-/// `smart`, admitting the access tokens of its feed clients.
-pub fn routes(running: &super::Running, smart: &Smart) -> Router {
+/// `smart`, admitting the access tokens of its feed clients. A patient the
+/// identity source deleted is forgotten in `map`.
+pub fn routes(running: &super::Running, smart: &Smart, map: Option<Arc<dyn Store>>) -> Router {
     let settings = &running.settings;
     // NOTE: PMIR 1.6.0 §2:3.93.5 leaves the feed's authentication to the two parties;
     // the identity source sends its client-credentials token, so the route admits its client ids.
@@ -65,6 +68,7 @@ pub fn routes(running: &super::Running, smart: &Smart) -> Router {
             cache: running.cache.clone(),
             source: settings.feed_url.clone(),
             audit,
+            map,
         })
         .route_layer(layer)
 }
@@ -78,6 +82,8 @@ struct Receiver {
     source: String,
     /// What records each message, under `[audit]`.
     audit: Option<Audit>,
+    /// The identity map, which keeps the patient numbers.
+    map: Option<Arc<dyn Store>>,
 }
 
 /// The audit record of each received message (PMIR 1.6.0 §2:3.93.5.1).
@@ -113,6 +119,38 @@ impl Receiver {
             None => Ok(()),
         }
     }
+
+    /// Forgets the number of each patient `feed` says the identity source
+    /// deleted: it can never be asked about again.
+    ///
+    /// # Errors
+    /// Returns the identity map's error when a number cannot be forgotten.
+    async fn forget_deleted(&self, feed: &Feed) -> Result<(), StoreError> {
+        let Some(map) = &self.map else {
+            return Ok(());
+        };
+        for number in deleted(feed) {
+            map.forget_numbers(NumbersOf::Number(&number)).await?;
+        }
+        Ok(())
+    }
+}
+
+/// Returns the identifiers of every patient `feed` says was deleted.
+fn deleted(feed: &Feed) -> Vec<SourceIdentifier> {
+    feed.events()
+        .iter()
+        .filter_map(|event| match event {
+            Event::Deleted(identity) => Some(identity),
+            _ => None,
+        })
+        .flat_map(ihe_iti::pmir::feed::PatientIdentity::identifiers)
+        // NOTE: an identifier with no system, or none the bridge asks by, legitimately names no
+        // number it keeps.
+        .filter_map(|identifier| {
+            SourceIdentifier::new(identifier.system()?, identifier.value().clone()).ok()
+        })
+        .collect()
 }
 
 /// The answer to a message whose receipt could not be recorded: refused, so
@@ -145,6 +183,10 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
     };
     if let Err(unkept) = receiver.audited(Some(&feed)).await {
         return unaudited(&unkept);
+    }
+    if let Err(error) = receiver.forget_deleted(&feed).await {
+        tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the number of a deleted patient could not be forgotten; the message is refused for the identity source to send again");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let forgotten = match changed(&feed) {
         Changed::Identifiers(changed) => {
@@ -230,7 +272,7 @@ fn fhir(status: StatusCode, body: Vec<u8>) -> Response {
 mod tests {
     use ihe_iti::pmir::feed::Feed;
 
-    use super::{Changed, changed};
+    use super::{Changed, changed, deleted};
 
     /// A synthetic ITI-93 message whose history carries `entries`.
     #[expect(
@@ -345,5 +387,34 @@ mod tests {
         ]));
         let feed = Feed::read(Some("application/fhir+json"), &body).expect("a PMIR feed message");
         assert_eq!(Changed::Everything, changed(&feed));
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn only_a_deleted_patients_numbers_are_forgotten() {
+        use secrecy::ExposeSecret as _;
+
+        let gone = serde_json::json!({
+            "active": false,
+            "identifier": [{ "system": "urn:oid:2.999.1", "value": "gone-1" }]
+        });
+        let kept = serde_json::json!({
+            "active": true,
+            "identifier": [{ "system": "urn:oid:2.999.1", "value": "kept-1" }]
+        });
+        let body = message(&serde_json::json!([
+            entry("DELETE", "p5", &gone),
+            entry("PUT", "p6", &kept),
+        ]));
+        let feed = Feed::read(Some("application/fhir+json"), &body).expect("a PMIR feed message");
+        let numbers = deleted(&feed);
+        let values: Vec<&str> = numbers
+            .iter()
+            .map(|number| number.value().expose_secret())
+            .collect();
+        assert_eq!(vec!["gone-1"], values);
     }
 }
