@@ -287,3 +287,42 @@ fn a_place_and_a_code_are_kept_whole_with_a_separator_in_them() -> Result<(), Bo
     );
     Ok(())
 }
+
+#[test]
+fn a_class_in_words_alone_is_kept_and_found_again() -> Result<(), Box<dyn Error>> {
+    let edits = BTreeMap::from([
+        (VisitField::Class, Edit::Take),
+        (VisitField::AdmissionType, Edit::Take),
+    ]);
+    let empty = Value::from_serde_json(json!({"resourceType": "Encounter"}));
+    let opened = merged(
+        &message("^Day  clinic|W1|^^^^^^^^By  appointment")?,
+        (&empty, None),
+        &edits,
+    );
+    let coding = |table: &str, code: &str, display: &str| {
+        json!({
+            "system": format!("http://terminology.hl7.org/CodeSystem/{table}"),
+            "code": code,
+            "display": display
+        })
+    };
+    let first = shown(&opened)?;
+    assert_eq!(
+        coding("v2-0004", "Day clinic", "Day  clinic"),
+        first["class"]
+    );
+    assert_eq!(
+        json!([{"coding": [coding("v2-0007", "By appointment", "By  appointment")]}]),
+        first["type"]
+    );
+    let moved = merged(
+        &message("|W2")?,
+        (&empty, Some(&opened)),
+        &BTreeMap::from([(VisitField::Place, Edit::Take)]),
+    );
+    let moved = shown(&moved)?;
+    assert_eq!(first["class"], moved["class"]);
+    assert_eq!(first["type"], moved["type"]);
+    Ok(())
+}
