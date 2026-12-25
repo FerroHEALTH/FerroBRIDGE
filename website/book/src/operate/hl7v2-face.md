@@ -251,8 +251,27 @@ counts each such time as `clock-change`.
 A result is compared with MSH-7 to the coarser precision of the two, so one of the
 same minute passes when MSH-7 has no seconds.
 
-**The time of a result** is OBX-14, or the order's OBR-7. An analyser often leaves
-both empty. The result then takes the time of its analysis (OBX-19).
+**The time of a result** is when the specimen was taken, or when the patient was
+measured. The bridge takes the first of these that the message fills:
+
+1. OBX-14, the result's own time.
+2. OBR-7, the time of its order, up to OBR-8 when the specimen was collected over a
+   period, such as urine of 24 hours.
+3. SPM-17, when the order has one specimen.
+
+An order whose results have several times, such as a glucose curve, is stored as a
+report for each time, and each report has the order numbers, the specimen and the
+conclusion. HL7 v2.5.1 §7.4.2.14 has OBX-14 hold the time the specimen was collected. A
+laboratory that writes the time of its analysis there gets a report for each of those
+times, so let it write that time in OBX-19.
+
+**A result without any of these is stored, and the record says so.** The `AA` carries
+an `ERR` at OBR-7. The event in the record is named `Time of measurement not stated`,
+and the comment of the test result says the same. An event cannot do without a time in
+openEHR, so it has the latest the result can be of: the time of its analysis (OBX-19),
+or else when the message was made (MSH-7). Over FHIR the report has no time and says
+that it is unknown. A search by date finds the report at that latest time. No
+specification says what a receiver does without a time: this is our own design.
 
 ## Patient triggers and the inbound intake
 
@@ -813,9 +832,10 @@ components, such a message is refused and nothing of it is stored.
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
 bridge finds the result it stored by three things of the message: the filler order
 number (OBR-3) with who gave it, the test that was ordered (OBR-4), and the result's
-own test and sub-ID (OBX-3, OBX-4). It keeps digests of them, never the number or a
-value. No specification says how a receiver finds a result again: this is our own
-design.
+own test and sub-ID (OBX-3, OBX-4). Of a test that was measured at several times, it
+takes the result of the time the message names. It keeps digests of them, never the
+number or a value. No specification says how a receiver finds a result again: this is
+our own design.
 
 | What arrives | What the bridge does |
 |---|---|
@@ -823,7 +843,7 @@ design.
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
 | `F` after `F` with the same value and something new beside it, such as a comment | It is taken in, in a new version |
-| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBR-7) or with another conclusion it becomes a report of its own |
+| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds. An older correction that says something else is refused with `AE` |
 | `U`: a status that changes, without the result | `AE` |

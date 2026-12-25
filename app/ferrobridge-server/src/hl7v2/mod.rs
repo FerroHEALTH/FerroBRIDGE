@@ -29,6 +29,7 @@
 
 pub mod answer;
 pub mod authorities;
+mod collection;
 pub mod control;
 pub mod correction;
 pub mod directory;

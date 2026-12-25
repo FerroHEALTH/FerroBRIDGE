@@ -332,7 +332,9 @@ impl<'f> Settling<'f> {
         Ok(self.rows.len().saturating_sub(1))
     }
 
-    /// Takes in what the results `sent` of `order` do to the row at `row`.
+    /// Takes in what the results `sent` of `order` do to the row at `row`, one
+    /// report of the message after the other: an order has one for each time its
+    /// results were measured at.
     async fn apply(
         &mut self,
         facade: &'f Facade,
@@ -340,14 +342,41 @@ impl<'f> Settling<'f> {
         (row, order): (usize, &Order<'_>),
         sent: Vec<Sent<'_>>,
     ) -> Result<(), Unsettled> {
-        let mut groups: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
-        let known = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.reports.clone());
         let reports = of_kind(bundle, REPORT);
-        let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
-        let of_report = report_of(&reports, &urls);
+        let mut told: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
+        for one in sent {
+            let place = report_of(&reports, &one.urls());
+            told.entry(place).or_default().push(one);
+        }
+        let times: Vec<Digest> = reports
+            .iter()
+            .filter(|(place, _, _)| told.contains_key(&Some(*place)))
+            .filter_map(|(_, _, report)| frame(facade.store(), bundle, report).time)
+            .collect();
+        for (place, sent) in told {
+            self.apply_report(
+                facade,
+                (ingest, bundle, &mut *patient),
+                (row, order, &times),
+                (place, sent),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Takes in what the results `sent` of the message's report at `of_report` do
+    /// to the row at `row`. The `times` are those of each report of `order`, and
+    /// one that is of another time of them is not the one these are about.
+    async fn apply_report(
+        &mut self,
+        facade: &'f Facade,
+        (ingest, bundle, patient): (&Ingest<'_>, &Value, &mut Patient),
+        (row, order, times): (usize, &Order<'_>, &[Digest]),
+        (of_report, sent): (Option<usize>, Vec<Sent<'_>>),
+    ) -> Result<(), Unsettled> {
+        let mut groups: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
+        let reports = of_kind(bundle, REPORT);
         let frame_of = |one: Option<&Sent<'_>>| {
             let entry = reports
                 .iter()
@@ -355,6 +384,16 @@ impl<'f> Settling<'f> {
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
             entry.map_or_default(|entry| frame(facade.store(), bundle, entry.2))
         };
+        let own = frame_of(None).time;
+        let of_another = |report: &Report| {
+            let time = report.frame.time.as_ref();
+            time != own.as_ref() && time.is_some_and(|time| times.contains(time))
+        };
+        let mut known = self
+            .rows
+            .get(row)
+            .map_or_default(|row| row.record.reports.clone());
+        known.retain(|report| !of_another(report));
         for one in sent {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;

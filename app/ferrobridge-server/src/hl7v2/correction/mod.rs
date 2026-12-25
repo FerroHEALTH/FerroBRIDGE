@@ -10,7 +10,7 @@
 //! report stay as they are.
 
 pub(super) mod answer;
-mod bundle;
+pub(super) mod bundle;
 pub mod plan;
 pub mod read;
 pub mod stored;

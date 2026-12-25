@@ -1,0 +1,555 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! When each result of a message was obtained, and a report for each time.
+//!
+//! The time of a result is its own (OBX-14), "the physiologically relevant
+//! date-time", which HL7 v2.5.1 §7.4.2.14 requires "when the observations
+//! reported beneath one report header (OBR) have different dates/times".
+//! Without one it is the order's (OBR-7, §7.4.1.7), and without that the
+//! collection of the order's one specimen (SPM-17, §7.4.3.17), the moment
+//! OBR-7 stands for in "a specimen-associated study".
+//!
+//! The analysis (OBX-19) is "the time stamp associated with generation of the
+//! analytical result by the instrument" (§7.4.2.19). The specimen was taken
+//! before it, so it is the latest the result can be of and never its time. A
+//! report whose time nobody states takes it, or else when the message was made
+//! (MSH-7), and says that the time is not stated. No specification says what a
+//! receiver does without a time: our own design.
+
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::parse::{Field, Message};
+use fhir_types::codec::Value;
+use fhirconnect::engine::absent::DATA_ABSENT_REASON;
+use jiff::Timestamp;
+use uuid::Uuid;
+
+use crate::hl7v2::correction::bundle::{aligned, of_kind};
+use crate::hl7v2::correction::read::codes;
+
+/// The R4 type a report is mapped as.
+const REPORT: &str = "DiagnosticReport";
+
+/// The R4 type a result is mapped as.
+const RESULT: &str = "Observation";
+
+/// The R4 type a specimen is mapped as.
+const SPECIMEN: &str = "Specimen";
+
+/// The element of a time that is a moment.
+const MOMENT: &str = "effectiveDateTime";
+
+/// The element of a time that is a period.
+const PERIOD: &str = "effectivePeriod";
+
+/// The extension HL7's guide keeps the time of the analysis in.
+const ANALYSED: &str = "http://hl7.org/fhir/StructureDefinition/observation-analysis-date-time";
+
+/// The extension that holds the latest time a report without one can be of.
+///
+/// No specification governs it: our own design, as the extension of a death.
+const LATEST: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated";
+
+/// A time of a resource: the element that holds it and its value.
+type Time = (String, Value);
+
+/// The results of one time, each as its report refers to it.
+struct Group {
+    /// The time, `None` when nobody states it.
+    time: Option<Time>,
+    /// The results.
+    results: Vec<Value>,
+}
+
+/// Gives each report of `bundle`, which the maps made of `message`, the time
+/// its results were obtained at, and makes a report of its own for each further
+/// time. Returns whether one has results whose time nobody states.
+///
+/// `made` is when the message was made (MSH-7), which stands for a time nobody
+/// states when no analysis does.
+pub(super) fn place(bundle: &mut Value, message: &Message, made: Timestamp) -> bool {
+    drop_analyses(bundle, message);
+    let reports: Vec<usize> = of_kind(bundle, REPORT)
+        .iter()
+        .map(|(place, _, _)| *place)
+        .collect();
+    let mut unstated = false;
+    let mut further = Vec::new();
+    for place in reports {
+        let Some((url, report)) = entry(bundle, place) else {
+            continue;
+        };
+        let own = time_of(&report).or_else(|| collected(bundle, &report));
+        let groups = grouped(bundle, &report, own.as_ref());
+        let first = groups
+            .iter()
+            .position(|group| own.is_some() && group.time == own)
+            .unwrap_or_default();
+        for (index, group) in groups.into_iter().enumerate() {
+            unstated |= group.time.is_none();
+            let timed = timed(bundle, &report, group, made);
+            if index == first {
+                put(bundle, place, timed);
+            } else {
+                let name = format!("{url}#{index}");
+                let url = Uuid::new_v5(&Uuid::NAMESPACE_URL, name.as_bytes());
+                further.push((format!("urn:uuid:{}", url.hyphenated()), timed));
+            }
+        }
+    }
+    for (url, report) in further {
+        append(bundle, url, report);
+    }
+    unstated
+}
+
+/// Takes the time of the analysis off each result of `bundle` that states no
+/// time of its own in `message`.
+///
+/// The guide writes OBX-19 there when OBX-14 and OBR-7 are empty. A result that
+/// cannot be told from the others keeps its time unless it is that of its
+/// analysis.
+fn drop_analyses(bundle: &mut Value, message: &Message) {
+    let stated: Vec<bool> = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX")
+        .map(|segment| segment.field(14).is_some_and(Field::is_valued))
+        .collect();
+    let results = of_kind(bundle, RESULT);
+    let pairs = aligned(&codes(message), &results);
+    let places: Vec<usize> = results
+        .iter()
+        .filter(|(place, _, resource)| {
+            let own = pairs.as_ref().and_then(|pairs| {
+                let index = pairs
+                    .iter()
+                    .position(|pair| pair.is_some_and(|entry| entry.0 == *place))?;
+                stated.get(index).copied()
+            });
+            let analysis = analysed(resource);
+            !own.unwrap_or_else(|| analysis.is_none() || resource.get(MOMENT) != analysis)
+        })
+        .map(|(place, _, _)| *place)
+        .collect();
+    for place in places {
+        if let Some(members) = resource_at(bundle, place) {
+            members.remove(MOMENT);
+        }
+    }
+}
+
+/// Returns when `result` was analysed, when it says.
+fn analysed(result: &Value) -> Option<&Value> {
+    result
+        .get("extension")?
+        .as_array()?
+        .iter()
+        .find(|extension| extension.get("url").and_then(Value::as_str) == Some(ANALYSED))?
+        .get("valueDateTime")
+}
+
+/// Returns the time `resource` states.
+fn time_of(resource: &Value) -> Option<Time> {
+    [MOMENT, PERIOD]
+        .into_iter()
+        .find_map(|name| Some(settled(name, resource.get(name)?)))
+}
+
+/// Returns the time `value` of the element `name`; a period that states no end
+/// is the moment it starts at.
+fn settled(name: &str, value: &Value) -> Time {
+    match (value.get("start"), value.get("end")) {
+        (Some(start), None) if name == PERIOD => (MOMENT.to_owned(), start.clone()),
+        _ => (name.to_owned(), value.clone()),
+    }
+}
+
+/// Returns when the one specimen of `report` was taken, `None` for a report of
+/// several, whose times say nothing of one result.
+fn collected(bundle: &Value, report: &Value) -> Option<Time> {
+    let [reference] = report.get("specimen")?.as_array()? else {
+        return None;
+    };
+    let url = reference.get("reference")?.as_str()?;
+    let specimens = of_kind(bundle, SPECIMEN);
+    let (_, _, specimen) = specimens.iter().find(|(_, of, _)| *of == url)?;
+    let collection = specimen.get("collection")?;
+    [("collectedDateTime", MOMENT), ("collectedPeriod", PERIOD)]
+        .into_iter()
+        .find_map(|(from, to)| Some(settled(to, collection.get(from)?)))
+}
+
+/// Returns the results of `report` by their time, each time once, in the order
+/// the report lists them. A result that states none has the report's `own`.
+fn grouped(bundle: &Value, report: &Value, own: Option<&Time>) -> Vec<Group> {
+    let observed = of_kind(bundle, RESULT);
+    let mut groups: Vec<Group> = Vec::new();
+    let listed = report.get("result").and_then(Value::as_array);
+    for reference in listed.unwrap_or_default() {
+        let url = reference.get("reference").and_then(Value::as_str);
+        let time = observed
+            .iter()
+            .find(|(_, of, _)| Some(*of) == url)
+            .and_then(|(_, _, result)| time_of(result))
+            .filter(|time| !own.is_some_and(|own| within(own, time)))
+            .or_else(|| own.cloned());
+        match groups
+            .iter_mut()
+            .find(|group| alike(group.time.as_ref(), time.as_ref()))
+        {
+            Some(group) => group.results.push(reference.clone()),
+            None => groups.push(Group {
+                time,
+                results: vec![reference.clone()],
+            }),
+        }
+    }
+    if groups.is_empty() {
+        groups.push(Group {
+            time: own.cloned(),
+            results: Vec::new(),
+        });
+    }
+    groups
+}
+
+/// Whether two times are one.
+fn alike(one: Option<&Time>, other: Option<&Time>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => {
+            let at = instant(&one.1);
+            one == other || at.is_some() && at == instant(&other.1)
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Whether the moment `time` is `own`, or an end of it when it is a period: a
+/// result of a timed collection is of the whole of it.
+fn within(own: &Time, time: &Time) -> bool {
+    let moment = instant(&time.1);
+    own == time
+        || moment.is_some()
+            && [Some(&own.1), own.1.get("start"), own.1.get("end")]
+                .into_iter()
+                .flatten()
+                .any(|end| instant(end) == moment)
+}
+
+/// Returns the instant `value`, a `dateTime`, names.
+fn instant(value: &Value) -> Option<Timestamp> {
+    value.as_str()?.parse().ok()
+}
+
+/// Returns `report` with the results and the time of `group`. One whose time
+/// nobody states has none, and beside it the latest it can be of.
+fn timed(bundle: &Value, report: &Value, group: Group, made: Timestamp) -> Value {
+    let Value::Object(members) = report else {
+        return report.clone();
+    };
+    let mut members = members.clone();
+    for name in [MOMENT, PERIOD] {
+        members.remove(name);
+    }
+    if let Some((name, value)) = group.time {
+        members.insert(name, value);
+    } else {
+        let latest =
+            analysis_of(bundle, &group.results).unwrap_or_else(|| Value::String(made.to_string()));
+        members.insert(format!("_{MOMENT}"), not_stated());
+        add_latest(&mut members, latest);
+    }
+    if !group.results.is_empty() {
+        members.insert(String::from("result"), Value::Array(group.results));
+    }
+    Value::Object(members)
+}
+
+/// Adds the latest time a report can be of to its `members`.
+fn add_latest(members: &mut BTreeMap<String, Value>, latest: Value) {
+    let extension = Value::Object(BTreeMap::from([
+        (String::from("url"), Value::String(String::from(LATEST))),
+        (String::from("valueDateTime"), latest),
+    ]));
+    let held = members
+        .entry(String::from("extension"))
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Value::Array(held) = held {
+        held.push(extension);
+    }
+}
+
+/// Returns the first analysis of `results`: the specimen was taken before it.
+fn analysis_of(bundle: &Value, results: &[Value]) -> Option<Value> {
+    let observed = of_kind(bundle, RESULT);
+    results
+        .iter()
+        .filter_map(|reference| {
+            let url = reference.get("reference")?.as_str()?;
+            let (_, _, result) = observed.iter().find(|(_, of, _)| *of == url)?;
+            let analysis = analysed(result)?;
+            Some((instant(analysis)?, analysis.clone()))
+        })
+        .min_by_key(|(at, _)| *at)
+        .map(|(_, analysis)| analysis)
+}
+
+/// Returns the members of a primitive that say that its value is not known.
+fn not_stated() -> Value {
+    let text = |text: &str| Value::String(text.to_owned());
+    let reason = BTreeMap::from([
+        (String::from("url"), text(DATA_ABSENT_REASON)),
+        (String::from("valueCode"), text("unknown")),
+    ]);
+    Value::Object(BTreeMap::from([(
+        String::from("extension"),
+        Value::Array(vec![Value::Object(reason)]),
+    )]))
+}
+
+/// Returns the `fullUrl` and the resource of the entry of `bundle` at `place`.
+fn entry(bundle: &Value, place: usize) -> Option<(String, Value)> {
+    let entry = bundle.get("entry")?.as_array()?.get(place)?;
+    let url = entry.get("fullUrl")?.as_str()?;
+    Some((url.to_owned(), entry.get("resource")?.clone()))
+}
+
+/// Returns the members of the resource of `bundle` at `place`.
+fn resource_at(bundle: &mut Value, place: usize) -> Option<&mut BTreeMap<String, Value>> {
+    let Value::Object(document) = bundle else {
+        return None;
+    };
+    let Some(Value::Array(entries)) = document.get_mut("entry") else {
+        return None;
+    };
+    let Some(Value::Object(entry)) = entries.get_mut(place) else {
+        return None;
+    };
+    match entry.get_mut("resource") {
+        Some(Value::Object(members)) => Some(members),
+        _ => None,
+    }
+}
+
+/// Puts `resource` in the entry of `bundle` at `place`.
+fn put(bundle: &mut Value, place: usize, resource: Value) {
+    if let (Some(members), Value::Object(new)) = (resource_at(bundle, place), resource) {
+        *members = new;
+    }
+}
+
+/// Adds an entry with `resource` at `url` to `bundle`, after every other, so
+/// each entry keeps its place.
+fn append(bundle: &mut Value, url: String, resource: Value) {
+    if let Value::Object(document) = bundle
+        && let Some(Value::Array(entries)) = document.get_mut("entry")
+    {
+        entries.push(Value::Object(BTreeMap::from([
+            (String::from("fullUrl"), Value::String(url)),
+            (String::from("resource"), resource),
+        ])));
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+mod tests {
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::parse::lex::lex;
+    use fhir_types::codec::{Path, Value};
+    use serde_json::{Value as Json, json};
+
+    use super::{ANALYSED, LATEST, place};
+
+    /// When every message is made.
+    const MADE: &str = "2026-09-25T15:00:00Z";
+
+    /// A result of the test `code`, at `time` when there is one, analysed at
+    /// `analysis` when there is one.
+    fn result(code: &str, time: Option<&str>, analysis: Option<&str>) -> Json {
+        let mut result = json!({
+            "resourceType": "Observation",
+            "code": {"coding": [{"code": code}]}
+        });
+        // The guide writes the analysis there for a result without a time.
+        if let Some(time) = time.or(analysis) {
+            result["effectiveDateTime"] = json!(time);
+        }
+        if let Some(analysis) = analysis {
+            result["extension"] = json!([{"url": ANALYSED, "valueDateTime": analysis}]);
+        }
+        result
+    }
+
+    /// Places the results in reports, with `more` on the one report the maps
+    /// wrote and one specimen that says `collection` of itself. A result of the
+    /// message has an OBX-14 when `stated` says so.
+    fn placed(
+        results: &[Json],
+        stated: &[bool],
+        more: Json,
+        collection: Json,
+    ) -> Result<(bool, Vec<Json>), Box<dyn std::error::Error>> {
+        let mut report = json!({
+            "resourceType": "DiagnosticReport",
+            "identifier": [{"value": "FILLED-1"}],
+            "conclusion": "synthetic",
+            "specimen": [{"reference": "urn:uuid:s"}],
+            "result": (0..results.len())
+                .map(|index| json!({"reference": format!("urn:uuid:r{index}")}))
+                .collect::<Vec<_>>()
+        });
+        if let (Json::Object(report), Json::Object(more)) = (&mut report, more) {
+            report.extend(more);
+        }
+        let mut entries = vec![
+            json!({"fullUrl": "urn:uuid:d", "resource": report}),
+            json!({"fullUrl": "urn:uuid:s",
+                "resource": {"resourceType": "Specimen", "collection": collection}}),
+        ];
+        let mut message = String::from("MSH|^~\\&|LAB|NORTHLAB\rOBR|1\r");
+        for (index, (result, stated)) in results.iter().zip(stated).enumerate() {
+            entries.push(json!({"fullUrl": format!("urn:uuid:r{index}"), "resource": result}));
+            let code = result["code"]["coding"][0]["code"].as_str().unwrap_or("");
+            let time = if *stated { "20260925" } else { "" };
+            message.push_str(&format!("OBX|{index}|NM|{code}||1||||||F|||{time}\r"));
+        }
+        let bundle = json!({"resourceType": "Bundle", "entry": entries});
+        let mut bundle = Value::from_serde_json(bundle);
+        let message = lex(&message, Charset::Ascii)?.message;
+        let unstated = place(&mut bundle, &message, MADE.parse()?);
+        let bundle = bundle.to_serde_json(&mut Path::root("Bundle"))?;
+        let reports = bundle["entry"]
+            .as_array()
+            .ok_or("the entries")?
+            .iter()
+            .map(|entry| entry["resource"].clone())
+            .filter(|resource| resource["resourceType"] == "DiagnosticReport")
+            .collect();
+        Ok((unstated, reports))
+    }
+
+    /// The references to the results at `places`.
+    fn at(places: &[usize]) -> Json {
+        places
+            .iter()
+            .map(|place| json!({"reference": format!("urn:uuid:r{place}")}))
+            .collect()
+    }
+
+    #[test]
+    fn each_time_of_an_order_has_a_report_of_its_own() -> Result<(), Box<dyn std::error::Error>> {
+        let (nine, ten) = ("2026-09-25T09:00:00Z", "2026-09-25T10:00:00Z");
+        let (unstated, reports) = placed(
+            &[
+                result("GLU", None, None),
+                result("GLU", Some(nine), None),
+                result("GLU", Some(ten), None),
+                result("INS", Some(nine), None),
+            ],
+            &[false, true, true, true],
+            json!({"effectiveDateTime": "2026-09-25T08:00:00Z"}),
+            json!({}),
+        )?;
+        assert!(!unstated);
+        let read: Vec<_> = reports
+            .iter()
+            .map(|report| {
+                (
+                    report["effectiveDateTime"].clone(),
+                    report["result"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            vec![
+                (json!("2026-09-25T08:00:00Z"), at(&[0])),
+                (json!(nine), at(&[1, 3])),
+                (json!(ten), at(&[2])),
+            ],
+            read
+        );
+        for report in &reports {
+            assert_eq!("synthetic", report["conclusion"], "{report}");
+            assert_eq!("FILLED-1", report["identifier"][0]["value"], "{report}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_result_of_a_timed_collection_is_of_the_whole_of_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (start, end) = ("2026-09-24T08:00:00Z", "2026-09-25T08:00:00Z");
+        let period = json!({"start": start, "end": end});
+        let (_, reports) = placed(
+            &[
+                result("PROT", Some(end), None),
+                result("CREA", Some(start), None),
+            ],
+            &[true, true],
+            json!({"effectivePeriod": period}),
+            json!({}),
+        )?;
+        let [report] = reports.as_slice() else {
+            return Err(format!("one report: {reports:?}").into());
+        };
+        assert_eq!(period, report["effectivePeriod"], "{report}");
+        Ok(())
+    }
+
+    #[test]
+    fn an_order_without_a_time_has_that_of_its_specimen() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let taken = "2026-09-25T07:30:00Z";
+        for collection in [
+            json!({"collectedDateTime": taken}),
+            json!({"collectedPeriod": {"start": taken}}),
+        ] {
+            let (unstated, reports) = placed(
+                &[result("GLU", None, Some("2026-09-25T11:00:00Z"))],
+                &[false],
+                json!({}),
+                collection,
+            )?;
+            assert!(!unstated);
+            assert_eq!(1, reports.len());
+            assert_eq!(taken, reports[0]["effectiveDateTime"], "{reports:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_analysis_is_the_latest_a_result_can_be_of_and_never_its_time()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (analysis, latest) in [
+            (Some("2026-09-25T11:00:00Z"), "2026-09-25T11:00:00Z"),
+            (None, MADE),
+        ] {
+            let (unstated, reports) = placed(
+                &[result("GLU", None, analysis)],
+                &[false],
+                json!({}),
+                json!({}),
+            )?;
+            assert!(unstated, "the sender is told");
+            let report = &reports[0];
+            assert_eq!(None, report.get("effectiveDateTime"), "{report}");
+            assert_eq!(
+                "unknown", report["_effectiveDateTime"]["extension"][0]["valueCode"],
+                "{report}"
+            );
+            assert_eq!(
+                json!([{"url": LATEST, "valueDateTime": latest}]),
+                report["extension"],
+                "{report}"
+            );
+        }
+        Ok(())
+    }
+}

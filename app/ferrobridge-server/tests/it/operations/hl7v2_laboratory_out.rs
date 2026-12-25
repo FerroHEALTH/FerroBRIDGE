@@ -21,10 +21,18 @@ use super::laboratory::to_fhir_in;
 /// The Observations of the report `results` make, stored and read back.
 fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
     let composition = stored(&bundle(results, json!({}), &[]))?;
+    Ok(answered(&composition)?
+        .into_iter()
+        .filter(|resource| resource["resourceType"] == "Observation")
+        .collect())
+}
+
+/// The resources `composition` is read back as.
+pub(super) fn answered(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_laboratory_report.opt"),
         "ferrobridge_hl7v2_laboratory.context",
-        &composition,
+        composition,
     )?
     .map_err(|error| ferrohealth_server::run::chain(&error))?;
     let answer =
@@ -35,7 +43,6 @@ fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
         .ok_or("the answer has entries")?
         .iter()
         .map(|entry| entry["resource"].clone())
-        .filter(|resource| resource["resourceType"] == "Observation")
         .collect())
 }
 

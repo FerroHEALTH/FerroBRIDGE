@@ -204,6 +204,9 @@ impl Unsettled {
     }
 }
 
+/// What the sender is told of results whose time nobody states.
+pub(super) const UNTIMED: &str = "no time says when these results were measured (OBX-14, OBR-7, SPM-17): they are stored as measured at a time that is not stated";
+
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
 pub struct Tally {
@@ -217,6 +220,8 @@ pub struct Tally {
     pub visit_unkept: Option<&'static str>,
     /// Why something the message says of a specimen is not kept, when it is not.
     pub specimen_unkept: Option<&'static str>,
+    /// Whether a report has results whose time nobody states.
+    pub untimed: bool,
 }
 
 impl Tally {

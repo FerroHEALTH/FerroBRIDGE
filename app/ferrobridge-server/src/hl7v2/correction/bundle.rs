@@ -20,10 +20,10 @@ const SPECIMEN: &str = "Specimen";
 const FRAME: &str = "placed.result.frame";
 
 /// One entry of a Bundle: its place, its `fullUrl` and its resource.
-pub(super) type Entry<'b> = (usize, &'b str, &'b Value);
+pub(in crate::hl7v2) type Entry<'b> = (usize, &'b str, &'b Value);
 
 /// The entries of `bundle` that hold a resource of the type `kind`.
-pub(super) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<'b>> {
+pub(in crate::hl7v2) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<'b>> {
     let entries = bundle
         .get("entry")
         .and_then(Value::as_array)
@@ -77,7 +77,10 @@ pub(super) fn report_of(reports: &[Entry<'_>], urls: &[String]) -> Option<usize>
 /// The maps keep the order, and leave out a result with nothing to say, such as
 /// one that is still pending. The entries are lined up from the first and from
 /// the last, and only a pairing both agree on is certain.
-pub(super) fn aligned<'b>(codes: &[&str], results: &[Entry<'b>]) -> Option<Vec<Option<Entry<'b>>>> {
+pub(in crate::hl7v2) fn aligned<'b>(
+    codes: &[&str],
+    results: &[Entry<'b>],
+) -> Option<Vec<Option<Entry<'b>>>> {
     let forward = matched(codes.iter(), results.iter())?;
     let mut backward = matched(codes.iter().rev(), results.iter().rev())?;
     backward.reverse();

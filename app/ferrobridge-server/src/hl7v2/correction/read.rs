@@ -6,7 +6,8 @@
 //!
 //! The OBX segments after an OBR are its results (HL7 v2.5.1 §7.3.1), and the
 //! ones with one observation identifier and sub-ID are one result, which "is
-//! replaced or deleted as a unit" (§7.4.2.11).
+//! replaced or deleted as a unit" (§7.4.2.11). The same test measured at another
+//! time (OBX-14) is another result.
 
 use std::collections::BTreeSet;
 
@@ -45,6 +46,8 @@ pub struct Unit {
     /// The place of each of its OBX segments among those of the message, from
     /// one.
     pub segments: Vec<usize>,
+    /// When it was measured, `None` for the time of its order.
+    pub time: Option<Timestamp>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
     /// What it says.
@@ -82,6 +85,7 @@ pub fn orders<'a>(
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
+    let mut collected: [Option<Timestamp>; 2] = [None; 2];
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
     for (index, segment) in segments.iter().enumerate() {
@@ -93,6 +97,7 @@ pub fn orders<'a>(
             "OBR" => {
                 requests = requests.saturating_add(1);
                 open = true;
+                collected = [7, 8].map(|field| times::instant(segment.text(field)?, zones));
                 let number = number(segment, 3, sender)
                     .or_else(|| control.take().and_then(|order| number(order, 3, sender)));
                 orders.push(Order {
@@ -111,7 +116,11 @@ pub fn orders<'a>(
                     .iter()
                     .skip(index.saturating_add(1))
                     .take_while(|next| next.id() == "NTE");
-                add(order, store, (segment, comments), (results, at));
+                let own = segment
+                    .text(14)
+                    .and_then(|time| times::instant(time, zones))
+                    .filter(|time| !collected.contains(&Some(*time)));
+                add(order, store, (segment, comments), (results, own, at));
             }
             _ => {}
         }
@@ -121,12 +130,12 @@ pub fn orders<'a>(
 }
 
 /// Adds the result `segment` with its `comments` to `order`: a unit of its own,
-/// or a further part of the unit of the same test and sub-ID.
+/// or a further part of the unit of the same test, sub-ID and `time`.
 fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, at): (usize, Option<Timestamp>),
+    (sequence, time, at): (usize, Option<Timestamp>, Option<Timestamp>),
 ) {
     let what = digest(
         store,
@@ -148,9 +157,11 @@ fn add<'a>(
             .collect()
     };
     let status = Status::of(segment.text(11));
-    let Some(unit) = order.units.iter_mut().find(|unit| unit.said.what == what) else {
+    let same = |unit: &&mut Unit| unit.said.what == what && unit.time == time;
+    let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
+            time,
             code: code(segment).to_owned(),
             said: Said {
                 status,
@@ -210,7 +221,7 @@ pub(super) fn status_alone(message: &Message) -> Option<usize> {
 }
 
 /// Returns the code of the test of each OBX of `message`, in message order.
-pub(super) fn codes(message: &Message) -> Vec<&str> {
+pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {
     message
         .segments()
         .iter()
