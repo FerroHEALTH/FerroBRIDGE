@@ -219,7 +219,13 @@ pub(super) fn laboratory_report() -> serde_json::Value {
                     "system": "http://snomed.info/sct", "code": "119364003", "display": "Serum specimen"
                 }]},
                 "subject": subject(),
-                "collection": { "collectedDateTime": "2026-03-02T07:05:00+01:00" }
+                "collection": {
+                    "collectedDateTime": "2026-03-02T07:05:00+01:00",
+                    "collector": { "identifier": {
+                        "system": "http://example.org/fhir/sid/ferrobridge-staff",
+                        "value": "synthetic-collector-0001"
+                    }}
+                }
             },
             {
                 "resourceType": "Observation",

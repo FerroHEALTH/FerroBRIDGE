@@ -82,6 +82,10 @@ program ferrobridge_eu_laboratory.context
                   fhir $resource.collection.bodySite -> Specimen.collection.bodySite complex writable
                   openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0087] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0087,'Körperstelle']/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
                   derived CodeableConcept
+                mapping collection.specimenCollector from CLUSTER.specimen.v1
+                  fhir $resource.collection.collector.identifier -> Specimen.collection.collector.identifier complex writable
+                  openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0070] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0070]/value DV_IDENTIFIER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]
+                  derived Identifier
               mapping type from CLUSTER.specimen.v1
                 fhir $resource.type -> Specimen.type complex writable
                 openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1]/items[at0029] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0029]/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/probenmaterial]

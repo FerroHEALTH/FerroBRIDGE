@@ -242,10 +242,10 @@ the reference CDR. These are not kept yet:
 - **A `BodyStructure`** is refused with `422`, since the template asks for a
   diagnosis beside it
   ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
-- **The system of a `DiagnosticReport`'s identifier**, and the identifier of who
-  collected the specimen of a `ServiceRequest`, are left out and named
-  in the answer
-  ([#3164](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3164)).
+- **The system of a `DiagnosticReport`'s identifier** is left out, and the answer
+  names it: `KDS_Laborbericht` holds the number of a report as text, with no
+  place for who issued it. If two laboratories number their reports alike, tell
+  their reports apart by the laboratory and not by the number.
 
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|

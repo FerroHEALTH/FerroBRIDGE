@@ -1,0 +1,1 @@
+- `annex-x` and the laboratory mappings keep the identifier of who collected a specimen (`Specimen.collection.collector.identifier`), in both directions.
