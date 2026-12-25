@@ -129,7 +129,7 @@ services:
 
   ferropix:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferropix:0.0.70@sha256:eb43d3719645c2319c9fe7446d42e0228da2d56d4815ffe85c9ba7605cdf7b63
+    image: ghcr.io/ferrohealth/ferropix:0.0.71@sha256:659df7556e1de5378a772896eb10d3539e5a81f689b32a8ba3280d05d67a06a7
     depends_on:
       ferropix-postgres: { condition: service_healthy }
     environment:
@@ -145,7 +145,7 @@ services:
 
   ferroterm:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroterm:0.8.2@sha256:a772f9c80848f0532b494ff8955d86953b6b4870cf7b7dce24d91820d93e0389
+    image: ghcr.io/ferrohealth/ferroterm:0.8.3@sha256:fb2c5228d7acf7e87e1170cbab401ee6a9e74ef10dd7076526a38e8d87532252
     environment:
       FERROTERM__SERVER__LISTEN: 0.0.0.0:8083
       # HL7's version 2 tables and their maps to FHIR, which the image carries.

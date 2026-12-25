@@ -3025,7 +3025,7 @@ sender sends the message again. The trigger set and the storage rule are
 our own design.
 A laboratory report of an HL7 v2 sender is mapped by the project
 `hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
-for each report. `tools/laboratory-template` writes the template from six
+for each report. `tools/hl7v2-templates` writes the template from six
 published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
 and it requires nothing a device beside the patient leaves out. The mapping
 holds no list of codes: a code is stored as sent, with its published system, and
