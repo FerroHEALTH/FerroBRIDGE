@@ -147,6 +147,33 @@ async fn the_lines_of_one_block_are_one_text_and_another_block_another() {
 }
 
 #[tokio::test]
+async fn a_number_in_a_document_keeps_its_unit() {
+    let mapped = run(
+        TXA,
+        &[
+            "OBX|1|NM|1^Glucose^L||5.4|mmol/L^millimole per litre^UCUM|||||F",
+            "OBX|2|ST|2^Weight^L||about 70|kg^^UCUM|||||F",
+            "OBX|3|ST|3^Height^L||1.80 m|m^^UCUM|||||F",
+        ],
+    )
+    .await;
+    // The base64 of "5.4 millimole per litre", "about 70 kg" and "1.80 m".
+    assert_eq!(
+        attachments(&mapped),
+        [
+            ("Glucose", "text/plain", "NS40IG1pbGxpbW9sZSBwZXIgbGl0cmU="),
+            ("Weight", "text/plain", "YWJvdXQgNzAga2c="),
+            ("Height", "text/plain", "MS44MCBt"),
+        ]
+    );
+    let unit_left = mapped
+        .outcomes()
+        .iter()
+        .any(|outcome| matches!(outcome, Outcome::UnmappedField { at } if at.field == Some(6)));
+    assert!(!unit_left, "{:?}", mapped.outcomes());
+}
+
+#[tokio::test]
 async fn a_document_without_an_availability_is_the_current_one() {
     let mapped = run(TXA, &["OBX|1|TX|1^Note^L||Seen today.||||||F"]).await;
     let status: Vec<Option<&str>> = resources(mapped.bundle(), "DocumentReference")
