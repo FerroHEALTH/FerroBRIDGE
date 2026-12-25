@@ -34,6 +34,13 @@ pub enum Command {
     /// `serve`, `config check` and `healthcheck`.
     #[command(flatten)]
     Common(Common),
+    /// Asks every server the configuration names whether it has what the bridge
+    /// needs, changes nothing, and says what to do for each thing that is missing.
+    Check {
+        /// How the report is written to stdout.
+        #[arg(long, value_enum, default_value_t = ReportFormat::Text)]
+        format: ReportFormat,
+    },
     /// Runs an OMOP extract, transform and load job.
     Etl {
         /// The job to run.
@@ -214,7 +221,13 @@ mod tests {
 
     #[test]
     fn every_documented_subcommand_parses() {
-        let cases: [(&[&str], Command); 10] = [
+        let cases: [(&[&str], Command); 11] = [
+            (
+                &["ferrobridge", "check"],
+                Command::Check {
+                    format: ReportFormat::Text,
+                },
+            ),
             (&["ferrobridge", "serve"], Command::Common(Common::Serve)),
             (
                 &["ferrobridge", "etl", "run"],

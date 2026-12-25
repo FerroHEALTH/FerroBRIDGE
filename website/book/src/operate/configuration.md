@@ -34,6 +34,37 @@ start, and 78 with every refusal on stderr when it would not:
 ferrobridge config check --config /etc/ferrobridge/config.toml
 ```
 
+## Checking the whole set-up
+
+`ferrobridge check` asks every server your configuration names whether it has
+what the bridge needs, and says what to do for each thing that is missing. It
+changes nothing: it stores no template, makes no table and asks for no pseudonym.
+Run it with the configuration of the server, on the machine the server runs on:
+
+```sh
+docker compose exec ferrobridge /usr/local/bin/ferrobridge check
+```
+
+```text
+ok       CDR: https://cdr.example.org/openehr/v1/ answers, and takes the sign-in
+MISSING  Templates in the CDR: the CDR lacks ferrobridge_laboratory_report.v1.0.0
+         to do: set [mappings] store_templates = true, or load the files of `ferrobridge mapping templates --directory templates hl7v2-laboratory`
+1 thing is missing.
+```
+
+| Part | What it asks |
+|---|---|
+| CDR | whether it answers and takes the sign-in, and holds the templates of your shipped sets as shipped |
+| Patient index | whether it answers for each domain of `[identity_source] source_domains` |
+| Terminology server | whether it answers and, with `[hl7v2]` on, holds the maps of the HL7 tables |
+| State store | whether the database answers and, with `[hl7v2]` on, names a sender with its patient domains |
+| OMOP database | whether it answers, has its tables and holds a vocabulary |
+
+A part your configuration does not name is left out. The exit code is 0 when
+nothing is missing and 1 otherwise, and `--format json` writes the same as JSON.
+It does not check your mappings (`ferrobridge mapping check` does), nor whether a
+sender can reach the bridge.
+
 ## How an environment variable maps to a key
 
 Prefix `FERROBRIDGE__`, then the dotted key with two underscores between

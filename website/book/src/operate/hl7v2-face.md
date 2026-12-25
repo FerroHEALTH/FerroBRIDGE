@@ -832,7 +832,9 @@ on and `[mappings]` names no set and no directory:
    `ferrobridge mapping templates --directory templates hl7v2-laboratory` writes.
 3. Load the [value maps](#loading-the-value-maps).
 4. Add the [sender](#the-senders) and leave its `profiles` empty.
-5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
+5. Run [`ferrobridge check`](configuration.md#checking-the-whole-set-up). It names
+   what is still missing in any of these servers.
+6. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
    the Bundle.
 
 While the CDR lacks the template, a result is answered `AR` and nothing of it is

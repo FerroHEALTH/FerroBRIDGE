@@ -49,6 +49,7 @@ pub mod problem;
 pub mod quality;
 pub mod retry;
 pub mod settings;
+pub mod setup;
 pub mod shl;
 pub mod smart;
 pub mod sources;
@@ -277,6 +278,7 @@ impl Job {
                 command: ConfigCommand::Check,
             }) => Self::ConfigCheck,
             cli::Command::Common(Common::Healthcheck) => Self::Healthcheck,
+            cli::Command::Check { format } => Self::SetupCheck { format: *format },
             cli::Command::Cdm {
                 command: cli::Cdm::Init { with_constraints },
             } => Job::CdmInit {
@@ -354,6 +356,7 @@ impl Job {
                     ExitCode::FAILURE
                 }
             },
+            Job::SetupCheck { format } => jobs::setup_check_command(&settings, format).await,
             Job::CdmInit { with_constraints } => {
                 let Some(cdm) = settings.cdm else {
                     eprintln!("ferrobridge: cannot start: `cdm init` needs a [cdm] section");
@@ -446,6 +449,11 @@ enum Job {
     ConfigCheck,
     /// `healthcheck`.
     Healthcheck,
+    /// `check`.
+    SetupCheck {
+        /// How the report is written.
+        format: cli::ReportFormat,
+    },
     /// `cdm init`.
     CdmInit {
         /// Whether OHDSI's foreign keys follow the tables.

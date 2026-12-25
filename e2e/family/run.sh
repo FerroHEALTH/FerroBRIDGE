@@ -258,6 +258,16 @@ grant() {
   done
 }
 
+# setup_check: runs `ferrobridge check` beside the server, which asks each product
+# for what the bridge needs of it, and keeps the report in $WORK/answer.
+setup_check() {
+  docker compose exec -T ferrobridge /usr/local/bin/ferrobridge check >"$WORK/answer" 2>"$WORK/check.log" || {
+    sed "s/^/family:   /" "$WORK/answer"
+    return 1
+  }
+  sed "s/^/family:   /" "$WORK/answer"
+}
+
 up() {
   local status tool
   local -a operations
@@ -289,11 +299,14 @@ up() {
   grant family-demo query_system_wide
   docker compose up -d ferrobridge
   wait_for FerroBRIDGE "$BRIDGE/health/readiness"
+  setup_check && fail "ferrobridge check does not miss the sender that is not named yet"
+  grep -q "MISSING  HL7 v2 senders" "$WORK/answer" || fail "ferrobridge check does not name the missing sender"
   say "adding the hospital as a sender of messages"
   status="$(call POST "$BRIDGE/operator/sources" -u "operator:$(cat "$WORK/demo/operator")" \
     -H 'Content-Type: application/json' -H 'Ferrobridge-Reason: the hospital of the demo' \
     --data-binary @source.json)"
   [[ "$status" == 201 ]] || fail "FerroBRIDGE answered $status to the new source"
+  setup_check || fail "ferrobridge check misses something in a complete set-up"
   : >"$WORK/answer"
 }
 
