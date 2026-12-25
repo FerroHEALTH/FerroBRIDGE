@@ -60,6 +60,7 @@ use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
+use crate::engine::arrival::Arrivals;
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
@@ -236,6 +237,8 @@ struct Written {
     flat_id: FlatId,
     positions: Vec<RmPosition>,
     value: Held,
+    /// The elements the value came from, of the run's arrivals.
+    from: Vec<usize>,
 }
 
 /// What the run holds at one place of the composition.
@@ -309,10 +312,16 @@ pub fn to_openehr<T: Table + ?Sized>(
         })?;
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
+    let arrived = run.arrivals.held(
+        run.written
+            .iter()
+            .flat_map(|written| written.from.iter().copied()),
+    );
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)
         .with_subject(run.subject)
-        .with_reads(run.reads))
+        .with_reads(run.reads)
+        .with_arrived(arrived))
 }
 
 /// Runs `program` over a composition, producing a FHIR resource.
@@ -624,6 +633,8 @@ struct Run<'a, T: Table + ?Sized> {
     intervals: Vec<event::Interval>,
     /// The FHIR elements the run read going into openEHR.
     reads: Vec<Location>,
+    /// The FHIR elements what the run wrote came from.
+    arrivals: Arrivals,
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
@@ -691,6 +702,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             subject: Vec::new(),
             intervals: Vec::new(),
             reads: Vec::new(),
+            arrivals: Arrivals::default(),
             carried: core::cell::RefCell::default(),
         }
     }

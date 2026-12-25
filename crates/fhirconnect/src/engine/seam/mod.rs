@@ -54,7 +54,31 @@ pub trait ReferenceSource: fmt::Debug + Send + Sync {
     ) -> Result<Option<Value>, ReferenceError>;
 }
 
-/// The source that holds no resource, for a run that resolves no reference.
+/// The source of a run that was given none: it refuses every reference.
+///
+/// FHIRconnect lets an engine proceed without a resource it attempted to get
+/// and could not (`engine/references.adoc`). A run nobody gave a source
+/// attempted nothing, so a mapping that reads through a reference refuses
+/// there, and content is never left out for a caller's omission (no
+/// specification governs this: our own design).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NoReferenceSource;
+
+impl ReferenceSource for NoReferenceSource {
+    fn fetch(
+        &self,
+        reference: &str,
+        _expected: &ResourceType,
+    ) -> Result<Option<Value>, ReferenceError> {
+        Err(ReferenceError::Fetch {
+            reference: String::from(reference),
+            source: Box::new(NoSource),
+        })
+    }
+}
+
+/// The source of a caller that holds every resource it can get already: it
+/// answers each further reference as absent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NoReferences;
 
@@ -116,6 +140,15 @@ impl ReferenceSource for BundleReferences<'_> {
     ) -> Result<Option<Value>, ReferenceError> {
         let found = resolve(&self.entries, self.referrer.as_deref(), reference);
         match *found.as_slice() {
+            [] if ["urn:uuid:", "urn:oid:"]
+                .iter()
+                .any(|scheme| reference.starts_with(scheme)) =>
+            {
+                Err(ReferenceError::Fetch {
+                    reference: String::from(reference),
+                    source: Box::new(NoEntry),
+                })
+            }
             [] => self.further.fetch(reference, expected),
             [only] => Ok(self.entries.get(only).map(|(_, resource)| resource.clone())),
             ref several => Err(ReferenceError::Ambiguous {
@@ -125,6 +158,19 @@ impl ReferenceSource for BundleReferences<'_> {
         }
     }
 }
+
+/// The run was given no source of referenced resources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the run was given no source of referenced resources")]
+pub struct NoSource;
+
+/// The reference names an entry by a URN, and the Bundle holds no such entry.
+///
+/// A `urn:uuid` or a `urn:oid` is no address to get a resource from, so it
+/// names an entry of the same Bundle (<https://hl7.org/fhir/R4/bundle.html#references>).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the bundle does not hold the entry it names")]
+pub struct NoEntry;
 
 /// Why a reference or an identity could not be answered.
 #[derive(Debug, thiserror::Error)]
@@ -215,7 +261,7 @@ impl Default for Seams<'_> {
     fn default() -> Self {
         Self {
             functions: &NoMappingFunctions,
-            references: &NoReferences,
+            references: &NoReferenceSource,
             identities: &DerivedIdentity,
             terminology: &NoTerminology,
             demographics: &NoDemographics,

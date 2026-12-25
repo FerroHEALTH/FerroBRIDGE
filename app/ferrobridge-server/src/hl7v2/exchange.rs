@@ -19,10 +19,12 @@ use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Provenance, Refused};
+use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
@@ -222,8 +224,10 @@ impl Face {
     ) -> Option<Answered> {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
-        } else {
+        } else if self.translates().await {
             self.ingest(inbound, stamped, peer, routed).await
+        } else {
+            (Settled::TableMaps, Tally::default())
         };
         Self::acknowledge(
             inbound,
@@ -232,6 +236,21 @@ impl Face {
             stamped,
             routed.mllp().log_outcomes,
         )
+    }
+
+    /// Returns whether the terminology server holds the table maps a message
+    /// is read through, asking it until it has answered once.
+    async fn translates(&self) -> bool {
+        let Some(tables) = self.tables.as_ref() else {
+            return true;
+        };
+        match tables.missing().await {
+            Ok(_named) => true,
+            Err(error) => {
+                tracing::warn!(error = %crate::indicators::reason(&error), "no message is read without the HL7 table maps");
+                false
+            }
+        }
     }
 
     /// Returns the acknowledgment `settled` owes with its code, logging the
@@ -425,10 +444,13 @@ impl Face {
         if let Some(policy) = mllp.policy() {
             settings.ehr_policy = policy;
         }
+        // Whatever a message refers to is in the message, so nothing lies beyond its entries.
+        let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
         settings.subject = settings.subject.accepting(mllp.domains());
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
+            .with_references(&entries)
             .with_originating_system(device_id.or(sending))
             .with_item_ids(orders, vec![control_item])
             .with_parties(

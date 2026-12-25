@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.39.0"
+version = "0.39.1"
 dependencies = [
  "async-trait",
  "backon",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -2888,6 +2888,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
 dependencies = [
  "hmac 0.13.0",
+]
+
+[[package]]
+name = "hl7v2-templates"
+version = "0.0.43"
+dependencies = [
+ "anyhow",
+ "indexmap 2.14.2",
+ "openehr-base",
+ "openehr-its",
 ]
 
 [[package]]
@@ -3768,16 +3778,6 @@ dependencies = [
  "serde_json",
  "signature",
  "zeroize",
-]
-
-[[package]]
-name = "laboratory-template"
-version = "0.0.43"
-dependencies = [
- "anyhow",
- "indexmap 2.14.2",
- "openehr-base",
- "openehr-its",
 ]
 
 [[package]]
