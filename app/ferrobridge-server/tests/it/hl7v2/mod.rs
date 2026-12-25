@@ -832,6 +832,7 @@ mod repeats;
 mod reports;
 mod routes;
 mod tables;
+mod times;
 mod trial;
 mod visit;
 mod visit_encounter;

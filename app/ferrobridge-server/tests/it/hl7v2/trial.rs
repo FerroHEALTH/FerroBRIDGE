@@ -354,6 +354,13 @@ async fn a_message_refused_on_delivery_is_refused_in_the_trial_in_the_same_words
         (true, edited("&2.999.1&ISO", "&2.999.88&ISO")),
         (true, edited("&2.999.1&ISO", "SOUTHHOSP")),
         (true, format!("{original}{lost}").into_bytes()),
+        (true, original.replace("+0200", "").into_bytes()),
+        (
+            true,
+            original
+                .replace("20260925130000", "20260926130000")
+                .into_bytes(),
+        ),
         (false, original.clone().into_bytes()),
     ] {
         let lane = face_settings(claim);

@@ -45,6 +45,7 @@ mod repeat;
 mod results;
 mod stamped;
 pub mod tables;
+pub mod times;
 pub mod trial;
 pub mod visit;
 pub mod wait;
