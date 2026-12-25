@@ -6,14 +6,14 @@
 //! (HL7 v2.4 chapter 3).
 
 use ferrobridge_hl7v2::decode::{self, Charset};
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide, time_items};
 use ferrobridge_server::hl7v2::visit::read::{
     Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
-use ferrobridge_server::identity::visit::{
-    Holds, Issuer, Standing, TimeSource, VisitField, VisitRecord,
-};
+use ferrobridge_server::identity::placed::Issuer;
+use ferrobridge_server::identity::visit::{Holds, Standing, TimeSource, VisitField, VisitRecord};
 use std::error::Error;
 
 /// The sender of every message of this module.
@@ -70,7 +70,7 @@ impl Adt<'_> {
     fn said(self, event: &str) -> Result<Said, Box<dyn Error>> {
         let message = self.message(event)?;
         let trigger = trigger(&message).ok_or("a visit trigger")?;
-        Ok(said(&message, trigger)?)
+        Ok(said(&message, trigger, &Zones::of(&message, None))?)
     }
 }
 
@@ -236,7 +236,7 @@ fn a_time_that_is_none_refuses_the_message_and_is_never_replaced() -> Result<(),
             segment: "PV1",
             field: 44
         }),
-        said(&message, Trigger::Open)
+        said(&message, Trigger::Open, &Zones::of(&message, None))
     );
     Ok(())
 }
@@ -468,5 +468,41 @@ fn the_time_a_message_was_made_orders_it_and_is_no_time_of_the_visit() -> Result
     let said = at("", "W1").said("A01")?;
     assert_eq!("2026-03-01T23:59:00Z", said.at.to_string());
     assert_eq!(Err(Refusal::Unstarted), decide(None, &said));
+    Ok(())
+}
+
+/// Returns what a discharge says of a death whose PID-29 is `at` and whose
+/// PID-30 is `indicator`.
+fn death(at: &str, indicator: &str) -> Result<Option<Edit>, Box<dyn Error>> {
+    let text = [
+        String::from(
+            "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260301235900+0000||ADT^A03|MSG-1|P|2.4",
+        ),
+        String::from("EVN|A03|202603011200"),
+        format!(
+            "PID|1||PAT-0002^^^NORTHHOSP^MR||Doe^Anna{}{at}|{indicator}",
+            "|".repeat(24)
+        ),
+        String::from("PV1|1|I"),
+    ]
+    .join("\r");
+    let decoded = decode::decode(text.as_bytes(), Charset::Ascii)?;
+    let message = ferrobridge_hl7v2::parse::lex::lex(&decoded.text, decoded.charset)?.message;
+    let mut said = said(&message, Trigger::Discharge, &Zones::of(&message, None))?;
+    Ok(said.edits.remove(&VisitField::Death))
+}
+
+#[test]
+fn a_death_has_its_time_or_none_and_is_taken_back() -> Result<(), Box<dyn Error>> {
+    let timed = Some(Edit::Time {
+        text: String::from("2026-03-01T08:00:00+00:00"),
+        source: TimeSource::Stated,
+    });
+    assert_eq!(timed, death("20260301080000", "Y")?);
+    assert_eq!(timed, death("20260301080000", "")?);
+    assert_eq!(Some(Edit::Take), death("", "Y")?);
+    assert_eq!(Some(Edit::Clear), death("20260301080000", "N")?);
+    assert_eq!(Some(Edit::Clear), death("\"\"", "\"\"")?);
+    assert_eq!(None, death("", "")?);
     Ok(())
 }

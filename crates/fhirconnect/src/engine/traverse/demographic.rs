@@ -12,6 +12,7 @@
 //! identifier. A `PARTY_REF` tail (`ROLE.performer`) resolves the same way and
 //! must name a party the endpoint minted.
 
+use fhir_types::codec::Value;
 use fhir_types::r4::primitives;
 use fhir_types::r4::reference::Reference;
 use openehr_base::containers::NonEmptyVec;
@@ -21,6 +22,7 @@ use openehr_mapping_core::index::ResolvedNode;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 
 use crate::engine::demographics::PartyIdentity;
+use crate::engine::fhir::FhirKind;
 use crate::engine::fhir::FhirValue;
 use crate::engine::lens::Lens;
 use crate::engine::lens::LensError;
@@ -29,6 +31,7 @@ use crate::engine::lens::party_ref::PartyRefLens;
 use crate::engine::lens::party_ref::target_of;
 use crate::engine::lens::uid::LocatableRefLens;
 use crate::engine::rm::RmValue;
+use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::build::COMPOSER;
 use crate::engine::traverse::error::EngineError;
@@ -75,6 +78,61 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 mapping: String::from(mapping.name()),
                 source: Box::new(source),
             })
+    }
+
+    /// Returns the party a logical reference names: `value`, a `Reference`
+    /// with an `identifier` or a `display` and no `reference`; `None` for one
+    /// with neither, and for a side that is no `Reference`.
+    pub(super) fn logical_party(
+        mapping: &Mapping,
+        value: Option<&Value>,
+    ) -> Result<Option<PartyIdentifiedData>, EngineError> {
+        let (Some(value @ Value::Object(_)), Some(target)) = (value, mapping.fhir()) else {
+            return Ok(None);
+        };
+        let element = target.resolved().leaf();
+        let read = FhirValue::read(FhirKind::Reference, element, value).map_err(|source| {
+            EngineError::Fhir {
+                mapping: String::from(mapping.name()),
+                element: String::from(element),
+                source: Box::new(source),
+            }
+        })?;
+        let FhirValue::Reference(reference) = read else {
+            return Ok(None);
+        };
+        let party = PartyLens
+            .put(&reference, None)
+            .map_err(EngineError::cell(mapping, target))?;
+        Ok((party.name.is_some() || party.identifiers.is_some()).then_some(party))
+    }
+
+    /// Writes `party`, which names no resource, as a logical reference at the
+    /// mapping's FHIR side.
+    pub(super) fn write_logical_party(
+        &mut self,
+        mapping: &Mapping,
+        binding: &Binding,
+        party: &PartyIdentifiedData,
+    ) -> Result<(), EngineError> {
+        let Some(target) = mapping.fhir() else {
+            return Ok(());
+        };
+        if FhirKind::at(target.resolved().location()) != Some(FhirKind::Reference) {
+            return Ok(());
+        }
+        let reference = PartyLens
+            .get(party)
+            .map_err(EngineError::cell(mapping, target))?;
+        let element = target.resolved().leaf();
+        let value = FhirValue::Reference(Box::new(reference))
+            .write(element)
+            .map_err(|source| EngineError::Fhir {
+                mapping: String::from(mapping.name()),
+                element: String::from(element),
+                source: Box::new(source),
+            })?;
+        self.write_at(mapping.name(), target, &binding.fhir, value)
     }
 
     /// Returns the `PARTY_REF` the reference `view` carries, for a tail that

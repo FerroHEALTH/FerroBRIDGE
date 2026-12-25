@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! A report with its order numbers and the results of its own order.
+//! A report with its order numbers, and the results and specimens of its own
+//! order.
 //!
 //! The group of an OBR holds the OBX segments of that order (HL7 v2.5.1
 //! §7.3.1). How the resources refer to each other is our own design, since the
@@ -182,4 +183,99 @@ async fn the_orders_of_two_specimens_keep_their_results_apart() {
         "{:?}",
         mapped.outcomes()
     );
+}
+
+/// The numbers of the specimens each report refers to, in order.
+fn specimens(mapped: &Mapped) -> Vec<Vec<&str>> {
+    resources(mapped.bundle(), "DiagnosticReport")
+        .into_iter()
+        .map(|report| {
+            items(report, "specimen")
+                .iter()
+                .map(|specimen| {
+                    let url = text(specimen, "reference").expect("a reference");
+                    entries(mapped.bundle())
+                        .iter()
+                        .find(|entry| text(entry, "fullUrl") == Some(url))
+                        .and_then(|entry| entry.get("resource"))
+                        .and_then(|specimen| text(items(specimen, "identifier").first()?, "value"))
+                        .expect("a numbered specimen")
+                })
+                .collect()
+        })
+        .collect()
+}
+
+// NOTE: HL7 v2.5.1 §7.3.1: the SPECIMEN group stands in the group of its order.
+#[tokio::test]
+async fn each_report_names_the_specimens_of_its_own_order() {
+    let (first, second) = (order("PLC-1", "FIL-1", "A"), order("PLC-2", "FIL-2", "B"));
+    let mapped = run(
+        "ORU^R01",
+        "2.5.1",
+        &[
+            &first,
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            "SPM|1|SPC-1||BLD^Whole blood^HL70487",
+            "SPM|2|SPC-2||BLD^Whole blood^HL70487",
+            &second,
+            "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+        ],
+    )
+    .await;
+    assert_eq!(
+        specimens(&mapped),
+        [vec!["SPC-1", "SPC-2"], vec![]],
+        "the second order names no specimen: {:?}",
+        mapped.outcomes()
+    );
+}
+
+// NOTE: HL7 v2.5.1 §7.3.7: the ORDER group stands in the group of its specimen.
+#[tokio::test]
+async fn an_order_below_its_specimen_names_that_one_alone() {
+    let (first, second) = (order("PLC-1", "FIL-1", "A"), order("PLC-2", "FIL-2", "B"));
+    let mapped = run(
+        "OUL^R22^OUL_R22",
+        "2.5.1",
+        &[
+            "SPM|1|SPC-1||BLD^Whole blood^HL70487",
+            &first,
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            "SPM|2|SPC-2||BLD^Whole blood^HL70487",
+            &second,
+            "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+        ],
+    )
+    .await;
+    assert_eq!(
+        specimens(&mapped),
+        [["SPC-1"], ["SPC-2"]],
+        "{:?}",
+        mapped.outcomes()
+    );
+}
+
+// NOTE: HL7 v2.5.1 §7.4.1.15: OBR-15 names the specimen where no SPM does. The guide makes a
+// Specimen of the other fields of an OBR as well, and that one names none.
+#[tokio::test]
+async fn an_older_order_names_its_specimen_in_the_obr() {
+    let named = "OBR|1|PLC-1|FIL-1|A^Panel^L|||20260925120000+0200||||||||BLD^Whole blood^HL70070||||||||||F";
+    let unnamed = "OBR|2|PLC-2|FIL-2|B^Panel^L|||20260925120000+0200||||||||||||||||||F";
+    let mapped = run(
+        "ORU^R01",
+        "2.4",
+        &[
+            named,
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            unnamed,
+            "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+        ],
+    )
+    .await;
+    let referred: Vec<usize> = resources(mapped.bundle(), "DiagnosticReport")
+        .into_iter()
+        .map(|report| items(report, "specimen").len())
+        .collect();
+    assert_eq!(referred, [1, 0], "{:?}", mapped.outcomes());
 }

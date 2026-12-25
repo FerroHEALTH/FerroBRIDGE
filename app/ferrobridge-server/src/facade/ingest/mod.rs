@@ -20,6 +20,7 @@ pub(crate) mod binding;
 mod claim;
 mod ehr_status;
 mod entries;
+mod held;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 mod pairing;
@@ -29,6 +30,7 @@ pub(crate) mod refusal;
 mod results;
 pub(crate) mod single;
 mod transaction;
+pub mod trial;
 pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};
@@ -711,6 +713,15 @@ impl<'a> Ingest<'a> {
         self
     }
 
+    /// Returns this ingest counting nothing and keeping no refusal in a queue.
+    #[must_use]
+    pub const fn uncounted(mut self) -> Self {
+        self.usage = None;
+        self.traffic = None;
+        self.failures = None;
+        self
+    }
+
     /// Returns this ingest translating every `conceptmap` code through
     /// `translator`.
     #[must_use]
@@ -762,9 +773,7 @@ pub fn select<'p>(
         let candidates = programs.candidates(inbound.profiles());
         let issue = if candidates.len() > 1 {
             Issue::error(IssueType::NotSupported).diagnosing(format!(
-                "{}; pin the choice with the templateId parameter, whose candidates are: {}",
-                error,
-                candidates.join(", ")
+                "{error}; name the template of one of them in the header X-FerroBRIDGE-Template-Id"
             ))
         } else {
             Issue::error(IssueType::NotSupported).diagnosing(error.to_string())

@@ -103,8 +103,8 @@ pub fn instant(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
     converted.as_str()?.parse().ok()
 }
 
-/// Returns when the event of `message` was recorded: EVN-2, or MSH-7 without
-/// it.
+/// Returns when the event of `message` was recorded: EVN-2, or MSH-7 when it
+/// names no instant, as a date alone does not.
 #[must_use]
 pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Timestamp> {
     let event = message
@@ -113,7 +113,10 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Timestamp> {
         .find(|segment| segment.id() == "EVN")
         .and_then(|event| event.text(2));
     let made = message.header().and_then(|header| header.text(7));
-    instant(event.or(made)?, zones)
+    [event, made]
+        .into_iter()
+        .flatten()
+        .find_map(|text| instant(text, zones))
 }
 
 /// Returns where the first result time is that lies after the message's own

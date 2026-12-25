@@ -663,6 +663,7 @@ their files and their templates itself, so a set needs no path:
 | `euvac` | the MyHealth@EU vaccination history |
 | `hdr` | the HL7 Europe Hospital Discharge Report |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
+| `hl7v2-visit` | the visits that the ADT messages of HL7 v2 senders tell of |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
 | `mpd` | the HL7 Europe Medication Prescription and Dispense |
@@ -670,17 +671,38 @@ their files and their templates itself, so a set needs no path:
 
 ```toml
 [mappings]
-shipped = ["annex-x", "hl7v2-laboratory"]
+shipped = ["annex-x", "hl7v2-laboratory", "hl7v2-visit"]
 directory = "/etc/ferrobridge/mappings"
 ```
 
 With `[hl7v2]` on and neither `shipped` nor `directory` named, the `hl7v2-` sets run.
-Name `hl7v2-laboratory` yourself when you name anything else.
+Name them yourself when you name anything else.
 
 `annex-x` serves patients, professionals, related persons and organisations
 only with `[cdr] demographic` on. Leave it off when FerroPIX, or another
 identity source, holds your patients: the clinical resources then name a
 patient by the pseudonym of the record.
+
+**One mapping answers one profile.** A resource says which profile it claims and
+no more, so the start refuses two mappings nobody could choose between, and
+`config check` says the same:
+
+- **`annex-x` and `laboratory`** both map the HL7 Europe laboratory report
+  (`DiagnosticReport-eu-lab`), each into a template of its own. Name `annex-x` to
+  write, read and search single resources, laboratory reports among them. Name
+  `laboratory` to build the HL7 Europe Laboratory Report as one document.
+- **Two contexts of your own over one template** are refused too. Give each a
+  profile of its own.
+
+Two contexts of your own for one profile over two templates do start, since
+FHIRconnect gives the caller a pin for it (`templateId`). The log names both at the
+start. A write that claims the profile is refused with `422` until it names the
+template in the header `X-FerroBRIDGE-Template-Id`.
+
+The two contexts of `test-report` have profiles of FerroBRIDGE's own, since none is
+published. A client that writes such a report claims
+`https://ferrobridge.eu/fhir/StructureDefinition/spirometry-report` or
+`https://ferrobridge.eu/fhir/StructureDefinition/ecg-report` in `meta.profile`.
 
 Each set loads on its own, beside the files of `directory`, so a file of your
 own may carry the name of a shipped one. A context name is one program over
@@ -836,7 +858,18 @@ operator changes without a restart, and it reads nothing from this list:
 endpoint.url = "https://pix.example.org/fhir"
 pseudonym_domain = "https://example.org/fhir/sid/pseudonym"
 source_domains = ["http://fhir.nl/fhir/NamingSystem/bsn", "https://example.org/fhir/sid/mrn"]
+pdqm = true
 ```
+
+`pdqm` says that the identity source is a Patient Demographics Supplier under the same
+base too (PDQm 3.2.0 ITI-78), as FerroPIX is. A read of a `Patient` then asks it whether
+that patient was merged into another one, and the answer has `active` false and names
+the survivor in `Patient.link` with `replaced-by`: by its address when the bridge knows
+one, and by its identifier. FHIR R4 says that such a resource "must no longer be used".
+An identity source that does not answer refuses the read with `502`. Off, the default,
+nothing is asked and a read says nothing of a merge: PIXm does not oblige a Manager to
+be a Supplier. A read of the survivor does not name the merged patients, because the
+identity source does not say them.
 
 ### `[identity_source.cache]`
 

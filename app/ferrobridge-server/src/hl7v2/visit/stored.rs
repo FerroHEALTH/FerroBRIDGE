@@ -1,0 +1,457 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The visit of a message on its way into the record: one composition per
+//! visit number, which each later message changes.
+//!
+//! The step runs only for a message whose `Encounter` claims the bridge's own
+//! visit profile and a loaded program answers for it, so a sender mapped with
+//! a project of its own is left alone. The composition is written first and
+//! what is remembered of the visit after it. A message sent again finds its
+//! composition and writes the missing half. No specification governs this:
+//! our own design.
+
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::Message;
+use fhir_types::codec::Value;
+use fhirconnect::engine::origin::ItemId;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+
+use super::encounter;
+use super::plan::{self, Plan, Refusal};
+use super::read::{self, Edit, NoVisit, Unreadable};
+use crate::cdr::CdrClient;
+use crate::cdr::ids::EhrId;
+use crate::facade::Facade;
+use crate::facade::emit;
+use crate::facade::ingest::withdrawal::Withdrawn;
+use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
+use crate::identity::FhirResourceId;
+use crate::identity::placed::{self, Issuer, Key};
+use crate::identity::record::CompositionBinding;
+use crate::identity::store::StoreError;
+use crate::identity::visit::{VisitField, VisitRecord};
+
+/// The profile the shipped visit mapping answers for.
+pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit";
+
+/// The type of a visit number as an identifier (HL7 table 0203).
+const VISIT_NUMBER: &str = "VN";
+
+/// The R4 type a visit is.
+const ENCOUNTER: &str = "Encounter";
+
+/// Why the visit of a message is not stored.
+#[derive(Debug, thiserror::Error)]
+pub enum Fault {
+    /// The message does not say when, or says it unreadably.
+    #[error(transparent)]
+    Unreadable(#[from] Unreadable),
+    /// The message does not fit the visit as it stands.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// The composition of the visit is gone from the record.
+    #[error("the visit was stored, and the record holds it no more")]
+    Gone,
+    /// The visit belongs to the record of another patient.
+    #[error("the visit number is that of a visit of another patient")]
+    OtherPatient,
+    /// Another message about the visit was stored in between.
+    #[error("another message about the visit was stored in between; send the message again")]
+    Contended,
+    /// What the bridge remembers of the visit could not be read or written.
+    #[error("the state of the visit could not be read or written; send the message again")]
+    State(#[from] StoreError),
+    /// The record could not be read.
+    #[error("the visit could not be read from the record")]
+    Record(Refused),
+}
+
+/// The composition a visit is stored as.
+#[derive(Debug, Clone)]
+struct Held {
+    /// Its EHR.
+    ehr_id: EhrId,
+    /// Its version container.
+    container: HierObjectId,
+    /// Its template.
+    template_id: String,
+}
+
+impl Held {
+    /// Returns the composition `binding`, the place of the `Encounter` `id`,
+    /// names.
+    fn of((id, binding): (&FhirResourceId, &CompositionBinding)) -> Result<Self, StoreError> {
+        Ok(Self {
+            ehr_id: binding.ehr(id)?,
+            container: binding.container(id)?,
+            template_id: binding.template_id.clone(),
+        })
+    }
+
+    /// Refuses a composition that is not in `own`, the EHR of the message's
+    /// patient.
+    fn of_patient(&self, own: Result<Option<EhrId>, Refused>) -> Result<(), Fault> {
+        if own.map_err(Fault::Record)?.as_ref() == Some(&self.ehr_id) {
+            Ok(())
+        } else {
+            Err(Fault::OtherPatient)
+        }
+    }
+}
+
+/// What a message does to the composition of its visit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It is stored for the first time.
+    Opened,
+    /// It takes a new version.
+    Changed,
+    /// It is deleted.
+    Withdrawn,
+    /// It stays as it is, or there is none.
+    Unchanged,
+}
+
+/// A visit's composition withdrawn on its own.
+#[derive(Debug)]
+pub struct Alone {
+    /// The EHR it was in.
+    pub ehr_id: EhrId,
+    /// Its template.
+    pub template_id: String,
+    /// What was committed.
+    pub withdrawn: Withdrawn,
+}
+
+/// A visit a message is about, and what is still to be done for it.
+#[derive(Debug)]
+pub struct Due {
+    /// The number, as the sender wrote it.
+    number: ItemId,
+    /// The visit.
+    key: Key,
+    /// The revision the message was read against.
+    after: Option<i64>,
+    /// What is remembered once the record holds it.
+    next: Option<VisitRecord>,
+    /// The entry of the Bundle that is a new visit.
+    opened: Option<usize>,
+    /// The entry of the Bundle that changes a stored one.
+    update: Option<(usize, Update)>,
+    /// The composition that is withdrawn.
+    withdrawn: Option<Held>,
+}
+
+impl Due {
+    /// Adds the visit number to the identifiers of the sending system, and what
+    /// each of the visit's times was read from to those of the bridge.
+    pub fn name(&self, (sent, received): &mut (Vec<ItemId>, Vec<ItemId>), issuer: Option<&str>) {
+        sent.push(self.number.clone());
+        if let Some(next) = &self.next {
+            received.extend(plan::time_items(next, issuer));
+        }
+    }
+
+    /// Returns `ingest` changing or withdrawing the visit's composition.
+    #[must_use]
+    pub fn applied<'a>(&self, ingest: Ingest<'a>) -> Ingest<'a> {
+        let mut ingest = ingest;
+        if let Some((position, update)) = self.update.clone() {
+            ingest = ingest.with_updates(BTreeMap::from([(position, update)]));
+        }
+        if let Some(held) = &self.withdrawn {
+            ingest = ingest.with_withdrawals(vec![held.container.clone()]);
+        }
+        ingest
+    }
+
+    /// Withdraws the visit's composition on its own, for a message nothing
+    /// else of which is stored; `None` when the message withdraws none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault`] when the visit is another patient's, and when the
+    /// record cannot be read or written.
+    pub async fn alone(&self, ingest: &Ingest<'_>, bundle: &Value) -> Result<Option<Alone>, Fault> {
+        let Some(held) = &self.withdrawn else {
+            return Ok(None);
+        };
+        let own = match resource(bundle, "Patient") {
+            Some((_, patient)) => ingest.ehr_of_patient(patient).await,
+            None => Ok(None),
+        };
+        held.of_patient(own)?;
+        let withdrawn = ingest
+            .withdraw(&held.ehr_id, std::slice::from_ref(&held.container))
+            .await
+            .map_err(Fault::Record)?;
+        Ok(Some(Alone {
+            ehr_id: held.ehr_id.clone(),
+            template_id: held.template_id.clone(),
+            withdrawn,
+        }))
+    }
+
+    /// Checks for a trial what [`Due::alone`] checks before it withdraws the
+    /// visit's composition, and writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault`] when the visit is another patient's, and when the
+    /// record cannot be read.
+    pub async fn try_alone(&self, ingest: &Ingest<'_>, bundle: &Value) -> Result<(), Fault> {
+        let Some(held) = &self.withdrawn else {
+            return Ok(());
+        };
+        held.of_patient(match resource(bundle, "Patient") {
+            Some((_, patient)) => ingest.known_ehr(patient).await,
+            None => Ok(None),
+        })
+    }
+
+    /// Returns what the visit's composition becomes.
+    #[must_use]
+    pub const fn change(&self) -> Change {
+        if self.opened.is_some() {
+            Change::Opened
+        } else if self.update.is_some() {
+            Change::Changed
+        } else if self.withdrawn.is_some() {
+            Change::Withdrawn
+        } else {
+            Change::Unchanged
+        }
+    }
+
+    /// Remembers the visit as the record now holds it, `ingested` being what
+    /// the message stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault::Contended`] when another message about the visit was
+    /// remembered since this one was read, and [`Fault::State`] when it cannot
+    /// be written. The message is to be sent again then.
+    pub async fn remember(self, facade: &Facade, ingested: Option<&Ingested>) -> Result<(), Fault> {
+        let Some(next) = self.next else {
+            return Ok(());
+        };
+        let next = match self.opened {
+            None => next,
+            Some(position) => match ingested.and_then(|ingested| stored(ingested, position)) {
+                Some(id) => next.stored_as(id),
+                None => return Ok(()),
+            },
+        };
+        if placed::write(facade.store(), &self.key, &next, self.after).await? {
+            Ok(())
+        } else {
+            Err(Fault::Contended)
+        }
+    }
+}
+
+/// Returns the id the entry at `position` was stored under.
+fn stored(ingested: &Ingested, position: usize) -> Option<&FhirResourceId> {
+    match ingested.entries().get(position)? {
+        EntryOutcome::Committed(committed) => Some(&committed.id),
+        EntryOutcome::Skipped(_) | EntryOutcome::Consumed(_) => None,
+    }
+}
+
+/// Reads what `message` does to its visit and puts the `Encounter` that is
+/// stored for it in `bundle`; `None` when the message has no visit to store.
+///
+/// A visit nothing of which is stored leaves the Bundle's own `Encounter`
+/// without a profile, so no program takes it.
+///
+/// # Errors
+///
+/// Returns [`Fault`] for a visit the message does not fit, and when the state
+/// or the record cannot be read.
+pub async fn due(
+    (facade, client): (&Facade, &CdrClient),
+    (message, zones): (&Message, &Zones<'_>),
+    sender: (&str, &str),
+    bundle: &mut Value,
+) -> Result<Option<Due>, Fault> {
+    let Some((position, told)) = resource(bundle, ENCOUNTER) else {
+        return Ok(None);
+    };
+    let told = told.clone();
+    if !claims(&told)
+        || facade
+            .programs()
+            .candidates(&[String::from(PROFILE)])
+            .is_empty()
+    {
+        return Ok(None);
+    }
+    // A result names its visit too, and a message that does nothing to a visit opens none.
+    let numbered = read::number(message, sender).ok();
+    let (Some(trigger), Some((issuer, number))) = (read::trigger(message), numbered) else {
+        replace(bundle, position, unclaimed(told));
+        return Ok(None);
+    };
+    let item = ItemId {
+        id: number.to_owned(),
+        kind: String::from(VISIT_NUMBER),
+        issuer: match issuer {
+            Issuer::Universal { id, .. } | Issuer::Namespace { id, .. } => Some(id.to_owned()),
+            Issuer::Sender { application, .. } => Some(application.to_owned()),
+        },
+    };
+    let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
+    let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
+    let said = read::said(message, trigger, zones)?;
+    let decided = plan::decide(held.as_ref().map(|visit| &visit.record), &said)?;
+    let mut due = Due {
+        number: item,
+        key,
+        after: held.as_ref().map(|visit| visit.revision),
+        next: None,
+        opened: None,
+        update: None,
+        withdrawn: None,
+    };
+    let encounter = held.and_then(|visit| visit.record.encounter);
+    match decided {
+        Plan::Open { edits, next } => {
+            let whole = encounter::merged(message, (&told, None), &edits);
+            replace(bundle, position, whole);
+            due.opened = Some(position);
+            due.next = Some(next);
+        }
+        Plan::Change { edits, next } => {
+            let (id, binding) = bound(facade, encounter.as_deref()).await?;
+            let whole = changed((facade, client), message, (&told, &id, &binding), &edits).await?;
+            replace(bundle, position, whole);
+            due.update = Some((position, Update { id, binding }));
+            due.next = Some(next);
+        }
+        Plan::Withdraw { next } => {
+            let (id, binding) = bound(facade, encounter.as_deref()).await?;
+            replace(bundle, position, unclaimed(told));
+            due.withdrawn = Some(Held::of((&id, &binding))?);
+            due.next = Some(next);
+        }
+        Plan::Remember { next } => {
+            replace(bundle, position, unclaimed(told));
+            due.next = Some(next);
+        }
+        Plan::Superseded => replace(bundle, position, unclaimed(told)),
+    }
+    Ok(Some(due))
+}
+
+/// Returns the id and the place of the stored `encounter`.
+async fn bound(
+    facade: &Facade,
+    encounter: Option<&str>,
+) -> Result<(FhirResourceId, CompositionBinding), Fault> {
+    let id = encounter
+        .and_then(|id| FhirResourceId::new(id).ok())
+        .ok_or(Fault::Gone)?;
+    let binding = facade.store().binding_of(ENCOUNTER, &id).await?;
+    Ok((id, binding.ok_or(Fault::Gone)?))
+}
+
+/// Returns the stored `Encounter` at `binding` with `edits` applied.
+async fn changed(
+    (facade, client): (&Facade, &CdrClient),
+    message: &Message,
+    (told, id, binding): (&Value, &FhirResourceId, &CompositionBinding),
+    edits: &BTreeMap<VisitField, Edit>,
+) -> Result<Value, Fault> {
+    let held = Held::of((id, binding))?;
+    let (version, composition) = facade
+        .ingest(client.clone())
+        .latest(&held.ehr_id, &held.container)
+        .await
+        .map_err(gone)?;
+    let standing = emit::resources_of(facade, client, &held.ehr_id, &version, &composition)
+        .await
+        .map_err(Fault::Record)?
+        .into_iter()
+        .find(|resource| resource.kind == ENCOUNTER && resource.id == id.as_str())
+        .ok_or(Fault::Gone)?;
+    let mut standing = standing.body;
+    standing.insert(
+        String::from("participant"),
+        encounter::clinicians(&composition),
+    );
+    let standing = Value::Object(standing);
+    Ok(encounter::merged(message, (told, Some(&standing)), edits))
+}
+
+/// Returns the fault of a composition the CDR did not answer: a deleted or an
+/// absent one is gone, and every other refusal is the record's.
+fn gone(refused: Refused) -> Fault {
+    match refused.status() {
+        http::StatusCode::GONE | http::StatusCode::NOT_FOUND => Fault::Gone,
+        _ => Fault::Record(refused),
+    }
+}
+
+/// Whether `resource` claims the bridge's visit profile.
+fn claims(resource: &Value) -> bool {
+    resource
+        .get("meta")
+        .and_then(|meta| meta.get("profile"))
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .any(|profile| profile.as_str() == Some(PROFILE))
+}
+
+/// Returns `resource` claiming no profile.
+fn unclaimed(mut resource: Value) -> Value {
+    if let Value::Object(members) = &mut resource {
+        members.remove("meta");
+    }
+    resource
+}
+
+/// Returns the first resource of type `kind` in `bundle`, with its position
+/// among the entries.
+fn resource<'b>(bundle: &'b Value, kind: &str) -> Option<(usize, &'b Value)> {
+    bundle
+        .get("entry")?
+        .as_array()?
+        .iter()
+        .enumerate()
+        .filter_map(|(position, entry)| Some((position, entry.get("resource")?)))
+        .find(|(_, resource)| resource.get("resourceType").and_then(Value::as_str) == Some(kind))
+}
+
+/// Puts `resource` in the entry of `bundle` at `position`.
+fn replace(bundle: &mut Value, position: usize, resource: Value) {
+    let Value::Object(bundle) = bundle else {
+        return;
+    };
+    let Some(Value::Array(entries)) = bundle.get_mut("entry") else {
+        return;
+    };
+    if let Some(Value::Object(entry)) = entries.get_mut(position) {
+        entry.insert(String::from("resource"), resource);
+    }
+}
+
+/// Returns why the visit `message` tells of is not kept, `None` for a message
+/// that tells of none.
+///
+/// The caller asks it for a message [`due`] took no visit of.
+#[must_use]
+pub fn unkept(message: &Message, sender: (&str, &str)) -> Option<&'static str> {
+    read::trigger(message)?;
+    match read::number(message, sender) {
+        Ok(_) => Some(
+            "the visit is not stored: no loaded mapping takes it; list the set hl7v2-visit in [mappings] shipped, and its profile in the source when the source names profiles",
+        ),
+        Err(NoVisit::Planned) => Some("the visit is not stored: a planned visit is not kept"),
+        Err(NoVisit::Unnumbered) => Some("the visit is not stored: the message does not number it"),
+        Err(NoVisit::Absent) => None,
+    }
+}

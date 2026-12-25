@@ -316,6 +316,7 @@ fn client(cdr: &MockServer) -> Result<CdrClient, Box<dyn Error>> {
 /// Returns the settings of a run, with the visit derivation when `visits`.
 fn settings(visits: bool) -> Result<EtlSettings, Box<dyn Error>> {
     Ok(EtlSettings {
+        code_systems: ferrobridge_server::structuremap::engine::vocabulary::Systems::default(),
         compositions: Some(CheckedQuery::new(Query::Compositions, COMPOSITIONS)?),
         page_size: ferrobridge_server::cdr::query::PageSize::new(100)?,
         type_concept_id: 32817,
