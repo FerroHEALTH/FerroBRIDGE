@@ -10,7 +10,6 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
-use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::Prefer;
 use crate::cdr::ids::EhrId;
@@ -52,9 +51,7 @@ use super::refusal::engine_refusal;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
-use super::replace::Next;
 use super::replace::Sent;
-use super::replace::next;
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
@@ -187,17 +184,9 @@ impl Ingest<'_> {
             built: &built,
             arrived: &arrived,
         };
-        // A replay changes nothing, so it is held against what a revision would commit.
-        let committed = next(program, &self.settings.system_id, (&whole, &entry), sent)?;
-        if let Next::Replaced(ref composition) = committed
-            && !self
-                .outside_changed(program, composition, &entry, sent)
-                .await?
-                .is_empty()
-        {
+        let Some(committed) = self.resent(program, (&whole, &entry), sent).await? else {
             return Ok(Recognised::Revised(known));
-        }
-        let committed = strict_read(&committed.into_composition())?;
+        };
         if same_content(&committed, &instant, &standing.composition) {
             return Ok(Recognised::Replayed(
                 standing.replayed(entry.isolate(&whole)),
@@ -564,7 +553,7 @@ pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Resul
 /// names sits under in the standing composition ([`rooted_at`]).
 ///
 /// A standing composition that no longer holds the entry answers `program`
-/// as it is, and [`Ingest::replaced`] refuses the update with its `404`.
+/// as it is, and `Ingest::replaced` refuses the update with its `404`.
 ///
 /// # Errors
 ///

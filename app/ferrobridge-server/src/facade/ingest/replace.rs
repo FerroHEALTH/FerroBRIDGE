@@ -33,6 +33,7 @@ use fhirconnect::resolve::program::target::Target;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::matching::node_id_matches;
+use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
@@ -45,6 +46,7 @@ use super::Ingest;
 use super::Refused;
 use super::Revision;
 use super::binding::canonical_of;
+use super::binding::strict_read;
 use super::refusal::about_another;
 use super::refusal::engine_refusal;
 
@@ -82,7 +84,7 @@ pub(super) struct Sent<'a> {
 
 /// How the next version of a composition came about.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Next {
+enum Next {
     /// It is the composition the resource maps to: the standing one was this
     /// bridge's and held nothing else.
     Built(CanonicalComposition),
@@ -92,7 +94,7 @@ pub(super) enum Next {
 
 impl Next {
     /// Returns the composition.
-    pub(super) fn into_composition(self) -> CanonicalComposition {
+    fn into_composition(self) -> CanonicalComposition {
         match self {
             Self::Built(composition) | Self::Replaced(composition) => composition,
         }
@@ -107,7 +109,7 @@ impl Next {
 /// Returns a `422` when the resource maps to the whole composition and a
 /// section of that holds an entry the resource does not have beside its own,
 /// and when the resource maps to no entry of the program's archetype.
-pub(super) fn next(
+fn next(
     program: &Loaded,
     system_id: &str,
     (standing, target): (&CanonicalComposition, &Entry),
@@ -200,6 +202,32 @@ impl Ingest<'_> {
         Ok(without_uid(&next.into_composition()))
     }
 
+    /// Returns what an update of the entry `target` of `standing` by `sent`
+    /// would commit, or nothing when it would change what the whole composition
+    /// shares. A create sent again changes nothing, so it is held against this.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of [`next`], and a `422` when the composition is no
+    /// valid openEHR `COMPOSITION`.
+    pub(super) async fn resent(
+        &self,
+        program: &Loaded,
+        (standing, target): (&CanonicalComposition, &Entry),
+        sent: Sent<'_>,
+    ) -> Result<Option<Composition>, Refused> {
+        let next = next(program, &self.settings.system_id, (standing, target), sent)?;
+        if let Next::Replaced(composition) = &next
+            && !self
+                .outside_changed(program, composition, target, sent)
+                .await?
+                .is_empty()
+        {
+            return Ok(None);
+        }
+        strict_read(&next.into_composition()).map(Some)
+    }
+
     /// Returns the FHIRPath of each element of `sent` that belongs to the whole
     /// composition and that `composition`, which replaces the entry `target`
     /// alone, holds with another value: a time or an author.
@@ -207,7 +235,7 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns the refusal of the engine, when `composition` does not map back.
-    pub(super) async fn outside_changed(
+    async fn outside_changed(
         &self,
         program: &Loaded,
         composition: &CanonicalComposition,
@@ -461,8 +489,8 @@ fn framed(
                 .and_then(serde_json::Value::as_object_mut),
             stood,
         ) {
-            (Some(context), Some(stood)) => {
-                let names: BTreeSet<String> = context
+            (Some(event), Some(stood)) => {
+                let names: BTreeSet<String> = event
                     .keys()
                     .chain(
                         stood
@@ -474,7 +502,7 @@ fn framed(
                     .collect();
                 for name in names {
                     if !says(&format!("/context/{name}")) {
-                        keep(context, stood, &name);
+                        keep(event, stood, &name);
                     }
                 }
             }
