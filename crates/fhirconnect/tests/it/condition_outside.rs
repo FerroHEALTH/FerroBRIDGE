@@ -107,6 +107,44 @@ fn reading(
     Ok(index.build_composition(&values, laws::NOW)?)
 }
 
+/// Takes the value of the first lot of `composition` away and says instead that
+/// it is not known.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn first_lot_unknown(composition: CanonicalComposition) -> Option<CanonicalComposition> {
+    fn first<'v>(
+        value: &'v mut serde_json::Value,
+        node: &str,
+    ) -> Option<&'v mut serde_json::Value> {
+        if value.get("archetype_node_id").is_some_and(|id| id == node) {
+            return Some(value);
+        }
+        match value {
+            serde_json::Value::Object(members) => {
+                members.values_mut().find_map(|held| first(held, node))
+            }
+            serde_json::Value::Array(items) => items.iter_mut().find_map(|held| first(held, node)),
+            _ => None,
+        }
+    }
+    let (template, generation) = (
+        composition.template_id().to_owned(),
+        composition.generation(),
+    );
+    let mut value = composition.into_value();
+    let lot = first(&mut value, "at0010")?.as_object_mut()?;
+    lot.remove("value")?;
+    lot.insert(
+        String::from("null_flavour"),
+        serde_json::json!({"_type": "DV_CODED_TEXT", "value": "unknown", "defining_code": {
+            "_type": "CODE_PHRASE", "code_string": "253",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"}}}),
+    );
+    Some(CanonicalComposition::new(value, template, generation))
+}
+
 /// Returns the amount an Observation carries.
 fn amount_of(resource: &Value) -> Option<String> {
     let quantity = resource.get("valueQuantity")?;
@@ -151,23 +189,34 @@ fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>
     // true or false for the mapping, over all the path finds.
     let index = protocol_template()?;
     let program = compiled_models(EVERY, &[EVERY], &index, &StaticMappingCodes::default())?;
-    for (lots, mapped) in [
-        (&["Synthetic lot B"][..], true),
-        (&["Synthetic lot A", "Synthetic lot B"], true),
-        (&["Synthetic lot A", "Synthetic lot C"], false),
+    let lots = |lots: &[&str]| reading(&index, 1, lots);
+    let second = &["Synthetic lot A", "Synthetic lot B"];
+    for (case, built, mapped) in [
+        ("the one lot", lots(&["Synthetic lot B"])?, true),
+        ("the second lot", lots(second)?, true),
+        (
+            "the second lot behind one that is not known",
+            first_lot_unknown(lots(second)?).ok_or("a first lot")?,
+            true,
+        ),
+        (
+            "no such lot",
+            lots(&["Synthetic lot A", "Synthetic lot C"])?,
+            false,
+        ),
     ] {
         let outbound = to_fhir(
             &program,
             &SCHEMAS,
             &index,
-            &reading(&index, 1, lots)?,
+            &built,
             &Seams::default(),
             &CallContext::new(),
         )?;
         assert_eq!(
             mapped,
             amount_of(outbound.value()).is_some(),
-            "{lots:?}: {:?}",
+            "{case}: {:?}",
             outbound.value()
         );
     }
