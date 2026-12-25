@@ -61,26 +61,6 @@ mappings:
       fhir: "$resource.requester"
       openehr: "$composition/composer"
 
-  # A reason with no direction forbids it as well, and R4 requires `allowed[x]` beside the reason.
-  - name: "forbiddenByReason"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype/activities[at0001]"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "activities[at0001]/description[at0002]/items[at0129]/items[at0132]"
-      operator: "empty"
-    manual:
-      - name: "notPermitted"
-        fhir:
-          - path: "substitution.allowed.as(Boolean)"
-            value: "false"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "activities[at0001]/description[at0002]/items[at0129]/items[at0154]"
-          operator: "not empty"
-
   # The activity repeats (0..*), so one mapping holds it and every element
   # of the order runs below it, in the one activity the request describes.
   - name: "order"
@@ -180,6 +160,26 @@ mappings:
                 targetAttribute: "defining_code/code_string"
                 operator: "one of"
                 criteria: "at0169"
+
+        # A reason with no direction forbids it as well, and R4 requires `allowed[x]` beside the reason.
+        - name: "forbiddenByReason"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "description[at0002]/items[at0129]"
+          openehrCondition:
+            targetRoot: "description[at0002]/items[at0129]"
+            targetAttribute: "items[at0132]"
+            operator: "empty"
+          manual:
+            - name: "notPermitted"
+              fhir:
+                - path: "substitution.allowed.as(Boolean)"
+                  value: "false"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "items[at0154]"
+                operator: "not empty"
 
         # The archetype has a reason for forbidding it alone, "why an ordered item should not be substituted".
         - name: "substitutionReason"
