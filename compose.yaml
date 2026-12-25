@@ -145,12 +145,25 @@
 # needs, with its keys; the `summary` profile fetches the published FHIR
 # packages the patient summary is checked against. The `cdm` profile stands up the OMOP CDM database and applies the
 # DDL; the `vocab` profile loads an OHDSI Athena export you downloaded
-# yourself; the `console` profile runs the operator console beside the bridge.
+# yourself; the `etl` profile runs the OMOP load from your CDR, with both of
+# those; the `console` profile runs the operator console beside the bridge.
 # None of them runs on a plain `docker compose up`.
 
 # Without this the project is named after the directory the file sits in, and
 # the container, network and volume names move when you rename the directory.
 name: ferrobridge
+
+# The CDR and the credentials the bridge shows it, passed through from your shell
+# or .env when they are set there.
+x-cdr: &cdr-environment
+  FERROBRIDGE__CDR__ENDPOINT__URL:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__USER:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__PASSWORD_FILE:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__ISSUER:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__TOKEN_ENDPOINT:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_ID:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_SECRET_FILE:
+  FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__AUDIENCE:
 
 services:
   ferrobridge:
@@ -175,14 +188,7 @@ services:
       # shell or .env ONLY when it is set there. That is what keeps an
       # unconfigured lane off: an empty base URL would be a boot error, an
       # absent one is a lane the server never starts.
-      FERROBRIDGE__CDR__ENDPOINT__URL:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__USER:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__PASSWORD_FILE:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__ISSUER:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__TOKEN_ENDPOINT:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_ID:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_SECRET_FILE:
-      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__AUDIENCE:
+      <<: *cdr-environment
       FERROBRIDGE__TERMINOLOGY__ENDPOINT__URL:
       FERROBRIDGE__TERMINOLOGY__WIRE_VERSION:
       FERROBRIDGE__TERMINOLOGY__ENDPOINT__CREDENTIALS__USER:
@@ -264,7 +270,7 @@ services:
   # pg_hba.conf admits a TCP connection over TLS only.
   cdm:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
-    profiles: [cdm, vocab]
+    profiles: [cdm, vocab, etl]
     restart: unless-stopped
     command:
       - postgres
@@ -310,7 +316,7 @@ services:
   # no network. It keeps a pair it made before.
   cdm-tls:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
-    profiles: [cdm, vocab]
+    profiles: [cdm, vocab, etl]
     entrypoint: ["sh", "/tls.sh"]
     restart: "no"
     network_mode: none
@@ -336,7 +342,7 @@ services:
   #   docker compose --profile cdm run --rm cdm-init
   cdm-init:
     image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.43}
-    profiles: [cdm]
+    profiles: [cdm, etl]
     command: ["cdm", "init"]
     restart: "no"
     depends_on:
@@ -365,7 +371,7 @@ services:
   #     docker compose --profile vocab run --rm vocab-load
   vocab-load:
     image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.43}
-    profiles: [vocab]
+    profiles: [vocab, etl]
     command: ["vocab", "load", "/vocabulary", "--schema", "cdm"]
     restart: "no"
     depends_on:
@@ -381,6 +387,45 @@ services:
         source: ${FERROBRIDGE_VOCAB_DIR:-./vocabulary}
         target: /vocabulary
         read_only: true
+    read_only: true
+    # The TLS relay's socket, as for the bridge above.
+    tmpfs:
+      - /tmp:size=1m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # One shot: the OMOP load. It reads every composition of the CDR, maps it with
+  # the published OMOCL library, which the image holds, and writes the rows into
+  # the database above. The CDR and its credentials are the bridge's own
+  # variables; the rest of the load is in ./config/etl.toml.
+  # https://ferrobridge.eu/docs/integrate/omop-etl.html shows every step.
+  #
+  #   docker compose --profile etl run --rm etl-run
+  etl-run:
+    image: ghcr.io/ferrohealth/ferrobridge:${FERROBRIDGE_VERSION:-0.0.43}
+    profiles: [etl]
+    command: ["etl", "run"]
+    restart: "no"
+    depends_on:
+      cdm:
+        condition: service_healthy
+    environment:
+      <<: *cdr-environment
+      FERROBRIDGE_CONFIG: ${FERROBRIDGE_ETL_CONFIG:-/etc/ferrobridge/etl.toml}
+      FERROBRIDGE__CDM__URL_FILE: /run/secrets/cdm_url
+    secrets:
+      - cdm_url
+      - cdr_password
+    volumes:
+      - cdm-ca:/etc/cdm-ca:ro
+      - type: bind
+        source: ${FERROBRIDGE_CONFIG_DIR:-./config}
+        target: /etc/ferrobridge
+        read_only: true
+        bind:
+          create_host_path: true
     read_only: true
     # The TLS relay's socket, as for the bridge above.
     tmpfs:

@@ -188,7 +188,7 @@ classify() {
     AI_STATEMENT.md | CHANGELOG.md | CITATION.cff | CLAUDE.md | CODE_OF_CONDUCT.md) echo inert ;;
     CONTRIBUTING.md | GOVERNANCE.md | MAINTAINERS.md | SECURITY.md | SUPPORT.md) echo inert ;;
     # Run by the family demo alone, which `shows_family` switches.
-    e2e/family/* | compose.quickstart.yaml | scripts/quickstart/hl7v2.sh) echo inert ;;
+    e2e/family/* | compose.quickstart.yaml | scripts/quickstart/hl7v2.sh | scripts/quickstart/omop.sh) echo inert ;;
     LICENSE | NOTICE | llms.txt | compose.yaml | sonar-project.properties) echo inert ;;
     .dockerignore | .editorconfig | .gitattributes | .gitignore | .hadolint.yaml | .mcp.json) echo inert ;;
     scripts/checks/comment-style.sh) echo inert ;;
@@ -269,10 +269,10 @@ classify() {
 }
 
 # Whether a path of the list on stdin is one the family demo runs from: its own
-# files, those of the HL7 v2 quickstart and the page that shows it, and the
+# files, those of the two quickstarts it runs, the page of the first, and the
 # image recipe.
 shows_family() {
-  grep -qxE 'e2e/family/.*|compose(\.quickstart)?\.yaml|scripts/quickstart/hl7v2\.sh|docker/Dockerfile|\.github/workflows/family-demo\.yml|website/book/src/tutorials/first-hl7v2-message\.md'
+  grep -qxE 'e2e/family/.*|compose(\.quickstart)?\.yaml|scripts/quickstart/(hl7v2|omop)\.sh|scripts/release/omocl-files\.sh|docker/Dockerfile|\.github/workflows/family-demo\.yml|website/book/src/tutorials/first-hl7v2-message\.md'
 }
 
 # The workspace graph from cargo metadata, as JSON:
@@ -641,7 +641,7 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the quickstart is inert" "compose.yaml" false ""
   check "the HL7 v2 quickstart is inert" "compose.quickstart.yaml" false ""
   check "the family demo is inert" "e2e/family/run.sh" false ""
-  for want in e2e/family/messages/laboratory.hl7 compose.yaml compose.quickstart.yaml \
+  for want in e2e/family/messages/laboratory.hl7 scripts/quickstart/omop.sh compose.yaml compose.quickstart.yaml \
     website/book/src/tutorials/first-hl7v2-message.md; do
     if ! shows_family <<<"$want"; then
       echo "self-test: a change to $want does not run the family demo" >&2

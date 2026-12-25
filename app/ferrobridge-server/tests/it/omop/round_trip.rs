@@ -385,3 +385,36 @@ async fn the_laboratory_round_trip_writes_the_reviewed_rows_and_a_rerun_changes_
     );
     Ok(())
 }
+
+/// A configuration that names no OMOCL file runs the published library, which
+/// writes the rows its three laboratory files write.
+#[tokio::test]
+async fn the_shipped_library_loads_with_no_mapping_named() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let postgres = containers::postgres().await?;
+    build_cdm(&postgres).await?;
+    upload_template(&cdr).await?;
+    let client = CdrClient::new(&CdrConfig::new(format!("{}/", cdr.base_url()).parse()?))?;
+    let ehr = create_ehr(&client).await?;
+    let index = WebTemplateIndex::build(&TemplateSource::opt14(LABORATORY_REPORT_OPT)?)?;
+    let laboratory = LABORATORIES.first().ok_or("a laboratory composition")?;
+    create(&client, &ehr, &canonical(&index, laboratory)?).await?;
+
+    let scratch = tempfile::tempdir()?;
+    let config = configuration(scratch.path(), &cdr, &postgres, scratch.path())?;
+    let text = std::fs::read_to_string(&config)?;
+    let (unnamed, _) = text
+        .split_once("[mappings]")
+        .ok_or("the configuration names its mappings")?;
+    std::fs::write(&config, unnamed)?;
+
+    let report = etl_run(&config).await?;
+    assert_eq!(1, report.compositions.committed, "{report}");
+    assert!(report.refusals.is_empty(), "{report}");
+    assert_eq!(Some(&2), report.rows.get("measurement"), "{report}");
+    assert_eq!(Some(&1), report.rows.get("specimen"), "{report}");
+    Ok(())
+}

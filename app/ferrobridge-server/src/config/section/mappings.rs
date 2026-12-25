@@ -55,6 +55,15 @@ pub struct Mappings {
     /// The directory the OMOCL files `etl run` maps with are read from,
     /// recursively.
     pub omocl: Option<PathBuf>,
+    /// The OMOCL sets of the server itself `etl run` maps with, by name:
+    /// `library`, the published OMOCL library, and `kds-person`.
+    ///
+    /// They lie below the files of `omocl` and of the console: a file at the
+    /// same path takes the place of the shipped one, and so does a file of a
+    /// set named later. With `[etl] aql` or `[omop_incremental]` set and
+    /// neither this key nor `omocl` named, `library` runs. An empty list turns
+    /// that off.
+    pub shipped_omocl: Option<Vec<String>>,
     /// The directory holding the patched copy of the HL7 FHIR to OMOP guide
     /// 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as
     /// `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it.

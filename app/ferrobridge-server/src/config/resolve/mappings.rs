@@ -10,6 +10,7 @@ use crate::config::MappingSettings;
 use crate::config::Settings;
 use crate::config::error::Error;
 use crate::mappings::shipped::Shipped;
+use crate::mappings::shipped::omop::OmoclSet;
 
 /// Returns the mapping-set paths `mappings` names, when it names both.
 ///
@@ -75,6 +76,41 @@ pub(crate) fn shipped(names: &[String], demographic: bool) -> Result<Vec<Shipped
         let set = Shipped::named(name)
             .ok_or_else(|| refused("which is no set it ships"))?
             .with_parties(demographic);
+        if sets.contains(&set) {
+            return Err(refused("which it already names"));
+        }
+        sets.push(set);
+    }
+    Ok(sets)
+}
+
+/// Returns the shipped OMOCL sets `config` runs, in the order written: the ones
+/// it names, and the published library when a load from the CDR is set up and
+/// no OMOCL file is named.
+///
+/// # Errors
+///
+/// Returns [`Error::ShippedOmocl`] for a name the server ships no set under and
+/// for a name written twice.
+pub(in crate::config) fn omocl_sets(config: &Config) -> Result<Vec<OmoclSet>, Error> {
+    let mappings = &config.mappings;
+    let Some(names) = mappings.shipped_omocl.as_ref() else {
+        let loads = config.omop_incremental.enabled
+            || config.etl.as_ref().is_some_and(|etl| !etl.aql.is_empty());
+        return Ok(if loads && mappings.omocl.is_none() {
+            vec![OmoclSet::Library]
+        } else {
+            Vec::new()
+        });
+    };
+    let mut sets = Vec::with_capacity(names.len());
+    for name in names {
+        let refused = |reason| Error::ShippedOmocl {
+            name: name.clone(),
+            reason,
+            known: OmoclSet::ALL.map(OmoclSet::name).join(", "),
+        };
+        let set = OmoclSet::named(name).ok_or_else(|| refused("which is no set it ships"))?;
         if sets.contains(&set) {
             return Err(refused("which it already names"));
         }

@@ -16,6 +16,7 @@ use crate::etl::report::RunReport;
 use crate::etl::{RunError, RunOptions};
 use crate::mappings::files::{Language, Root};
 use crate::mappings::revisions::{Console, Revisions};
+use crate::mappings::shipped::omop::{self, OmoclSet};
 use ferrobridge_operator_api::etl::{Run, RunKind, RunVersions, Stop};
 use omop_cdm::database::{CdmPool, ConnectError};
 use omop_cdm::fields::KeyFields;
@@ -180,11 +181,13 @@ pub fn missing_section(settings: &Settings) -> Option<&'static str> {
     }
 }
 
-/// Whether `settings` name an OMOCL set: `[mappings] omocl`, or the console's
-/// files, which the operator API saves when `[state]` is configured.
+/// Whether `settings` name an OMOCL set: `[mappings] omocl`, a shipped one, or
+/// the console's files, which the operator API saves when `[state]` is configured.
 #[must_use]
 pub fn has_omocl(settings: &Settings) -> bool {
-    settings.omocl_directory.is_some() || console_omocl(settings)
+    settings.omocl_directory.is_some()
+        || !settings.shipped_omocl.is_empty()
+        || console_omocl(settings)
 }
 
 /// Whether the console's files join the OMOCL set.
@@ -194,7 +197,7 @@ pub(crate) fn console_omocl(settings: &Settings) -> bool {
 
 /// Reads the OMOCL set `etl run` maps with: `[mappings] omocl`, then the
 /// running revision's console files, read through `store` or a store opened
-/// on `[state]`.
+/// on `[state]`, then the shipped sets.
 ///
 /// The provisioned directory owns a path both hold, as it does in the
 /// operator reload (no specification governs this: our own design).
@@ -219,11 +222,17 @@ pub async fn omocl_set(
             Some(&opened)
         }
     };
-    omocl_read(settings.omocl_directory.as_deref(), console).await
+    omocl_read(
+        settings.omocl_directory.as_deref(),
+        &settings.shipped_omocl,
+        console,
+    )
+    .await
 }
 
 /// Reads the OMOCL set of the provisioned `directory` and, when `console`
-/// is given, of the running revision of the console's files it keeps.
+/// is given, of the running revision of the console's files it keeps, over the
+/// `shipped` sets.
 ///
 /// # Errors
 ///
@@ -232,6 +241,7 @@ pub async fn omocl_set(
 /// be read.
 pub async fn omocl_read(
     directory: Option<&std::path::Path>,
+    shipped: &[OmoclSet],
     console: Option<&crate::store::Store>,
 ) -> Result<omocl::model::load::MappingSet, JobError> {
     let roots: Vec<Root> = directory
@@ -250,7 +260,18 @@ pub async fn omocl_read(
             JobError::Mappings(MapperError::Read { path, source })
         },
     )?;
-    read_tree(&sources.omocl, directory).map_err(JobError::Mappings)
+    if shipped.contains(&OmoclSet::Library) {
+        tracing::info!(
+            left_out = omop::left_out()
+                .iter()
+                .map(|(path, _)| *path)
+                .collect::<Vec<_>>()
+                .join(","),
+            "the published OMOCL library runs without some of its files"
+        );
+    }
+    let files = omop::below(sources.omocl, directory, shipped);
+    read_tree(&files, directory).map_err(JobError::Mappings)
 }
 
 /// Runs the OMOP ETL once over `settings` and returns its report.

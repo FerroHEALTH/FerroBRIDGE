@@ -478,9 +478,11 @@ FERROBRIDGE_VOCAB_DIR=/srv/athena/2026-09 \
 
 `vocab load DIR --schema NAME` replaces each vocabulary table from the download; the
 [deployment shape](deployment-shape.md#loading-the-vocabulary) page has the
-files it reads and the licences you accept. `etl run` is a working job; the image runs it as
-`ferrobridge etl run` with the `[etl]` section the configuration page
-describes.
+files it reads and the licences you accept.
+
+The `etl` profile runs the load itself, from your CDR into that database. [A
+first load, step by step](../integrate/omop-etl.md#a-first-load-step-by-step)
+shows every command.
 
 ## Sources
 

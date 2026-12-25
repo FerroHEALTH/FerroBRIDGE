@@ -24,6 +24,8 @@ use crate::facade::programs::Programs;
 use crate::facade::search::Catalog;
 use crate::mappings::files::Sources;
 use crate::mappings::shipped::Shipped;
+use crate::mappings::shipped::omop;
+use crate::mappings::shipped::omop::OmoclSet;
 use crate::mappings::shipped::provision::Keeper;
 use crate::mappings::tree::Tree;
 use crate::operations::lane::OperationsLane;
@@ -71,9 +73,11 @@ pub struct Reloader {
     pub templates: Option<PathBuf>,
     /// The CDR the templates are fetched from otherwise.
     pub cdr: Option<crate::cdr::CdrClient>,
-    /// Whether `[mappings] omocl` is configured. The console's OMOCL files
-    /// are checked whenever there are any.
-    pub omocl: bool,
+    /// The provisioned OMOCL directory. The console's OMOCL files are checked
+    /// whenever there are any.
+    pub omocl: Option<PathBuf>,
+    /// The OMOCL sets the server ships, below those files.
+    pub shipped_omocl: Vec<OmoclSet>,
     /// The facade, when it runs.
     pub facade: Option<Arc<Facade>>,
     /// The operations lane, when it runs.
@@ -119,6 +123,7 @@ impl Reloader {
             omocl,
             structuremap,
         } = sources;
+        let omocl = omop::below(omocl.clone(), self.omocl.as_deref(), &self.shipped_omocl);
         let templates = match (self.templates.as_deref(), self.cdr.as_ref()) {
             (Some(directory), _) => Some(Templates::Directory(directory)),
             (None, Some(client)) => Some(Templates::Cdr(client)),
@@ -133,7 +138,7 @@ impl Reloader {
                 &self.shipped,
             ),
             templates,
-            (self.omocl || !omocl.is_empty()).then_some(omocl),
+            (self.omocl.is_some() || !omocl.is_empty()).then_some(&omocl),
             (!structuremap.is_empty()).then_some(structuremap),
         )
         .await

@@ -261,7 +261,8 @@ async fn build_operator(
                 .as_ref()
                 .map(|mappings| mappings.templates.clone()),
             cdr,
-            omocl: settings.omocl_directory.is_some(),
+            omocl: settings.omocl_directory.clone(),
+            shipped_omocl: settings.shipped_omocl.clone(),
             facade,
             operations,
             structuremaps,

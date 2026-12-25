@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# What the lane `omop` lays over the product's own compose.yaml: the image under
+# test, the demo's network, where every product is on localhost, and the key the
+# bridge signs in at FerroSMART with. Everything else is what a reader runs.
+# No specification governs this: our own design.
+
+x-bridge: &bridge
+  image: ${FAMILY_BRIDGE_IMAGE:?run.sh names the image}
+  network_mode: container:ferrobridge-family-net-1
+
+services:
+  cdm:
+    network_mode: container:ferrobridge-family-net-1
+
+  cdm-init: *bridge
+
+  vocab-load: *bridge
+
+  etl-run:
+    <<: *bridge
+    environment:
+      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_AUTH: private_key_jwt
+      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__PRIVATE_KEY_FILE: /run/demo/client.pem
+      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__KID: ferrobridge
+      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__RESOURCE: ${FERROBRIDGE__CDR__ENDPOINT__URL}
+      FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__SCOPE: ${FAMILY_CDR_SCOPE:?run.sh names the scope}
+    volumes:
+      - ${FAMILY_WORK:?run.sh names its folder}/bridge:/run/demo:ro

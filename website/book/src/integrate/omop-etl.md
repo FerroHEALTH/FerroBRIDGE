@@ -9,20 +9,127 @@ openEHR CDR.
 The OMOP side of FerroBRIDGE turns openEHR content into rows in an OMOP Common
 Data Model v5.4 database, driven by OMOCL mapping files. OMOP is a relational
 analytics schema, so the deliverable is populated tables. `ferrobridge cdm
-init` creates the tables and `ferrobridge etl run` maps each composition with the files in
-`[mappings] omocl` and, when the operator API is on with `[state]`, the
+init` creates the tables and `ferrobridge etl run` maps each composition with the
+shipped OMOCL sets, the files in `[mappings] omocl` and, when the operator API is on with `[state]`, the
 OMOCL files of the console's running revision. A provisioned file owns a path
-both hold, and two files that define the same mapping refuse the
+that the console or a shipped set also holds, and two files that define the same mapping refuse the
 run.
 
-The release ships no OMOCL file and no vocabulary: you bring both
-([What you need in place](#what-you-need-in-place)).
+The published OMOCL library comes with FerroBRIDGE. The vocabulary is a licensed
+download, which you bring.
 
 Two tasks have pages of their own: [loading FHIR into the CDM with no
 CDR](omop-fhir-load.md), and [checking the CDM](omop-quality.md) with the
 Data Quality Dashboard and the vocabulary check of OMOCL files.
 
 <!-- toc -->
+
+## A first load, step by step
+
+Six steps take the compositions of your CDR into an OMOP database of your own.
+You need Docker, the `compose.yaml` of a
+[release](https://github.com/FerroHEALTH/FerroBRIDGE/releases) in an empty
+folder, and what this table names.
+
+| You bring | Where it comes from | Where it goes |
+|---|---|---|
+| The address and sign-in of your CDR | your CDR's administrator; the rights are on [The rights FerroBRIDGE needs in the CDR](../operate/cdr-rights.md) | `FERROBRIDGE__CDR__ENDPOINT__URL` and the credentials beside it, in `.env` |
+| The OHDSI vocabulary | a download from [Athena](https://athena.ohdsi.org), unpacked. Select the vocabularies your records are coded in, such as LOINC, SNOMED, UCUM and ICD10, and keep the ones Athena selects itself. Some need a licence | the folder `FERROBRIDGE_VOCAB_DIR` names |
+| The time zone of your records | you decide it once: one database holds one zone | `[etl] time_zone` |
+| A year of birth and a sex per person | an `openEHR-EHR-ADMIN_ENTRY.person_data.v0` in each record. A person without one is not loaded, or gets a placeholder: see [The PERSON row](#the-person-row) | `[cdm] person_policy` |
+| OMOCL files, only for archetypes the library lacks | you write them; the published library [comes with FerroBRIDGE](#the-omocl-files) | `[mappings] omocl` |
+| A visit query, if you want visits | an AQL query of your own, with the visit concepts of your site | [`[etl.visits]`](../operate/configuration.md#etlvisits) |
+
+**1. Name your CDR** in a file `.env`. This is a sign-in with a password; every
+other form is on [Configuring the server](../operate/configuration.md):
+
+```text
+FERROBRIDGE__CDR__ENDPOINT__URL=https://cdr.example.org/openehr/v1
+FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__USER=ferrobridge
+FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__PASSWORD_FILE=/run/secrets/cdr_password
+FERROBRIDGE_VOCAB_DIR=/srv/athena/download
+```
+
+**2. Make the secrets.** `$CDR_PASSWORD` is the password of that user:
+
+```sh
+{{#include ../../../../scripts/quickstart/omop.sh:secrets}}
+```
+
+**3. Say what to load.** Change the time zone to your own:
+
+```sh
+{{#include ../../../../scripts/quickstart/omop.sh:settings}}
+```
+
+**4. Make the database** and load the vocabulary:
+
+```sh
+{{#include ../../../../scripts/quickstart/omop.sh:database}}
+```
+
+**5. Load:**
+
+```sh
+{{#include ../../../../scripts/quickstart/omop.sh:load}}
+```
+
+The job prints what it read, wrote and refused. When it opens with `NOTHING WAS
+WRITTEN.`, none of your records says when its person was born. To look at the
+rows all the same, let it write placeholder persons:
+
+```sh
+{{#include ../../../../scripts/quickstart/omop.sh:placeholders}}
+```
+
+**6. Look at the rows:**
+
+```sh
+{{#include ../../../../scripts/quickstart/omop.sh:look}}
+```
+
+Run step 5 again whenever you like: a run replaces its rows and never doubles
+them. The family demo runs these same steps against FerroEHR before every
+release, with a made-up vocabulary in place of the licensed one.
+
+## The OMOCL files
+
+FerroBRIDGE comes with the published
+[OMOCL library](https://github.com/SevKohler/OMOCL) of Severin Kohler and
+contributors, under the Apache License 2.0, unchanged and at the commit
+[`PROVENANCE.md`](https://github.com/FerroHEALTH/FerroBRIDGE/blob/main/docs/specs/omocl/PROVENANCE.md)
+names. The load uses it by itself, so you name no file. `[mappings]
+shipped_omocl` names the sets to run:
+
+| Set | What it holds |
+|---|---|
+| `library` | the published library: 196 files, each for one archetype |
+| `kds-person` | the persons of the German KDS template `KDS_Person`, whose sex the published file does not read. Name it after `library` |
+
+Files of your own go in the directory `[mappings] omocl` names. They run beside
+the sets you name:
+
+```toml
+[mappings]
+shipped_omocl = ["library", "kds-person"]
+omocl = "/etc/ferrobridge/omocl"
+```
+
+A file of yours at the same path below its directory, such as
+`medical_data/cluster/Specimen_v1.yml`, takes the place of the shipped one. Two
+files for one archetype at two paths refuse the run.
+
+Eight published files do not run, because a value would be lost or read wrong:
+
+| File | Why |
+|---|---|
+| `Esas_r_v1`, `Nine_hole_peg_test_v1`, `Paced_auditory_serial_addition_test_v1`, `Urinalysis_v1` | they write a `qualifier`, and `MEASUREMENT` has no such column |
+| `Demo_v1`, `Medication_screening_v1` | one path is not an openEHR path |
+| `Inspired_oxygen_v1` | one column names no source for its value |
+| `Menstrual_diary_v1` | one key stands five times, with five values |
+
+An archetype with no file writes no row.
+
 
 ## A batch job, not a listener
 
@@ -138,9 +245,8 @@ foreign key to `PERSON` (CDM v5.4), so every `person_id` a run writes names a
    The corpus file reads gender at `items[at0019]` of
    `openEHR-EHR-EVALUATION.gender.v1`, a node the KDS person template
    (`KDS_Person`) does not carry, so on KDS data every person takes
-   `gender_concept_id` 0. For KDS data, use FerroBRIDGE's own file
-   `crates/omocl/tests/fixtures/projects/ferrobridge/kds_person/kds_person_data.yml`
-   in place of the corpus file: it reads the administrative gender at
+   `gender_concept_id` 0. For KDS data, name the set `kds-person` after `library`
+   ([The OMOCL files](#the-omocl-files)): it reads the administrative gender at
    `items[at0022]`, resolves its code through the loaded vocabulary and keeps
    the code in `gender_source_value`.
 2. Otherwise, `[cdm] person_policy`:
@@ -510,10 +616,3 @@ A batch run after an incremental run over the same compositions writes the
 same rows, which the container lane checks. The load is degraded on the
 readiness page while it cannot follow, under the name `omop-incremental`,
 and the console's Events page lists it beside the events lane.
-
-## What you need in place
-
-A PostgreSQL CDM v5.4 database built from the OHDSI DDLs, an Athena vocabulary
-export loaded into it, a CDR to read from, and the OMOCL files for the
-archetypes you care about. The [deployment shape](../operate/deployment-shape.md)
-page lists the neighbours in full.

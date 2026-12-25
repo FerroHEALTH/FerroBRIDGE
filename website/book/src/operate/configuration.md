@@ -646,7 +646,7 @@ by EHR and source, each visit spanning the earliest start to the latest end.
 
 The mapping sets this deployment runs. The facade, the two FHIRconnect
 operations and the mapping subcommands run the sets `shipped` names and the
-FHIRconnect set in `directory`; `etl run` reads the OMOCL set in `omocl`. The FHIRconnect set
+FHIRconnect set in `directory`; `etl run` reads the OMOCL sets `shipped_omocl` names and the files in `omocl`. The FHIRconnect set
 and its templates are read once at boot, and a mapping that does not compile
 refuses the start rather than the first request that touches it. The OMOCL
 set is read once when `etl run` starts and compiled against each template
@@ -725,6 +725,12 @@ wait and everything else runs:
 `annex-x` maps patients, practitioners and organisations as well, so it needs
 `[cdr] demographic`.
 
+`shipped_omocl` names the OMOCL sets of the server itself: `library`, the
+published OMOCL library, and `kds-person`. With `[etl] aql` or
+`[omop_incremental]` set and neither key named, `library` runs; `shipped_omocl =
+[]` turns that off. [The OMOCL files](../integrate/omop-etl.md#the-omocl-files)
+says how they combine with your own.
+
 The three directories are walked the same way. Every real subdirectory is
 read, a symlink to a file is followed, and a symlink to a directory is not.
 An entry whose name starts with `..` is skipped, so a Kubernetes ConfigMap
@@ -778,6 +784,9 @@ ships its own OPT 1.4 beside its files, compiles against `templates/`:
 directory = "/usr/share/ferrobridge/eehrxf/mappings/hdr"
 templates = "/usr/share/ferrobridge/eehrxf/templates"
 ```
+
+The OMOCL files lie beside it, under `omocl/`, to read or to copy one and change
+it. The server holds them itself, so no key names that directory.
 
 ```toml
 # The operations compile against the templates the CDR serves.

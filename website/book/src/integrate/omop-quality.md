@@ -107,4 +107,4 @@ ferrobridge mapping check --vocabulary
 adds a diagnostic for every literal the vocabulary does not hold and every
 literal whose domain is not one the CDM field definitions name for its column
 (`omocl-unknown-concept`, `omocl-domain-mismatch`). Concept `0` is exempt.
-Without `[cdm]` or `[mappings] omocl` the flag refuses to start.
+Without `[cdm]` or any OMOCL file the flag refuses to start.
