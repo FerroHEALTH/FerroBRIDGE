@@ -974,6 +974,40 @@ and a missing one `428`. Disabling is a `PUT` with `"enabled": false`.
 Deletes a source under `If-Match`, recording the deletion as its last
 version; `204`.
 
+### `POST /operator/sources/{id}/try`
+
+Tries one HL7 v2 message with the settings of an MLLP source, also a paused
+one, and stores nothing of it. The body is the message without its MLLP
+envelope. It takes the steps of a delivery up to the first write: the route,
+the guide's maps, the source's checks, the patient, the mapping and the lookup
+of the record. The checks that belong to a connection are left out. The answer
+holds the message's own values for the caller, and the bridge keeps none:
+
+| Field | What it says |
+|---|---|
+| `refused`, `failure` | The acknowledgment the sender would get with each `ERR`, and the `reason_code` and `reason` the failures queue would show; both `null` for a message that is taken |
+| `paused` | Whether the source is paused, so a delivery is refused now |
+| `patient` | `known` or `unknown` to the identity source, never who it is |
+| `record` | `held` or `absent` in the CDR, or `not-asked` |
+| `patient_event` | Whether the inbound intake would store the patient of the message |
+| `visit` | What an ADT message does to the composition of its visit: `opened`, `changed`, `withdrawn` or `unchanged`; `null` without a visit the bridge keeps |
+| `repeated` | Whether the message is stored already, so a delivery stores nothing |
+| `results` | Each result: `test`, `codes`, `value`, `unit`, `at` and `status` |
+| `compositions` | Each composition a delivery would commit, with its `template_id` |
+| `losses` | Each thing that would not be stored: the `step` (`message`, `resource` or `composition`), where (`at`) and `what` |
+| `bundle` | The message as a FHIR Bundle |
+
+The bridge asks the identity source what it holds and names no target domain,
+since a question that names one may make a pseudonym (PIXm 3.1.0
+§2:3.83.4.1.2.2). When the answer names the patient and no pseudonym, the
+record cannot be looked up and reads `not-asked`. The question and the lookup
+are recorded in the audit trail as any other. The CDR validates a composition
+when it is committed, so a trial does not show a refusal of the CDR itself.
+
+A source of another kind answers `422` [`invalid-source`](problems.md#invalid-source),
+a message with no readable header `400` [`bad-sample`](problems.md#bad-sample),
+and a bridge with no HL7 v2 face `404`.
+
 ### `GET /operator/sources/{id}/parked`
 
 The parked inbound work items of one source, oldest first, each with its

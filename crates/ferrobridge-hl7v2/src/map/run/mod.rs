@@ -428,9 +428,9 @@ pub(in crate::map) struct Run<'a> {
     /// The count of writes recorded over the run, which a rollback leaves as
     /// it is, so its growth shows that a row wrote.
     pushed: usize,
-    /// The reports the run made, until their results are referred to.
+    /// The reports the run made, until what they hold is referred to.
     reports: Vec<Report>,
-    /// The Observations the run made of an OBX, for the same.
+    /// The results and the specimens the run made, for the same.
     findings: Vec<Finding>,
 }
 
@@ -488,7 +488,7 @@ impl<'a> Run<'a> {
         for visit in placed(self.parsed) {
             self.visit(map, &visit)?;
         }
-        self.results();
+        self.relations();
         Ok(())
     }
 }
