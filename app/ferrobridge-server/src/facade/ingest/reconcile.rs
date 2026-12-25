@@ -217,6 +217,7 @@ impl Ingest<'_> {
             offered: Vec::new(),
             losses: Vec::new(),
             number: number.cloned(),
+            arrived: Vec::new(),
         }];
         let found = self
             .committed_versions(

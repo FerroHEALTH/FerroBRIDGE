@@ -15,6 +15,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
+use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -49,6 +50,8 @@ pub(super) struct Mapped {
     /// The patient number the entry came in under, once its subject is
     /// resolved.
     pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
+    /// The elements of the message or the Bundle that the composition holds.
+    pub(super) arrived: Vec<Arrival>,
 }
 
 /// Which versions of a committed contribution the entries being bound

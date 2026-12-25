@@ -94,15 +94,34 @@ pub(crate) async fn facade() -> Result<(MockServer, Facade), Box<dyn Error>> {
 /// Returns the facade of [`facade`] over a CDR that lists what it committed
 /// as `echo` says.
 async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Error>> {
+    facade_over(
+        std::path::Path::new(FIXTURES),
+        (
+            "ferrobridge.diagnose.v1",
+            ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+        ),
+        echo,
+    )
+    .await
+}
+
+/// Returns a facade over the mapping set in `directory` and a stub CDR that
+/// serves the template `opt` as `template`, and answers as [`facade_answering`]
+/// says.
+pub(crate) async fn facade_over(
+    directory: &std::path::Path,
+    (template, opt): (&str, &str),
+    echo: Echo,
+) -> Result<(MockServer, Facade), Box<dyn Error>> {
     let cdr = MockServer::start().await;
     Mock::given(matchers::method("GET"))
-        .and(matchers::path(
-            "/definition/template/adl1.4/ferrobridge.diagnose.v1",
-        ))
+        .and(matchers::path(format!(
+            "/definition/template/adl1.4/{template}"
+        )))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("Content-Type", "application/xml")
-                .set_body_string(ferrobridge_testkit::fixtures::DIAGNOSE_OPT),
+                .set_body_string(opt),
         )
         .mount(&cdr)
         .await;
@@ -112,7 +131,7 @@ async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Er
         .mount(&cdr)
         .await;
     mount_echo(&cdr, CONTAINERS, echo).await;
-    let set = programs::read_set(std::path::Path::new(FIXTURES))?;
+    let set = programs::read_set(directory)?;
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
