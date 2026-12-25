@@ -68,7 +68,6 @@ mappings:
         # quantity, and R4 Observation.referenceRange.type assumes the normal range when absent. R4
         # counts both ends of a Range in, so the face says of a range whether its one limit is in it.
         - name: "quantityRange"
-          unidirectional: "fhir->openehr"
           with:
             fhir: "$resource.value.as(Quantity)"
             openehr: "$openehrRoot"
@@ -94,6 +93,7 @@ mappings:
                         fhir: "high"
                         openehr: "value/normal_range/upper"
                     - name: "lowLimit"
+                      unidirectional: "fhir->openehr"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
@@ -109,6 +109,7 @@ mappings:
                               fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
                               openehr: "value/normal_range/lower_included"
                     - name: "highLimit"
+                      unidirectional: "fhir->openehr"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
@@ -123,6 +124,13 @@ mappings:
                             with:
                               fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
                               openehr: "value/normal_range/upper_included"
+                    # The limits and the words are one range, so a reader sees that "<5.0" leaves 5.0
+                    # out. A value of another kind has the words alone.
+                    - name: "words"
+                      unidirectional: "openehr->fhir"
+                      with:
+                        fhir: "text"
+                        openehr: "$archetype/items[at0003 and name/value='Reference range']"
               # NOTE: openEHR RM data_types §DV_ORDERED: `normal_status` is a code of the openEHR code set
               # normal_statuses, whose codes are those HL7 has for the same flags. The flag as sent is in
               # at0004.
@@ -255,6 +263,27 @@ mappings:
                           - "<="
                           - ">="
                           - ">"
+              # As the row `approximate` of the one value.
+              - name: "approximate"
+                unidirectional: "openehr->fhir"
+                with:
+                  fhir: "$resource.component.dataAbsentReason"
+                  openehr: "$openehrRoot"
+                  type: "NONE"
+                openehrCondition:
+                  targetRoot: "$openehrRoot"
+                  targetAttribute: "value/magnitude_status"
+                  operator: "one of"
+                  criteria: "~"
+                manual:
+                  - name: "unsupported"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                      - path: "coding.code"
+                        value: "unsupported"
+                      - path: "text"
+                        value: "The record holds an approximate value, which FHIR R4 cannot express"
               - name: "kind"
                 unidirectional: "fhir->openehr"
                 with:
@@ -265,27 +294,6 @@ mappings:
                     openehr:
                       - path: "value/type"
                         value: "0"
-        # As the row `approximate` below.
-        - name: "furtherApproximate"
-          unidirectional: "openehr->fhir"
-          with:
-            fhir: "dataAbsentReason"
-            openehr: "$openehrRoot"
-            type: "NONE"
-          openehrCondition:
-            targetRoot: "$openehrRoot"
-            targetAttribute: "value/magnitude_status"
-            operator: "one of"
-            criteria: "~"
-          manual:
-            - name: "unsupported"
-              fhir:
-                - path: "coding.system"
-                  value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
-                - path: "coding.code"
-                  value: "unsupported"
-                - path: "text"
-                  value: "The record holds an approximate value, which FHIR R4 cannot express"
         # A ratio of two units has no class here either, so the run refuses it as `ratioOfUnits`.
         - name: "furtherRatioOfUnits"
           unidirectional: "fhir->openehr"
@@ -352,6 +360,7 @@ mappings:
                         fhir: "high"
                         openehr: "value/normal_range/upper"
                     - name: "lowLimit"
+                      unidirectional: "fhir->openehr"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
@@ -367,6 +376,7 @@ mappings:
                               fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
                               openehr: "value/normal_range/lower_included"
                     - name: "highLimit"
+                      unidirectional: "fhir->openehr"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
@@ -439,6 +449,33 @@ mappings:
                     - "<="
                     - ">="
                     - ">"
+        # NOTE: openEHR RM data_types §DV_QUANTIFIED: "~" is "approximately", which R4
+        # quantity-comparator cannot say, so such a ratio goes out as missing and never as an exact one.
+        - name: "approximate"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "$resource.dataAbsentReason"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "value/magnitude_status"
+            operator: "one of"
+            criteria: "~"
+          manual:
+            - name: "unsupported"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+                - path: "coding.code"
+                  value: "unsupported"
+                - path: "text"
+                  value: "The record holds an approximate value, which FHIR R4 cannot express"
+        - name: "ratioRange"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "$resource.referenceRange.text"
+            openehr: "$archetype/items[at0003 and name/value='Reference range']"
         - name: "kind"
           unidirectional: "fhir->openehr"
           with:
@@ -449,29 +486,6 @@ mappings:
               openehr:
                 - path: "value/type"
                   value: "0"
-
-  # NOTE: openEHR RM data_types §DV_QUANTIFIED: "~" is "approximately", which R4
-  # quantity-comparator cannot say, so such a ratio goes out as missing and never as an exact one.
-  - name: "approximate"
-    unidirectional: "openehr->fhir"
-    with:
-      fhir: "$resource.dataAbsentReason"
-      openehr: "$archetype/items[at0001 and name/value='Analyte result']"
-      type: "NONE"
-    openehrCondition:
-      targetRoot: "$archetype/items[at0001 and name/value='Analyte result']"
-      targetAttribute: "value/magnitude_status"
-      operator: "one of"
-      criteria: "~"
-    manual:
-      - name: "unsupported"
-        fhir:
-          - path: "coding.system"
-            value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
-          - path: "coding.code"
-            value: "unsupported"
-          - path: "text"
-            value: "The record holds an approximate value, which FHIR R4 cannot express"
 
   # A ratio of two units, such as 5 mg to 100 ml, has no place in a DV_PROPORTION. No class pairs with
   # it here either, so the run refuses the report and drops no unit.
@@ -529,28 +543,17 @@ mappings:
       fhir: "$resource.referenceRange.text"
       openehr: "$archetype/items[at0003 and name/value='Reference range']"
 
-  # Going out, the bounds and the words are one range, so a reader sees that "<5.0" leaves 5.0 out.
-  # Several values have the one range of their result, which its words say.
-  - name: "rangeOut"
+  # Several values have the one range of their result, which its words say. One value writes it
+  # beside its limits, in its own row.
+  - name: "rangeOfSeveral"
     unidirectional: "openehr->fhir"
     with:
-      fhir: "$resource.referenceRange"
-      openehr: "$archetype"
-      type: "NONE"
-    followedBy:
-      mappings:
-        - name: "low"
-          with:
-            fhir: "low"
-            openehr: "items[at0001 and name/value='Analyte result']/value/normal_range/lower"
-        - name: "high"
-          with:
-            fhir: "high"
-            openehr: "items[at0001 and name/value='Analyte result']/value/normal_range/upper"
-        - name: "words"
-          with:
-            fhir: "text"
-            openehr: "items[at0003 and name/value='Reference range']"
+      fhir: "$resource.referenceRange.text"
+      openehr: "$archetype/items[at0003 and name/value='Reference range']"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[at0001 and name/value='Analyte result']"
+      operator: "empty"
 
   - name: "flag"
     with:

@@ -280,6 +280,40 @@ fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box
         exact.pointer("/valueRatio/numerator/comparator").is_none(),
         "R4 has no comparator for a plain value: {exact}"
     );
+    let several = observations(&serde_json::from_str(
+        &stored(&bundle(
+            &[result(
+                "",
+                "Titres",
+                json!({"component": [
+                    {"code": {"text": "Titres"}, "valueRatio":
+                        {"numerator": {"value": 1}, "denominator": {"value": 128}}},
+                    {"code": {"text": "Titres"}, "valueQuantity": quantity(5.1, "mmol/L")}]}),
+            )],
+            json!({}),
+            &[],
+        ))?
+        .to_string()
+        .replace(
+            "\"_type\":\"DV_PROPORTION\"",
+            "\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"~\"",
+        ),
+    )?)?;
+    let one = several.first().ok_or("the result comes back")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            one,
+            &[
+                (
+                    "/component/0/dataAbsentReason/coding/0/code",
+                    json!("unsupported")
+                ),
+                ("/component/1/valueQuantity/value", json!(5.1)),
+            ]
+        )
+    );
+    assert!(one.pointer("/component/0/valueRatio").is_none(), "{one}");
     let approximate = held("~")?;
     assert!(
         approximate.get("valueRatio").is_none(),
@@ -340,6 +374,19 @@ fn a_range_in_words_comes_back_as_the_range_and_never_as_the_comment() -> Result
             json!({"valueString": "4.85", "referenceRange": [range("3.5-5.0", None)],
                 "note": [{"text": remark}]}),
             "3.5-5.0",
+            None,
+        ),
+        (
+            json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}},
+                "referenceRange": [range("<1:80", None)], "note": [{"text": remark}]}),
+            "<1:80",
+            None,
+        ),
+        (
+            json!({"dataAbsentReason": {"coding": [{"code": "error",
+                "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason"}]},
+                "referenceRange": [range("see report", None)], "note": [{"text": remark}]}),
+            "see report",
             None,
         ),
     ] {
