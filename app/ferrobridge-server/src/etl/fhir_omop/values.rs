@@ -293,12 +293,15 @@ impl<'a> ServerMaps<'a> {
         )
     }
 
-    /// Returns whether the server serves a code system under the address
-    /// `text`.
+    /// Returns whether the server registers or serves a code system under the
+    /// address `text`.
     pub async fn is_system(&self, text: &str) -> bool {
         // NOTE: no specification governs this: our own design; a text the server does not
         // confirm, a failed search included, is counted and never named.
-        matches!(self.client.code_system_count(text).await, Ok(1..))
+        matches!(
+            self.client.registered_code_system_count(text).await,
+            Ok(1..)
+        ) || matches!(self.client.code_system_count(text).await, Ok(1..))
     }
 
     /// Returns the concept id the server translates `code` to through `map`.

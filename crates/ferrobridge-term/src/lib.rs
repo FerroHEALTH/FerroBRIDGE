@@ -97,6 +97,11 @@ pub const CODE_SYSTEM_SEARCH: &str = "CodeSystem?_summary=count";
 /// matches (<https://hl7.org/fhir/R4/search.html#summary>).
 pub const CONCEPT_MAP_SEARCH: &str = "ConceptMap?_summary=count";
 
+/// The `NamingSystem` search for the code systems registered under a unique id
+/// that asks only for the count of matches
+/// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
+pub const CODE_SYSTEM_REGISTRY_SEARCH: &str = "NamingSystem?kind=codesystem&_summary=count";
+
 /// The `NamingSystem` search for the identifier systems registered under a
 /// unique id (<https://hl7.org/fhir/R4/namingsystem.html#search>).
 pub const NAMING_SYSTEM_SEARCH: &str = "NamingSystem?kind=identifier";
