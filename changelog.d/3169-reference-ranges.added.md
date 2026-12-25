@@ -3,3 +3,5 @@
   other form stays the text it was, and the message's counts name it as `text-range` (#3169).
 - The flag of a numeric laboratory result (OBX-8) is also its normal status when openEHR has the same
   flag: `HHH`, `HH`, `H`, `N`, `L`, `LL` and `LLL`. Every flag stays stored as it was sent (#3169).
+- In a FHIRconnect mapping, a method of `type: NONE` below a method that chose the kind of a value
+  keeps that kind for the paths under it, whatever FHIR element it names itself (#3169).
