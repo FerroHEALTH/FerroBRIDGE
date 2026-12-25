@@ -16,11 +16,13 @@ use fhir_types::codec::Value;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::context::CallContext;
 use crate::engine::outcome::Outcome;
 use crate::engine::seam::Seams;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::others::Others;
 use crate::resolve::program::Program;
 use crate::resolve::program::root::Root;
 use crate::tree::element::Table;
@@ -35,6 +37,8 @@ pub struct StartOccurrence {
     positions: Vec<u32>,
     /// The path that names the occurrence in the composition.
     path: String,
+    /// Whether the occurrence is about somebody else than the patient.
+    another: bool,
 }
 
 impl StartOccurrence {
@@ -50,6 +54,14 @@ impl StartOccurrence {
     #[must_use]
     pub fn positions(&self) -> &[u32] {
         &self.positions
+    }
+
+    /// Whether the occurrence is about the person of the record
+    /// ([`openehr_mapping_core::subject`]). One that is not maps to no
+    /// resource.
+    #[must_use]
+    pub const fn is_about_patient(&self) -> bool {
+        !self.another
     }
 
     /// Returns the path that names the occurrence in the composition
@@ -73,13 +85,15 @@ impl StartOccurrence {
 ///
 /// Returns [`EngineError::PartyProgram`] for a party program, and
 /// [`EngineError::Template`] or [`EngineError::Position`] when the template
-/// cannot answer for the start archetype's axes.
+/// cannot answer for the start archetype's axes, and
+/// [`EngineError::NoSubject`] for an entry that does not say whom it is about.
 pub fn occurrences(
     program: &Program,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
 ) -> Result<Vec<StartOccurrence>, EngineError> {
     super::composition_program(program)?;
+    let others = Others::of(program.context().as_str(), index, composition)?;
     let mut found = Vec::new();
     for (place, root, instance) in root_instances(program, index, composition)? {
         // NOTE: an instance of the axes that holds no start archetype root is
@@ -92,9 +106,16 @@ pub fn occurrences(
             root: place,
             positions: instance.iter().map(|position| position.get()).collect(),
             path,
+            another: about_another(root, &others, &instance),
         });
     }
     Ok(found)
+}
+
+/// Whether a resource of the instance `instance` of `root` would be about
+/// somebody else than the patient (`Others::own`).
+pub(super) fn about_another(root: &Root, others: &Others, instance: &[RmPosition]) -> bool {
+    root.node().is_some_and(|node| others.own(node, instance))
 }
 
 /// Runs `program` over the one occurrence `occurrence` names, producing its
@@ -107,7 +128,8 @@ pub fn occurrences(
 ///
 /// [`EngineError`] for any element the occurrence cannot map, including
 /// [`EngineError::NotApplicable`] when the context's condition does not hold
-/// at it.
+/// at it, and [`EngineError::AnotherSubject`] when it is about somebody else
+/// than the patient.
 pub fn to_fhir_at<T: Table + ?Sized>(
     program: &Program,
     table: &T,
@@ -162,25 +184,25 @@ pub(super) fn root_instances<'p>(
 ) -> Result<Vec<RootInstance<'p>>, EngineError> {
     let mut all = Vec::new();
     for (place, root) in program.roots().enumerate() {
-        for instance in instances_of(program, root, index, composition)? {
+        for instance in instances_of(program.context().as_str(), root.axes(), index, composition)? {
             all.push((place, root, instance));
         }
     }
     Ok(all)
 }
 
-/// Returns every instance of `root` the composition holds, as the positions
-/// of its repeating axes, in document order.
-fn instances_of(
-    program: &Program,
-    root: &Root,
+/// Returns every instance the composition holds of the node below the repeating
+/// nodes `axes`, as its position at each, in document order.
+pub(super) fn instances_of(
+    context: &str,
+    axes: &[FlatId],
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
 ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
     let mut found: Vec<Vec<RmPosition>> = vec![Vec::new()];
-    for axis in root.axes() {
+    for axis in axes {
         let refuse = |source| EngineError::Template {
-            mapping: String::from(program.context().as_str()),
+            mapping: String::from(context),
             node: String::from(axis.as_str()),
             source: Box::new(source),
         };
@@ -192,7 +214,7 @@ fn instances_of(
                 let mut positions = prefix.clone();
                 positions.push(RmPosition::new(instance).map_err(|source| {
                     EngineError::Position {
-                        mapping: String::from(program.context().as_str()),
+                        mapping: String::from(context),
                         source,
                     }
                 })?);

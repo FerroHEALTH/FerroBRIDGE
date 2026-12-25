@@ -44,6 +44,8 @@ pub struct Entry {
     /// The place in template order of the program's root the entry sits
     /// under.
     root: usize,
+    /// Whether the entry is about the patient.
+    about_patient: bool,
 }
 
 /// Why the entries of a composition cannot be named.
@@ -74,6 +76,13 @@ impl Entry {
     #[must_use]
     pub const fn root(&self) -> usize {
         self.root
+    }
+
+    /// Whether the entry is about the patient; one about somebody else is no
+    /// resource of the patient ([`openehr_mapping_core::subject`]).
+    #[must_use]
+    pub const fn is_about_patient(&self) -> bool {
+        self.about_patient
     }
 
     /// Returns the path the identity map keys the entry by, the entry path
@@ -265,13 +274,13 @@ pub fn entries_of(
                     })?,
             )
         };
-        named.push((rendered.to_owned(), path, occurrence.root()));
+        named.push((rendered.to_owned(), path, occurrence));
     }
     let paths: Vec<Option<RmPath>> = named.iter().map(|(_, path, _)| path.clone()).collect();
     Ok(named
         .into_iter()
         .zip(1_usize..)
-        .map(|((rendered, path, root), ordinal)| Entry {
+        .map(|((rendered, path, occurrence), ordinal)| Entry {
             others: paths
                 .iter()
                 .zip(1_usize..)
@@ -281,7 +290,8 @@ pub fn entries_of(
             rendered,
             path,
             ordinal,
-            root,
+            root: occurrence.root(),
+            about_patient: occurrence.is_about_patient(),
         })
         .collect())
 }
@@ -357,6 +367,7 @@ mod tests {
                 .collect(),
             ordinal,
             root: 0,
+            about_patient: true,
         }
     }
 
@@ -506,6 +517,7 @@ mod tests {
             others: Vec::new(),
             ordinal: 1,
             root: 0,
+            about_patient: true,
         };
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));

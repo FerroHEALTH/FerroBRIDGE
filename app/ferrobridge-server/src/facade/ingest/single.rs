@@ -46,6 +46,7 @@ use super::linked::Linker;
 use super::linked::with_committed;
 use super::pairing::same_content;
 use super::reconcile::one_composition;
+use super::refusal::about_another;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
@@ -518,7 +519,8 @@ impl Ingest<'_> {
 ///
 /// The standing `uid` names the version the update follows, so the spliced
 /// composition leaves it out, as a built one carries none (no specification
-/// governs this: our own design).
+/// governs this: our own design). An entry about somebody else than the
+/// patient is no resource of the patient, so no update replaces it.
 pub(super) fn splice(
     program: &Loaded,
     built: &CanonicalComposition,
@@ -540,6 +542,9 @@ pub(super) fn splice(
             )),
         )
     })?;
+    if !target.is_about_patient() {
+        return Err(about_another("the resource to update"));
+    }
     if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
         return Ok(built.clone());
     }

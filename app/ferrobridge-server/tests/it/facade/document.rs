@@ -210,6 +210,36 @@ async fn the_document_is_the_composition_and_every_resource_it_creates()
 }
 
 #[tokio::test]
+async fn a_document_holds_no_entry_about_somebody_else() -> Result<(), Box<dyn Error>> {
+    // openEHR RM 1.1.0 EHR IM, ENTRY.subject: a mother's diagnosis beside the
+    // patient's own is no Condition of the document (#3209).
+    let harness = harness_over(DOCUMENT, settings()).await;
+    let id = created(&harness).await?;
+    let mut stored = canonical(&harness);
+    let entries = stored["content"]
+        .as_array_mut()
+        .ok_or("the composition has content")?;
+    let mut mothers = entries.first().cloned().ok_or("it has an entry")?;
+    crate::support::about_mother(&mut mothers);
+    entries.push(mothers.clone());
+    harness.cdr.reset().await;
+    mount_read(&harness.cdr, VERSION_ONE, &stored).await;
+    let path = format!("/fhir/Composition/{id}/$document");
+    let (status, bundle) = get(&harness, &path).await?;
+    assert_eq!(StatusCode::OK, status, "{bundle}");
+    assert_document(&bundle, &id);
+
+    // A composition that says nothing of the patient is no document of theirs.
+    stored["content"] = vec![mothers].into();
+    harness.cdr.reset().await;
+    mount_read(&harness.cdr, VERSION_ONE, &stored).await;
+    let (status, body) = get(&harness, &path).await?;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    assert_eq!("suppressed", body["issue"][0]["code"], "{body}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_type_level_form_names_the_composition_by_id() -> Result<(), Box<dyn Error>> {
     let harness = harness_over(DOCUMENT, settings()).await;
     let id = created(&harness).await?;
