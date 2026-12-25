@@ -4,8 +4,8 @@
 # (revision as vendored in crates/eehrxf/templates/ckm/test-report) to an R4
 # DiagnosticReport: LOINC 18759-1 as the report's code, the event's time as
 # its effective time and the clinical interpretation as its conclusion. The
-# archetype records a performed test, so the report is final. No
-# specification governs these choices: our own design.
+# archetype holds no status, so the report's follows from whether the test
+# has been interpreted. No specification governs these choices: our own design.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -20,16 +20,6 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/DiagnosticReport
 
 mappings:
-  - name: "status"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource"
-    manual:
-      - name: "final"
-        fhir:
-          - path: "status"
-            value: "final"
-
   - name: "code"
     unidirectional: "openEHR->fhir"
     with:
@@ -54,6 +44,61 @@ mappings:
           with:
             fhir: "effective.as(DateTime)"
             openehr: "time"
+
+        # NOTE: R4 diagnostic-report-status: `final` is "complete and verified by an authorized person",
+        # which the archetype's "Overall clinical interpretation" (at0130) records.
+        - name: "interpreted"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+            operator: "not empty"
+          manual:
+            - name: "final"
+              fhir:
+                - path: "status"
+                  value: "final"
+
+        # NOTE: R4 diagnostic-report-status: `unknown` where the source system "does not know which of
+        # the status values currently applies"; nothing says who has seen these measurements.
+        - name: "uninterpreted"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
+            operator: "empty"
+          manual:
+            - name: "unknown"
+              fhir:
+                - path: "status"
+                  value: "unknown"
+
+        # NOTE: R4 narrative-status: an `additional` text "may contain additional information not found in
+        # the structured data"; DiagnosticReport has no note, and its conclusion is a person's.
+        - name: "notShown"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource.text"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0052]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0057]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0156]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0055]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0013]"
+            operator: "not empty"
+          manual:
+            - name: "measurements"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds measurements of this spirometry that this report does not show.</p></div>"
 
         - name: "conclusion"
           with:

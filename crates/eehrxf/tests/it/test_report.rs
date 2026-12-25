@@ -198,6 +198,39 @@ fn electrocardiogram() -> String {
     ))
 }
 
+/// An electrocardiogram result holding `items`.
+fn electrocardiogram_of(items: &[String]) -> String {
+    composition(&observation(
+        "openEHR-EHR-OBSERVATION.ecg_result.v1",
+        "ECG result",
+        "at0005",
+        &items.join(","),
+    ))
+}
+
+/// A quantity element `node` named `name`.
+fn quantity(node: &str, name: &str, magnitude: &str, units: &str) -> String {
+    format!(
+        r#"{{ "_type": "ELEMENT", "name": {{ "_type": "DV_TEXT", "value": "{name}" }}, "archetype_node_id": "{node}", "value": {{ "_type": "DV_QUANTITY", "magnitude": {magnitude}, "units": "{units}" }} }}"#
+    )
+}
+
+/// A spirometry result with a measured FEV1 and its predicted value, which
+/// nobody has interpreted.
+fn uninterpreted_spirometry() -> String {
+    let volume = format!(
+        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_CODED_TEXT", "value": "FEV1", "defining_code": {{ "_type": "CODE_PHRASE", "terminology_id": {{ "_type": "TERMINOLOGY_ID", "value": "local" }}, "code_string": "at0067" }} }}, "archetype_node_id": "at0052", "items": [{}, {}] }}"#,
+        quantity("at0053", "Result", "2.1", "L"),
+        quantity("at0054", "Predicted result", "3.4", "L"),
+    );
+    composition(&observation(
+        "openEHR-EHR-OBSERVATION.spirometry_result.v2",
+        "Spirometry result",
+        "at0003",
+        &volume,
+    ))
+}
+
 /// The literal reference `url`.
 fn reference(url: &str) -> Reference {
     Reference {
@@ -348,6 +381,112 @@ fn an_electrocardiogram_result_becomes_an_ecg_report() -> Result<(), Box<dyn Err
     let composition = only(&bundle, "Composition")?;
     assert_eq!(composition["type"]["coding"][0]["code"], ELECTROCARDIOGRAM);
     emit("eehrxf-test-report-ecg", &bundle.to_string())?;
+    Ok(())
+}
+
+// NOTE: R4 diagnostic-report-status, `final`: "complete and verified by an authorized person".
+#[test]
+fn an_ecg_that_only_a_device_has_read_is_no_final_report() -> Result<(), Box<dyn Error>> {
+    let bundle = document_of(
+        ECG_CONTEXT,
+        &electrocardiogram_of(&[
+            text(
+                "at0009",
+                "Device interpretation",
+                "Synthetic possible infarction.",
+            ),
+            quantity("at0008", "QTc interval global", "520", "ms"),
+        ]),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f004",
+    )?;
+    let report = only(&bundle, "DiagnosticReport")?;
+    assert_eq!(report["status"], "partial", "{report}");
+    assert!(report.get("conclusion").is_none(), "{report}");
+    assert!(report.get("conclusionCode").is_none(), "{report}");
+    assert_eq!(
+        report["result"].as_array().map(Vec::len),
+        Some(1),
+        "{report}"
+    );
+    let said = only(&bundle, "Observation")?;
+    assert_eq!(said["status"], "preliminary", "{said}");
+    assert_eq!(said["code"]["text"], "Device interpretation", "{said}");
+    assert_eq!(
+        said["valueCodeableConcept"]["text"], "Synthetic possible infarction.",
+        "{said}"
+    );
+    assert_eq!(report["text"]["status"], "additional", "{report}");
+    assert!(
+        report["text"]["div"]
+            .as_str()
+            .is_some_and(|text| text.contains("that this report does not show")),
+        "the reader is told of the QTc interval: {report}"
+    );
+    emit("eehrxf-test-report-ecg-device", &bundle.to_string())?;
+    Ok(())
+}
+
+#[test]
+fn a_conclusion_beside_a_device_interpretation_is_final_and_the_person_s()
+-> Result<(), Box<dyn Error>> {
+    let bundle = document_of(
+        ECG_CONTEXT,
+        &electrocardiogram_of(&[
+            text(
+                "at0009",
+                "Device interpretation",
+                "Synthetic possible infarction.",
+            ),
+            text("at0089", "Conclusion", "Synthetic normal ECG."),
+        ]),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f005",
+    )?;
+    let report = only(&bundle, "DiagnosticReport")?;
+    assert_eq!(report["status"], "final", "{report}");
+    assert_eq!(report["conclusion"], "Synthetic normal ECG.");
+    let said = only(&bundle, "Observation")?;
+    assert_eq!(said["status"], "preliminary", "{said}");
+    assert_eq!(said["code"]["text"], "Device interpretation", "{said}");
+    assert!(
+        report.get("text").is_none(),
+        "nothing is left out: {report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_ecg_or_a_spirometry_nobody_has_judged_has_an_unknown_status() -> Result<(), Box<dyn Error>> {
+    for (context, composition, identifier) in [
+        (
+            ECG_CONTEXT,
+            electrocardiogram_of(&[quantity("at0008", "QTc interval global", "520", "ms")]),
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f006",
+        ),
+        (
+            SPIROMETRY_CONTEXT,
+            uninterpreted_spirometry(),
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f007",
+        ),
+    ] {
+        let bundle = document_of(context, &composition, identifier)?;
+        let report = only(&bundle, "DiagnosticReport")?;
+        assert_eq!(report["status"], "unknown", "{report}");
+        assert!(report.get("conclusion").is_none(), "{report}");
+        assert_eq!(report["text"]["status"], "additional", "{report}");
+    }
+    Ok(())
+}
+
+#[test]
+fn what_a_report_only_tells_of_is_still_named_as_left_out() -> Result<(), Box<dyn Error>> {
+    let named = left_out_of(
+        ECG_CONTEXT,
+        &electrocardiogram_of(&[quantity("at0008", "QTc interval global", "520", "ms")]),
+    )?;
+    assert!(
+        named.iter().any(|path| path.contains("at0008")),
+        "{named:#?}"
+    );
     Ok(())
 }
 
