@@ -69,7 +69,8 @@ pub const ARCHETYPE_LOCAL: &str = "https://ferrobridge.eu/fhir/CodeSystem/archet
 ///   terminology, so it is not here.
 /// - The system: the eHealth Network Guidelines on Patient Summary, Release
 ///   3.4, §4, prefer the three; FHIR R4 gives their addresses
-///   (<https://hl7.org/fhir/R4/terminologies-systems.html>).
+///   (<https://hl7.org/fhir/R4/terminologies-systems.html>, and
+///   <https://hl7.org/fhir/R4/icd.html> for ICD-10).
 ///
 /// Any other name stays as the record has it and is reported.
 pub const OPENEHR_NAMES: [(&str, &str); 3] = [
