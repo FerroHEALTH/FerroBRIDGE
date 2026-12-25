@@ -303,6 +303,10 @@ WHERE EXISTS x/subject/relationship/value OR EXISTS x/subject/name
   OR EXISTS x/subject/identifiers/id
 ```
 
+A subject named by an `external_ref` alone is not in the answer, because AQL cannot
+tell it from the patient named so. Ask for `x/subject/external_ref/id/value` to see
+those.
+
 To find an entry that is no longer in the latest version of its composition, write
 `CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c` in place of
 `CONTAINS COMPOSITION c`.
