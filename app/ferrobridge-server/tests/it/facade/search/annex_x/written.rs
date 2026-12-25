@@ -45,7 +45,7 @@ use crate::support::PATIENT_SYSTEM;
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn about(value: serde_json::Value, number: &str) -> serde_json::Value {
+pub(super) fn about(value: serde_json::Value, number: &str) -> serde_json::Value {
     if value == subject() {
         return serde_json::json!({ "identifier": { "system": PATIENT_SYSTEM, "value": number } });
     }
@@ -264,7 +264,7 @@ async fn written(facade: &Arc<Facade>, group: &Group) -> Result<Vec<String>, Box
 /// Returns a facade over `cdr` that runs the shipped set with no party
 /// context, its templates stored by the server itself, and the stub identity
 /// source it asks.
-async fn shipped_facade(
+pub(super) async fn shipped_facade(
     cdr: &containers::Cdr,
 ) -> Result<(wiremock::MockServer, Arc<Facade>), Box<dyn Error>> {
     let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;

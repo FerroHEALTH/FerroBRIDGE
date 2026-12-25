@@ -123,6 +123,31 @@ async fn mount_template(cdr: &MockServer, id: &str, template: String) {
         .await;
 }
 
+/// Mounts the CDR's list of ADL 2 templates, `held` its ids.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn mount_list(cdr: &MockServer, held: &[&str]) {
+    let list: Vec<serde_json::Value> = held
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "template_id": id,
+                "concept": "Synthetic",
+                "archetype_id": "openEHR-EHR-COMPOSITION.health_summary.v1",
+                "created_timestamp": "2026-01-01T00:00:00Z"
+            })
+        })
+        .collect();
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/definition/template/adl2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(list))
+        .with_priority(if held.is_empty() { 9 } else { 1 })
+        .mount(cdr)
+        .await;
+}
+
 /// Mounts the templates of the party contexts.
 async fn mount_parties(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
     for (id, source) in [
@@ -229,6 +254,7 @@ async fn annex_x_over(
             .mount(&cdr)
             .await;
     }
+    mount_list(&cdr, &[]).await;
     mount_parties(&cdr).await?;
     let directory = Path::new(ANNEX_X);
     let set = programs::read_set(directory)?;
@@ -304,6 +330,7 @@ mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod versions;
 mod written;
 
 use endpoint::serve_endpoint;

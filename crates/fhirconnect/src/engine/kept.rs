@@ -10,7 +10,7 @@
 //! be stored under another meaning, so [`missing`] tells it apart from an
 //! element that is only left out. What the resource is about weighs the same:
 //! what was observed or done, when, and the value. Which of them these are
-//! comes from the definitions: `isModifier`, and the FiveWs mapping `what` and
+//! comes from the definitions: `isModifier`, and the `FiveWs` mapping `what` and
 //! `done` (`fivews.html`). The check asks what arrived and never why something
 //! did not. No specification governs it: our own design.
 
@@ -29,7 +29,7 @@ use crate::resolve::program::target::Target;
 use crate::tree::Occurrence;
 use crate::tree::locate::locate;
 
-/// The elements each resource type maps to the FiveWs `what` or `done`, by
+/// The elements each resource type maps to the `FiveWs` `what` or `done`, by
 /// the definitions of R4 4.0.1 (`mapping` of identity `w5`).
 const ABOUT: [(&str, &[&str]); 16] = [
     ("AllergyIntolerance", &["code"]),
@@ -396,8 +396,7 @@ impl Walk<'_> {
         let mut leaves = Vec::new();
         primitives(value, member.kind, path, &mut leaves);
         leaves.iter().any(|(leaf, text)| {
-            !leaf.ends_with(".display")
-                && !leaf.ends_with(".text")
+            !matches!(leaf.rsplit('.').next(), Some("display" | "text"))
                 && self
                     .constant(leaf)
                     .is_some_and(|constant| constant != text.as_str())
@@ -539,7 +538,10 @@ mod tests {
         };
         let held = ["Observation.value"];
         let fixed = [("Observation.status", "final")];
-        assert!(found(&weight("final"), &held, &fixed).is_empty());
+        assert_eq!(
+            Vec::<Missing>::new(),
+            found(&weight("final"), &held, &fixed)
+        );
         assert_eq!(
             vec![(Weight::Meaning, "Observation.status")],
             paths(&found(&weight("entered-in-error"), &held, &fixed))
@@ -562,6 +564,47 @@ mod tests {
             ],
             paths(&found)
         );
+    }
+
+    #[test]
+    fn what_a_resource_is_about_is_what_the_pinned_definitions_say() {
+        for (resource, elements) in super::ABOUT {
+            let path = format!(
+                "{}/../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/StructureDefinition-{resource}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let text = std::fs::read_to_string(&path).expect("the pinned definition is there");
+            let definition: Value = serde_json::from_str(&text).expect("the definition parses");
+            let told = |element: &Value| {
+                element
+                    .get("mapping")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter(|mapping| mapping.get("identity").and_then(Value::as_str) == Some("w5"))
+                    .filter_map(|mapping| mapping.get("map")?.as_str())
+                    .any(|map| {
+                        map.strip_prefix("FiveWs.").is_some_and(|which| {
+                            which.starts_with("what") || which.starts_with("done")
+                        })
+                    })
+            };
+            let mut stated: Vec<&str> = definition
+                .get("snapshot")
+                .and_then(|snapshot| snapshot.get("element")?.as_array())
+                .into_iter()
+                .flatten()
+                .filter(|element| told(element))
+                .filter_map(|element| {
+                    let (root, name) = element.get("path")?.as_str()?.split_once('.')?;
+                    (root == resource && !name.contains('.')).then_some(name)
+                })
+                .collect();
+            let mut ours = elements.to_vec();
+            stated.sort_unstable();
+            ours.sort_unstable();
+            assert_eq!(stated, ours, "{resource}");
+        }
     }
 
     #[test]

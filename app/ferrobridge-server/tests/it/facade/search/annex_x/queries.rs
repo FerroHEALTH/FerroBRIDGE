@@ -326,3 +326,41 @@ async fn a_location_is_read_only() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_search_reads_every_minor_version_of_the_template_the_cdr_holds()
+-> Result<(), Box<dyn Error>> {
+    // openEHR AM Identification §4.4.3: a minor version is a non-breaking change, so a record
+    // under another one is one the mapping reads; a major version is another template.
+    let harness = annex_x().await?;
+    super::mount_list(
+        &harness.cdr,
+        &[
+            "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0",
+            "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0",
+            "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v2.0.0",
+        ],
+    )
+    .await;
+    mount_rows(&harness.cdr, &[]).await;
+    let (status, body) = get(&harness, "Condition?patient=Patient/p-1").await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let sent = queries(&harness).await;
+    let query = sent.first().ok_or("the search queried the CDR")?;
+    let text = query["q"].as_str().unwrap_or_default();
+    assert!(
+        text.contains("c/archetype_details/template_id/value matches {$template, $template_0}"),
+        "{text}"
+    );
+    let bound = query["query_parameters"].to_string();
+    assert!(
+        bound.contains("ferrobridge_patient_summary.v1.0.0"),
+        "{bound}"
+    );
+    assert!(
+        bound.contains("ferrobridge_patient_summary.v1.1.0"),
+        "{bound}"
+    );
+    assert!(!bound.contains("v2.0.0"), "{bound}");
+    Ok(())
+}
