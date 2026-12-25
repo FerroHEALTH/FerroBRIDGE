@@ -34,7 +34,7 @@ Knowledge Manager.
 | The specimen (SPM) | Specimen detail |
 | The name of a result (OBX-3) | Analyte name |
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result, once for each value of a repeated OBX-5 |
-| Its range (OBX-7) | The normal range of the value, or the comment when it is a text |
+| Its range (OBX-7) | The comment, as the sender wrote it |
 | Its flag (OBX-8) | Reference range guidance |
 | Its status (OBX-11) | Result status |
 | Its method (OBX-17) | Test method |

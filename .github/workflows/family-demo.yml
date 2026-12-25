@@ -107,6 +107,9 @@ jobs:
       - name: Laboratory over HL7 v2 (laboratory)
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         run: bash e2e/family/run.sh lane laboratory
+      - name: A laboratory result is coded in LOINC (laboratory-code)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane laboratory-code
       - name: The visit over HL7 v2 (visit)
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         run: bash e2e/family/run.sh lane visit

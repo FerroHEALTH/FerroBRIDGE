@@ -432,9 +432,15 @@ lane_laboratory() {
   patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
   aql "$RESULTS_QUERY" || return 1
   say "  $(jq -c .rows "$WORK/answer")"
-  jq -e '.rows == [["2026-12-01T10:00:00+01:00", "2345-7", "http://loinc.org", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null && return 0
+  jq -e '[.rows[] | del(.[2])] == [["2026-12-01T10:00:00+01:00", "2345-7", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null && return 0
   tell_compositions
   return 1
+}
+
+# The code of that result says that it is a LOINC code, by LOINC's own address.
+lane_laboratory_code() {
+  aql "$RESULTS_QUERY" || return 1
+  jq -e '[.rows[][2]] == ["http://loinc.org"]' "$WORK/answer" >/dev/null
 }
 
 # The admission, a transfer, the discharge and its cancel are one visit: one
