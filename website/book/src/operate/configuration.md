@@ -384,7 +384,8 @@ The FHIR terminology lane. The facade, the `$tofhir` and `$toopenehr`
 operations and the HL7 v2 face translate every `conceptmap` code through it.
 Going into openEHR, they also resolve the display of a coding that carries
 none through `CodeSystem/$lookup`, because a `DV_CODED_TEXT` needs a value.
-Absent, the bridge holds no terminology client, and the engines fail closed on
+The HL7 v2 face does not start without this section. For the other lanes it
+may be absent: the bridge then holds no terminology client, and the engines fail closed on
 anything that would need one: a `conceptmap` mapping refuses, and a coding
 with no display keeps its code as the value.
 
@@ -1344,8 +1345,8 @@ shl = "substantial"
 
 The HL7 v2 face's listeners: MLLP whose messages are written into the CDR
 through the facade's ingest service. It is off until `enabled` is true, and
-an enabled face needs `[facade] enabled`, [`[state]`](#state) and at least
-one listener. This lane reaches identifiable data. The senders are MLLP
+an enabled face needs `[facade] enabled`, [`[state]`](#state),
+[`[terminology]`](#terminology) and at least one listener. This lane reaches identifiable data. The senders are MLLP
 sources the operator API writes ([inbound sources](operator-api.md#inbound-sources)),
 each with its routes by MSH-3 and MSH-4 and how its messages are read and
 committed, so adding a device needs no restart and no new port. The
