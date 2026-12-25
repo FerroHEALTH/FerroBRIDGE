@@ -89,9 +89,9 @@ fn a_prescription_v0_0_43_stored_reads_back_whole() -> Result<(), Box<dyn Error>
         .iter()
         .map(|file| format!("{RELEASED}/{file}"))
         .collect();
-    let set = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
+    let mappings = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
     let released = compile(
-        &set,
+        &mappings,
         &MappingName::new(REQUEST)?,
         &index,
         &SCHEMAS,
