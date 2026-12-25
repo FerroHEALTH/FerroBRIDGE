@@ -721,7 +721,9 @@ out.
 A `^` or `&` that the sender did not escape stays in a text, so
 `No growth & see note` is kept whole. This also holds for a note (NTE-3) and for
 the name of a code. A result of another type with a part that has no place, such
-as a number of two parts, refuses the message at its OBX-5.
+as a number of two parts, refuses the message at its OBX-5. The face also holds
+every text it copies, of any field, against the words the sender wrote, and
+refuses the message when one is missing.
 
 A sender that writes each line in an OBX of its own sends as many results, and
 each is stored as one.
