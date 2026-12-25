@@ -59,7 +59,7 @@ const SITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures");
 const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0";
 
 /// The template of the `hdr` set, whose context holds a comment.
-const DISCHARGE: &str = "openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.1.0";
+const DISCHARGE: &str = "openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.2.0";
 
 /// The template of the `laboratory` set, an OPT 1.4.
 const LABORATORY: &str = "ferrobridge_laborbericht.v1.0.0";

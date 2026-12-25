@@ -92,6 +92,9 @@ pub enum Settled {
     /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
     /// among the OBX segments.
     Withdrawn(usize),
+    /// Results of two groups that could be taken for one another's, the first at
+    /// this place.
+    Grouped(Location),
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
@@ -290,6 +293,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             unsettled.iter().map(Unsettled::error).collect(),
         ),
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
+        Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Time(fault) => of_times(fault),
@@ -390,6 +394,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
         Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
+        Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => reason_of_visit(fault),
         Settled::Lost(_) => Some((
             "value-lost",
@@ -496,6 +501,20 @@ const AWAITS_DECISION: &str = "two patients were separated again and this result
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
+
+/// What a person has to know of a report whose groups would be lost.
+const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";
+
+/// Returns the `ERR` of a report whose results at `at` could be taken for those
+/// of another group.
+fn grouped(at: &Location) -> Error {
+    Error {
+        severity: Severity::Error,
+        location: Some(at.clone()),
+        code: ErrorCode::Application,
+        text: String::from(GROUPED),
+    }
+}
 
 /// Returns the answer to a message whose OBX at `sequence` withdraws a result.
 fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {

@@ -47,6 +47,12 @@ mappings:
     with:
       fhir: "entry"
       openehr: "$archetype/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+    # A refuted diagnosis is no problem of the patient, so it is not listed.
+    openehrCondition:
+      targetRoot: "$archetype/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+      targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+      operator: "not of"
+      criteria: "at0088"
     followedBy:
       mappings:
         - name: "pastProblem"
