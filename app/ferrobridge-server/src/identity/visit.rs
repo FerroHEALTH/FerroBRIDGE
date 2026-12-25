@@ -10,8 +10,9 @@
 //! messages that arrive out of order leave the visit as the newest one said.
 //!
 //! The number is stored as its digest, and the row holds no value of a
-//! message but the times the messages were recorded at. No specification
-//! governs how a receiver finds a visit again: our own design.
+//! message but times: when the messages were recorded, and when they say the
+//! visit began and ended. No specification governs how a receiver finds a visit
+//! again: our own design.
 
 use std::collections::BTreeMap;
 
@@ -86,6 +87,31 @@ pub struct Mark {
     pub holds: Holds,
 }
 
+/// A time a message named for the start or the end of its visit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Told {
+    /// When the message's event was recorded.
+    pub at: Timestamp,
+    /// The time, a FHIR `dateTime`.
+    pub text: String,
+    /// Where it was read from.
+    pub source: TimeSource,
+}
+
+/// The times the messages of a visit named for its start and its end, as far as
+/// one of them stands or can still come to stand.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Times {
+    /// The start.
+    pub start: Option<Told>,
+    /// The ends no message took back.
+    pub ends: Vec<Told>,
+    /// When the newest message that took an end back was recorded.
+    pub reopened: Option<Timestamp>,
+}
+
 /// Whether a visit stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -109,6 +135,8 @@ pub struct VisitRecord {
     pub since: Timestamp,
     /// The message that last set each part.
     pub marks: BTreeMap<VisitField, Mark>,
+    /// The times of the visit.
+    pub times: Times,
 }
 
 impl VisitRecord {
@@ -136,7 +164,7 @@ impl Record for VisitRecord {
 
 #[cfg(test)]
 mod tests {
-    use super::{Holds, Mark, Standing, TimeSource, VisitField, VisitRecord};
+    use super::{Holds, Mark, Standing, TimeSource, Times, VisitField, VisitRecord};
     use std::collections::BTreeMap;
 
     /// A record of an open visit whose start was read from `source`.
@@ -153,6 +181,7 @@ mod tests {
                     holds: Holds::Time(source),
                 },
             )]),
+            times: Times::default(),
         }
     }
 

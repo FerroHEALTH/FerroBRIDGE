@@ -7,8 +7,9 @@
 -- number names, such as the visit of a visit number (PV1-19). The number is stored
 -- as its HMAC-SHA-256 under the [state.seal] lookup key, framed with who issued
 -- it. The state names the resource it was stored as, whose binding names the
--- composition by its versioned_object_uid, and holds the times messages were
--- made at and digests. It holds no number, no patient and no value of a message.
+-- composition by its versioned_object_uid, and holds digests and times: when
+-- messages were made and, for a visit, when they say it began and ended. It holds
+-- no number, no patient and no other value of a message.
 --
 -- No specification governs the storage: our own design.
 

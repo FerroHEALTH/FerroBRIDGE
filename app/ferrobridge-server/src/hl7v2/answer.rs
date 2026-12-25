@@ -209,6 +209,8 @@ pub struct Tally {
     pub skipped: usize,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
+    /// Why a person should look at the visit the message changes or leaves.
+    pub visit_notice: Option<&'static str>,
 }
 
 impl Tally {
@@ -725,7 +727,8 @@ fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
         stored::Fault::Refused(Refusal::Unknown | Refusal::Unstarted) => {
             (Code::Error, Some(("PV1", 44)))
         }
-        stored::Fault::Refused(Refusal::Cancelled | Refusal::ChangedSince)
+        stored::Fault::Refused(Refusal::EndsBeforeStart) => (Code::Error, Some(("PV1", 45))),
+        stored::Fault::Refused(Refusal::Cancelled | Refusal::ChangedSince | Refusal::Ended)
         | stored::Fault::Gone
         | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
     };
@@ -751,6 +754,14 @@ fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'static str)
         stored::Fault::Refused(Refusal::ChangedSince) => Some((
             "visit-changed-since",
             "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
+        )),
+        stored::Fault::Refused(Refusal::EndsBeforeStart) => Some((
+            "visit-ends-before-start",
+            "the visit would end before it began: send the admission first, or correct PV1-44 or PV1-45 at the sender",
+        )),
+        stored::Fault::Refused(Refusal::Ended) => Some((
+            "visit-ended",
+            "the patient was admitted or came again after the visit ended: send it under a new visit number, or cancel the discharge first",
         )),
         stored::Fault::Gone => Some((
             "visit-not-in-record",

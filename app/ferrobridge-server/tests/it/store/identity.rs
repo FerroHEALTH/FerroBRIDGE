@@ -18,7 +18,7 @@ use ferrobridge_server::identity::record::{
 use ferrobridge_server::identity::state::StateStore;
 use ferrobridge_server::identity::store::{EntryWrite, NumbersOf, Store as _, StoreError};
 use ferrobridge_server::identity::visit::{
-    Holds, Mark, Standing, TimeSource, VisitField, VisitRecord,
+    Holds, Mark, Standing, TimeSource, Times, VisitField, VisitRecord,
 };
 use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId};
 use ferrobridge_server::store::listen::SESSION_NAME;
@@ -175,6 +175,7 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
                 holds: Holds::Time(TimeSource::Recorded),
             },
         )]),
+        times: Times::default(),
     }
     .stored_as(&FhirResourceId::new("encounter-1")?);
     let cancelled = VisitRecord {

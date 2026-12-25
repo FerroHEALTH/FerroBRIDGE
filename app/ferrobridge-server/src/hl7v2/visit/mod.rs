@@ -5,14 +5,16 @@
 //! number, and what each later message changes of it.
 //!
 //! [`read`] says what one message states about its visit, and [`plan`] what
-//! that does to the visit as the earlier messages left it; [`encounter`] is the
-//! resource that is stored then. None of the three reaches a store or the CDR, so
+//! that does to the visit as the earlier messages left it, [`moments`] which of
+//! the times they named is its start and its end; [`encounter`] is the
+//! resource that is stored then. None of the four reaches a store or the CDR, so
 //! every order of arrival is a case of its own. [`stored`] joins them to both.
 //! The triggers are those of HL7 v2.4 chapter 3;
 //! how a receiver treats a message that is late or tells of an unknown visit is
 //! our own design.
 
 pub mod encounter;
+pub mod moments;
 pub mod plan;
 pub mod read;
 pub mod stored;

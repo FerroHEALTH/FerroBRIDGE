@@ -70,7 +70,7 @@ impl Face {
                     let mut tally = Tally::default();
                     let found = (&mut tried, &mut tally);
                     let settled = self.tried(&inbound, routed, on_behalf, found).await?;
-                    if let Some(why) = tally.visit_unkept {
+                    if let Some(why) = tally.visit_notice.or(tally.visit_unkept) {
                         tried.losses.push(Loss {
                             step: Step::Resource,
                             at: String::from("PV1[1]-19"),

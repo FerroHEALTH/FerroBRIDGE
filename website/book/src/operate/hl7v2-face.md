@@ -358,6 +358,15 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
+- **A message sent again moves neither.** Of the times nobody stated, the earliest
+  one is the start: an arrival at 10:00 and an admission at 14:00 are one visit that
+  began at 10:00. A second A03 without a time of its own leaves the end where it is,
+  and one with another EVN-6 or PV1-45 corrects it. An A13 takes back the discharges
+  up to it, not those after it.
+- **An A01 or A04 after the end** that says when the patient came is refused, so the
+  record never says that a visit is over while the patient is in bed. One without that
+  time can be the first admission sent again. It is answered `AA`, the end stays, and
+  an `ERR` with severity `W` asks to look.
 - **A death** (PID-29, PID-30) stands in the visit with its time. When the message
   gives no time, the record says that it is unknown.
 - **The patient class and the admission type** are stored as the terminology server
@@ -378,6 +387,8 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-time-missing` | The message has no readable time for the start, the end or the event |
 | `visit-cancelled` | A change to a visit that was cancelled before |
 | `visit-changed-since` | A cancel of a visit that a later message changed |
+| `visit-ends-before-start` | The visit would end before it began |
+| `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-not-in-record` | The composition was removed from the record |
 | `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
 

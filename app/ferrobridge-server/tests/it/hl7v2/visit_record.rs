@@ -21,8 +21,11 @@ use ferrobridge_operator_api::trial::{Tried, Visit};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::hl7v2::visit::encounter::DEATH;
 use ferrobridge_server::identity::ehr::Policy;
+use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::visit::VisitRecord;
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::{Routes, Source};
 use ferrobridge_server::terminology::Translator;
@@ -51,6 +54,8 @@ struct Hospital {
     _answering: (wiremock::MockServer, wiremock::MockServer),
     /// The face.
     serving: Serving,
+    /// The facade over the CDR, which reads a visit back as FHIR.
+    facade: Arc<Facade>,
     /// The source its messages come from.
     source: Arc<Source>,
 }
@@ -183,12 +188,13 @@ impl Hospital {
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let routes: Arc<dyn Routes> = sources;
         let wiring = (lane.listeners, routes, Some(inbox), None);
-        let serving = Serving::start_routed(facade, wiring, None).await?;
+        let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
             _state: Box::new((postgres, store, secrets)),
             _answering: (pix, names),
             serving,
+            facade,
             source: Arc::new(source),
         }))
     }
@@ -274,6 +280,49 @@ impl Hospital {
         Ok(history["items"].as_array().ok_or("the items")?.len())
     }
 
+    /// Returns the visit as an R4 `Encounter`, read through the facade.
+    async fn encounter(&self) -> Result<Value, Box<dyn Error>> {
+        let store = self.facade.store();
+        let sender = Issuer::Sender {
+            application: "ADT",
+            facility: "NORTHLAB",
+        };
+        let key = Key::of::<VisitRecord>(store, sender, "VISIT-1");
+        let visit = placed::read::<VisitRecord>(store, &key).await?;
+        let id = visit
+            .and_then(|visit| visit.record.encounter)
+            .ok_or("a stored visit")?;
+        let request =
+            http::Request::get(format!("/fhir/Encounter/{id}")).body(axum::body::Body::empty())?;
+        let app = crate::facade_e2e::app(&self.facade);
+        let (status, encounter) = crate::facade_e2e::call(app, request).await?;
+        assert_eq!(http::StatusCode::OK, status, "{encounter}");
+        Ok(encounter)
+    }
+
+    /// Asserts that the visit holds the death at 11:55 and reads back as an
+    /// `Encounter` with it, `status` and `period`.
+    async fn reads_dead(&self, status: &str, period: &Value) -> Result<(), Box<dyn Error>> {
+        const AT: &str = "2026-09-25T11:55:00+02:00";
+        let (_, composition) = self.visit().await?;
+        let mut deaths = Vec::new();
+        crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
+        let times: Vec<_> = deaths
+            .iter()
+            .map(|death| &death["value"]["value"])
+            .collect();
+        assert_eq!(vec![&json!(AT)], times, "the composition holds the death");
+        let encounter = self.encounter().await?;
+        assert_eq!(json!(status), encounter["status"], "{encounter}");
+        assert_eq!(*period, encounter["period"], "{encounter}");
+        assert_eq!(
+            json!([{"url": DEATH, "valueDateTime": AT}]),
+            encounter["extension"],
+            "the death goes out with the visit"
+        );
+        Ok(())
+    }
+
     /// Returns the one standing composition with the number of its version.
     async fn visit(&self) -> Result<(String, Value), Box<dyn Error>> {
         let mut found = self.compositions().await?;
@@ -350,13 +399,11 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
         context["end_time"]["value"]
     );
     assert_eq!(json!("WARD-2, ROOM-7"), context["location"]);
-    let mut deaths = Vec::new();
-    crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
-    let times: Vec<_> = deaths
-        .iter()
-        .map(|death| &death["value"]["value"])
-        .collect();
-    assert_eq!(vec![&json!("2026-09-25T11:55:00+02:00")], times);
+    let period = json!({
+        "start": "2026-09-25T08:45:00+02:00",
+        "end": "2026-09-25T12:00:00+02:00",
+    });
+    hospital.reads_dead("finished", &period).await?;
 
     let back = Adt {
         event: "A13",
@@ -370,6 +417,8 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
     let (version, composition) = hospital.visit().await?;
     assert_eq!("4", version);
     assert_eq!(Value::Null, composition["context"]["end_time"]);
+    let period = json!({"start": "2026-09-25T08:45:00+02:00"});
+    hospital.reads_dead("in-progress", &period).await?;
     assert_eq!(
         4,
         hospital.versions(&composition).await?,
@@ -531,6 +580,64 @@ async fn a_change_to_an_unknown_visit_is_refused_and_a_result_opens_none()
         .replace("BED-1", &format!("BED-1{}VISIT-1", "|".repeat(16)));
     let (_code, _ack) = hospital.answered(result.as_bytes(), "ADT-7").await?;
     assert_eq!(0, hospital.compositions().await?.len());
+    hospital.serving.stop().await
+}
+
+/// Messages without PV1-44 and PV1-45, sent again hours later (#3244).
+#[tokio::test]
+async fn a_message_sent_again_moves_no_time_of_the_visit() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let told = |event, control, recorded| Adt {
+        event,
+        control,
+        recorded,
+        admitted: "",
+        ..ADMITTED
+    };
+    for adt in [
+        told("A04", "ADT-1", "0900"),
+        told("A01", "ADT-2", "1000"),
+        told("A03", "ADT-3", "1200"),
+        told("A03", "ADT-4", "1500"),
+    ] {
+        accepted(&hospital.send(adt).await?);
+    }
+    let trial = hospital.tried(told("A01", "ADT-5", "1700")).await?;
+    assert!(
+        trial
+            .losses
+            .iter()
+            .any(|loss| loss.what.starts_with("the visit has ended and stays so")),
+        "a trial says so too: {trial:?}"
+    );
+    let again = hospital.send(told("A01", "ADT-5", "1700")).await?;
+    accepted(&again);
+    assert!(
+        segments(&again.1, "ERR")
+            .iter()
+            .any(|err| { err.contains("|W|") && err.contains("the visit has ended and stays so") }),
+        "the sender is told to look: {}",
+        again.1
+    );
+    let (_, composition) = hospital.visit().await?;
+    let context = &composition["context"];
+    assert_eq!(
+        json!("2026-09-25T09:00:00+02:00"),
+        context["start_time"]["value"]
+    );
+    assert_eq!(
+        json!("2026-09-25T12:00:00+02:00"),
+        context["end_time"]["value"]
+    );
+
+    let back = Adt {
+        admitted: "202609251730+0200",
+        ..told("A01", "ADT-6", "1735")
+    };
+    let (code, ack) = hospital.send(back).await?;
+    assert_eq!("AE", code, "{ack}");
     hospital.serving.stop().await
 }
 
