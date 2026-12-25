@@ -311,13 +311,14 @@ impl Hospital {
             .iter()
             .map(|death| &death["value"]["value"])
             .collect();
-        assert_eq!(vec![&json!(AT)], times);
+        assert_eq!(vec![&json!(AT)], times, "the composition holds the death");
         let encounter = self.encounter().await?;
-        assert_eq!(json!(status), encounter["status"]);
-        assert_eq!(*period, encounter["period"]);
+        assert_eq!(json!(status), encounter["status"], "{encounter}");
+        assert_eq!(*period, encounter["period"], "{encounter}");
         assert_eq!(
             json!([{"url": DEATH, "valueDateTime": AT}]),
-            encounter["extension"]
+            encounter["extension"],
+            "the death goes out with the visit"
         );
         Ok(())
     }
