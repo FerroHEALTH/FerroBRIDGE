@@ -64,6 +64,15 @@ pub struct Failed<'a> {
     pub state: State,
 }
 
+impl<'a> Failed<'a> {
+    /// Returns this failure naming `composition` as the one it is about.
+    #[must_use]
+    pub const fn about(mut self, composition: &'a str) -> Self {
+        self.composition = Some(composition);
+        self
+    }
+}
+
 /// The lane's own row a failure goes with.
 #[derive(Debug, Clone, Copy)]
 pub enum Link<'a> {
@@ -84,6 +93,7 @@ pub const fn lane_name(lane: Lane) -> &'static str {
         Lane::Hl7v2 => "hl7v2",
         Lane::ChangeFeed => "change-feed",
         Lane::Inbound => "inbound",
+        Lane::PatientRecord => "patient-record",
     }
 }
 
@@ -96,6 +106,7 @@ pub fn lane_of(name: &str) -> Option<Lane> {
         Lane::Hl7v2,
         Lane::ChangeFeed,
         Lane::Inbound,
+        Lane::PatientRecord,
     ]
     .into_iter()
     .find(|lane| lane_name(*lane) == name)
@@ -108,6 +119,7 @@ pub const fn state_name(state: State) -> &'static str {
         State::NeedsMappingChange => "needs-mapping-change",
         State::WaitingToRetry => "waiting-to-retry",
         State::Parked => "parked",
+        State::NeedsDecision => "needs-decision",
         State::Resolved => "resolved",
         State::Dismissed => "dismissed",
     }
@@ -120,6 +132,7 @@ pub fn state_of(name: &str) -> Option<State> {
         State::NeedsMappingChange,
         State::WaitingToRetry,
         State::Parked,
+        State::NeedsDecision,
         State::Resolved,
         State::Dismissed,
     ]
@@ -275,6 +288,28 @@ pub async fn resolved(
     .bind(lane_name(lane))
     .bind(record_keys)
     .bind(how)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Adds what the lane has to say about its failure `record_key` to the history,
+/// as a note nobody signed.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when the statement fails.
+pub async fn noted(
+    connection: &mut PgConnection,
+    (lane, record_key): (Lane, &str),
+    text: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO failure_history (failure_id, kind, detail) \
+         SELECT id, 'noted', $3 FROM failure WHERE lane = $1 AND record_key = $2",
+    )
+    .bind(lane_name(lane))
+    .bind(record_key)
+    .bind(text)
     .execute(connection)
     .await?;
     Ok(())
@@ -531,6 +566,7 @@ mod tests {
             Lane::Hl7v2,
             Lane::ChangeFeed,
             Lane::Inbound,
+            Lane::PatientRecord,
         ] {
             assert_eq!(lane_of(lane_name(lane)), Some(lane));
             assert_eq!(
@@ -543,6 +579,7 @@ mod tests {
             State::NeedsMappingChange,
             State::WaitingToRetry,
             State::Parked,
+            State::NeedsDecision,
             State::Resolved,
             State::Dismissed,
         ] {

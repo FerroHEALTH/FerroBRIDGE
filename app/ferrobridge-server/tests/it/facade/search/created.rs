@@ -65,7 +65,7 @@ async fn splitting(limits: Limits) -> Harness {
 )]
 fn two_sites(harness: &Harness) -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .expect("the synthetic Condition reads");
     resource["meta"] = serde_json::json!({ "profile": [SPLIT_PROFILE] });
     resource["bodySite"] = serde_json::json!([{ "text": "Left knee" }, { "text": "Right knee" }]);

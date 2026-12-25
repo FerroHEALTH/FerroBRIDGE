@@ -297,7 +297,7 @@ impl Stack {
             ),
         ))
         .await?;
-        let receiver = feed::routes(&running, &smart, None);
+        let receiver = feed::routes(&running, &smart, (None, None));
         let delivered = Delivered::default();
         let receiver = receiver.layer(axum::middleware::from_fn_with_state(
             Arc::clone(&delivered),

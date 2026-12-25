@@ -18,10 +18,11 @@ context:
     url: "http://hl7.eu/fhir/eps/StructureDefinition/composition-eu-eps"
     version: "1.0.0-ballot"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0"
   archetypes:
     - "SECTION.adhoc.v1"
     - "EVALUATION.problem_diagnosis.v1"
+    - "CLUSTER.problem_qualifier.v2.Condition"
   extensions:
     - "ferrobridge_eu_eps_past_problems_section"
   start: "SECTION.adhoc.v1"

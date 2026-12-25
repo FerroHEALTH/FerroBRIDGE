@@ -5,8 +5,8 @@
 //! `POST /operator/sources/{id}/try`.
 //!
 //! The message takes the steps of a delivery with the settings of the named
-//! source, also a paused one, up to the first write: [`Face::guided`],
-//! [`Face::ready`] and the ingest service's own steps
+//! source, also a paused one, up to the first write: `Face::guided`,
+//! `Face::ready` and the ingest service's own steps
 //! ([`crate::facade::ingest::trial`]). Nothing is stored, committed, counted
 //! or acknowledged, and no byte of the message reaches a log line. The checks
 //! that belong to a connection (the client certificate, the peer's network)

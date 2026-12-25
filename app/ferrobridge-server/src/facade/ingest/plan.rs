@@ -18,6 +18,7 @@ use crate::identity::PersonId;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
 use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
@@ -55,6 +56,9 @@ pub(super) struct Mapped {
     pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
     /// The elements of the message or the Bundle that the composition holds.
     pub(super) arrived: Vec<Arrival>,
+    /// The elements of the resource that do not come back from the
+    /// composition ([`super::meaning`]).
+    pub(super) missing: Vec<Missing>,
 }
 
 /// Which versions of a committed contribution the entries being bound

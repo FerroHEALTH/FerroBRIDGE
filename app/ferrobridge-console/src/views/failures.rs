@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Tab {
-    /// Needs a mapping change, waiting to retry or parked.
+    /// Needs a mapping change or a decision, waiting to retry or parked.
     Open,
     /// Resolved by a later run of its lane.
     Resolved,
@@ -34,6 +34,7 @@ impl Tab {
             (Self::Open, Some(State::NeedsMappingChange)) => "needs-mapping-change",
             (Self::Open, Some(State::WaitingToRetry)) => "waiting-to-retry",
             (Self::Open, Some(State::Parked)) => "parked",
+            (Self::Open, Some(State::NeedsDecision)) => "needs-decision",
             (Self::Open, _) => "open",
             (Self::Resolved, _) => "resolved",
             (Self::Dismissed, _) => "dismissed",
