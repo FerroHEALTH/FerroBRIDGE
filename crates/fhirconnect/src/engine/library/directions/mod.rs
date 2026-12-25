@@ -333,7 +333,7 @@ fn concept_out(port: &str, held: &Datum) -> Result<CodeableConcept, MappingCodeE
     let coded = held.value().get("defining_code").is_some();
     if coded {
         let text: DvCodedText = datum_value(DIRECTIONS, port, held)?;
-        return Lens::<DvCodedText, CodeableConcept>::get(&CodedTextLens, &text)
+        return Lens::<DvCodedText, CodeableConcept>::get(&CodedTextLens::unbound(), &text)
             .map_err(|source| cell(DIRECTIONS, source));
     }
     let text: DvTextData = datum_value(DIRECTIONS, port, held)?;
