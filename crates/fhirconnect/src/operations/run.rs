@@ -353,6 +353,12 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         entries.as_slice()
     };
     let program = select(programs, mapped, request.template_id())?;
+    if program.read_only() {
+        return Err(OperationError::ReadOnly {
+            resource: String::from(program.resource().as_str()),
+            context: String::from(program.context().as_str()),
+        });
+    }
     let template = program.template().id().clone();
     let index = programs
         .template(&template)

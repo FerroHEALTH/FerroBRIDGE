@@ -102,6 +102,17 @@ pub enum OperationError {
         /// The context mapping the program compiled from.
         context: String,
     },
+    /// The selected mapping writes nothing into openEHR.
+    #[error(
+        "the mapping `{context}` writes a {resource} from the record and takes none into it, so \
+         nothing of the bundle would be stored"
+    )]
+    ReadOnly {
+        /// The resource type the program maps.
+        resource: String,
+        /// The context mapping the program compiled from.
+        context: String,
+    },
     /// The bundle carries more than one resource of the mapped type.
     #[error("the bundle carries {count} {resource} resources, and one run maps one")]
     SeveralSubjectResources {
@@ -232,6 +243,7 @@ impl OperationError {
                 SelectError::Ambiguous { .. } => "multiple-matches",
                 SelectError::NoMatch { .. } | SelectError::ProfileVersion { .. } => "not-found",
             },
+            Self::ReadOnly { .. } => "not-supported",
             Self::SeveralSubjectResources { .. } | Self::SeveralSubjects { .. } => "business-rule",
             Self::Mapping { .. }
             | Self::Serialization { .. }
