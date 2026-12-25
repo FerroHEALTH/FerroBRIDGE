@@ -33,6 +33,21 @@ and the request takes these elements from them:
 | `CLUSTER.medication_supply_amount.v0` "Amount", in "Dispense amount" | `dispenseRequest.quantity`, the amount for one fill |
 | `CLUSTER.medication_supply_amount.v0` "Duration of supply" | `dispenseRequest.expectedSupplyDuration` |
 
+Whether another medicine may be dispensed goes both ways too. FHIR reads
+silence as permission ("If nothing is specified substitution may be done"), so
+a prescription that forbids it says so:
+
+| openEHR | FHIR |
+|---|---|
+| `INSTRUCTION.medication_order.v3` "Substitution direction" (`at0132`), permitted or not | `MedicationRequest.substitution.allowedBoolean` |
+| the same, "Non-substitution reason" (`at0154`); a reason with no direction forbids it too | `MedicationRequest.substitution.reason` |
+| `ACTION.medication.v1` "Substitution" (`at0132`), performed or not | `MedicationDispense.substitution.wasSubstituted` |
+| the same, "Substitution reason" (`at0133`) | `MedicationDispense.substitution.reason` |
+
+A coded `allowed[x]`, which limits the substitution to a kind, has no place in
+the archetype. A FHIR write of one is refused, as for a status that would be
+lost.
+
 The CKM "Dispense amount" is the amount of the ordered item to be
 dispensed. That matches the R4 `dispenseRequest.quantity`, the amount for
 one fill. It does not match the MPD `prescribedQuantity` extension, which

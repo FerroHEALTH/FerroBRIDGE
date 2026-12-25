@@ -126,6 +126,7 @@ against it, whatever the reason one did not come back:
 | Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
+| a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
 | anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
 

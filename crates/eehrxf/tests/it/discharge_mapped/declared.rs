@@ -162,6 +162,38 @@ fn every_element_procedure_eu_core_has_a_place_for_is_served() -> Result<(), Box
 }
 
 #[test]
+fn a_discharge_medicine_says_that_it_may_not_be_substituted() -> Result<(), Box<dyn Error>> {
+    let dispensing = format!(
+        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "Dispense directions" }}, "archetype_node_id": "at0129", "items": [{}, {}] }}"#,
+        element(
+            "at0132",
+            "Substitution direction",
+            &local("Not permitted", "at0169")
+        ),
+        element(
+            "at0154",
+            "Non-substitution reason",
+            &text("A synthetic reason")
+        ),
+    );
+    let run = mapping()?.to_fhir_with(
+        &composition_of(&[(
+            "Discharge medications",
+            &[with_items(&order(), &[dispensing])],
+        )]),
+        &settings(),
+        CallContext::new().with_patient(reference("Patient/synthetic-patient")),
+    )?;
+    let request = only(run.bundle(), "MedicationRequest")?;
+    assert_eq!(request["substitution"]["allowedBoolean"], false);
+    assert_eq!(
+        request["substitution"]["reason"]["text"],
+        "A synthetic reason"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_route_and_start_of_a_discharge_medicine_fill_its_one_dosage() -> Result<(), Box<dyn Error>> {
     let run = mapping()?.to_fhir_with(
         &recorded_report(),

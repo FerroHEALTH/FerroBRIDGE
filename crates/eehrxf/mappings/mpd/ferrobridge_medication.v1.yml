@@ -81,6 +81,65 @@ mappings:
       fhir: "$resource.quantity"
       openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0139]"
 
+  - name: "substitution"
+    with:
+      fhir: "$resource.substitution"
+      openehr: "$archetype/description[at0017]/items[at0132]"
+    manual:
+      - name: "performed"
+        fhir:
+          - path: "wasSubstituted"
+            value: "true"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "wasSubstituted"
+          operator: "one of"
+          criteria: "true"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0138"
+          - path: "value"
+            value: "Substitution performed"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0138"
+      - name: "notPerformed"
+        fhir:
+          - path: "wasSubstituted"
+            value: "false"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "wasSubstituted"
+          operator: "one of"
+          criteria: "false"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0139"
+          - path: "value"
+            value: "Substitution not performed"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0139"
+
+  # R4 requires `wasSubstituted` beside the reason, so a reason with no such statement is left out and
+  # declared.
+  - name: "substitutionReason"
+    with:
+      fhir: "$resource.substitution.reason"
+      openehr: "$archetype/description[at0017]/items[at0133]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0132]"
+      operator: "not empty"
+
   - name: "note"
     with:
       fhir: "$resource.note.text"
