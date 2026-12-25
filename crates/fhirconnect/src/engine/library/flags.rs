@@ -22,7 +22,6 @@ use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
 use openehr_rm::v1_2::data_types::text::term_mapping::TermMapping;
 
 use crate::engine::lens::Lens;
-use crate::engine::lens::LensError;
 use crate::engine::lens::code_phrase::CodePhraseLens;
 use crate::engine::lens::coded_text::CodedTextLens;
 use crate::engine::lens::text::TextLens;
@@ -64,7 +63,9 @@ pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
     let mut texts = Vec::with_capacity(entries.len());
     for entry in entries {
         let concept: CodeableConcept = decode(JOINED_CONCEPTS, "CodeableConcept", entry)?;
-        let text: DvTextData = TextLens.put(&concept, None).map_err(refuse)?;
+        let text: DvTextData = TextLens
+            .put(&concept, None)
+            .map_err(|source| cell(JOINED_CONCEPTS, source))?;
         texts.push(text);
     }
     let text = match texts.len() {
@@ -118,7 +119,11 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     };
     let concepts: Vec<CodeableConcept> = match held {
         DvText::DvCodedText(coded) => {
-            vec![CodedTextLens::unbound().get(&coded).map_err(refuse)?]
+            vec![
+                CodedTextLens::unbound()
+                    .get(&coded)
+                    .map_err(|source| cell(JOINED_CONCEPTS, source))?,
+            ]
         }
         DvText::DvText(text) => {
             let codes: Vec<&TermMapping> = text
@@ -128,7 +133,11 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
                 .filter(|mapping| mapping.r#match == BROADER)
                 .collect();
             if codes.is_empty() {
-                vec![TextLens.get(&text).map_err(refuse)?]
+                vec![
+                    TextLens
+                        .get(&text)
+                        .map_err(|source| cell(JOINED_CONCEPTS, source))?,
+                ]
             } else {
                 separate(&text.value, &codes)?
             }
@@ -155,7 +164,11 @@ fn separate(text: &str, codes: &[&TermMapping]) -> Result<Vec<CodeableConcept>, 
     }
     for (place, mapping) in codes.iter().enumerate() {
         concepts.push(CodeableConcept {
-            coding: vec![CodePhraseLens.get(&mapping.target).map_err(refuse)?],
+            coding: vec![
+                CodePhraseLens
+                    .get(&mapping.target)
+                    .map_err(|source| cell(JOINED_CONCEPTS, source))?,
+            ],
             text: lines
                 .get(place)
                 .filter(|_| paired)
@@ -164,9 +177,4 @@ fn separate(text: &str, codes: &[&TermMapping]) -> Result<Vec<CodeableConcept>, 
         });
     }
     Ok(concepts)
-}
-
-/// Returns the refusal of the function for what a cell refused.
-fn refuse(source: LensError) -> MappingCodeError {
-    cell(JOINED_CONCEPTS, source)
 }
