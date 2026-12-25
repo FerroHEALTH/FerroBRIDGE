@@ -69,12 +69,12 @@ pub(super) struct Mapped {
     reads: Vec<Location>,
 }
 
-/// Maps the `DiagnosticReport` of the document `bundle` through the project in
+/// Maps the first resource of the type `focus` in `bundle` through the project in
 /// `directory` against the templates in `templates`.
 pub(super) fn map_in(
     directory: &str,
     templates: &str,
-    bundle: &Value,
+    (bundle, focus): (&Value, &str),
 ) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
     let programs = mappings::load(&MappingSettings {
         directory: Path::new(directory).to_path_buf(),
@@ -84,8 +84,8 @@ pub(super) fn map_in(
         .as_array()
         .ok_or("the document has entries")?
         .iter()
-        .position(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
-        .ok_or("the document carries a DiagnosticReport")?;
+        .position(|entry| entry["resource"]["resourceType"] == focus)
+        .ok_or("the document carries the resource to map")?;
     let fhir_types::codec::Value::Object(document) =
         fhir_types::codec::Value::from_serde_json(bundle.clone())
     else {
@@ -121,7 +121,7 @@ pub(super) fn map_in(
 /// Maps the report of the document `bundle` through the shipped laboratory
 /// project.
 fn map_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
-    let mapped = map_in(PROJECT, PROJECT, bundle)?;
+    let mapped = map_in(PROJECT, PROJECT, (bundle, "DiagnosticReport"))?;
     if let Ok(ref mapped) = mapped {
         assert_eq!(
             Some("ferrobridge_laborbericht.v1.0.0"),
@@ -138,7 +138,7 @@ fn map_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn 
 /// Maps the report of the document `bundle` through the shipped `annex-x`
 /// project against the templates the crate ships.
 fn annex_x_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
-    map_in(ANNEX_X, EEHRXF_TEMPLATES, bundle)
+    map_in(ANNEX_X, EEHRXF_TEMPLATES, (bundle, "DiagnosticReport"))
 }
 
 /// Returns the time of the laboratory result's event in `composition`.

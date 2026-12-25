@@ -1,0 +1,2 @@
+- The HL7 v2 face stores the visit an ADT message tells of as one composition per visit number. A01 and A04 open it, A02, A03, A08, A12 and A13 write a new version of it, and A11 withdraws it, in any order of arrival. The shipped set `hl7v2-visit` runs by default, as `hl7v2-laboratory` does.
+- An HL7 v2 message that is accepted while its visit is not kept says so to the sender: the `AA` carries an `ERR` segment of severity `W` at PV1-19.

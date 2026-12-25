@@ -3019,7 +3019,8 @@ cleared in the transaction that marks the item done, when an operator
 discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
-waits on is stored as superseded, with no body, and moves no item. The face
+waits on is stored as superseded, with no body, and moves no item.
+An A03 enters the intake when PID-29 or PID-30 says anything of a death. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
@@ -3033,6 +3034,13 @@ a translation is the terminology server's. The status alone becomes an at-code,
 since the archetypes fix it, by the definitions of FHIR R4 `observation-status`
 and `diagnostic-report-status`. The device stands with its result, as OBX-18
 names it there. No specification governs the set: our own design (#3079).
+A visit (ADT) is mapped by `hl7v2-visit` onto `ferrobridge_visit.v1.0.0`:
+`COMPOSITION.encounter.v1` with its times, place and clinicians in the event
+context, and its class, admission type and reason in one
+`EVALUATION.reason_for_encounter.v1`, and a death in one
+`EVALUATION.death_summary.v1`. The hospital service and the discharge
+disposition have no published archetype and are declared as losses. Our own design
+(#3086).
 Recovery is the receiver's job for a webhook source that retries nothing on
 its own: a source declares a `redeliver` call, made when a replica first
 leads the source and after a run of `503` answers, and `reconcile` polls

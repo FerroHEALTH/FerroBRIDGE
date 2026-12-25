@@ -465,16 +465,7 @@ impl Ingest<'_> {
                 )),
             )
         })?;
-        let (version, composition) = self
-            .read(&ehr_id, &UidBasedId::HierObjectId(container))
-            .await?;
-        let version = version.ok_or_else(|| {
-            Refused::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Issue::error(IssueType::Exception)
-                    .diagnosing("the CDR answered a composition with no ETag"),
-            )
-        })?;
+        let (version, composition) = self.latest(&ehr_id, &container).await?;
         Ok(Standing {
             ehr_id,
             id,

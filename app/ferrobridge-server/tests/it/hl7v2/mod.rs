@@ -158,10 +158,45 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// A terminology server loaded with the two table values a result needs: `F` in
-/// OBX-11 through `table-hl70085-to-observation-status`, and in OBR-25 through
-/// `table-hl70123-queries-to-diagnostic-report-status`, alone or in a `batch`. Every
-/// other translation states no match.
+/// The table values the stub terminology server translates: the map, the code
+/// and the system, code and display it becomes. A result needs OBX-11 `F` and
+/// OBR-25 `F`, and the visit PV1-2 `I` and PV1-4 `R`.
+const TRANSLATED: [(&str, &str, [&str; 3]); 4] = [
+    (
+        "/table-hl70085-to-observation-status",
+        "F",
+        ["http://hl7.org/fhir/observation-status", "final", "Final"],
+    ),
+    (
+        "/table-hl70123-queries-to-diagnostic-report-status",
+        "F",
+        [
+            "http://hl7.org/fhir/diagnostic-report-status",
+            "final",
+            "Final",
+        ],
+    ),
+    (
+        "/table-hl70004-to-v3-actcode",
+        "I",
+        [
+            "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+            "IMP",
+            "inpatient encounter",
+        ],
+    ),
+    (
+        "/table-hl70007-to-v2-0007",
+        "R",
+        [
+            "http://terminology.hl7.org/CodeSystem/v2-0007",
+            "R",
+            "Routine",
+        ],
+    ),
+];
+
+/// A terminology server loaded with [`TRANSLATED`], alone or in a `batch`. Every other translation states no match.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -185,20 +220,11 @@ impl Respond for Tables {
             };
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
-            let status = [
-                (
-                    "/table-hl70085-to-observation-status",
-                    "http://hl7.org/fhir/observation-status",
-                ),
-                (
-                    "/table-hl70123-queries-to-diagnostic-report-status",
-                    "http://hl7.org/fhir/diagnostic-report-status",
-                ),
-            ]
-            .into_iter()
-            .find(|(table, _)| code == "F" && url.ends_with(table));
-            let parameters = if let Some((_, system)) = status {
-                terminology::translate_body(&[("equivalent", system, "final", "Final")])
+            let found = TRANSLATED
+                .iter()
+                .find(|(map, from, _)| url.ends_with(map) && code == *from);
+            let parameters = if let Some((_, _, [system, code, display])) = found {
+                terminology::translate_body(&[("equivalent", system, code, display)])
             } else {
                 vec![
                     serde_json::json!({"name": "result", "valueBoolean": false}),
@@ -811,4 +837,5 @@ mod tables;
 mod times;
 mod visit;
 mod visit_encounter;
+mod visit_record;
 mod waiting;
