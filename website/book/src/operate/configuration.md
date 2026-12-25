@@ -671,7 +671,7 @@ their files and their templates itself, so a set needs no path:
 
 ```toml
 [mappings]
-shipped = ["annex-x", "laboratory"]
+shipped = ["annex-x", "hl7v2-laboratory"]
 directory = "/etc/ferrobridge/mappings"
 ```
 

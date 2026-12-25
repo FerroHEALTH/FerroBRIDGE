@@ -8,6 +8,7 @@
 
 # Tutorials
 
+- [Your first HL7 v2 message](tutorials/first-hl7v2-message.md)
 - [Your first mapping](tutorials/first-mapping.md)
 
 # How-to guides: integrate
