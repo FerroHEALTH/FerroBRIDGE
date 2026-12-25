@@ -925,6 +925,19 @@ serves only while the identity source's PMIR feed reaches the bridge:
   identity source, and the replica drops what it held, since a message may
   have been missed meanwhile. An entry also lives at most `max_age`.
 
+How long an answer from before a merge can stand, so that a search shows one of a
+person's two records:
+
+| | Longest |
+|---|---|
+| This table is left out | not at all: every lookup asks the identity source |
+| The feed runs | until the message of the merge arrives |
+| The subscription is no longer `active`, or cannot be read | two times `status_every`, one minute by default: then nothing is served from the cache |
+| The subscription says `active` and the message never comes | `max_age`, five minutes by default |
+
+The bridge cannot see the last case. Set `max_age` to the longest time you accept
+for it.
+
 The receiver admits only an access token whose `client_id` is in
 `feed_clients`, so the table needs `[auth]`. It also needs `[state]` with
 `[state.seal]`: the subscription is held there, and a source identifier is

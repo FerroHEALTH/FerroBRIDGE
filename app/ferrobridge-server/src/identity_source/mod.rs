@@ -411,11 +411,10 @@ impl IdentitySource {
             )
             .await?;
         if let Some(cache) = &self.cache {
-            let named = [subsumed, survivor]
-                .map(|source| (source.system(), source.value().expose_secret()));
-            // NOTE: no specification governs this: our own design; the identity source's own
-            // ITI-93 announcement of the merge forgets them on every replica as well.
-            if let Err(error) = cache.forget(named).await {
+            // NOTE: no specification governs this: our own design; an answer kept under either
+            // pseudonym is found by no number, so the merge empties the cache, as its own ITI-93
+            // announcement by the identity source does.
+            if let Err(error) = cache.forget_all().await {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a merge was forgotten on this replica and could not be announced to the others");
             }
         }
