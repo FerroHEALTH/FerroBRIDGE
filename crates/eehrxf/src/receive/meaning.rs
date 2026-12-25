@@ -26,6 +26,7 @@ use fhir_types::r4::resource::Resource;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::kept::bundled::Lost;
 use fhirconnect::engine::seam::Seams;
+use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::contract::ToOpenehrResponse;
 use fhirconnect::operations::error::OperationError;
@@ -93,9 +94,11 @@ pub(super) struct Run {
 pub(super) struct LeftOut {
     /// Its place in the Bundle.
     place: usize,
-    /// The element the composition has no place for, its path starting at the
-    /// type of the resource.
+    /// The element it was left out for, its path starting at the type of the
+    /// resource.
     element: String,
+    /// Whether the entry states that element.
+    stated: bool,
 }
 
 impl LeftOut {
@@ -103,15 +106,20 @@ impl LeftOut {
     ///
     /// It names the element and never its value.
     pub(super) fn issue(&self) -> OperationOutcomeIssue {
-        let mut declared = issue(
-            WARNING,
-            INCOMPLETE,
-            &format!(
+        let text = if self.stated {
+            format!(
                 "the resource is left out of the composition, which has no place for its {} and \
                  would say something else without it; the composition's original content keeps it",
                 self.element
-            ),
-        );
+            )
+        } else {
+            format!(
+                "the resource is left out of the composition, which requires a value for its {}, \
+                 and it states none; the composition's original content keeps it",
+                self.element
+            )
+        };
+        let mut declared = issue(WARNING, INCOMPLETE, &text);
         declared.expression = vec![primitives::String::from(self.at())];
         declared
     }
@@ -128,7 +136,14 @@ impl LeftOut {
             .element
             .split_once('.')
             .unwrap_or((self.element.as_str(), "content"));
-        format!("{kind} left out for its {element} ({})", self.at())
+        if self.stated {
+            format!("{kind} left out for its {element} ({})", self.at())
+        } else {
+            format!(
+                "{kind} left out because it has no {element} ({})",
+                self.at()
+            )
+        }
     }
 }
 
@@ -143,9 +158,10 @@ pub(super) fn is_ordinary(lost: &Lost) -> bool {
 /// Runs `$toopenehr` over `bundle`, leaving out each entry that would be stored
 /// as something else than it says.
 ///
-/// An entry that needs one left out, such as an order without its medicine, is
-/// left out with it on the next run, or refused when its reference then names
-/// nothing.
+/// An entry without a value the template requires is left out as well: an order
+/// of a medicine with no name says nothing a reader can use. An entry that needs
+/// one left out, such as an order without its medicine, is left out with it on
+/// the next run.
 ///
 /// # Errors
 ///
@@ -164,7 +180,22 @@ pub(super) fn run(
     let mut left_out = Vec::new();
     loop {
         let request = ToOpenehrRequest::new(bundle.clone()).with_template_id(template.clone());
-        let built = run::build(programs, &SCHEMAS, seams, settings, &request)?;
+        let built = match run::build(programs, &SCHEMAS, seams, settings, &request) {
+            Ok(built) => built,
+            Err(refused) => {
+                let Some((at, element)) = nameless(&bundle, &refused) else {
+                    return Err(refused);
+                };
+                unlisted(&mut bundle, at);
+                bundle.entry.remove(at);
+                left_out.push(LeftOut {
+                    place: places.remove(at),
+                    element,
+                    stated: false,
+                });
+                continue;
+            }
+        };
         let back = if built.asks_back() {
             built.back(&SCHEMAS, seams)?
         } else {
@@ -201,9 +232,31 @@ pub(super) fn run(
             left_out.push(LeftOut {
                 place: places.remove(at),
                 element: one.missing().path().to_owned(),
+                stated: true,
             });
         }
     }
+}
+
+/// Returns the place in `bundle` of the entry `refused` is about, and the
+/// element of it that has no value while the template requires one, such as the
+/// code of a `Medication` that names its ingredients alone.
+///
+/// Nothing for any other refusal, and for one about the resource the
+/// composition is made of.
+fn nameless(bundle: &Bundle, refused: &OperationError) -> Option<(usize, String)> {
+    let OperationError::Mapping { source } = refused else {
+        return None;
+    };
+    let EngineError::MissingRequired {
+        element: Some(element),
+        reference: Some(reference),
+        ..
+    } = source.as_ref()
+    else {
+        return None;
+    };
+    Some((place_of(bundle, reference)?, element.clone()))
 }
 
 /// Returns the place in `bundle` of the one entry the literal reference

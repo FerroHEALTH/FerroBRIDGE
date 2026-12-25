@@ -770,6 +770,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 return Err(EngineError::MissingRequired {
                     mapping: String::from(child.name()),
                     node: String::from(target.node().aql_path().as_str()),
+                    element: self
+                        .locate(child, &binding.fhir)
+                        .fhir()
+                        .map(ToOwned::to_owned),
+                    reference: self.reached_through(child.fhir()),
                 });
             }
         }

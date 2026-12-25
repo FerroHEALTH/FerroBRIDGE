@@ -117,8 +117,10 @@ fn left_out(received: &ReceivedComposition) -> Result<Vec<String>, Box<dyn Error
         .filter_map(|issue| {
             let place = issue["expression"][0].as_str()?;
             let text = issue["details"]["text"].as_str()?;
-            let (_, rest) = text.split_once("no place for its ")?;
-            let (element, _) = rest.split_once(' ')?;
+            let (_, rest) = text
+                .split_once("no place for its ")
+                .or_else(|| text.split_once("requires a value for its "))?;
+            let (element, _) = rest.split_once([' ', ','])?;
             Some(format!("{place} {element}"))
         })
         .collect())
@@ -262,6 +264,43 @@ fn the_comment_of_a_summary_tells_which_medicine_was_left_out_and_why() -> Resul
     assert_eq!(
         comment["value"]["value"],
         format!("{COMMENT_LEAD}MedicationStatement left out for its status (Bundle.entry[19])")
+    );
+    Ok(())
+}
+
+// FHIR R4 leaves Medication.code optional. CKM INSTRUCTION.medication_order.v3 requires a name of the
+// medicine, at0070, so one that states its ingredient alone gives no order.
+#[test]
+fn a_medicine_without_a_name_is_left_out_and_its_form_is_named() -> Result<(), Box<dyn Error>> {
+    let whole = summary_with(&[])?;
+    let received =
+        eps_mapped::summary()?.to_openehr(&ReceivedDocument::read(&whole)?, &settings())?;
+    for element in ["Medication.form", "Medication.ingredient"] {
+        assert!(
+            received
+                .not_carried()
+                .iter()
+                .any(|path| path.starts_with(element)),
+            "{element}: {:?}",
+            received.not_carried()
+        );
+    }
+    let mut document: Value = serde_json::from_str(&whole)?;
+    document["entry"][16]["resource"]
+        .as_object_mut()
+        .ok_or("the medicine")?
+        .remove("code");
+    let received = eps_mapped::summary()?
+        .to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
+    assert_eq!(
+        left_out(&received)?,
+        ["Bundle.entry[17] MedicationStatement.medication"]
+    );
+    let (composition, content) = content(&received)?;
+    assert_eq!(content.matches(r#""_type":"INSTRUCTION""#).count(), 10);
+    assert_eq!(
+        composition["context"]["other_context"]["items"][0]["value"]["value"],
+        format!("{COMMENT_LEAD}MedicationStatement left out for its medication (Bundle.entry[17])")
     );
     Ok(())
 }

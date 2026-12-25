@@ -80,9 +80,13 @@ mappings:
           with:
             fhir: "medication.as(CodeableConcept)"
             openehr: "description[at0002]/items[at0070]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "medication.as(Reference)"
+            operator: "empty"
 
         # A sender may name the medicine in a Medication of its own. The code is what the order holds of
-        # it, and an order goes out with its code alone.
+        # it, which the archetype requires, and an order goes out with its code alone.
         - name: "medicationReference"
           unidirectional: "fhir->openehr"
           with:

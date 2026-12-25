@@ -181,6 +181,8 @@ its value:
 - `unknown` keeps its entry in for an order, a statement and a result. A
   procedure, an administration and a dispense of `unknown` status are left
   out, because openEHR would record them as carried out.
+- An order whose medicine has no name is left out: a `Medication` may state its
+  ingredient or form alone.
 - The document is refused when the element is of its `Composition` or of
   something only the `Composition` holds. A `preliminary` patient summary is.
 

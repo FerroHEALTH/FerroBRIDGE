@@ -180,7 +180,8 @@ openEHR.
   the template constrains to `1..1` and whose input carries nothing is
   `EngineError::MissingRequired`, naming the node. A structural node counts as
   provided once a value below it is written, and a child its own condition
-  closed is skipped.
+  closed is skipped. The error names the element and the reference its resource
+  was reached through, so a caller can leave that entry out of a document.
 - **The composition defaults apply going into openEHR only.** The composer,
   the context start time and the context setting carry the values the
   specification's own defaults chapter suggests, and the language and

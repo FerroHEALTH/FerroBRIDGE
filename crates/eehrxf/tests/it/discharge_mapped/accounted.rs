@@ -19,7 +19,7 @@ use std::error::Error;
 use eehrxf::receive::ReceivedDocument;
 use serde_json::Value;
 
-use super::{composition, diagnosis, full_report, mapping, sent, settings};
+use super::{BASE, composition, diagnosis, full_report, mapping, sent, settings};
 
 /// The issues of the run over the received `text`, each as its FHIRPath and
 /// its text.
@@ -227,6 +227,75 @@ fn a_cancelled_medicine_and_a_mistaken_diagnosis_are_left_out_and_named()
             !named.iter().any(|path| path.starts_with("Bundle.entry")),
             "{named:?}"
         );
+    }
+    Ok(())
+}
+
+// FHIR R4 leaves Medication.code optional. An order whose medicine states its form alone holds
+// nothing a reader can use, and the rest of the report is stored without it.
+#[test]
+fn an_order_of_a_medicine_without_a_name_is_left_out_of_the_report() -> Result<(), Box<dyn Error>> {
+    let text = sent(
+        &mapping()?,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d122",
+    )?;
+    let url = format!("{BASE}/Medication/synthetic-medicine");
+    let mut document: Value = serde_json::from_str(&text)?;
+    let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+    let place = entries
+        .iter()
+        .position(|entry| entry["resource"]["resourceType"] == "MedicationRequest")
+        .ok_or("the order")?;
+    let order = entries[place]["resource"]
+        .as_object_mut()
+        .ok_or("a resource")?;
+    order.remove("medicationCodeableConcept");
+    order.remove("dosageInstruction");
+    order.insert(
+        String::from("medicationReference"),
+        serde_json::json!({"reference": url}),
+    );
+    for (name, stored) in [(None, false), (Some("Synthetic medicine"), true)] {
+        let mut medicine = serde_json::json!({
+            "resourceType": "Medication",
+            "id": "synthetic-medicine",
+            "form": {"text": "Tablet"}
+        });
+        if let Some(name) = name {
+            medicine["code"] = serde_json::json!({"text": name});
+        }
+        let mut document = document.clone();
+        document["entry"]
+            .as_array_mut()
+            .ok_or("the entries")?
+            .push(serde_json::json!({
+                "fullUrl": url,
+                "resource": medicine
+            }));
+        let received =
+            mapping()?.to_openehr(&ReceivedDocument::read(&document.to_string())?, &settings())?;
+        let composition: Value = serde_json::from_str(received.composition())?;
+        let content = composition["content"].to_string();
+        assert_eq!(
+            content.contains("INSTRUCTION.medication_order.v3"),
+            stored,
+            "{content}"
+        );
+        assert!(content.contains("EVALUATION.problem_diagnosis.v1"));
+        let named = received.not_carried();
+        assert_eq!(
+            named.contains(&format!("Bundle.entry[{place}]")),
+            !stored,
+            "{named:?}"
+        );
+        assert!(
+            named.iter().any(|path| path == "Medication.form"),
+            "{named:?}"
+        );
+        if let Some(name) = name {
+            assert!(content.contains(name), "{content}");
+        }
     }
     Ok(())
 }
