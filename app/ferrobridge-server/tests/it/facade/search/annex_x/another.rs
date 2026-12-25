@@ -38,6 +38,17 @@ const FINDER: &str = "SELECT e/ehr_id/value AS ehr_id, c/uid/value AS compositio
      WHERE EXISTS x/subject/relationship/value OR EXISTS x/subject/name \
      OR EXISTS x/subject/identifiers/id";
 
+/// The query that finds each version of a composition that held such an entry.
+///
+/// A composition it names and [`FINDER`] does not is one whose entry is gone
+/// from the latest version, as after an update that wrote the patient's
+/// resource over it.
+const EVERY_VERSION: &str = "SELECT e/ehr_id/value AS ehr_id, c/uid/value AS composition, \
+     x/archetype_node_id AS archetype, x/subject/relationship/value AS relationship \
+     FROM EHR e CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c CONTAINS ENTRY x \
+     WHERE EXISTS x/subject/relationship/value OR EXISTS x/subject/name \
+     OR EXISTS x/subject/identifiers/id";
+
 /// Makes every entry of `content` one about the mother and returns how many
 /// it holds, in its sections too.
 #[expect(
@@ -116,15 +127,74 @@ async fn searched(
         .map(str::to_owned))
 }
 
-/// Writes the resource of `group` for a patient of its own and commits the
-/// mother's beside it, holds every way out to the patient's own, then makes
-/// the patient's own entry the mother's and holds each to nothing. Returns how
-/// many entries about the mother the record then holds.
+/// Stores `composition` as the version after `version` of `container`, its
+/// address in the CDR, and returns the version it became.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn beside(facade: &Arc<Facade>, base: &str, group: &Group) -> Result<usize, Box<dyn Error>> {
+async fn next_version(
+    http: &reqwest::Client,
+    container: &str,
+    version: &str,
+    composition: &serde_json::Value,
+) -> Result<String, Box<dyn Error>> {
+    let stored = http
+        .put(container)
+        .header("Content-Type", "application/json")
+        .header("If-Match", format!("\"{version}\""))
+        .body(composition.to_string())
+        .send()
+        .await?;
+    let status = stored.status();
+    let next = stored
+        .headers()
+        .get("ETag")
+        .and_then(|tag| tag.to_str().ok())
+        .map(|tag| tag.trim_start_matches("W/").trim_matches('"').to_owned());
+    let answer = stored.text().await?;
+    ensure(status.is_success(), || {
+        format!("the CDR refused a version after {version}: {status} {answer}")
+    })?;
+    next.ok_or_else(|| "the new version has no ETag".into())
+}
+
+/// Answers a query the release note gives as `(ehr, composition, archetype,
+/// relationship)` rows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn rows_of(base: &str, query: &str) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
+    let answered = reqwest::Client::new()
+        .post(format!("{base}/query/aql"))
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/json")
+        .body(serde_json::json!({ "q": query }).to_string())
+        .send()
+        .await?;
+    let status = answered.status();
+    let text = answered.text().await?;
+    ensure(status.is_success(), || format!("{query}: {status} {text}"))?;
+    let body: serde_json::Value = serde_json::from_str(&text)?;
+    let rows = body["rows"].as_array().ok_or("the query answers rows")?;
+    ensure(rows.iter().all(|row| row[3] == "mother"), || {
+        format!("a row does not say who the entry is about: {body}")
+    })?;
+    Ok(rows.clone())
+}
+
+/// Writes the resource of `group` for a patient of its own and commits the
+/// mother's beside it, holds every way out to the patient's own, then makes
+/// the patient's own entry the mother's and holds each to nothing, and last
+/// writes the patient's over it. Returns how many entries about the mother the
+/// record then holds: once in a composition of its own, and once in a version
+/// that is no longer the latest.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Error>> {
     let number = format!("SYN-M-{}", group.name);
     let mut resource = about(group.resource.clone(), &number);
     if resource.get("meta").is_none() {
@@ -152,14 +222,15 @@ async fn beside(facade: &Arc<Facade>, base: &str, group: &Group) -> Result<usize
         .map(|(at, _)| at.to_owned())
         .ok_or("the EHR's compositions")?;
     let http = reqwest::Client::new();
-    let mut mothers: serde_json::Value = http
+    let mut patients: serde_json::Value = http
         .get(source)
         .header("Accept", "application/json")
         .send()
         .await?
         .json()
         .await?;
-    unidentified(&mut mothers);
+    unidentified(&mut patients);
+    let mut mothers = patients.clone();
     let entries = all_about_mother(&mut mothers["content"]);
     ensure(entries > 0, || String::from("the composition has no entry"))?;
     let stored = http
@@ -191,18 +262,7 @@ async fn beside(facade: &Arc<Facade>, base: &str, group: &Group) -> Result<usize
         format!("{counting} answered {status}: {body}")
     })?;
 
-    let updated = http
-        .put(&container)
-        .header("Content-Type", "application/json")
-        .header("If-Match", format!("\"{version}\""))
-        .body(mothers.to_string())
-        .send()
-        .await?;
-    let status = updated.status();
-    let answer = updated.text().await?;
-    ensure(status.is_success(), || {
-        format!("the CDR refused version two at {base}: {status} {answer}")
-    })?;
+    let second = next_version(&http, &container, version, &mothers).await?;
     let (status, first) = get(facade, &format!("{kind}/{own}/_history/1")).await?;
     ensure(status == StatusCode::OK, || {
         format!("version one was the patient's: {status} {first}")
@@ -215,14 +275,11 @@ async fn beside(facade: &Arc<Facade>, base: &str, group: &Group) -> Result<usize
         )?;
     }
     searched(facade, &format!("{kind}?patient={patient}"), 0).await?;
-    Ok(entries * 2)
+    next_version(&http, &container, &second, &patients).await?;
+    Ok(entries)
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn no_way_out_gives_the_mothers_entry_as_the_patients() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -238,29 +295,18 @@ async fn no_way_out_gives_the_mothers_entry_as_the_patients() -> Result<(), Box<
         .chain([diagnostic_report()])
         .filter(|group| group.name != "EHDSBodyStructure")
     {
-        match beside(&facade, base, &group).await {
+        match beside(&facade, &group).await {
             Ok(held) => entries += held,
             Err(error) => failed.push(format!("{}: {error}", group.name)),
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
 
-    let answered = reqwest::Client::new()
-        .post(format!("{base}/query/aql"))
-        .header("Accept", "application/json")
-        .header("Content-Type", "application/json")
-        .body(serde_json::json!({ "q": FINDER }).to_string())
-        .send()
-        .await?;
-    let status = answered.status();
-    let text = answered.text().await?;
-    assert!(status.is_success(), "{status}: {text}");
-    let body: serde_json::Value = serde_json::from_str(&text)?;
-    let rows = body["rows"].as_array().ok_or("the query answers rows")?;
-    assert_eq!(entries, rows.len(), "{body}");
-    assert!(
-        rows.iter().all(|row| row[3] == "mother"),
-        "each row says who the entry is about: {body}"
+    assert_eq!(entries, rows_of(base, FINDER).await?.len());
+    assert_eq!(
+        entries * 2,
+        rows_of(base, EVERY_VERSION).await?.len(),
+        "the entry an update wrote over stands in the version before it"
     );
     Ok(())
 }

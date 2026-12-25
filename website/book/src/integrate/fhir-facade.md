@@ -303,6 +303,10 @@ WHERE EXISTS x/subject/relationship/value OR EXISTS x/subject/name
   OR EXISTS x/subject/identifiers/id
 ```
 
+To find an entry that is no longer in the latest version of its composition, write
+`CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c` in place of
+`CONTAINS COMPOSITION c`.
+
 FHIRconnect 1.0.0 does not mention the subject of an entry, so what each way out
 answers is FerroBRIDGE's own design.
 
