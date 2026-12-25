@@ -23,6 +23,7 @@ use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Routes;
+use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
 use serde_json::{Value, json};
 
@@ -44,8 +45,8 @@ struct Hospital {
     cdr: containers::Cdr,
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
-    /// The identity source, held so it keeps answering.
-    _pix: wiremock::MockServer,
+    /// The identity source and the terminology server, held so they keep answering.
+    _answering: (wiremock::MockServer, wiremock::MockServer),
     /// The face.
     serving: Serving,
 }
@@ -95,7 +96,8 @@ impl Hospital {
             programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         let (pix, subject) = crate::support::per_identifier(&[]).await;
-        let facade = Arc::new(Facade::new(
+        let (names, term) = super::terminology_stub().await;
+        let facade = Facade::new(
             compiled,
             Arc::new(MemoryStore::default()),
             client,
@@ -109,7 +111,8 @@ impl Hospital {
                 ehr_status_system: None,
                 custodian: crate::facade::custodian(),
             },
-        ));
+        );
+        let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
         let mut lane = face_settings(false);
         let mut document = lane.source().clone();
         document["profiles"] =
@@ -133,7 +136,7 @@ impl Hospital {
         Ok(Some(Self {
             cdr,
             _state: Box::new((postgres, store, secrets)),
-            _pix: pix,
+            _answering: (pix, names),
             serving,
         }))
     }
