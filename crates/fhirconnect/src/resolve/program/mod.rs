@@ -29,6 +29,7 @@ use openehr_mapping_core::header::archetype::ArchetypeId;
 use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::paths::FlatId;
 
+use crate::model::ast::keyword::Direction;
 use crate::resolve::program::binding::ModelBinding;
 use crate::resolve::program::binding::ProfileBinding;
 use crate::resolve::program::binding::ResourceType;
@@ -312,6 +313,20 @@ impl Program {
     #[must_use]
     pub fn mappings(&self) -> &[Mapping] {
         self.first.mappings()
+    }
+
+    /// Whether the program only reads: every mapping of its context is
+    /// `unidirectional: openehr->fhir`, so it writes nothing into openEHR and a
+    /// run into it would build a composition that holds none of the resource
+    /// (`docs/specs/fhirconnect/modules/ROOT/pages/basics/main.adoc`,
+    /// §Direction; no specification governs the refusal: our own design).
+    #[must_use]
+    pub fn read_only(&self) -> bool {
+        !self.mappings().is_empty()
+            && self
+                .mappings()
+                .iter()
+                .all(|mapping| mapping.direction() == Some(Direction::OpenehrToFhir))
     }
 
     /// Returns the mapping method of this dotted name, at any depth.

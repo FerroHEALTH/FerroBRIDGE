@@ -21,7 +21,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::model::load::MappingSet;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::binding::TemplateId;
@@ -188,21 +187,6 @@ impl Loaded {
             index: Arc::clone(&self.index),
         })
     }
-
-    /// Whether the program only reads: every mapping of its context is
-    /// `unidirectional: openehr->fhir`, so it writes nothing into openEHR and
-    /// a write of its resource would commit a composition holding none of
-    /// it (FHIRconnect `basics/body.adoc`, `unidirectional`; no specification
-    /// governs the refusal: our own design).
-    #[must_use]
-    pub fn read_only(&self) -> bool {
-        !self.program.mappings().is_empty()
-            && self
-                .program
-                .mappings()
-                .iter()
-                .all(|mapping| mapping.direction() == Some(Direction::OpenehrToFhir))
-    }
 }
 
 /// Every program this deployment loaded.
@@ -344,7 +328,7 @@ impl Programs {
     }
 
     /// Whether a program maps `resource_type` and every program that maps it
-    /// only reads ([`Loaded::read_only`]).
+    /// only reads ([`fhirconnect::resolve::program::Program::read_only`]).
     #[must_use]
     pub fn read_only(&self, resource_type: &str) -> bool {
         let mut mapping = self
@@ -352,7 +336,7 @@ impl Programs {
             .iter()
             .filter(|entry| entry.program.resource().as_str() == resource_type)
             .peekable();
-        mapping.peek().is_some() && mapping.all(Loaded::read_only)
+        mapping.peek().is_some() && mapping.all(|loaded| loaded.program().read_only())
     }
 
     /// Whether any program maps `resource_type`.
