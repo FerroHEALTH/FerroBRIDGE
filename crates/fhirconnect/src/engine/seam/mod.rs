@@ -70,8 +70,9 @@ impl ReferenceSource for NoReferenceSource {
         reference: &str,
         _expected: &ResourceType,
     ) -> Result<Option<Value>, ReferenceError> {
-        Err(ReferenceError::NoSource {
+        Err(ReferenceError::Fetch {
             reference: String::from(reference),
+            source: Box::new(NoSource),
         })
     }
 }
@@ -143,8 +144,9 @@ impl ReferenceSource for BundleReferences<'_> {
                 .iter()
                 .any(|scheme| reference.starts_with(scheme)) =>
             {
-                Err(ReferenceError::NoEntry {
+                Err(ReferenceError::Fetch {
                     reference: String::from(reference),
+                    source: Box::new(NoEntry),
                 })
             }
             [] => self.further.fetch(reference, expected),
@@ -157,24 +159,22 @@ impl ReferenceSource for BundleReferences<'_> {
     }
 }
 
+/// The run was given no source of referenced resources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the run was given no source of referenced resources")]
+pub struct NoSource;
+
+/// The reference names an entry by a URN, and the Bundle holds no such entry.
+///
+/// A `urn:uuid` or a `urn:oid` is no address to get a resource from, so it
+/// names an entry of the same Bundle (<https://hl7.org/fhir/R4/bundle.html#references>).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the bundle does not hold the entry it names")]
+pub struct NoEntry;
+
 /// Why a reference or an identity could not be answered.
 #[derive(Debug, thiserror::Error)]
 pub enum ReferenceError {
-    /// The run was given no source of referenced resources.
-    #[error("the run was given no source to read {reference} from")]
-    NoSource {
-        /// The reference the mapping reads through.
-        reference: String,
-    },
-    /// The reference names an entry by a URN, and the Bundle holds no such entry.
-    ///
-    /// A `urn:uuid` or a `urn:oid` is no address to get a resource from, so it
-    /// names an entry of the same Bundle (<https://hl7.org/fhir/R4/bundle.html#references>).
-    #[error("{reference} names an entry the bundle does not hold")]
-    NoEntry {
-        /// The reference that was resolved.
-        reference: String,
-    },
     /// The source failed while fetching the reference.
     #[error("the resource {reference} could not be fetched")]
     Fetch {

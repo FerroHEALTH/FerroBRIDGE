@@ -262,12 +262,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 node: String::from(target.node().aql_path().as_str()),
                 source: Box::new(source),
             })?;
-            self.store(Written {
-                flat_id: target.node().flat_id().clone(),
-                positions: binding.openehr.clone(),
-                value: Held::Value(value),
-                from: self.arrivals.now(),
-            });
+            self.put_openehr_at(target, binding, value);
         }
         Ok(())
     }

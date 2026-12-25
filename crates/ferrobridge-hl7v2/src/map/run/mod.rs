@@ -251,7 +251,8 @@ enum Kept {
     /// Nowhere, and the run names it: the content means something else without
     /// the code.
     Named,
-    /// Nowhere: R4 has no such resource without the code.
+    /// Nowhere: R4 has no such resource without the code, or the element is
+    /// written from another place.
     Nowhere,
 }
 
