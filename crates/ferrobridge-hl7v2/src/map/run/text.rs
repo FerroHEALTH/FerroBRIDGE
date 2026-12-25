@@ -29,6 +29,9 @@ use crate::parse::{Component, Delimiters, Field, Repetition};
 /// The types whose repetitions are the lines of one text.
 const LINED: [&str; 2] = ["TX", "FT"];
 
+/// The position of the unit of a result, OBX-6.
+const UNITS: usize = 6;
+
 /// The type that carries formatting commands.
 const FORMATTED: &str = "FT";
 
@@ -79,8 +82,21 @@ impl<'a> Run<'a> {
                 }
             })
             .collect();
-        let text = Value::String(lines.join("\n"));
-        self.write(&leaf, Pending::Ready(text), &scope.at, reference, false);
+        let mut text = lines.join("\n");
+        // NOTE: R4 `Observation.valueString` has no unit beside it, and a number without its unit is
+        // another finding, so the unit the sender wrote (OBX-6) stands with the text.
+        let unit = scope
+            .segment()
+            .and_then(|segment| segment.field(UNITS)?.repetitions().first())
+            .and_then(|unit| unit.components().iter().find(|part| part.is_valued()))
+            .map(|part| joined(part, delimiters));
+        if let Some(unit) = unit {
+            text.truncate(text.trim_end().len());
+            text.push(' ');
+            text.push_str(&unit);
+        }
+        let text = Pending::Ready(Value::String(text));
+        self.write(&leaf, text, &scope.at, reference, false);
         Ok(())
     }
 }

@@ -1,0 +1,5 @@
+- **A laboratory value keeps its unit and its bound, and a number without a unit is stored.**
+  - A result sent as text keeps the unit the sender wrote beside it: `4.85` with `mmol/L` is stored as `4.85 mmol/L`. It was stored as `4.85`, and the message was answered `AA` (#3227).
+  - A number without a unit, such as an INR or a pH, is stored with the unit `1`, as FHIRconnect prescribes for a number that has none. It was refused. The dry run counts it as `unitless-number`.
+  - A bound in a numeric field, such as `<5`, is stored as a bound. It was refused.
+  - A unit beside a value that has no place for one, such as a code, is counted as `unmapped-field`.

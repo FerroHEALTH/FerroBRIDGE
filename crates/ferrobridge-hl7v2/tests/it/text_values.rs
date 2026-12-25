@@ -268,11 +268,19 @@ async fn the_results_of_a_device_s_own_messages_all_arrive() {
     for (message, values) in [
         (
             include_bytes!("../fixtures/practicum/lipid-panel-bounds.hl7").as_slice(),
-            ["4.85", "<1.87", ">2.59", "0.86", "<2.26", "<1.9"].as_slice(),
+            [
+                "4.85 mmol/L",
+                "<1.87 mmol/L",
+                ">2.59 mmol/L",
+                "0.86 mmol/L",
+                "<2.26 mmol/L",
+                "<1.9",
+            ]
+            .as_slice(),
         ),
         (
             include_bytes!("../fixtures/practicum/acr-no-result.hl7").as_slice(),
-            ["---", "<5.0", "<1.5"].as_slice(),
+            ["--- mg/mmol", "<5.0 mg/L", "<1.5 mmol/L"].as_slice(),
         ),
     ] {
         let mapped = map(&support::parsed(message), support::shipped(), Some(&client))
@@ -320,4 +328,70 @@ async fn a_note_and_the_name_of_a_code_are_kept_whole() {
     for whole in ["Phone & letter", "Call the ward & repeat the test"] {
         assert!(bundle.contains(whole), "{whole}: {bundle}");
     }
+}
+
+/// The `valueQuantity` of the one Observation of `result`, as JSON.
+async fn quantity_of(result: &str) -> (String, Vec<&'static str>) {
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    assert_eq!(lost(&mapped), Vec::<String>::new(), "{result}");
+    let held = resources(mapped.bundle(), "Observation")
+        .into_iter()
+        .next()
+        .and_then(|observation| observation.get("valueQuantity"))
+        .expect("a quantity");
+    let kinds = mapped.counts().into_keys().collect();
+    (serde_json::to_string(held).expect("JSON"), kinds)
+}
+
+// NOTE: FHIRconnect `DV_QUANTITY.adoc` §Primitives writes `1` for a number that has no unit, which
+// is UCUM's unity.
+#[tokio::test]
+async fn a_number_without_a_unit_has_the_unit_one_and_is_counted() {
+    let (held, kinds) = quantity_of("OBX|1|NM|6301-6^INR^LN||2.4||||||F").await;
+    assert_eq!(
+        held,
+        r#"{"code":"1","system":"http://unitsofmeasure.org","value":2.4}"#
+    );
+    assert!(kinds.contains(&"unitless-number"), "{kinds:?}");
+    let (held, kinds) = quantity_of("OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F").await;
+    assert!(held.contains(r#""code":"mmol/L""#), "{held}");
+    assert!(!kinds.contains(&"unitless-number"), "{kinds:?}");
+}
+
+#[tokio::test]
+async fn a_number_with_its_bound_in_a_numeric_field_keeps_the_bound() {
+    for (sent, comparator, value) in [
+        ("<5", "<", "5"),
+        ("< 5.0", "<", "5.0"),
+        (">=250", ">=", "250"),
+    ] {
+        let result = format!("OBX|1|NM|1988-5^CRP^LN||{sent}|mg/L|||||F");
+        let (held, _) = quantity_of(&result).await;
+        assert!(
+            held.contains(&format!(r#""comparator":"{comparator}""#)),
+            "{sent}: {held}"
+        );
+        assert!(
+            held.contains(&format!(r#""value":{value}}}"#)),
+            "{sent}: {held}"
+        );
+        assert!(held.contains(r#""code":"mg/L""#), "{sent}: {held}");
+    }
+    // What can be read in two ways is still refused.
+    for sent in ["5-7", "<", "about 5", "<5>"] {
+        let result = format!("OBX|1|NM|1988-5^CRP^LN||{sent}|mg/L|||||F");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        assert_eq!(lost(&mapped), ["OBX[1]-5(1)"], "{sent}");
+    }
+}
+
+// The guide reads the unit of a number alone, and a unit beside a code says something too.
+#[tokio::test]
+async fn a_unit_nothing_holds_is_counted() {
+    let result = "OBX|1|CWE|1^Finding^L||POS^Positive^L|S/CO|||||F";
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    let units = mapped.outcomes().iter().filter(
+        |outcome| matches!(outcome, Outcome::UnmappedField { at } if at.to_string() == "OBX[1]-6"),
+    );
+    assert_eq!(units.count(), 1, "{:?}", mapped.outcomes());
 }

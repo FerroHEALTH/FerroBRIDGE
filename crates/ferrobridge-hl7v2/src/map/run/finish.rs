@@ -24,7 +24,43 @@ use crate::map::run::text::has_all;
 use crate::map::run::write::{path_of, repeats};
 use crate::map::run::{Identity, Pending, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
+use crate::parse::Location;
 use ferrobridge_term::client::Client;
+
+/// The unit of a number without one, and its system.
+const UNITY: [(&str, &str); 2] = [("system", "http://unitsofmeasure.org"), ("code", "1")];
+
+/// Gives each number of an `Observation` that has no unit the unit `1`, and
+/// returns whether there was one.
+///
+/// HL7 v2.5.1 §7.4.2.6: "When an observation's value is measured on a continuous
+/// scale, one must report the measurement units". So a number without one is on
+/// no such scale: an INR, a pH, a ratio. `DV_QUANTITY.units` is mandatory, and FHIRconnect writes
+/// `1` for a number that has none (`DV_QUANTITY.adoc` §Primitives), which is
+/// UCUM's unity.
+fn unity(document: &mut Value) -> bool {
+    let Value::Object(members) = document else {
+        return false;
+    };
+    let mut found = false;
+    if let Some(Value::Object(quantity)) = members.get_mut("valueQuantity")
+        && quantity.get("value").is_some()
+        && ["unit", "code", "system"]
+            .iter()
+            .all(|name| quantity.get(name).is_none())
+    {
+        for (name, value) in UNITY {
+            quantity.insert(String::from(name), Value::String(String::from(value)));
+        }
+        found = true;
+    }
+    if let Some(Value::Array(components)) = members.get_mut("component") {
+        for component in components {
+            found |= unity(component);
+        }
+    }
+    found
+}
 
 impl Run<'_> {
     /// Asks the translator for every recorded translation, in one request.
@@ -111,6 +147,17 @@ impl Run<'_> {
         for resource in resources.iter().filter(|resource| !resource.omitted) {
             let mut document = self.build(resource, &mut values);
             if resource.type_name == "Observation" {
+                if unity(&mut document)
+                    && let Some(write) = resource.writes.iter().find(|one| one.at.segment == "OBX")
+                {
+                    let at = Location {
+                        repetition: None,
+                        component: None,
+                        subcomponent: None,
+                        ..write.at.clone().with_field(6)
+                    };
+                    self.outcomes.push(Outcome::UnitlessNumber { at });
+                }
                 for _kept in 0..range::bounds(&mut document) {
                     self.outcomes.push(Outcome::TextRange {
                         full_url: resource.full_url.clone(),
