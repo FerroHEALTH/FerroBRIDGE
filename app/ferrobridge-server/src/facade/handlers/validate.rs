@@ -41,7 +41,6 @@ use crate::facade::party;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
-use crate::facade::request::Inbound;
 use crate::identity::PersonId;
 use crate::identity::ehr::Policy;
 use crate::terminology::Direction;
@@ -66,10 +65,7 @@ pub(crate) async fn validate(
         uri,
     } = cx;
     if let Some(loaded) = facade.programs().party(resource_type) {
-        facade.programs().ready(loaded).map_err(Refusal::from)?;
-        crate::facade::handlers::guard(headers, uri, crate::facade::handlers::Body::Present)?;
-        let inbound = crate::facade::handlers::read::parse(body, resource_type)?;
-        return party_of(cx, operator, loaded, &inbound).await;
+        return party_of(cx, operator, loaded, body).await;
     }
     let inbound = crate::facade::handlers::inbound(facade, resource_type, (headers, uri), body)?;
     let program = &write::select_program(facade, &inbound, headers)?;
@@ -77,14 +73,11 @@ pub(crate) async fn validate(
     let subject = match inbound.subject(link) {
         Ok(subject) => subject,
         Err(refusal) => {
-            return Ok(reply::issues(
-                StatusCode::OK,
-                &[Issue::error(IssueType::Required)
-                    .diagnosing(ferrohealth_server::run::chain(&refusal))
-                    .detailing(VALIDATOR)
-                    .at(format!("{resource_type}.subject"))],
-                &[],
-            ));
+            let refused = ferrohealth_server::run::chain(&refusal);
+            let issue = Issue::error(IssueType::Required).diagnosing(refused);
+            let at = format!("{resource_type}.subject");
+            let issues = [issue.detailing(VALIDATOR).at(at)];
+            return Ok(reply::issues(StatusCode::OK, &issues, &[]));
         }
     };
     let client = facade.client_for(headers, access).await?;
@@ -179,9 +172,12 @@ async fn party_of(
     cx: Context<'_>,
     operator: Option<&str>,
     loaded: &Loaded,
-    inbound: &Inbound,
+    body: &[u8],
 ) -> Result<axum::response::Response, Refusal> {
+    cx.facade.programs().ready(loaded).map_err(Refusal::from)?;
+    crate::facade::handlers::guard(cx.headers, cx.uri, crate::facade::handlers::Body::Present)?;
     let resource_type = loaded.program().resource().as_str();
+    let inbound = crate::facade::handlers::read::parse(body, resource_type)?;
     if operator.is_none_or(|scope| !cx.access.has_scope(scope)) {
         party::admit(cx.access, Permission::Create, resource_type, None)?;
     }
