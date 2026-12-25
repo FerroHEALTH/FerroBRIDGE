@@ -324,6 +324,8 @@ pub enum ErrorCode {
     RequiredFieldMissing,
     /// `102`, data type error.
     DataType,
+    /// `103`, table value not found.
+    TableValue,
     /// `200`, unsupported message type.
     UnsupportedMessageType,
     /// `201`, unsupported event code.
@@ -349,6 +351,7 @@ impl ErrorCode {
             Self::SegmentSequence => "100",
             Self::RequiredFieldMissing => "101",
             Self::DataType => "102",
+            Self::TableValue => "103",
             Self::UnsupportedMessageType => "200",
             Self::UnsupportedEventCode => "201",
             Self::UnsupportedProcessingId => "202",
@@ -366,6 +369,7 @@ impl ErrorCode {
             Self::SegmentSequence => "Segment sequence error",
             Self::RequiredFieldMissing => "Required field missing",
             Self::DataType => "Data type error",
+            Self::TableValue => "Table value not found",
             Self::UnsupportedMessageType => "Unsupported message type",
             Self::UnsupportedEventCode => "Unsupported event code",
             Self::UnsupportedProcessingId => "Unsupported processing id",
