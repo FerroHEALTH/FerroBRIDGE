@@ -85,11 +85,17 @@ impl Hospital {
     /// Starts the CDR with the shipped template and the face over it, `None`
     /// without the harness.
     async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_with(TEMPLATE).await
+    }
+
+    /// Starts the CDR with `template` and the face over it, `None` without the
+    /// harness.
+    async fn open_with(template: &str) -> Result<Option<Self>, Box<dyn Error>> {
         let Some((postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(None);
         };
         let cdr = containers::cdr().await?;
-        crate::facade_e2e::upload_published(cdr.base_url(), TEMPLATE).await?;
+        crate::facade_e2e::upload_published(cdr.base_url(), template).await?;
         let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
         let set = programs::read_set(std::path::Path::new(MAPPING))?;
         let templates =
@@ -246,6 +252,32 @@ impl Hospital {
         Ok(history["items"].as_array().ok_or("the items")?.len())
     }
 
+    /// Stores `composition`, a changed copy of the standing one, as its next
+    /// version, as another application does.
+    async fn rewrite(&self, composition: &Value) -> Result<(), Box<dyn Error>> {
+        let base = self.cdr.base_url();
+        let http = reqwest::Client::new();
+        let found: Value = http
+            .post(format!("{base}/query/aql"))
+            .json(&json!({"q": "SELECT e/ehr_id/value FROM EHR e CONTAINS COMPOSITION c"}))
+            .send()
+            .await?
+            .json()
+            .await?;
+        let ehr = found["rows"][0][0].as_str().ok_or("an EHR")?;
+        let uid = composition["uid"]["value"].as_str().ok_or("a uid")?;
+        let container = uid.split("::").next().ok_or("a container")?;
+        let written = http
+            .put(format!("{base}/ehr/{ehr}/composition/{container}"))
+            .header("If-Match", format!("\"{uid}\""))
+            .json(composition)
+            .send()
+            .await?;
+        let status = written.status();
+        assert!(status.is_success(), "{status}: {}", written.text().await?);
+        Ok(())
+    }
+
     /// Returns the one standing composition with the number of its version.
     async fn visit(&self) -> Result<(String, Value), Box<dyn Error>> {
         let mut found = self.compositions().await?;
@@ -256,6 +288,81 @@ impl Hospital {
     }
 }
 
+/// The archetype of the entry another application adds to a visit.
+const PRECAUTION: &str = "openEHR-EHR-EVALUATION.precaution.v1";
+
+/// Returns the shipped template with a slot for any evaluation beside the
+/// entries of the visit, as a site's own template can have one.
+fn template_with_a_slot() -> Result<String, Box<dyn Error>> {
+    let (_, content) = TEMPLATE
+        .split_once("<rm_attribute_name>content</rm_attribute_name>")
+        .ok_or("the content")?;
+    let entries = content
+        .find("<children xsi:type=\"C_ARCHETYPE_ROOT\"")
+        .ok_or("an entry of the content")?;
+    let (before, after) = TEMPLATE.split_at(TEMPLATE.len() - content.len() + entries);
+    Ok(format!(
+        "{before}<children xsi:type=\"ARCHETYPE_SLOT\"><rm_type_name>EVALUATION</rm_type_name><occurrences><lower_included>true</lower_included><lower_unbounded>false</lower_unbounded><upper_unbounded>true</upper_unbounded><lower>0</lower></occurrences><node_id>at0000</node_id></children>{after}"
+    ))
+}
+
+/// Returns the precaution another application stores.
+fn precaution() -> Value {
+    let text = |value: &str| json!({"_type": "DV_TEXT", "value": value});
+    let code = |terminology: &str, code: &str| {
+        json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": terminology},
+            "code_string": code,
+        })
+    };
+    json!({
+        "_type": "EVALUATION",
+        "archetype_node_id": PRECAUTION,
+        "name": text("Precaution"),
+        "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {"_type": "ARCHETYPE_ID", "value": PRECAUTION},
+            "rm_version": "1.1.0",
+        },
+        "language": code("ISO_639-1", "en"),
+        "encoding": code("IANA_character-sets", "UTF-8"),
+        "subject": {"_type": "PARTY_SELF"},
+        "data": {
+            "_type": "ITEM_TREE",
+            "archetype_node_id": "at0001",
+            "name": text("Tree"),
+            "items": [{
+                "_type": "ELEMENT",
+                "archetype_node_id": "at0002",
+                "name": text("Condition"),
+                "value": text("Synthetic precaution"),
+            }],
+        },
+    })
+}
+
+/// Asserts `composition` holds the precaution and the witness of the other
+/// application, in any order.
+fn others_stand(composition: &Value) {
+    let entries = composition["content"].as_array().into_iter().flatten();
+    let kept: Vec<_> = entries
+        .filter(|entry| entry["archetype_node_id"] == PRECAUTION)
+        .collect();
+    assert_eq!(1, kept.len(), "the precaution stands: {composition}");
+    assert!(
+        kept.iter()
+            .all(|entry| entry.to_string().contains("Synthetic precaution")),
+        "{composition}"
+    );
+    let who = composition["context"]["participations"].to_string();
+    assert!(
+        who.contains("Invented Witness"),
+        "the witness stands: {who}"
+    );
+}
+
+/// Asserts `answer` is an acceptance.
 /// Asserts `answer` is an acceptance.
 fn accepted((code, ack): &(String, String)) {
     assert_eq!("AA", code, "{ack}");
@@ -503,5 +610,79 @@ async fn a_change_to_an_unknown_visit_is_refused_and_a_result_opens_none()
         .replace("BED-1", &format!("BED-1{}VISIT-1", "|".repeat(16)));
     let (_code, _ack) = hospital.answered(result.as_bytes(), "ADT-7").await?;
     assert_eq!(0, hospital.compositions().await?.len());
+    hospital.serving.stop().await
+}
+
+#[tokio::test]
+async fn a_visit_keeps_what_another_application_stored_and_loses_what_a_message_takes_away()
+-> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open_with(&template_with_a_slot()?).await? else {
+        return Ok(());
+    };
+    accepted(&hospital.send(ADMITTED).await?);
+    let later = |event, control, recorded, place| Adt {
+        event,
+        control,
+        recorded,
+        place,
+        admitted: "",
+        ..ADMITTED
+    };
+    accepted(&hospital.send(later("A03", "ADT-2", "1200", "")).await?);
+    let (_, mut composition) = hospital.visit().await?;
+    composition["content"]
+        .as_array_mut()
+        .ok_or("the content")?
+        .push(precaution());
+    composition["context"]["participations"] = json!([{
+        "_type": "PARTICIPATION",
+        "function": {"_type": "DV_TEXT", "value": "witness"},
+        "performer": {"_type": "PARTY_IDENTIFIED", "name": "Invented Witness"},
+    }]);
+    hospital.rewrite(&composition).await?;
+
+    accepted(
+        &hospital
+            .send(later("A08", "ADT-3", "1300", "WARD-2"))
+            .await?,
+    );
+    let (version, changed) = hospital.visit().await?;
+    assert_eq!("4", version);
+    others_stand(&changed);
+    assert_eq!(json!("WARD-2"), changed["context"]["location"]);
+    assert_eq!(
+        json!("2026-09-25T12:00:00+02:00"),
+        changed["context"]["end_time"]["value"],
+        "the message does not name the end, so it stays"
+    );
+    let source = changed["feeder_audit"].to_string();
+    assert!(
+        source.contains("ADT-3"),
+        "the new message is named: {source}"
+    );
+    assert!(!source.contains("ADT-2"), "the old one is not: {source}");
+
+    accepted(&hospital.send(later("A13", "ADT-4", "1400", "")).await?);
+    let (_, reopened) = hospital.visit().await?;
+    others_stand(&reopened);
+    assert_eq!(
+        Value::Null,
+        reopened["context"]["end_time"],
+        "the discharge is taken back"
+    );
+    assert_eq!(json!("WARD-2"), reopened["context"]["location"]);
+
+    accepted(&hospital.send(later("A08", "ADT-5", "1500", "\"\"")).await?);
+    let (_, cleared) = hospital.visit().await?;
+    others_stand(&cleared);
+    assert_eq!(
+        Value::Null,
+        cleared["context"]["location"],
+        "the place is taken away"
+    );
+    assert_eq!(
+        json!("2026-09-25T08:45:00+02:00"),
+        cleared["context"]["start_time"]["value"]
+    );
     hospital.serving.stop().await
 }

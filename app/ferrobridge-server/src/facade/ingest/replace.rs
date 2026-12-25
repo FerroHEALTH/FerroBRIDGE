@@ -22,10 +22,12 @@ use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::family::DEFAULTED;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::kept::settled::returns;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::resolve::program::Program;
+use fhirconnect::resolve::program::manual::Manual;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use fhirconnect::resolve::program::target::OpenehrTarget;
@@ -61,14 +63,16 @@ const ENTRIES: [&str; 6] = [
 ];
 
 /// The members of a `COMPOSITION` that say who made it and what it is, beside
-/// its content and its `context` (openEHR RM EHR IM, `COMPOSITION`).
-const FRAME: [&str; 5] = [
-    "language",
-    "territory",
-    "category",
-    "composer",
-    "feeder_audit",
-];
+/// its content, its `context` and its `feeder_audit` (openEHR RM EHR IM,
+/// `COMPOSITION`).
+const FRAME: [&str; 5] = ["language", "territory", "category", "composer", "links"];
+
+/// The member of an `EVENT_CONTEXT` that says when the event began, which every
+/// one has (openEHR RM EHR IM, `EVENT_CONTEXT`).
+const START_TIME: &str = "start_time";
+
+/// The member of an `EVENT_CONTEXT` that lists who took part.
+const PARTICIPATIONS: &str = "participations";
 
 /// The resource an update sends, and what of it the composition it maps to
 /// holds.
@@ -118,7 +122,8 @@ fn next(
     let mapped = Mapped::of(program.program());
     let beside = beside(&mapped, standing, target);
     let entries = engine::entry::entries_of(program.program(), program.index(), standing)?;
-    if wrote(system_id, standing) && beside.is_empty() && entries.len() <= 1 {
+    let own = wrote(system_id, standing);
+    if own && beside.is_empty() && entries.len() <= 1 {
         return Ok(Next::Built(sent.built.clone()));
     }
     if target.identity_path() == ROOT_PATH {
@@ -132,7 +137,12 @@ fn next(
                 )),
             )
         })?;
-        return Ok(Next::Replaced(framed(standing, sent, content)));
+        return Ok(Next::Replaced(framed(
+            &mapped,
+            (standing, own),
+            sent.built,
+            content,
+        )));
     }
     let item = engine::entry::entry_of(program.program(), program.index(), sent.built)?
         .and_then(|entry| entry.item(sent.built).cloned())
@@ -320,22 +330,82 @@ fn wrote(system_id: &str, composition: &CanonicalComposition) -> bool {
         })
 }
 
-/// The archetypes a program maps.
-struct Mapped(Vec<String>);
+/// What of a composition the rows of a program read and write.
+#[derive(Default)]
+struct Mapped {
+    /// The archetypes on the way to its nodes.
+    archetypes: BTreeSet<String>,
+    /// The paths of its nodes, with the attributes below them.
+    paths: BTreeSet<String>,
+    /// The functions of the participations it writes.
+    functions: BTreeSet<String>,
+}
 
 impl Mapped {
-    /// Returns the archetypes on the way to every openEHR node `program` names.
+    /// Returns what the rows of `program` name.
     fn of(program: &Program) -> Self {
-        let mut found = Vec::new();
+        let mut mapped = Self::default();
         for root in program.roots() {
-            archetypes(root.mappings(), &mut found);
+            mapped.take(root.mappings());
         }
-        Self(found)
+        mapped
+    }
+
+    /// Adds what `mappings` and the rows below them name.
+    fn take(&mut self, mappings: &[Mapping]) {
+        for mapping in mappings {
+            self.take(mapping.followed_by());
+            match mapping.method() {
+                Method::Slot { mappings, .. }
+                | Method::SlotContext { mappings, .. }
+                | Method::Reference { mappings, .. } => self.take(mappings),
+                Method::Participation { function } => {
+                    self.functions.insert(function.clone());
+                }
+                Method::Value | Method::Link { .. } | Method::Programmed { .. } => {}
+            }
+            if let Some(target) = mapping.openehr() {
+                self.name(target);
+            }
+            for written in mapping.manual().iter().flat_map(Manual::openehr) {
+                if let Target::Openehr(target) = written.target() {
+                    self.name(target);
+                }
+            }
+        }
+    }
+
+    /// Adds the path of `target` and the archetypes on it.
+    fn name(&mut self, target: &OpenehrTarget) {
+        let mut path = target.node().aql_path().as_str().to_owned();
+        self.archetypes.extend(
+            path.split('[')
+                .skip(1)
+                .filter_map(|step| step.split([']', ',', ' ']).next())
+                .filter(|id| id.starts_with("openEHR-"))
+                .map(String::from),
+        );
+        for segment in &target.tail().segments {
+            path.push('/');
+            path.push_str(segment.attribute.as_str());
+        }
+        self.paths.insert(path);
     }
 
     /// Whether the program maps the archetype `id`.
     fn knows(&self, id: &str) -> bool {
-        self.0.iter().any(|known| node_id_matches(known, id))
+        self.archetypes
+            .iter()
+            .any(|known| node_id_matches(known, id))
+    }
+
+    /// Whether a row reads or writes what stands at `path` or below it.
+    fn reads(&self, path: &str) -> bool {
+        self.paths.iter().any(|mapped| {
+            mapped
+                .strip_prefix(path)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '[']))
+        })
     }
 }
 
@@ -416,100 +486,105 @@ fn others(
     }
 }
 
-/// Collects the archetype ids on the way to every openEHR node `mappings`
-/// name.
-fn archetypes(mappings: &[Mapping], found: &mut Vec<String>) {
-    for mapping in mappings {
-        archetypes(mapping.followed_by(), found);
-        match mapping.method() {
-            Method::Slot { mappings, .. }
-            | Method::SlotContext { mappings, .. }
-            | Method::Reference { mappings, .. } => archetypes(mappings, found),
-            Method::Value
-            | Method::Link { .. }
-            | Method::Programmed { .. }
-            | Method::Participation { .. } => {}
-        }
-        let mut push = |target: &OpenehrTarget| {
-            let path = target.node().aql_path().as_str();
-            found.extend(
-                path.split('[')
-                    .skip(1)
-                    .filter_map(|step| step.split([']', ',', ' ']).next())
-                    .filter(|id| id.starts_with("openEHR-"))
-                    .map(String::from),
-            );
-        };
-        if let Some(target) = mapping.openehr() {
-            push(target);
-        }
-        for written in mapping
-            .manual()
-            .iter()
-            .flat_map(fhirconnect::resolve::program::manual::Manual::openehr)
-        {
-            if let Target::Openehr(target) = written.target() {
-                push(target);
-            }
-        }
-    }
-}
-
-/// Returns the composition of `sent` with `content`, and with who made
-/// `standing`, when and where, but for what the resource itself says of it.
+/// Returns `built` with `content` and with what of `standing` no row of the
+/// program reads.
+///
+/// A member a row reads is the one `built` has, and is gone when that has none:
+/// the resource took it out. A start time the run filled in from its clock says
+/// nothing of the event, so the standing one stays. The `feeder_audit` names the
+/// source of the version, so it is the new one, unless another application wrote
+/// the standing one.
 fn framed(
-    standing: &CanonicalComposition,
-    sent: Sent<'_>,
+    mapped: &Mapped,
+    (standing, own): (&CanonicalComposition, bool),
+    built: &CanonicalComposition,
     content: Vec<serde_json::Value>,
 ) -> CanonicalComposition {
-    let says = |path: &str| {
-        sent.arrived
-            .iter()
-            .filter_map(|arrival| arrival.location().openehr())
-            .any(|at| at == path || at.starts_with(&format!("{path}/")))
-    };
-    let mut value = sent.built.value().clone();
+    let mut value = built.value().clone();
     let held = standing.value();
     if let Some(members) = value.as_object_mut() {
         if !content.is_empty() {
             members.insert(String::from("content"), serde_json::Value::Array(content));
         }
         for name in FRAME {
-            if !says(&format!("/{name}")) {
+            if !mapped.reads(&format!("/{name}")) {
                 keep(members, held, name);
             }
         }
-        if !members.contains_key("links") {
-            keep(members, held, "links");
+        if !own {
+            keep(members, held, "feeder_audit");
         }
-        let stood = held.get("context").filter(|context| context.is_object());
-        match (
-            members
-                .get_mut("context")
-                .and_then(serde_json::Value::as_object_mut),
-            stood,
-        ) {
+        let stood = held.get("context").and_then(serde_json::Value::as_object);
+        let event = members
+            .get_mut("context")
+            .and_then(serde_json::Value::as_object_mut);
+        match (event, stood) {
             (Some(event), Some(stood)) => {
-                let names: BTreeSet<String> = event
-                    .keys()
-                    .chain(
-                        stood
-                            .as_object()
-                            .into_iter()
-                            .flat_map(serde_json::Map::keys),
-                    )
-                    .cloned()
-                    .collect();
-                for name in names {
-                    if !says(&format!("/context/{name}")) {
-                        keep(event, stood, &name);
-                    }
-                }
+                around_event(mapped, stood, event, starts_by_default(built));
             }
             _ => keep(members, held, "context"),
         }
     }
-    CanonicalComposition::new(value, sent.built.template_id(), sent.built.generation())
+    CanonicalComposition::new(value, built.template_id(), built.generation())
+}
+
+/// Gives the `EVENT_CONTEXT` `event` what of `stood` no row reads, as [`framed`]
+/// says; `filled` tells whether the run filled in its start time.
+fn around_event(
+    mapped: &Mapped,
+    stood: &serde_json::Map<String, serde_json::Value>,
+    event: &mut serde_json::Map<String, serde_json::Value>,
+    filled: bool,
+) {
+    let names: BTreeSet<String> = event.keys().chain(stood.keys()).cloned().collect();
+    for name in names {
+        let read = mapped.reads(&format!("/context/{name}"));
+        if name == PARTICIPATIONS && !mapped.functions.is_empty() {
+            let others = stood
+                .get(PARTICIPATIONS)
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|one| !mapped.functions.contains(function_of(one)));
+            let sent = event
+                .get(PARTICIPATIONS)
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten();
+            let both: Vec<serde_json::Value> = others.chain(sent).cloned().collect();
+            if !both.is_empty() {
+                event.insert(name, serde_json::Value::Array(both));
+            }
+        } else if !read || (name == START_TIME && filled) {
+            match stood.get(&name) {
+                Some(member) => event.insert(name, member.clone()),
+                None => event.remove(&name),
+            };
+        }
+    }
+}
+
+/// Returns the function `participation` names, empty when it names none.
+fn function_of(participation: &serde_json::Value) -> &str {
+    participation
+        .pointer("/function/value")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+}
+
+/// Whether the run that built `composition` filled in its start time, which its
+/// `FEEDER_AUDIT` lists ([`fhirconnect::engine::family::feeder_audit`]).
+fn starts_by_default(composition: &CanonicalComposition) -> bool {
+    composition
+        .value()
+        .pointer("/feeder_audit/feeder_system_item_ids")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|item| {
+            let text = |name: &str| item.get(name).and_then(serde_json::Value::as_str);
+            text("type") == Some(DEFAULTED) && text("id") == Some("/context/start_time")
+        })
 }
 
 /// Gives `members` the member `name` as `held` has it, and none when it has

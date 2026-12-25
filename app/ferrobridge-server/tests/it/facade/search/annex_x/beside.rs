@@ -18,8 +18,10 @@ use http::header;
 
 use super::Group;
 use super::ensure;
+use super::groups::group_alert;
 use super::groups::group_allergy_intolerance;
 use super::groups::group_condition;
+use super::groups::group_encounter;
 use super::groups::group_medication_use;
 use super::matches;
 use super::written::about;
@@ -370,5 +372,69 @@ async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Resul
         "{body}"
     );
     assert_eq!(stood, composition(&address).await?, "nothing is written");
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_update_of_a_visit_changes_its_end_and_keeps_the_alert_in_it()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
+    let mut sent = resource(&group_encounter());
+    let (status, created) = send(&facade, "POST", "/Encounter", &sent).await?;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    let id = created["id"].as_str().ok_or("an id")?;
+    let source = created["meta"]["source"].as_str().ok_or("the source")?;
+    let (compositions, version) = source.rsplit_once('/').ok_or("an address")?;
+    let container = version.split("::").next().ok_or("a container")?;
+    let address = format!("{compositions}/{container}");
+
+    let (_, alert) = written(&facade, &group_alert()).await?;
+    let mut alert = alert["content"][0].clone();
+    unidentified(&mut alert);
+    let mut whole = composition(source).await?;
+    assert!(
+        whole["context"]["end_time"]["value"].is_string(),
+        "the visit has ended: {whole}"
+    );
+    let mut content = whole["content"].as_array().cloned().unwrap_or_default();
+    content.push(alert);
+    whole["content"] = serde_json::Value::Array(content);
+    let stored = reqwest::Client::new()
+        .put(&address)
+        .header("Content-Type", "application/json")
+        .header("If-Match", format!("\"{version}\""))
+        .body(whole.to_string())
+        .send()
+        .await?;
+    let status = stored.status();
+    let answer = stored.text().await?;
+    assert!(status.is_success(), "{status}: {answer}");
+
+    sent["id"] = serde_json::json!(id);
+    sent["period"]["end"] = serde_json::json!("2026-09-04T09:30:00Z");
+    let (status, body) = send(&facade, "PUT", &format!("/Encounter/{id}"), &sent).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let after = composition(&address).await?;
+    assert!(
+        after["context"]["end_time"]["value"]
+            .as_str()
+            .is_some_and(|end| end.starts_with("2026-09-04T09:30:00")),
+        "{after}"
+    );
+    let entries = after["content"].as_array().ok_or("content")?;
+    assert!(
+        entries.iter().any(|entry| entry["archetype_node_id"]
+            == "openEHR-EHR-EVALUATION.precaution.v1"
+            && entry.to_string().contains("Latex precautions")),
+        "the alert stands: {after}"
+    );
     Ok(())
 }
