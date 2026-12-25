@@ -575,6 +575,23 @@ id = "2026-05"
 key_file = "/run/secrets/state_seal_2026_05"
 ```
 
+### `[state.numbers]`
+
+The keys the patient numbers are sealed under. The bridge keeps under which
+number each composition came in, so that a result can be found again when two
+persons were merged by mistake
+([The patient numbers FerroBRIDGE keeps](patient-numbers.md)). The FHIR facade
+and the HL7 v2 face refuse to start without them.
+
+The keys are written and rotated as those of `[state.seal]`, and are apart from
+them. Use keys of their own.
+
+```toml
+[[state.numbers.keys]]
+id = "2026-12"
+key_file = "/run/secrets/state_numbers_2026_12"
+```
+
 ### `[secrets]`
 
 The directory the secrets an inbound source names are read from: one file
@@ -645,6 +662,7 @@ their files and their templates itself, so a set needs no path:
 | `eps` | the HL7 Europe Patient Summary |
 | `euvac` | the MyHealth@EU vaccination history |
 | `hdr` | the HL7 Europe Hospital Discharge Report |
+| `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
 | `mpd` | the HL7 Europe Medication Prescription and Dispense |
@@ -655,6 +673,9 @@ their files and their templates itself, so a set needs no path:
 shipped = ["annex-x", "laboratory"]
 directory = "/etc/ferrobridge/mappings"
 ```
+
+With `[hl7v2]` on and neither `shipped` nor `directory` named, the `hl7v2-` sets run.
+Name `hl7v2-laboratory` yourself when you name anything else.
 
 `annex-x` serves patients, professionals, related persons and organisations
 only with `[cdr] demographic` on. Leave it off when FerroPIX, or another
@@ -1633,6 +1654,10 @@ lookup_key_file = "/run/secrets/state-lookup-key"
 [[state.seal.keys]]
 id = "2026-11"
 key_file = "/run/secrets/state-seal-2026-11"
+
+[[state.numbers.keys]]
+id = "2026-12"
+key_file = "/run/secrets/state-numbers-2026-12"
 
 [auth.issuer.clinic]
 issuer = "https://auth.example.org/realms/clinic"

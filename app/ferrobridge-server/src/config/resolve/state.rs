@@ -8,7 +8,7 @@ use secrecy::ExposeSecret as _;
 use crate::config::Config;
 use crate::config::credentials::{ConnectionKeys, secret};
 use crate::config::error::Error;
-use crate::config::section::state::{State, StateSeal};
+use crate::config::section::state::{SealKey, State, StateNumbers, StateSeal};
 use crate::store::Settings;
 use crate::store::seal::{KeyId, LookupKey, SealKeys, SealingKey};
 
@@ -52,49 +52,76 @@ fn settings(state: &State) -> Result<(Settings, ferrohealth_config::libpq::Trans
             reason: "a request waits longer than no time for a connection",
         });
     }
+    let seal = state.seal.as_ref().map(resolve_seal).transpose()?;
+    let numbers = state
+        .numbers
+        .as_ref()
+        .map(|numbers| resolve_numbers(numbers, seal.as_ref()))
+        .transpose()?;
     let settings = Settings {
         connection,
         max_connections: state.max_connections,
         acquire_timeout: state.acquire_timeout.get(),
         identity_copy_entries: state.identity_copy_entries,
-        seal: state.seal.as_ref().map(resolve_seal).transpose()?,
+        seal,
+        numbers,
     };
     Ok((settings, transport))
 }
 
-/// Returns the sealing keys `seal` lists, the first sealing.
-fn resolve_seal(seal: &StateSeal) -> Result<SealKeys, Error> {
-    let mut keys: Vec<(KeyId, SealingKey)> = Vec::with_capacity(seal.keys.len());
-    for entry in &seal.keys {
+/// One sealing key with its id.
+type Named = (KeyId, SealingKey);
+
+/// Returns the keys `entries` of the list `list` holds: the first, which
+/// seals, and the ones after it, which only open.
+fn resolve_keys(list: &str, entries: &[SealKey]) -> Result<(Named, Vec<Named>), Error> {
+    let mut keys: Vec<Named> = Vec::with_capacity(entries.len());
+    for entry in entries {
         let id = KeyId::new(&entry.id).map_err(|source| Error::SealKey {
-            key: String::from("state.seal.keys.id"),
+            key: format!("{list}.id"),
             source,
         })?;
         if keys.iter().any(|(seen, _)| *seen == id) {
             return Err(Error::Duplicate {
-                key: String::from("state.seal.keys.id"),
+                key: format!("{list}.id"),
                 value: entry.id.clone(),
             });
         }
         let text = secret(
-            "state.seal.keys.key",
+            &format!("{list}.key"),
             entry.key.as_ref(),
             entry.key_file.as_deref(),
         )?
         .ok_or(Error::Missing {
-            key: String::from("state.seal.keys.key"),
+            key: format!("{list}.key"),
         })?;
         let key =
             SealingKey::from_base64(text.expose_secret()).map_err(|source| Error::SealKey {
-                key: String::from("state.seal.keys.key"),
+                key: format!("{list}.key"),
                 source,
             })?;
         keys.push((id, key));
     }
     let mut keys = keys.into_iter();
     let current = keys.next().ok_or(Error::Missing {
-        key: String::from("state.seal.keys"),
+        key: String::from(list),
     })?;
+    Ok((current, keys.collect()))
+}
+
+/// Returns the keys `numbers` lists, which digest under the lookup key of
+/// `seal`.
+fn resolve_numbers(numbers: &StateNumbers, seal: Option<&SealKeys>) -> Result<SealKeys, Error> {
+    let seal = seal.ok_or(Error::Missing {
+        key: String::from("state.seal"),
+    })?;
+    let (current, previous) = resolve_keys("state.numbers.keys", &numbers.keys)?;
+    Ok(SealKeys::new(current, previous, seal.lookup().clone()))
+}
+
+/// Returns the sealing keys `seal` lists, the first sealing.
+fn resolve_seal(seal: &StateSeal) -> Result<SealKeys, Error> {
+    let (current, previous) = resolve_keys("state.seal.keys", &seal.keys)?;
     let lookup = secret(
         "state.seal.lookup_key",
         seal.lookup_key.as_ref(),
@@ -108,11 +135,7 @@ fn resolve_seal(seal: &StateSeal) -> Result<SealKeys, Error> {
             key: String::from("state.seal.lookup_key"),
             source,
         })?;
-    Ok(SealKeys::new(
-        current,
-        keys.collect(),
-        LookupKey::new(&lookup),
-    ))
+    Ok(SealKeys::new(current, previous, LookupKey::new(&lookup)))
 }
 
 /// Returns the state store of `[state]`, when it is present, boxed so the

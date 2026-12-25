@@ -557,7 +557,11 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
             routes = routes.merge(shl::routes(Arc::clone(links), smart));
         }
         if let Some(running) = state.pseudonyms() {
-            routes = routes.merge(identity_source::feed::routes(running, smart));
+            routes = routes.merge(identity_source::feed::routes(
+                running,
+                smart,
+                state.facade().map(|mounted| mounted.store_handle()),
+            ));
         }
         if let Some(operator) = state.operator() {
             routes = routes.merge(operator::mounted(&state, operator, smart));

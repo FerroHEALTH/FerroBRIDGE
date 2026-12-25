@@ -83,13 +83,14 @@ read and committed. Its document:
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
 | `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
-| `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none |
+| `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-result-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
@@ -223,6 +224,36 @@ again from the device.
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
 
+## Times without a time zone
+
+HL7 v2 lets a sender leave the time zone out of a time, and a stored time needs
+one. The bridge reads each time in the first of these that is there:
+
+1. the offset of the time itself, such as `20260925143000+0200`;
+2. the offset of MSH-7, which HL7 makes the default of the whole message (v2.4
+   §2.16.9.7);
+3. the `time_zone` of the source. Name a zone and not an offset, so that summer
+   and winter are both right.
+
+A date without a time needs no zone.
+
+**When the clock changes,** one hour of the night occurs twice or not at all. A
+time in the hour that occurs twice is read as the first of the two. A time in the
+hour that does not occur takes the offset from before the change. That is the rule
+of RFC 5545 §3.3.5, and the stored time shows the offset that was taken. The run
+counts each such time as `clock-change`.
+
+| A time of the message | Answer | In the failures queue |
+|---|---|---|
+| It names no zone, and neither does MSH-7 or the source | `AR` at that field, so the sender keeps the message. Set `time_zone` and let it send again | `time-zone-missing` |
+| OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
+
+A result is compared with MSH-7 to the coarser precision of the two, so one of the
+same minute passes when MSH-7 has no seconds.
+
+**The time of a result** is OBX-14, or the order's OBR-7. An analyser often leaves
+both empty. The result then takes the time of its analysis (OBX-19).
+
 ## Patient triggers and the inbound intake
 
 With `[inbound]` on, the face stores the patient of an ADT patient trigger
@@ -336,7 +367,8 @@ accepts again; it never stops the bridge.
    reaches no value in the Bundle, the whole message is refused and the
    failures queue lists it as `value-lost`, so no `AA` hides a lost result.
 4. Every entry whose resource type the source lists under `profiles` and that claims
-   no profile gets that profile in `meta.profile`, and every entry with a
+   no profile gets that profile in `meta.profile`. For a source that lists none, the
+   profiles are those of the shipped HL7 v2 sets this bridge runs. Then every entry with a
    `subject` or `patient` reference and none set references the message's one
    `Patient`. The guide leaves the relationships between the resources of one
    message to the implementer, and the facade selects a program by
@@ -375,7 +407,8 @@ accepts again; it never stops the bridge.
    never the facility or the composer.
    The composer is the clinician the message names, from the first of EVN-5,
    OBX-16, ORC-12 and OBR-16 (`XCN`: the given and family name, XCN.1 as
-   the identifier in the namespace XCN.9), never the committer. With an
+   the identifier in the namespace XCN.9: its namespace id, or its universal id such as
+   `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
    for the professional finds one. A message
@@ -421,6 +454,22 @@ that is FerroBRIDGE's own design, and it works as follows.
   for FerroBRIDGE's by its url.
 - The run counts each correction it uses once per message, as `supplemented`
   naming the map, so an outcome list shows which values a correction wrote.
+
+### A code without a translation
+
+The terminology server translates the codes of a message, and the bridge holds no list
+of its own. When the server has no translation for a code, the bridge keeps what the
+sender wrote:
+
+| Where the code goes | What is kept |
+|---|---|
+| A coded element, such as a route, a body site or an abnormal flag | The code and its text as sent, and its system by the URI the terminology server registers for the name the sender gives. A name it does not register stays as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
+| An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
+| The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
+
+The run counts each as `untranslated`. A server that does not answer is another matter:
+the message is answered `AR`, and the sender sends it again. No specification governs a
+code without a translation: this is FerroBRIDGE's own design.
 
 ### Loading the value maps
 
@@ -488,7 +537,7 @@ The structure corrections built into the bridge:
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
 | `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
-| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050) |
+| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050). Write OBX-19 into `effectiveDateTime` when neither OBX-14 nor OBR-7 is valued, so that a result of an analyser has a time (#3054) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
@@ -585,6 +634,7 @@ ERR-3 and the text in ERR-8.
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
+| The status of a report or a vaccination, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
 | The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
@@ -745,21 +795,28 @@ acknowledged, and the connection closes, within the same
 
 ## What a site needs before a result is stored
 
-**No message reaches the record with what FerroBRIDGE ships today.** The image
-carries a FHIRconnect project for laboratory reports
-(`eehrxf/mappings/laboratory`, for the profile DiagnosticReport-eu-lab 2.1.0 and
-the template `ferrobridge_laborbericht.v1.0.0`). It reads the results through
-`DiagnosticReport.result` and needs the number of the report, and the guide's
-Bundle has neither (#3052). A ready set for laboratory results is #3079.
+A laboratory result (ORU^R01) is stored with no mapping of your own. The shipped set
+[`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) runs when `[hl7v2]` is
+on and `[mappings]` names no set and no directory:
 
-Until then the sender gets `AE` with one `ERR` per entry, and nothing is
-committed. To take messages before that:
-
-1. Write a FHIRconnect context for the resources you need, such as one
-   `Observation` for each result, over a template of yours.
-2. Put the template into the CDR, and name the directory of the context in
-   `[mappings] directory`.
-3. Claim the profile of the context under `profiles` of the sender's source.
-4. Load the [value maps](#loading-the-value-maps).
+1. Connect the CDR, the patient index and the terminology server, and turn the
+   facade and the inbound intake on.
+2. Get the template of the set into the CDR: set `[mappings] store_templates = true`,
+   or let the administrator of the CDR load the file that
+   `ferrobridge mapping templates --directory templates hl7v2-laboratory` writes.
+3. Load the [value maps](#loading-the-value-maps).
+4. Add the [sender](#the-senders) and leave its `profiles` empty.
 5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
    the Bundle.
+
+While the CDR lacks the template, a result is answered `AR` and nothing of it is
+stored
+([the shipped sets](configuration.md#mappings)).
+
+When `[mappings]` names something, only what it names runs, so list
+`hl7v2-laboratory` beside your other sets.
+
+For other content, or in place of the shipped set, write a FHIRconnect context for
+the resources you need over a template of yours, name its directory in `[mappings]
+directory`, and claim its profile under `profiles` of the sender. A sender that names
+a profile goes to your mapping alone and never to a shipped set as well.

@@ -23,6 +23,7 @@ mod report;
 mod resource;
 mod segment;
 mod sibling;
+mod table;
 mod value;
 mod walk;
 mod write;
@@ -39,7 +40,8 @@ use crate::map::run::datum::Datum;
 use crate::map::run::report::{Finding, Report};
 use crate::map::run::walk::collect;
 use crate::map::terminology::Registry;
-use crate::map::{MapError, Outcome, RowRef};
+use crate::map::zone::Zones;
+use crate::map::{ClockChange, MapError, Outcome, RowRef};
 use crate::parse::{Item, Location, Parsed, Segment};
 
 /// The v2 date and time types the mapping guidelines convert to FHIR date and
@@ -235,6 +237,22 @@ enum Part {
     Display,
 }
 
+/// Where a code without a translation is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// In the `CodeableConcept` itself.
+    Concept,
+    /// In the `Coding` itself.
+    Coding,
+    /// Beside an element whose codes are FHIR's own.
+    Beside,
+    /// Nowhere, and the run names it: the content means something else without
+    /// the code.
+    Named,
+    /// Nowhere: R4 has no such resource without the code.
+    Nowhere,
+}
+
 /// The value a write carries.
 #[derive(Debug, Clone)]
 enum Pending {
@@ -318,6 +336,12 @@ struct Resource {
 #[derive(Debug, Clone)]
 struct Request {
     code: String,
+    /// What the message wrote.
+    sent: table::Sent,
+    /// Where the code is kept when nothing translates it.
+    kept: Kept,
+    /// The element the code goes to.
+    leaf: Base,
     url: String,
     groups: Vec<TableGroup>,
     at: Location,
@@ -383,6 +407,10 @@ struct Recorded {
 pub(in crate::map) struct Run<'a> {
     corpus: &'a Maps,
     parsed: &'a Parsed,
+    /// The zones the message's times are read in.
+    zones: Zones<'a>,
+    /// The local times the clock was changed over.
+    clock_changes: Vec<ClockChange>,
     resources: Vec<Resource>,
     requests: Vec<Request>,
     lookups: Vec<Lookup>,
@@ -404,6 +432,8 @@ impl<'a> Run<'a> {
         let mut run = Self {
             corpus,
             parsed,
+            zones: Zones::of(parsed.message(), None),
+            clock_changes: Vec::new(),
             resources: Vec::new(),
             requests: Vec::new(),
             lookups: Vec::new(),
@@ -420,6 +450,17 @@ impl<'a> Run<'a> {
         };
         run.create("Bundle", Identity::Envelope);
         run
+    }
+
+    /// Returns this run reading the message's times in `zones`.
+    pub(in crate::map) const fn in_zones(mut self, zones: Zones<'a>) -> Self {
+        self.zones = zones;
+        self
+    }
+
+    /// Takes the local times the clock was changed over that the run read.
+    pub(in crate::map) fn take_clock_changes(&mut self) -> Vec<ClockChange> {
+        core::mem::take(&mut self.clock_changes)
     }
 
     /// Takes the id of every map the run applied so far.

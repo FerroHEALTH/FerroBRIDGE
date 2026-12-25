@@ -44,6 +44,7 @@ pub mod notation;
 mod run;
 pub mod single;
 pub mod terminology;
+pub mod zone;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -54,7 +55,8 @@ use crate::map::convert::ConvertError;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
 use crate::map::terminology::Terminology;
-use crate::parse::{Location, Parsed, Unplaced};
+use crate::map::zone::{Occurrence, Reading};
+use crate::parse::{Location, Unplaced};
 
 /// The row an outcome is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,6 +291,15 @@ pub enum Outcome {
         row: RowRef,
         /// The table map's canonical url.
         concept_map: String,
+    },
+    /// A code without a translation that its content means something else
+    /// without, such as the status of a report. It is written nowhere, so the
+    /// message says more than the Bundle does.
+    CodeNeeded {
+        /// Where.
+        at: Location,
+        /// The row.
+        row: RowRef,
     },
     /// A value the target's FHIR type cannot hold.
     Unconvertible {
@@ -614,6 +625,7 @@ impl Outcome {
             Self::UnresolvedTable { .. } => "unresolved-table",
             Self::NoTerminology { .. } => "no-terminology",
             Self::Untranslated { .. } => "untranslated",
+            Self::CodeNeeded { .. } => "code-needed",
             Self::Unconvertible { .. } => "unconvertible",
             Self::UntypedTarget { .. } => "untyped-target",
             Self::RepetitionDropped { .. } => "repetition-dropped",
@@ -716,11 +728,21 @@ pub enum ElementError {
     Resolve(#[from] ResolveError),
 }
 
+/// A local time the clock of its zone was changed over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockChange {
+    /// Where the time stands.
+    pub at: Location,
+    /// Whether it occurs twice or never.
+    pub occurrence: Occurrence,
+}
+
 /// A mapped message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mapped {
     bundle: Value,
     outcomes: Vec<Outcome>,
+    clock_changes: Vec<ClockChange>,
     translations: usize,
     applied: BTreeSet<&'static str>,
 }
@@ -744,13 +766,24 @@ impl Mapped {
         &self.outcomes
     }
 
-    /// Returns the number of outcomes of each kind.
+    /// Returns each local time that occurs twice or never in the sender's
+    /// zone, in the order the run met them.
+    #[must_use]
+    pub fn clock_changes(&self) -> &[ClockChange] {
+        &self.clock_changes
+    }
+
+    /// Returns the number of outcomes of each kind, the clock changes among
+    /// them.
     #[must_use]
     pub fn counts(&self) -> BTreeMap<&'static str, usize> {
         let mut counts = BTreeMap::new();
         for outcome in &self.outcomes {
             let count = counts.entry(outcome.kind()).or_insert(0usize);
             *count = count.saturating_add(1);
+        }
+        if !self.clock_changes.is_empty() {
+            counts.insert("clock-change", self.clock_changes.len());
         }
         counts
     }
@@ -774,8 +807,11 @@ impl Mapped {
     }
 }
 
-/// Maps `parsed` through `maps`, translating table values through the
+/// Maps a parsed message through `maps`, translating table values through the
 /// terminology server `terminology` reaches.
+///
+/// A time without its own offset is read in the zone of MSH-7, or without one
+/// in the sender's, which [`Reading::in_zone`] gives ([`zone`]).
 ///
 /// Each translation names its table map by
 /// canonical `url`, which an R4 or R4B terminology server takes. An STU3
@@ -799,20 +835,23 @@ impl Mapped {
 /// [`MapError::Registry`] when the server refuses an identifier registry
 /// search or cannot be reached, and [`MapError::NoMessageHeader`] when the message Bundle would carry no
 /// `MessageHeader`.
-pub async fn map(
-    parsed: &Parsed,
+pub async fn map<'a>(
+    message: impl Into<Reading<'a>>,
     maps: &Maps,
     terminology: Option<&Terminology>,
 ) -> Result<Mapped, MapError> {
-    let mut run = run::Run::new(maps, parsed);
+    let message = message.into();
+    let mut run = run::Run::new(maps, message.parsed()).in_zones(message.zones());
     run.message()?;
     let translations = run.translate(terminology.map(Terminology::client)).await?;
     run.register(terminology).await?;
     let applied = run.take_applied();
+    let clock_changes = run.take_clock_changes();
     let (bundle, outcomes) = run.finish()?;
     Ok(Mapped {
         bundle,
         outcomes,
+        clock_changes,
         translations,
         applied,
     })

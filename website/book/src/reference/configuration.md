@@ -1300,7 +1300,7 @@ Where the mapping files are read from.
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `fhir_omop` | string, optional | none | `FERROBRIDGE__MAPPINGS__FHIR_OMOP` | The directory holding the patched copy of the HL7 FHIR to OMOP guide 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
-| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and `test-report`. |
+| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `imaging`, `laboratory`, `mpd` and `test-report`. |
 | `store_templates` | boolean | `false` | `FERROBRIDGE__MAPPINGS__STORE_TEMPLATES` | Whether the server stores a template of a shipped set the `[cdr]` lacks. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 
@@ -1443,6 +1443,22 @@ The PostgreSQL state store, when one is configured. Optional.
 | `unverified_transport` | boolean | `false` | `FERROBRIDGE__STATE__UNVERIFIED_TRANSPORT` | Whether a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name is accepted; the start then warns, naming the mode. Off, and set by no shipped example. |
 | `url` | string, optional | none | `FERROBRIDGE__STATE__URL` | The PostgreSQL connection URL; it must name its `sslmode`, and its `sslrootcert` names the CA file the database's certificate is checked against. |
 | `url_file` | string, optional | none | `FERROBRIDGE__STATE__URL_FILE` | A file holding the connection URL, read at boot. |
+
+## `[state.numbers]`
+
+The keys the patient numbers are sealed under, which the FHIR facade and the HL7 v2 face need. Optional.
+
+The table holds only the tables below it.
+
+## `[[state.numbers.keys]]`
+
+The keys, newest first. Optional.
+
+| Key | Type | Default | Environment variable | Description |
+|---|---|---|---|---|
+| `id` | string | `""` | none | The id, 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. |
+| `key` | string, optional | none | none | The base64 of the key's 32 bytes. |
+| `key_file` | string, optional | none | none | A file holding that base64, read at boot. |
 
 ## `[state.seal]`
 

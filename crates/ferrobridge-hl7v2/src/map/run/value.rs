@@ -4,6 +4,7 @@
 //! A value written through a row: the target steps, the assignment, the
 //! primitive, the complex element and the table translation.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -13,11 +14,8 @@ use crate::map::maps::{Assignment, Kind, Map, MappedVia, Row};
 use crate::map::notation::{Label, Step, Target};
 use crate::map::run::datum::Datum;
 use crate::map::run::write::resolve_path;
-use crate::map::run::{
-    Base, Part, Pending, Request, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate,
-};
+use crate::map::run::{Base, Pending, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate};
 use crate::map::{MapError, Outcome, RowRef};
-use crate::parse::Location;
 
 impl<'a> Run<'a> {
     /// Applies one row whose condition holds to a valued `datum`.
@@ -320,7 +318,23 @@ impl<'a> Run<'a> {
             self.code_system(text, leaf, at, reference);
             return Ok(());
         }
-        match convert::primitive(&target_type, text) {
+        let zoned = temporal && source_type != "TM" && target_type != "date";
+        let text = if zoned {
+            let (completed, occurrence) = self.zones.complete(text);
+            let change = crate::map::ClockChange {
+                at: at.clone(),
+                occurrence,
+            };
+            if occurrence != crate::map::zone::Occurrence::Once
+                && !self.clock_changes.contains(&change)
+            {
+                self.clock_changes.push(change);
+            }
+            completed
+        } else {
+            Cow::Borrowed(text)
+        };
+        match convert::primitive(&target_type, &text) {
             Ok(value) => self.write(leaf, Pending::Ready(value), at, reference, false),
             Err(error) => self.outcomes.push(Outcome::Unconvertible {
                 at: at.clone(),
@@ -410,77 +424,6 @@ impl<'a> Run<'a> {
             fhirconnect::tree::element::Location::Primitive(_)
         )
         .then_some(child)
-    }
-
-    /// Records the translation of a table value, written as the code, the
-    /// Coding or the `CodeableConcept` the target element holds.
-    ///
-    /// No specification governs where a translated concept lands in a
-    /// complex target: our own design writes a Coding's `system`, `code` and
-    /// `display`, and a `CodeableConcept`'s first `coding`.
-    fn table(
-        &mut self,
-        leaf: &Base,
-        resolved: &fhirconnect::tree::element::Resolved,
-        mapped_via: &MappedVia,
-        datum: Datum<'a>,
-        at: &Location,
-        reference: &RowRef,
-    ) {
-        let found = match mapped_via {
-            MappedVia::Table(id) => self.corpus.get(id).filter(|map| map.kind == Kind::Table),
-            MappedVia::Unresolved(_) => None,
-        };
-        let Some(map) = found else {
-            let text = match mapped_via {
-                MappedVia::Table(id) => format!("ConceptMap/{id}"),
-                MappedVia::Unresolved(text) => text.clone(),
-            };
-            self.outcomes.push(Outcome::UnresolvedTable {
-                at: at.clone(),
-                row: reference.clone(),
-                mapped_via: text,
-            });
-            return;
-        };
-        let Some(code) = datum.text() else {
-            return;
-        };
-        self.applied.insert(map.id);
-        let request = self.requests.len();
-        self.requests.push(Request {
-            code: String::from(code),
-            url: map.url.clone(),
-            groups: map.groups.clone(),
-            at: at.clone(),
-            row: reference.clone(),
-            answer: None,
-        });
-        let pending = |part| Pending::Translation { request, part };
-        match resolved.location() {
-            fhirconnect::tree::element::Location::Complex(schema) if schema.name == "Coding" => {
-                for (name, part) in [
-                    ("system", Part::System),
-                    ("code", Part::Code),
-                    ("display", Part::Display),
-                ] {
-                    self.write(&leaf.child(name, ""), pending(part), at, reference, false);
-                }
-            }
-            fhirconnect::tree::element::Location::Complex(schema)
-                if schema.name == "CodeableConcept" =>
-            {
-                let coding = leaf.child("coding", "");
-                for (name, part) in [
-                    ("system", Part::System),
-                    ("code", Part::Code),
-                    ("display", Part::Display),
-                ] {
-                    self.write(&coding.child(name, ""), pending(part), at, reference, false);
-                }
-            }
-            _ => self.write(leaf, pending(Part::Code), at, reference, false),
-        }
     }
 }
 

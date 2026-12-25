@@ -27,6 +27,8 @@ use core::fmt;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use ihe_iti::pixm::identifier::SourceIdentifier;
+
 use crate::cdr::ids::EhrId;
 
 use crate::identity::ExternalResourceId;
@@ -41,6 +43,7 @@ use crate::identity::record::SourceVersion;
 use crate::identity::record::external_key;
 use crate::identity::record::internal_key;
 use crate::identity::visit::{Visit, VisitKey, VisitRecord, Visits};
+use secrecy::ExposeSecret as _;
 
 /// Why the identity store could not answer.
 ///
@@ -60,6 +63,12 @@ pub enum StoreError {
     /// a person nor digest an identifier.
     #[error("the identity map needs [state.seal]: it seals persons and digests identifiers")]
     Unsealed,
+    /// The identity map runs without `[state.numbers]`, so it cannot keep
+    /// under which patient number a composition came in.
+    #[error(
+        "the identity map needs a key in [[state.numbers.keys]], with an id and a key_file: it seals the patient number each composition came in under. Make one with `openssl rand -base64 32`"
+    )]
+    Unnumbered,
     /// The store was written by another identity derivation.
     #[error(
         "the identity map was written by identity derivation {found}, and this build derives {expected}; a map of another derivation is reset by emptying its tables"
@@ -137,6 +146,21 @@ pub struct EntryWrite<'a> {
     pub identifiers: &'a [Identifier],
     /// The source version the write consumed, when it names one.
     pub source: Option<&'a SourceVersion>,
+    /// The patient number the composition came in under: the identifier the
+    /// identity source was asked with, `None` for a subject named by its
+    /// pseudonym.
+    pub number: Option<&'a SourceIdentifier>,
+}
+
+/// What the patient numbers to forget are kept for.
+#[derive(Debug, Clone, Copy)]
+pub enum NumbersOf<'a> {
+    /// The composition of this `versioned_object_uid`.
+    Composition(&'a str),
+    /// Every composition of this EHR.
+    Ehr(&'a str),
+    /// Every composition that came in under this number.
+    Number(&'a SourceIdentifier),
 }
 
 /// The identity map the facade resolves every request through.
@@ -317,6 +341,39 @@ pub trait Store: fmt::Debug + Send + Sync + Visits {
         internal: &FhirResourceId,
     ) -> Result<(), StoreError>;
 
+    /// Returns the patient numbers the composition `versioned_object_uid` came
+    /// in under, in the order of their systems; none for one recorded before
+    /// the map kept them, or whose subject was named by its pseudonym.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read or a number does
+    /// not open.
+    async fn numbers_of(
+        &self,
+        versioned_object_uid: &str,
+    ) -> Result<Vec<SourceIdentifier>, StoreError>;
+
+    /// Records that the composition `binding` names came in under `number`,
+    /// beside any number it came in under before.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be written.
+    async fn record_number(
+        &self,
+        binding: &CompositionBinding,
+        number: &SourceIdentifier,
+    ) -> Result<(), StoreError>;
+
+    /// Forgets under which numbers the compositions `of` names came in, and
+    /// each number no other composition came in under.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be written.
+    async fn forget_numbers(&self, of: NumbersOf<'_>) -> Result<(), StoreError>;
+
     /// Returns the digest of `value` for what `purpose` names, under the
     /// key the store digests identifiers with, so a stored digest cannot be
     /// matched by guessing the value.
@@ -329,8 +386,8 @@ pub trait Store: fmt::Debug + Send + Sync + Visits {
         None
     }
 
-    /// Records the internal id, the binding, the identifiers and the consumed
-    /// source of one committed entry, and returns the id and the binding
+    /// Records the internal id, the binding, the identifiers, the consumed
+    /// source and the patient number of one committed entry, and returns the id and the binding
     /// that stand.
     ///
     /// The state store records them in one transaction; this default records
@@ -356,6 +413,9 @@ pub trait Store: fmt::Debug + Send + Sync + Visits {
         if let Some(source) = write.source {
             self.record_consumed(source, &ConsumedSource::of(&stood, &id))
                 .await?;
+        }
+        if let Some(number) = write.number {
+            self.record_number(&stood, number).await?;
         }
         Ok((id, stood))
     }
@@ -391,6 +451,8 @@ struct Tables {
     identifiers: BTreeMap<String, String>,
     /// Patient party uid to its person.
     parties: BTreeMap<String, PersonId>,
+    /// Composition container to its EHR and the numbers it came in under.
+    numbers: BTreeMap<String, (String, Vec<SourceIdentifier>)>,
     /// Visit number digest to what is known of the visit.
     visits: BTreeMap<VisitKey, Visit>,
 }
@@ -400,6 +462,11 @@ struct Tables {
 pub struct MemoryStore {
     /// The tables behind one lock, so a write is atomic across them.
     tables: Mutex<Tables>,
+}
+
+/// Whether `one` and `other` are the same number in the same domain.
+fn same_number(one: &SourceIdentifier, other: &SourceIdentifier) -> bool {
+    one.system() == other.system() && one.value().expose_secret() == other.value().expose_secret()
 }
 
 impl MemoryStore {
@@ -444,6 +511,50 @@ impl Store for MemoryStore {
     fn digest(&self, purpose: &str, value: &str) -> Vec<u8> {
         use sha2::Digest as _;
         sha2::Sha256::digest(format!("{purpose}\u{1f}{value}")).to_vec()
+    }
+
+    async fn numbers_of(
+        &self,
+        versioned_object_uid: &str,
+    ) -> Result<Vec<SourceIdentifier>, StoreError> {
+        self.with(|tables| {
+            tables
+                .numbers
+                .get(versioned_object_uid)
+                .map_or_default(|(_, numbers)| numbers.clone())
+        })
+    }
+
+    async fn record_number(
+        &self,
+        binding: &CompositionBinding,
+        number: &SourceIdentifier,
+    ) -> Result<(), StoreError> {
+        self.with(|tables| {
+            let (_, numbers) = tables
+                .numbers
+                .entry(binding.versioned_object_uid.clone())
+                .or_insert_with(|| (binding.ehr_id.clone(), Vec::new()));
+            if !numbers.iter().any(|held| same_number(held, number)) {
+                numbers.push(number.clone());
+                numbers.sort_by(|one, other| one.system().cmp(other.system()));
+            }
+        })
+    }
+
+    async fn forget_numbers(&self, of: NumbersOf<'_>) -> Result<(), StoreError> {
+        self.with(|tables| match of {
+            NumbersOf::Composition(container) => {
+                tables.numbers.remove(container);
+            }
+            NumbersOf::Ehr(ehr) => tables.numbers.retain(|_, (held, _)| held != ehr),
+            NumbersOf::Number(number) => {
+                for (_, numbers) in tables.numbers.values_mut() {
+                    numbers.retain(|held| !same_number(held, number));
+                }
+                tables.numbers.retain(|_, (_, numbers)| !numbers.is_empty());
+            }
+        })
     }
 
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {

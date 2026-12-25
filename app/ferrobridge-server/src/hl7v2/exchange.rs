@@ -13,6 +13,7 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -27,12 +28,14 @@ use crate::facade::ingest::{Cause, Ingested, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
     route_of, sending_facility, wait,
 };
 use crate::identity::message::MessageKey;
+use crate::mappings::shipped::messages;
 use crate::sources::document::{Document, Mllp, Origin};
 
 /// The processing id (HL7 table 0103) of a production message.
@@ -377,14 +380,46 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
+        let zone = mllp.zone();
         let mapped = ferrobridge_hl7v2::map::map(
-            inbound.parsed(),
+            Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
             self.terminology.as_ref(),
         )
         .await
         .map_err(Settled::Unmapped)?;
         Ok((control, mapped))
+    }
+
+    /// Claims the profiles in `bundle`, links each resource to its subject, and
+    /// returns who is responsible for the message's compositions.
+    ///
+    /// The profiles are the source's own. A source that names none goes to the
+    /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
+    /// of theirs and never stands beside it (no specification governs this: our
+    /// own design).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
+    /// naming each, and the refusal of [`Face::responsible`].
+    pub(super) fn edited(
+        &self,
+        (bundle, lost): (&mut Value, Vec<Location>),
+        message: &Message,
+        mllp: &Mllp,
+    ) -> Result<origin::Responsible, Settled> {
+        if !lost.is_empty() {
+            return Err(Settled::Lost(lost));
+        }
+        if mllp.profiles.is_empty() {
+            let shipped = messages::profiles(&self.facade.programs());
+            edit::claim_profiles(bundle, &shipped);
+        } else {
+            edit::claim_profiles(bundle, &mllp.profiles);
+        }
+        edit::link_subjects(bundle);
+        Self::responsible(message, mllp)
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -422,7 +457,7 @@ impl Face {
             facility,
             composer,
             device_id,
-        } = match edited((&mut bundle, lost), message, mllp) {
+        } = match self.edited((&mut bundle, lost), message, mllp) {
             Ok(found) => found,
             Err(settled) => return (settled, tally),
         };
@@ -575,8 +610,14 @@ impl Face {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(Registration::NoIntake);
         };
-        let events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
+        let mut events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
             .map_err(Settled::Unidentified)?;
+        let zone = routed.mllp().zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        let recorded = times::recorded(message, &zones).map(|at| at.to_string());
+        for patient in &mut events {
+            patient.event.stamp.clone_from(&recorded);
+        }
         for patient in &events {
             if let Err(error) = inbox
                 .accept_with_body(
@@ -686,6 +727,12 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
     }
 }
 
+/// Returns `zone` as the maps take the zone of a sender.
+fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
+    let zone: &dyn LocalZone = zone?;
+    Some(zone)
+}
+
 /// A mapped message whose patient identifiers each name their system.
 pub(super) struct Checked {
     /// The message type.
@@ -702,7 +749,10 @@ pub(super) struct Checked {
 /// # Errors
 ///
 /// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, [`Settled::PatientNumber`]
+/// identifier registry left unsettled, [`Settled::Time`] for a time whose
+/// zone neither the message nor its source names and for a result from after
+/// its own message,
+/// [`Settled::PatientNumber`]
 /// for a patient number the source does not take, and [`Settled::Unkeyed`]
 /// for a message whose type cannot be read.
 pub(super) fn checked(
@@ -716,6 +766,14 @@ pub(super) fn checked(
     if !unsettled.is_empty() {
         return Err(Settled::Unregistered(unsettled));
     }
+    if let Some(at) = times::without_zone(mapped.outcomes()) {
+        return Err(Settled::Time(times::Fault::NoZone(at)));
+    }
+    let zone = mllp.zone();
+    let zones = Zones::of(inbound.parsed().message(), local(zone.as_ref()));
+    if let Some(at) = times::ahead(inbound.parsed().message(), &zones) {
+        return Err(Settled::Time(times::Fault::Ahead(at)));
+    }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
     let lost = lost(mapped.outcomes());
     let mut bundle = mapped.into_bundle();
@@ -727,26 +785,6 @@ pub(super) fn checked(
         bundle,
         lost,
     })
-}
-
-/// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, and returns who is responsible for the message's compositions.
-///
-/// # Errors
-///
-/// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
-/// naming each, and the refusal of [`Face::responsible`].
-pub(super) fn edited(
-    (bundle, lost): (&mut Value, Vec<Location>),
-    message: &Message,
-    mllp: &Mllp,
-) -> Result<origin::Responsible, Settled> {
-    if !lost.is_empty() {
-        return Err(Settled::Lost(lost));
-    }
-    edit::claim_profiles(bundle, &mllp.profiles);
-    edit::link_subjects(bundle);
-    Face::responsible(message, mllp)
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by

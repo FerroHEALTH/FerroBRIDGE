@@ -42,15 +42,17 @@ use crate::mappings::tree::Tree;
 use crate::mappings::tree::fhirconnect_set;
 
 pub mod holds;
+pub mod messages;
 pub mod provision;
 mod sources;
 
 /// Every set the server ships, in name order.
-static SETS: [Project; 8] = [
+static SETS: [Project; 9] = [
     eehrxf::mappings::ANNEX_X,
     eehrxf::mappings::EPS,
     eehrxf::mappings::EUVAC,
     eehrxf::mappings::HDR,
+    eehrxf::mappings::hl7v2::LABORATORY,
     eehrxf::mappings::IMAGING,
     eehrxf::mappings::LABORATORY,
     eehrxf::mappings::MPD,

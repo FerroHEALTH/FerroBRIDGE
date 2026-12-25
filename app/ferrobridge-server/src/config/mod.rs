@@ -412,10 +412,7 @@ impl Config {
             secrets: self.secrets.clone(),
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
-            shipped: resolve::mappings::shipped(
-                &self.mappings.shipped,
-                self.cdr.as_ref().is_some_and(|cdr| cdr.demographic),
-            )?,
+            shipped: resolve::mappings::sets(self)?,
             store_templates: self.mappings.store_templates,
             omocl_directory: self.mappings.omocl.clone(),
             fhir_omop_directory: self.mappings.fhir_omop.clone(),

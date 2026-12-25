@@ -29,6 +29,7 @@ async fn replica(postgres: &containers::Postgres) -> Result<Store, Box<dyn Error
         acquire_timeout: Duration::from_secs(30),
         identity_copy_entries: 0,
         seal: None,
+        numbers: None,
     })
     .await?)
 }
