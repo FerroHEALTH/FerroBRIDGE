@@ -184,10 +184,6 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     },
     LeftOut {
         archetype: HDR_DIAGNOSIS,
-        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]",
-    },
-    LeftOut {
-        archetype: HDR_DIAGNOSIS,
         path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0107]",
     },
     LeftOut {

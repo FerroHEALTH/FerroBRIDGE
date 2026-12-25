@@ -55,6 +55,10 @@ const INACTIVE: (&str, &str, &str) = ("at0003", "at0027", "Inactive");
 const RESOLVED: (&str, &str, &str) = ("at0083", "at0084", "Resolved");
 const RELAPSED: (&str, &str, &str) = ("at0083", "at0097", "Relapsed");
 const REMISSION: (&str, &str, &str) = ("at0089", "at0090", "In remission");
+const NOT_RESOLVING: (&str, &str, &str) = ("at0083", "at0086", "Not resolving");
+const RESOLVING: (&str, &str, &str) = ("at0083", "at0085", "Resolving");
+const NOT_IN_REMISSION: (&str, &str, &str) = ("at0089", "at0092", "Not in remission");
+const ONGOING: (&str, &str, &str) = ("at0001", "at0035", "Ongoing");
 const RECURRENCE: (&str, &str, &str) = ("at0071", "at0096", "Recurrence");
 const SUSPECTED: (&str, &str) = ("at0074", "Suspected");
 const PROBABLE: (&str, &str) = ("at0075", "Probable");
@@ -148,6 +152,52 @@ const VERIFIED: &[Case] = &[
 /// The cases of `clinicalStatus`: the first statement that holds, before a
 /// date, and the date told only beside a status that ends the illness.
 const CLINICAL: &[Case] = &[
+    Case {
+        qualifier: &[NOT_RESOLVING],
+        dated: true,
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RESOLVING],
+        dated: true,
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[NOT_IN_REMISSION],
+        dated: true,
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ONGOING],
+        dated: true,
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ONGOING, RECURRENCE],
+        clinical: Some("recurrence"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[INACTIVE, NOT_RESOLVING],
+        clinical: Some("inactive"),
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PAST, RELAPSED],
+        clinical: Some("inactive"),
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[INACTIVE, RELAPSED],
+        clinical: Some("relapse"),
+        ..PLAIN
+    },
     Case {
         qualifier: &[ACTIVE],
         clinical: Some("active"),

@@ -280,7 +280,7 @@ fn every_element() -> Result<String, Box<dyn Error>> {
 
 /// The elements that decide the status of a diagnosis together. A run reads
 /// each, and names the ones the status it tells does not come from.
-const DECIDES_A_STATUS: [&str; 8] = [
+const DECIDES_A_STATUS: [&str; 9] = [
     "/data[at0001]/items[at0030]",
     "/data[at0001]/items[at0073]",
     "problem_qualifier.v2]/items[at0004]",
@@ -289,6 +289,7 @@ const DECIDES_A_STATUS: [&str; 8] = [
     "problem_qualifier.v2]/items[at0083]",
     "problem_qualifier.v2]/items[at0089]",
     "problem_qualifier.v2]/items[at0071]",
+    "problem_qualifier.v2]/items[at0001]",
 ];
 
 /// Asserts that the left-out elements `named` of the entries of

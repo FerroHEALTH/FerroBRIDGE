@@ -630,8 +630,9 @@ fn is_past(entry: &Value) -> bool {
     const RETURNING: [&str; 2] = ["at0097", "at0090"];
     /// Inactive.
     const INACTIVE: &str = "at0027";
-    /// Active, and Current.
-    const PRESENT: [&str; 2] = ["at0026", "at0062"];
+    /// Active, Current, Not resolving, Resolving, Not in remission, and
+    /// Ongoing: each says that the illness is still there.
+    const PRESENT: [&str; 6] = ["at0026", "at0062", "at0086", "at0085", "at0092", "at0035"];
     let codes = qualifiers(entry);
     let states = |wanted: &[&str]| wanted.iter().any(|code| codes.contains(code));
     if states(&OVER) {

@@ -251,7 +251,8 @@ mappings:
   # after a dated remission is a current one. FHIR R4 makes recurrence and relapse children of
   # active, and remission and resolved children of inactive, so "Past" and a bare date, which do not
   # say whether the illness can return, are inactive. at0096 says which occurrence this is and not
-  # that it lasts, so it only refines active. A refuted diagnosis has none. No specification settles
+  # that it lasts, so it only refines active. Not resolving, Resolving, Not in remission and Ongoing
+  # each say that the illness is still there, so they are active too. A refuted diagnosis has none. No specification settles
   # two parts that contradict each other: our own design, on the side where no illness is hidden.
   - name: "clinicalResolved"
     unidirectional: "openEHR->fhir"
@@ -424,10 +425,17 @@ mappings:
             targetAttributes:
               - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
               - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
             operator: "one of"
             criterias:
               - "at0026"
               - "at0062"
+              - "at0086"
+              - "at0085"
+              - "at0092"
+              - "at0035"
           manual:
             - name: "recurrence"
               fhir:
@@ -476,10 +484,17 @@ mappings:
           targetAttributes:
             - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
             - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+            - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+            - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+            - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
           operator: "one of"
           criterias:
             - "at0026"
             - "at0062"
+            - "at0086"
+            - "at0085"
+            - "at0092"
+            - "at0035"
 
   - name: "clinicalOccurrence"
     unidirectional: "openEHR->fhir"
@@ -494,6 +509,7 @@ mappings:
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+        - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
       operator: "not of"
       criterias:
         - "at0088"
@@ -504,6 +520,10 @@ mappings:
         - "at0027"
         - "at0026"
         - "at0062"
+        - "at0086"
+        - "at0085"
+        - "at0092"
+        - "at0035"
     followedBy:
       mappings:
         - name: "clinicalOccurrenceCode"
@@ -540,6 +560,7 @@ mappings:
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+        - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
       operator: "not of"
       criterias:
         - "at0088"
@@ -550,6 +571,10 @@ mappings:
         - "at0027"
         - "at0026"
         - "at0062"
+        - "at0086"
+        - "at0085"
+        - "at0092"
+        - "at0035"
     followedBy:
       mappings:
         - name: "clinicalDatedCode"
@@ -642,6 +667,7 @@ mappings:
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
         - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+        - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
       operator: "not of"
       criterias:
         - "at0088"
@@ -652,6 +678,10 @@ mappings:
         - "at0027"
         - "at0026"
         - "at0062"
+        - "at0086"
+        - "at0085"
+        - "at0092"
+        - "at0035"
     followedBy:
       mappings:
         - name: "resolutionAloneDate"

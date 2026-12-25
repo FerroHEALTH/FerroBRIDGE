@@ -257,8 +257,8 @@ summary and the hospital discharge report.
 | Relapsed | `relapse` | current |
 | In remission | `remission` | current, since it can return |
 | Inactive | `inactive` | past |
-| Active or Current, with Recurrence | `recurrence` | current |
-| Active or Current | `active` | current |
+| Active, with Recurrence | `recurrence` | current |
+| Active, Current, Ongoing, Resolving, Not resolving or Not in remission | `active` | current |
 | A date of resolution or remission alone | `inactive` | past |
 | Recurrence alone | `recurrence` | current |
 | None of these | none | current |
