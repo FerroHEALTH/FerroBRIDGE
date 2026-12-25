@@ -11,6 +11,7 @@ use super::FHIR_JSON;
 use super::OPENEHR_JSON;
 use super::PROFILE;
 use super::app;
+use super::bundle;
 use super::call;
 use super::composition;
 use super::mapping_tree;
@@ -163,7 +164,7 @@ async fn a_mapping_that_cannot_run_answers_an_outcome_and_nothing_else()
 async fn a_bundle_with_two_subjects_is_refused_naming_them() -> Result<(), Box<dyn Error>> {
     let root = mapping_tree()?;
     let mut first: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)?;
     let mut second = first.clone();
     for (resource, subject, id) in [
         (&mut first, "Patient/one", "one"),
@@ -198,5 +199,65 @@ async fn a_bundle_with_two_subjects_is_refused_naming_them() -> Result<(), Box<d
         body.contains("Patient/one") && body.contains("Patient/two"),
         "the outcome names the conflicting subjects: {body}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_status_that_would_be_lost_refuses_the_run_as_it_refuses_a_write()
+-> Result<(), Box<dyn Error>> {
+    // FHIR R4 conformance-rules.html §2.1.0.4: a modifier "cannot be safely ignored".
+    let root = mapping_tree()?;
+    let mut sent: serde_json::Value = serde_json::from_str(&bundle()?)?;
+    sent["entry"][0]["resource"]["verificationStatus"] = serde_json::json!({ "coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+        "code": "refuted"
+    }] });
+    for route in ["/fhir/$toopenehr", "/fhir/toopenehr"] {
+        let (status, _, body) = call(
+            app(&root)?,
+            Request::post(route)
+                .header(header::CONTENT_TYPE, FHIR_JSON)
+                .body(Body::from(sent.to_string()))?,
+        )
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{route}: {body}");
+        let answer: serde_json::Value = serde_json::from_str(&body)?;
+        assert_eq!(
+            Some("not-supported"),
+            answer["issue"][0]["code"].as_str(),
+            "{route}: {body}"
+        );
+        assert!(
+            body.contains("`refuted` of `Condition.verificationStatus`"),
+            "{route}: {body}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_detail_that_is_left_out_is_named_beside_the_composition() -> Result<(), Box<dyn Error>> {
+    // rest-api.adoc, section Reporting partial results: the gaps "MUST be made
+    // explicit through the OperationOutcome".
+    let root = mapping_tree()?;
+    let mut sent: serde_json::Value = serde_json::from_str(&bundle()?)?;
+    sent["entry"][0]["resource"]["note"] = serde_json::json!([{ "text": "Seen at home" }]);
+    let (status, _, body) = call(
+        app(&root)?,
+        Request::post("/fhir/$toopenehr")
+            .header(header::CONTENT_TYPE, FHIR_JSON)
+            .body(Body::from(sent.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert!(body.contains("Condition.note[0].text"), "{body}");
     Ok(())
 }

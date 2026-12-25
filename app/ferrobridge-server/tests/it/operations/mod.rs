@@ -184,14 +184,15 @@ async fn call(
 }
 
 /// Returns the synthetic `Condition` of the testkit inside a `collection`
-/// Bundle claiming the synthetic profile.
+/// Bundle claiming the synthetic profile, with no status, which the synthetic
+/// mapping gives no place.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn bundle() -> Result<String, Box<dyn Error>> {
     let mut condition: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)?;
     if let Some(object) = condition.as_object_mut() {
         object.insert(
             String::from("meta"),

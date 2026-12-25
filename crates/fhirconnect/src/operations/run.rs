@@ -136,7 +136,6 @@ pub struct Transformed<R> {
     response: R,
     warnings: Vec<Warning>,
     reads: Vec<Location>,
-    lost: Vec<Lost>,
 }
 
 impl<R> Transformed<R> {
@@ -170,25 +169,6 @@ impl<R> Transformed<R> {
     #[must_use]
     pub fn into_parts(self) -> (R, Vec<Warning>) {
         (self.response, self.warnings)
-    }
-}
-
-impl Transformed<ToOpenehrResponse> {
-    /// Returns the answer with each element the composition leaves out named in
-    /// its outcome, beside the losses the run declared.
-    #[must_use]
-    pub fn into_named_response(self) -> ToOpenehrResponse {
-        let left_out = self.lost.iter().map(|lost| {
-            Warning::new(
-                Loss::NotStored,
-                Location::default().with_fhir(lost.missing().path()),
-            )
-        });
-        let warnings: Vec<Warning> = self.warnings.into_iter().chain(left_out).collect();
-        match issues::of_warnings(&warnings) {
-            Some(reported) => self.response.with_outcome(reported),
-            None => self.response,
-        }
     }
 }
 
@@ -302,7 +282,6 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         }),
         warnings,
         reads: Vec::new(),
-        lost: Vec::new(),
     })
 }
 
@@ -341,7 +320,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     request: &ToOpenehrRequest,
 ) -> Result<ToOpenehrResponse, OperationError> {
     to_openehr_with_warnings(programs, table, seams, settings, request)
-        .map(Transformed::into_named_response)
+        .map(Transformed::into_response)
 }
 
 /// Runs `$toopenehr` and answers the composition with the typed losses of the
@@ -432,28 +411,31 @@ impl Built<'_> {
         self,
         back: Option<&Outcome<Value>>,
     ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
-        let lost = self
+        let (meaning, details): (Vec<Lost>, Vec<Lost>) = self
             .check
-            .lost(back.map(|back| (back.value(), back.created())));
-        let meaning: Vec<Lost> = lost
-            .iter()
-            .filter(|lost| lost.missing().weight() == Weight::Meaning)
-            .cloned()
-            .collect();
+            .lost(back.map(|back| (back.value(), back.created())))
+            .into_iter()
+            .partition(|lost| lost.missing().weight() == Weight::Meaning);
         if !meaning.is_empty() {
             return Err(OperationError::Meaning { lost: meaning });
         }
+        let mut warnings = self.outcome.warnings().to_vec();
+        warnings.extend(details.iter().map(|lost| {
+            Warning::new(
+                Loss::NotStored,
+                Location::default().with_fhir(lost.missing().path()),
+            )
+        }));
         let serialized = serialize(self.index, self.outcome.value(), self.format)?;
         let answer = ToOpenehrResponse::new(serialized);
-        let response = match issues::of_warnings(self.outcome.warnings()) {
+        let response = match issues::of_warnings(&warnings) {
             Some(reported) => answer.with_outcome(reported),
             None => answer,
         };
         Ok(Transformed {
             response,
-            warnings: self.outcome.warnings().to_vec(),
+            warnings,
             reads: self.outcome.reads().to_vec(),
-            lost,
         })
     }
 }

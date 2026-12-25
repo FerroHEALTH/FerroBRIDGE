@@ -38,10 +38,12 @@ use fhir_types::codec::Value;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
 use fhir_types::r4::schema::SCHEMAS;
+use fhirconnect::engine::outcome::{Loss, Warning};
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
+use fhirconnect::operations::issues::of_warnings;
 use fhirconnect::operations::run;
 use fhirconnect::operations::run::Settings;
 use openehr_base::containers::NonEmptyVec;
@@ -245,8 +247,16 @@ impl Mapping {
             transformed.reads(),
         );
         let lost = lost_paths(&not_carried);
+        // The elements this project accounts for are declared below, each at the place its reader
+        // is told of, so what the operation left out is not named a second time.
+        let declared: Vec<Warning> = transformed
+            .warnings()
+            .iter()
+            .filter(|warning| !matches!(warning.loss(), Loss::NotStored))
+            .cloned()
+            .collect();
+        let mut outcome = of_warnings(&declared);
         let response = transformed.into_response();
-        let mut outcome = response.outcome().cloned();
         if !not_carried.is_empty() {
             outcome
                 .get_or_insert_with(OperationOutcome::default)
