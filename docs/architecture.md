@@ -3364,11 +3364,20 @@ callers. No specification governs the split: our own design.
 - `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
   states (`read`) and what the earlier ones left (`plan`), reaching neither the
   store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
-  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  in `placed` (`0018`), whose record names the `Encounter` and which
   message, by EVN-2, last set each part, so a late message changes only what an
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
   specification governs a late message: our own design, #3086).
+- `hl7v2::vaccination` to the ingest: what each RXA does to the vaccinations stored
+  before (`read`, `plan`), handed over as entries to pass by, updates and
+  withdrawals (`stored`), so one message stays one CONTRIBUTION. A vaccination is
+  found in `placed` by the digest of ORC-3 and its issuer. Its record names the
+  `Immunization`, whose binding names the composition, and holds a digest of the
+  vaccine and day and one of all the message said. The rows are written after the
+  commit; when that fails the answer is `AR`, and the message sent again finds itself
+  committed and writes them. A vaccination in another patient's EHR is never touched
+  (no specification governs any of this: our own design, #3088).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

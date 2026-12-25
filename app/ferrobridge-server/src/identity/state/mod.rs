@@ -16,8 +16,8 @@
 //! through the replica's copy ([`crate::identity::cache`]). No specification
 //! governs the storage: our own design.
 
+mod placed;
 mod rows;
-mod visits;
 
 use std::sync::Arc;
 

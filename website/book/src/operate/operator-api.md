@@ -309,7 +309,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `document-event-not-taken`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `patient-domain-unknown`, `patient-domains-missing`) and the
+`patient-unknown`, `administration-changed`, `patient-domain-unknown`, `patient-domains-missing`, and the `vaccination-` reasons of the [HL7 v2 face](hl7v2-face.md#vaccinations)) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest

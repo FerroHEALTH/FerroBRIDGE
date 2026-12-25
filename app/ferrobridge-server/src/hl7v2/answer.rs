@@ -14,7 +14,7 @@
 //! content (the CDR or the terminology server unreachable, refusing the
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::ack::{Code, Error};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
@@ -26,13 +26,19 @@ use crate::facade::outcome::Issue;
 use crate::hl7v2::document;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
-use crate::hl7v2::vaccination;
+use crate::hl7v2::vaccination::stored;
 
 /// How one parsed message settled.
 #[derive(Debug)]
 pub enum Settled {
     /// The ingest committed the message, or found it committed.
-    Ingested(Box<Ingested>),
+    Ingested {
+        /// What it committed.
+        ingested: Box<Ingested>,
+        /// The place of each OBX that is kept as text with a vaccination, among
+        /// the OBX segments of the message.
+        beside: BTreeSet<usize>,
+    },
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -50,13 +56,16 @@ pub enum Settled {
     Processing(Option<String>),
     /// A specimen has a role other than a patient's.
     Specimen(OtherSpecimen),
-    /// An RXA changes or deletes a vaccination sent before.
-    Vaccination(vaccination::Changed),
+    /// The vaccinations of the message are refused.
+    Vaccination(stored::Refusal),
     /// MSH-10 is empty or holds a control character, so the message cannot key
     /// the identity map.
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The terminology server has not said which HL7 table maps it holds, or
+    /// holds none.
+    TableMaps,
     /// The sender's source names no `patient_domains`, so no patient of it
     /// can be taken.
     Undomained,
@@ -140,14 +149,14 @@ pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
     found
 }
 
-/// Returns where each result is whose value a run carried into no value, from
-/// its `outcomes`.
+/// Returns where each result is whose value a run carried into no value, and
+/// each code without a translation that is needed, from its `outcomes`.
 #[must_use]
 pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
     outcomes
         .iter()
         .filter_map(|outcome| match outcome {
-            Outcome::ValueLost { at } => Some(at.clone()),
+            Outcome::ValueLost { at } | Outcome::CodeNeeded { at, .. } => Some(at.clone()),
             _ => None,
         })
         .collect()
@@ -194,7 +203,8 @@ pub struct Tally {
 #[must_use]
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
-        Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
+        Settled::Ingested { beside, .. } => (Code::Accept, kept_as_text(beside)),
+        Settled::Registered { .. } => (Code::Accept, Vec::new()),
         Settled::NoIntake => one(
             Code::Error,
             None,
@@ -242,9 +252,11 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::Application,
             String::from("MSH-3 and MSH-4 name a sender no enabled route of this receiver takes"),
         ),
-        Settled::Routes | Settled::SwitchedOff | Settled::Unrecorded | Settled::Unstored => {
-            of_receiver(settled)
-        }
+        Settled::Routes
+        | Settled::SwitchedOff
+        | Settled::TableMaps
+        | Settled::Unrecorded
+        | Settled::Unstored => of_receiver(settled),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -262,7 +274,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Undomained => undomained(),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
-        Settled::Vaccination(changed) => of_vaccination(*changed),
+        Settled::Vaccination(refusal) => of_vaccination(*refusal),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -272,6 +284,21 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns what the sender is told of the observations at the places `beside`,
+/// which are stored where no query finds them by their meaning.
+fn kept_as_text(beside: &BTreeSet<usize>) -> Vec<Error> {
+    beside
+        .iter()
+        .map(|place| Error {
+            location: Some(Location::segment("OBX", *place)),
+            code: ErrorCode::Accepted,
+            text: String::from(
+                "this observation is kept as text with the vaccination, and cannot be searched by its meaning",
+            ),
+        })
+        .collect()
 }
 
 /// Returns the answer to a message that `settled` for a reason of the receiver's
@@ -287,6 +314,12 @@ fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::SwitchedOff => (
             Code::Reject,
             "the receiver is switched off; send the message again later",
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
+        // unrelated to its content, so AR, and the sender resends it once they are there.
+        Settled::TableMaps => (
+            Code::Reject,
+            "the receiver cannot translate codes yet; send the message again later",
         ),
         Settled::Unrecorded => (
             Code::Reject,
@@ -336,12 +369,9 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         )),
         Settled::Lost(_) => Some((
             "value-lost",
-            "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
+            "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
         )),
-        Settled::Vaccination(changed) => Some(match changed.change {
-            vaccination::Change::Update => ("vaccination-changed", VACCINATION_CHANGED),
-            vaccination::Change::Delete => ("vaccination-deleted", VACCINATION_DELETED),
-        }),
+        Settled::Vaccination(refusal) => Some(vaccination(refusal.why)),
         Settled::Refused(refused) => match refused.cause()? {
             Cause::NumberReused => Some((
                 "message-number-reused",
@@ -426,14 +456,24 @@ fn other_event(event: &str) -> (Code, Vec<Error>) {
     )
 }
 
-/// Returns the `ERR` of the result at `at`, whose value the run lost.
+/// Returns the `ERR` of what the run lost at `at`: the value of a result
+/// (OBX-5), or a code its content means something else without.
 fn value_lost(at: &Location) -> Error {
+    let (code, text) = if at.segment == "OBX" && at.field == Some(5) {
+        (
+            ErrorCode::Application,
+            "the value of this result cannot be stored, so nothing of the message is",
+        )
+    } else {
+        (
+            ErrorCode::TableValue,
+            "the terminology server has no translation for this code, and the content means something else without it, so nothing of the message is stored",
+        )
+    };
     Error {
         location: Some(at.clone()),
-        code: ErrorCode::Application,
-        text: String::from(
-            "the value of this result cannot be stored, so nothing of the message is",
-        ),
+        code,
+        text: String::from(text),
     }
 }
 
@@ -471,26 +511,69 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
     )
 }
 
-/// What a person has to do about a changed vaccination.
-const VACCINATION_CHANGED: &str = "the sender changes a vaccination it sent before, and the record still holds it as it was: correct the record by hand";
+/// Returns the reason code and the reason of vaccinations refused for `why`.
+const fn vaccination(why: stored::Why) -> (&'static str, &'static str) {
+    match why {
+        stored::Why::Incomplete => (
+            "vaccination-incomplete",
+            "a vaccination names no vaccine (RXA-5) or no time (RXA-3), so it cannot be stored and nothing of the message is",
+        ),
+        stored::Why::Unordered => (
+            "vaccination-unordered",
+            "MSH-7 names no time, so nothing says whether the message is newer than what the record holds",
+        ),
+        stored::Why::Unnumbered => (
+            "vaccination-unnumbered",
+            "the message changes or deletes a vaccination and its order has no filler number (ORC-3), so nothing says which one: correct the record by hand",
+        ),
+        stored::Why::Unknown => (
+            "vaccination-unknown",
+            "the sender deletes a vaccination this receiver does not know: look whether the record holds it, and correct it by hand",
+        ),
+        stored::Why::Ambiguous => (
+            "vaccination-ambiguous",
+            "the order number names several vaccinations and the message does not say which one it is about: correct the record by hand",
+        ),
+        stored::Why::OtherPatient => (
+            "vaccination-other-patient",
+            "the vaccination stands in the record of another patient than the message names, and nothing is changed in either",
+        ),
+        stored::Why::Gone => (
+            "vaccination-gone",
+            "the bridge stored the vaccination and no longer knows where: correct the record by hand",
+        ),
+        stored::Why::Busy => (
+            "vaccination-busy",
+            "another message about the same vaccination is being stored; send the message again",
+        ),
+        stored::Why::NoVaccinationMessage => (
+            "administration-changed",
+            "the message changes or deletes a medicine given that was sent before, which this receiver does for vaccinations (VXU) alone",
+        ),
+    }
+}
 
-/// What a person has to do about a deleted vaccination.
-const VACCINATION_DELETED: &str = "the sender deletes a vaccination it sent before, and the record still holds it: correct the record by hand";
-
-/// Returns the answer to a message with `changed`, an RXA that changes or
-/// deletes a vaccination sent before.
-fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
-    let (segment, sequence, field) = changed.at();
-    let text = match changed.change {
-        vaccination::Change::Update => VACCINATION_CHANGED,
-        vaccination::Change::Delete => VACCINATION_DELETED,
+/// Returns the answer to a message whose vaccinations are refused by
+/// `refusal`: `AR` for one that can be sent again as it is, `AE` for any other.
+fn of_vaccination(refusal: stored::Refusal) -> (Code, Vec<Error>) {
+    let (segment, sequence, field) = refusal.at;
+    let code = if refusal.why == stored::Why::Busy {
+        Code::Reject
+    } else {
+        Code::Error
     };
-    let location = Location::segment(segment, sequence).with_field(field);
+    let error = match refusal.why {
+        stored::Why::Incomplete | stored::Why::Unordered | stored::Why::Unnumbered => {
+            ErrorCode::RequiredFieldMissing
+        }
+        _ => ErrorCode::Application,
+    };
+    let (_, text) = vaccination(refusal.why);
     (
-        Code::Error,
+        code,
         vec![Error {
-            location: Some(location),
-            code: ErrorCode::Application,
+            location: Some(Location::segment(segment, sequence).with_field(field)),
+            code: error,
             text: String::from(text),
         }],
     )
@@ -770,6 +853,13 @@ mod tests {
     #[test]
     fn a_face_switched_off_is_ar_so_the_sender_resends() {
         let (code, errors) = acknowledgment(&Settled::SwitchedOff);
+        assert_eq!(Code::Reject, code);
+        assert_eq!(1, errors.len());
+    }
+
+    #[test]
+    fn a_face_without_the_table_maps_is_ar_so_the_sender_resends() {
+        let (code, errors) = acknowledgment(&Settled::TableMaps);
         assert_eq!(Code::Reject, code);
         assert_eq!(1, errors.len());
     }

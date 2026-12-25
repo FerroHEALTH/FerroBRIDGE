@@ -23,13 +23,15 @@ use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::{Cause, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
+use crate::hl7v2::beside::Beside;
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::vaccination::stored::{Settling, Unsettled, settle};
 use crate::hl7v2::{
-    Face, Routed, answer, control, document, edit, failed, intake, message_type_of, number, origin,
-    repeat, route_of, sending_facility, vaccination,
+    Face, Routed, answer, beside, control, document, edit, failed, intake, message_type_of, number,
+    origin, repeat, route_of, sending_facility, vaccination,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
@@ -224,8 +226,10 @@ impl Face {
     ) -> Option<Answered> {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
-        } else {
+        } else if self.translates().await {
             self.ingest(inbound, stamped, peer, routed).await
+        } else {
+            (Settled::TableMaps, Tally::default())
         };
         Self::acknowledge(
             inbound,
@@ -234,6 +238,21 @@ impl Face {
             stamped,
             routed.mllp().log_outcomes,
         )
+    }
+
+    /// Returns whether the terminology server holds the table maps a message
+    /// is read through, asking it until it has answered once.
+    async fn translates(&self) -> bool {
+        let Some(tables) = self.tables.as_ref() else {
+            return true;
+        };
+        match tables.missing().await {
+            Ok(_named) => true,
+            Err(error) => {
+                tracing::warn!(error = %crate::indicators::reason(&error), "no message is read without the HL7 table maps");
+                false
+            }
+        }
     }
 
     /// Returns the acknowledgment `settled` owes with its code, logging the
@@ -328,7 +347,7 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
-    /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
+    /// [`Settled::Vaccination`] for a medicine given that another message corrects,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
@@ -348,8 +367,8 @@ impl Face {
         {
             return Err(Settled::Specimen(specimen));
         }
-        if let Some(changed) = vaccination::changed(message) {
-            return Err(Settled::Vaccination(changed));
+        if let Some(refusal) = vaccination::foreign_change(message) {
+            return Err(Settled::Vaccination(refusal));
         }
         if let Some(event) = document::other_event(message) {
             return Err(Settled::DocumentEvent(event.to_owned()));
@@ -405,14 +424,15 @@ impl Face {
             Ok(admitted) => admitted,
             Err(settled) => return (settled, tally),
         };
+        let (responsible, beside) = match edited((&mut bundle, lost), message, mllp) {
+            Ok(found) => found,
+            Err(settled) => return (settled, tally),
+        };
         let origin::Responsible {
             facility,
             composer,
             device_id,
-        } = match edited((&mut bundle, lost), message, mllp) {
-            Ok(found) => found,
-            Err(settled) => return (settled, tally),
-        };
+        } = responsible;
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -425,28 +445,19 @@ impl Face {
             Ok(id) => self.facade.client().with_request_id(id),
             Err(_) => self.facade.client().clone(),
         };
-        let place = match self.access_log.as_ref() {
-            Some((log, _)) => match log.recorder().reserve().await {
-                Ok(place) => place,
-                Err(error) => {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
-                    return (Settled::Unrecorded, tally);
-                }
-            },
-            None => None,
+        let place = match self.reserved().await {
+            Ok(place) => place,
+            Err(settled) => return (settled, tally),
         };
-        let mut settings = self.facade.settings().clone();
-        if let Some(policy) = mllp.policy() {
-            settings.ehr_policy = policy;
-        }
+        let settings = self.settings_of(mllp);
         // Whatever a message refers to is in the message, so nothing lies beyond its entries.
         let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
-        settings.subject = settings.subject.accepting(mllp.domains());
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
             .with_references(&entries)
             .with_originating_system(device_id.or(sending))
+            .with_original_contents(beside.contents())
             .with_item_ids(orders, vec![control_item])
             .with_parties(
                 facility.map(|facility| facility.party),
@@ -455,9 +466,11 @@ impl Face {
         if let Some(composer) = composer {
             ingest = ingest.with_composer(composer);
         }
-        let outcome = ingest
-            .ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance)
-            .await;
+        let carried = (message, &bundle, &provenance);
+        let (outcome, vaccinations) = match self.carry(ingest, carried, routed).await {
+            Ok(carried) => carried,
+            Err(settled) => return (settled, tally),
+        };
         match outcome {
             Ok(ingested) => {
                 tally.committed = ingested.committed().count();
@@ -466,7 +479,16 @@ impl Face {
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
                     return (Settled::Unrecorded, tally);
                 }
-                (Settled::Ingested(Box::new(ingested)), tally)
+                if !self.placed(vaccinations, &ingested).await {
+                    return (Settled::Unrecorded, tally);
+                }
+                (
+                    Settled::Ingested {
+                        ingested: Box::new(ingested),
+                        beside: beside.places,
+                    },
+                    tally,
+                )
             }
             Err(refused) => {
                 let settled = registered(refused, message, event);
@@ -476,6 +498,88 @@ impl Face {
                 (settled, tally)
             }
         }
+    }
+
+    /// Hands `bundle`, which the maps wrote of `message`, to `ingest`, once it is
+    /// settled what the message does to the vaccinations stored before, and
+    /// returns what the ingest answered with those vaccinations.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the vaccinations; nothing is handed over then.
+    async fn carry(
+        &self,
+        ingest: Ingest<'_>,
+        (message, bundle, provenance): (&Message, &Value, &Provenance),
+        routed: &Routed,
+    ) -> Result<(Result<Ingested, Refused>, Settling<'_>), Settled> {
+        let sender = (
+            routed.route.sending_application.as_str(),
+            routed.route.sending_facility.as_str(),
+        );
+        let vaccinations = settle(&self.facade, &ingest, (message, bundle), sender)
+            .await
+            .map_err(|unsettled| match unsettled {
+                Unsettled::Refused(refusal) => Settled::Vaccination(refusal),
+                Unsettled::Upstream(refused) => Settled::Refused(refused),
+            })?;
+        let ingest = vaccinations.apply_to(ingest);
+        let unmapped = routed.mllp().unmapped_entries.into();
+        let outcome = match (
+            ingest.ingest_bundle(bundle, unmapped, provenance).await,
+            vaccinations.settled_in(),
+        ) {
+            (Err(refused), Some(ehr)) if refused.cause() == Some(Cause::NothingMapped) => {
+                ingest.withdraw_alone(ehr).await
+            }
+            (outcome, _) => outcome,
+        };
+        Ok((outcome, vaccinations))
+    }
+
+    /// Records where `ingested` put `vaccinations`, answering `false` when the
+    /// message has to be sent again for it.
+    async fn placed(&self, vaccinations: Settling<'_>, ingested: &Ingested) -> bool {
+        match vaccinations.record(&self.facade, ingested).await {
+            Ok(true) => true,
+            Ok(false) => {
+                tracing::warn!(
+                    "a committed message is not acknowledged: another replica changed one of its vaccinations meanwhile"
+                );
+                false
+            }
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its vaccinations stand could not be stored");
+                false
+            }
+        }
+    }
+
+    /// Returns the place the import record of a message is kept in, `None`
+    /// without an access log.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Unrecorded`] when the log has none.
+    async fn reserved(&self) -> Result<Option<Box<dyn ihe_atna::balp::Reserved>>, Settled> {
+        let Some((log, _)) = self.access_log.as_ref() else {
+            return Ok(None);
+        };
+        log.recorder().reserve().await.map_err(|error| {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
+            Settled::Unrecorded
+        })
+    }
+
+    /// Returns the facade's settings as the source `mllp` has them: its policy
+    /// for a patient without an EHR, and the domains of its patients.
+    fn settings_of(&self, mllp: &Mllp) -> crate::facade::Settings {
+        let mut settings = self.facade.settings().clone();
+        if let Some(policy) = mllp.policy() {
+            settings.ehr_policy = policy;
+        }
+        settings.subject = settings.subject.accepting(mllp.domains());
+        settings
     }
 
     /// Returns the key `message` is recognised by when it is sent again, once
@@ -541,7 +645,7 @@ impl Face {
         place: Option<Box<dyn ihe_atna::balp::Reserved>>,
         message: &Message,
         peer: Option<SocketAddr>,
-        ingested: &crate::facade::ingest::Ingested,
+        ingested: &Ingested,
     ) -> Result<(), ihe_atna::balp::AuditError> {
         let Some((log, listen)) = self.access_log.as_ref() else {
             return Ok(());
@@ -667,24 +771,27 @@ pub(super) fn checked(
 }
 
 /// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, names who takes part in a vaccination, and returns who is responsible for the message's compositions.
+/// subject, names who takes part in a vaccination, and returns who is
+/// responsible for the message's compositions, with the observations that are
+/// kept as text.
 ///
 /// # Errors
 ///
 /// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
 /// naming each, and the refusal of [`Face::responsible`].
 pub(super) fn edited(
-    (bundle, lost): (&mut Value, Vec<Location>),
+    (bundle, mut lost): (&mut Value, Vec<Location>),
     message: &Message,
     mllp: &Mllp,
-) -> Result<origin::Responsible, Settled> {
+) -> Result<(origin::Responsible, Beside), Settled> {
+    let beside = beside::keep(message, bundle, &mut lost);
     if !lost.is_empty() {
         return Err(Settled::Lost(lost));
     }
     edit::claim_profiles(bundle, &mllp.profiles);
     edit::link_subjects(bundle);
     vaccination::name_parties(bundle);
-    Face::responsible(message, mllp)
+    Ok((Face::responsible(message, mllp)?, beside))
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by

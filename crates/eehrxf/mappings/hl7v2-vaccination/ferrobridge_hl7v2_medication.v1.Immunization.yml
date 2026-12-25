@@ -148,6 +148,17 @@ mappings:
     with:
       fhir: "$resource.doseQuantity"
       openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0144]"
+    fhirCondition:
+      targetRoot: "$resource.doseQuantity"
+      targetAttribute: "value"
+      operator: "not empty"
+
+  # An amount the message gives no unit for is no quantity, so it stands as the archetype's "Text
+  # description of the dose".
+  - name: "doseInWords"
+    with:
+      fhir: "$resource.doseQuantity.extension('http://hl7.org/fhir/StructureDefinition/originalText').value.as(String)"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0178]"
 
   - name: "lot"
     with:

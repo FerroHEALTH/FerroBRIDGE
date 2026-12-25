@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
@@ -28,10 +29,14 @@ use crate::facade::commit;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
+use crate::identity::ehr;
 
+use super::Commit;
 use super::Ingest;
+use super::Ingested;
 use super::Refused;
 use super::refusal::cdr_refusal;
+use super::refusal::ehr_refusal;
 use super::refusal::upstream_refusal;
 
 /// What withdrawing compositions committed.
@@ -64,6 +69,50 @@ impl Ingest<'_> {
     pub fn with_withdrawals(mut self, containers: Vec<HierObjectId>) -> Self {
         self.withdrawals = containers;
         self
+    }
+
+    /// Returns the EHR the CDR holds for the R4 `Patient` `patient`, `None` when
+    /// it holds none. None is created.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `422` for a patient with no identifier in an accepted domain,
+    /// the refusals of a failed pseudonym query, and those of the EHR lookup.
+    pub async fn ehr_of_patient(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
+        let subject = self.settings.subject.patient(patient).map_err(|error| {
+            Refused::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Issue::error(IssueType::Required)
+                    .diagnosing(ferrohealth_server::run::chain(&error))
+                    .at("Patient.identifier"),
+            )
+        })?;
+        let person = self.person_of(subject).await?;
+        match ehr::resolve(&self.client, self.store, &person, ehr::Policy::Existing).await {
+            Ok(found) => Ok(Some(found.id)),
+            Err(ehr::EhrError::Absent { .. }) => Ok(None),
+            Err(error) => Err(ehr_refusal(&error)),
+        }
+    }
+
+    /// Commits the deletions [`Ingest::with_withdrawals`] names in the EHR
+    /// `ehr_id`, for a message that creates and changes nothing.
+    ///
+    /// It commits nothing when each composition is deleted already, or when
+    /// none is named.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::withdraw`].
+    pub async fn withdraw_alone(&self, ehr_id: &EhrId) -> Result<Ingested, Refused> {
+        let withdrawn = self.withdraw(ehr_id, &self.withdrawals).await?;
+        Ok(Ingested {
+            ehr_id: ehr_id.clone(),
+            commit: withdrawn
+                .contribution
+                .map_or(Commit::AlreadyConsumed, Commit::Contribution),
+            entries: Vec::new(),
+        })
     }
 
     /// Withdraws the compositions `containers` name in the EHR `ehr_id`, as

@@ -33,8 +33,19 @@ facade's. `[hl7v2] enabled` with the facade off is a boot error, and so is a
 port that cannot be bound. The guide's message, segment and data type maps are
 built into the bridge. Every table value is translated on the `[terminology]`
 server, so load the guide's package and FerroBRIDGE's value package into it
-([Loading the value maps](#loading-the-value-maps)). Without a `[terminology]`
-section every table value is a counted `no-terminology` outcome.
+([Loading the value maps](#loading-the-value-maps)). The bridge holds no code
+list of its own, so `[hl7v2] enabled` without a `[terminology]` section is a
+boot error too, in `serve` and in `config check`.
+
+The bridge asks the server which of the table maps it holds before it reads the
+first message:
+
+| The terminology server | What the bridge does |
+|---|---|
+| does not answer | answers every message `AR`, so the sender sends it again, and asks anew at the next message. The readiness indicator `hl7v2-table-maps` is `degraded` and says why. The FHIR side does not wait for it |
+| holds none of the maps | the same, and the reason names the package to load |
+| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table stays as the sender wrote it and is counted |
+| lacks the maps of tables 0165, 0276, 0443 or 0488 | reads messages and logs it once. Those maps list SNOMED CT codes, so your site loads them under its own licence |
 
 ```toml
 [facade]
@@ -407,6 +418,22 @@ that is FerroBRIDGE's own design, and it works as follows.
 - The run counts each correction it uses once per message, as `supplemented`
   naming the map, so an outcome list shows which values a correction wrote.
 
+### A code without a translation
+
+The terminology server translates the codes of a message, and the bridge holds no list
+of its own. When the server has no translation for a code, the bridge keeps what the
+sender wrote:
+
+| Where the code goes | What is kept |
+|---|---|
+| A coded element, such as a route, a body site or an abnormal flag | The code, its text and its system as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
+| An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
+| The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
+
+The run counts each as `untranslated`. A server that does not answer is another matter:
+the message is answered `AR`, and the sender sends it again. No specification governs a
+code without a translation: this is FerroBRIDGE's own design.
+
 ### Loading the value maps
 
 Load three directories into the terminology server, each the `package`
@@ -466,6 +493,7 @@ The structure corrections built into the bridge:
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
+| `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
 | `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050) |
 | `segment-rxa-to-immunization` | override | Writes `not-done` whenever RXA-18 holds a refusal reason, where the guide writes `completed` when RXA-20 is empty; marks a dose administered in part with `isSubpotent`, where the guide makes it a whole dose; and maps RXA-9, for which the guide has no row ([vaccinations](#vaccinations), #3088) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
@@ -540,7 +568,7 @@ ERR-3 and the text in ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
-| A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
+| A vaccination that cannot be stored, changed or deleted ([vaccinations](#vaccinations)) | `AE` | `207` or `101` at the RXA or ORC that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -556,7 +584,9 @@ ERR-3 and the text in ERR-8.
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
+| The status of a report or a vaccination, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
+| The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot
@@ -609,10 +639,42 @@ HL7 v2 leaves the codes of RXA-9 to the sender. `NIP001` is the CDC's table and
 the one FerroBRIDGE reads. A code of another table is kept as a note, by its
 text, and says nothing about where the vaccination was given.
 
-A message that changes (`U`) or deletes (`D`) a vaccination sent before is
-answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
-lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
-hand.
+A vaccination stays one composition over every later message about it. The bridge
+finds it by its order number (ORC-3) and the issuer of that number, or the sender
+when none is named. It keeps the number as a keyed digest, never as it is.
+
+| The message | What happens |
+|---|---|
+| Adds one the bridge does not know | A new composition |
+| Adds or changes (`U`) one it knows, and says something else | A new version of the same composition |
+| Says the same again, as a registry that sends the whole list does | `AA`, and nothing is stored |
+| Deletes one (`D`) | The composition is deleted in openEHR's sense: every earlier version stays readable |
+| Is older (MSH-7) than the message that last set it | `AA`, and nothing is stored |
+| Changes one the bridge does not know | It is stored: the correction is all the bridge knows of it |
+
+Some senders give one number to several vaccinations. The vaccine and the day then
+tell them apart. A change can correct the vaccine or the day itself: it is then
+about the one vaccination of that number that stands.
+
+A person has to look at the message in these cases. It is answered `AE`, nothing of
+it is stored, and the failures queue lists it by this reason:
+
+| Reason | Why |
+|---|---|
+| `vaccination-incomplete` | An RXA names no vaccine (RXA-5) or no time (RXA-3) |
+| `vaccination-unnumbered` | It changes or deletes one, and the order has no number |
+| `vaccination-unknown` | It deletes one the bridge does not know |
+| `vaccination-ambiguous` | The number names several, and none has this vaccine and day. Or one message says two things of one vaccination |
+| `vaccination-other-patient` | The one it is about stands in the record of another patient. Nothing is changed in either |
+| `vaccination-gone` | The bridge stored it and no longer knows where |
+| `vaccination-unordered` | MSH-7 names no time |
+
+`vaccination-busy` is answered `AR`: another message about the same vaccination is
+being stored, so the sender sends it again. A medicine given that another message
+type changes or deletes (RXA-21 in an `RAS`) is refused as `administration-changed`.
+
+No specification governs how a receiver finds a vaccination again: this is
+FerroBRIDGE's own design.
 
 ### A repeated message
 
