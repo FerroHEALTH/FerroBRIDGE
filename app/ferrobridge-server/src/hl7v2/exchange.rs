@@ -436,15 +436,9 @@ impl Face {
             Ok(id) => self.facade.client().with_request_id(id),
             Err(_) => self.facade.client().clone(),
         };
-        let place = match self.access_log.as_ref() {
-            Some((log, _)) => match log.recorder().reserve().await {
-                Ok(place) => place,
-                Err(error) => {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
-                    return (Settled::Unrecorded, tally);
-                }
-            },
-            None => None,
+        let place = match self.reserved().await {
+            Ok(place) => place,
+            Err(settled) => return (settled, tally),
         };
         let mut settings = self.facade.settings().clone();
         if let Some(policy) = mllp.policy() {
@@ -487,6 +481,22 @@ impl Face {
                 (settled, tally)
             }
         }
+    }
+
+    /// Reserves the place of a message's import record, `None` for a face that
+    /// keeps none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Unrecorded`] when no place can be reserved.
+    async fn reserved(&self) -> Result<Option<Box<dyn ihe_atna::balp::Reserved>>, Settled> {
+        let Some((log, _)) = self.access_log.as_ref() else {
+            return Ok(None);
+        };
+        log.recorder().reserve().await.map_err(|error| {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
+            Settled::Unrecorded
+        })
     }
 
     /// Returns `outcome` for the message of `bundle`, or nothing when its

@@ -221,3 +221,69 @@ async fn a_message_that_waits_holds_up_no_other_connection() -> Result<(), Box<d
     );
     started.running.stop().await
 }
+
+/// How many patient events the intake holds.
+async fn events(started: &Registering) -> Result<i64, Box<dyn Error>> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM inbound_event")
+        .fetch_one(started.inbox.pool())
+        .await?)
+}
+
+#[tokio::test]
+async fn a_message_refused_after_its_wait_is_answered_once_and_leaves_nothing()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let started = Registering::start(Duration::from_secs(60)).await?;
+    let registered = started.running.unknown_patient().await;
+    let mut message = result_of(NUMBER)?;
+    // A second result with no name and no time, which the suite's mapping stores nothing of.
+    message.extend_from_slice(b"OBX|2|NM|9999-9^^LN||6.1|mmol/L|||||F\r");
+    let (ack, arrived) = tokio::join!(started.running.send(&message), async {
+        started.asked().await?;
+        registered.store(true, Ordering::SeqCst);
+        started.settle(Returned::Done).await
+    });
+    arrived?;
+    let ack = ack?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "one answer, and not for the patient: {ack}"
+    );
+    assert!(!ack.contains("being registered"), "{ack}");
+    assert_eq!(0, started.running.contributions().await);
+    assert_eq!(
+        1,
+        events(&started).await?,
+        "the registration alone, and nothing of the message"
+    );
+    started.running.stop().await
+}
+
+#[tokio::test]
+async fn no_message_waits_while_the_table_maps_are_not_there() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let started = Registering::start(Duration::from_secs(60)).await?;
+    let _registered = started.running.unknown_patient().await;
+    let terminology = &started.running.serving.terminology;
+    terminology.reset().await;
+    super::mount_terminology(terminology, 0).await;
+    let ack = started.running.send(&result_of(NUMBER)?).await?;
+    assert_eq!(
+        vec![format!("MSA|AR|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(!ack.contains("being registered"), "{ack}");
+    assert!(
+        started.running.requests("POST", PIX_PATH).await.is_empty(),
+        "nobody is asked for the patient, so nothing waits for them"
+    );
+    assert_eq!(1, events(&started).await?, "the registration alone");
+    assert_eq!(0, started.running.contributions().await);
+    started.running.stop().await
+}
