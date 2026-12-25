@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::ack::{Code, Error};
+use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use http::StatusCode;
@@ -166,6 +166,7 @@ impl Unsettled {
     /// Returns the `ERR` of the authority, at PID-3.
     fn error(&self) -> Error {
         Error {
+            severity: Severity::Error,
             location: Some(Location::segment("PID", 1).with_field(3)),
             code: ErrorCode::Application,
             text: self.text(),
@@ -292,6 +293,7 @@ fn kept_as_text(beside: &BTreeSet<usize>) -> Vec<Error> {
     beside
         .iter()
         .map(|place| Error {
+            severity: Severity::Information,
             location: Some(Location::segment("OBX", *place)),
             code: ErrorCode::Accepted,
             text: String::from(
@@ -437,6 +439,7 @@ const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted
 /// Returns the answer to a message whose OBX at `sequence` withdraws a result.
 fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
     let error = Error {
+        severity: Severity::Error,
         location: Some(Location::segment("OBX", sequence).with_field(11)),
         code: ErrorCode::Application,
         text: String::from(WITHDRAWN),
@@ -474,6 +477,7 @@ fn value_lost(at: &Location) -> Error {
         )
     };
     Error {
+        severity: Severity::Error,
         location: Some(at.clone()),
         code,
         text: String::from(text),
@@ -504,6 +508,7 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
     (
         Code::Error,
         vec![Error {
+            severity: Severity::Error,
             location: Some(location),
             code: ErrorCode::Application,
             text: format!(
@@ -532,6 +537,7 @@ fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
     (
         Code::Error,
         vec![Error {
+            severity: Severity::Error,
             location: Some(location),
             code: ErrorCode::Application,
             text: String::from(text),
@@ -551,6 +557,7 @@ fn one(
     (
         code,
         vec![Error {
+            severity: Severity::Error,
             location: at.map(|(segment, field)| Location::segment(segment, 1).with_field(field)),
             code: error,
             text,
@@ -620,6 +627,7 @@ fn error_of(issue: &Issue) -> Error {
         places => format!("{}: {detail}", places.join(", ")),
     };
     Error {
+        severity: Severity::Error,
         location: None,
         code: ErrorCode::Application,
         text,
@@ -649,6 +657,7 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
     (
         code,
         vec![Error {
+            severity: Severity::Error,
             location,
             code: error_code,
             text: error.to_string(),
