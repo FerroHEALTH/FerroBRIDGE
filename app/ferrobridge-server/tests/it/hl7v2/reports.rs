@@ -1,0 +1,215 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A laboratory message through the shipped set, from MLLP to the
+//! CONTRIBUTION: each order becomes a report of its own, with its own number
+//! and its own results.
+//!
+//! The group of an OBR holds the OBX segments of that order (HL7 v2.5.1
+//! §7.3.1). Every person, number and result here is invented.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use serde_json::Value;
+use wiremock::ResponseTemplate;
+
+use super::{CONTROL_ID, Running, face_settings, segments};
+use crate::facade::{EHR_ID, ehr_body};
+
+/// The shipped mappings.
+const PROJECT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/eehrxf/mappings/hl7v2-laboratory"
+);
+
+/// The shipped template.
+const TEMPLATE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/eehrxf/templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt"
+));
+
+/// The id of [`TEMPLATE`].
+const TEMPLATE_ID: &str = "ferrobridge_laboratory_report.v1.0.0";
+
+/// The profile the face claims for a laboratory report.
+const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
+
+/// A final OBR of the filler number `filler`, with the composer the CDR needs.
+fn order(filler: &str) -> String {
+    format!(
+        "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||20260925120000+0200|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||F"
+    )
+}
+
+/// A final numeric OBX of the test `code`, with its unit and its range.
+fn result(code: &str, value: &str, unit: &str, range: &str) -> String {
+    format!(
+        "OBX|1|NM|{code}^Synthetic {code}^LN||{value}|{unit}|{range}||||F|||20260925130000+0200"
+    )
+}
+
+/// The compositions of the one CONTRIBUTION the CDR received.
+async fn compositions(running: &Running) -> Result<Vec<Value>, Box<dyn Error>> {
+    let sent = running
+        .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    let [contribution] = sent.as_slice() else {
+        return Err(format!("{} contributions, not one", sent.len()).into());
+    };
+    let contribution: Value = serde_json::from_slice(contribution)?;
+    Ok(contribution["versions"]
+        .as_array()
+        .ok_or("the contribution has its versions")?
+        .iter()
+        .map(|version| version["data"].clone())
+        .collect())
+}
+
+/// What a report says of one test.
+#[derive(Debug, PartialEq)]
+struct Analyte {
+    /// Its code.
+    code: String,
+    /// Its value and unit.
+    value: (f64, String),
+    /// The two ends of its normal range.
+    range: (Option<f64>, Option<f64>),
+    /// Its comment.
+    comment: Option<String>,
+}
+
+/// Collects the objects below `node` whose archetype node id is `id`.
+fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
+    match node {
+        Value::Object(object) => {
+            if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
+                found.push(node);
+            }
+            object.values().for_each(|child| nodes(child, id, found));
+        }
+        Value::Array(items) => items.iter().for_each(|child| nodes(child, id, found)),
+        _ => {}
+    }
+}
+
+/// Every analyte of `composition`, refusing one without its code, value or unit.
+fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
+    let mut found = Vec::new();
+    nodes(
+        composition,
+        "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+        &mut found,
+    );
+    found
+        .into_iter()
+        .map(|analyte| {
+            let (mut names, mut values, mut comments) = (Vec::new(), Vec::new(), Vec::new());
+            nodes(analyte, "at0024", &mut names);
+            nodes(analyte, "at0001", &mut values);
+            nodes(analyte, "at0003", &mut comments);
+            let ([name], [value]) = (names.as_slice(), values.as_slice()) else {
+                return Err(format!("an analyte has one name and one result: {analyte}").into());
+            };
+            let word = |node: &Value, at: &str| node.pointer(at)?.as_str().map(String::from);
+            let number = |at: &str| value.pointer(at).and_then(Value::as_f64);
+            word(name, "/value/defining_code/code_string")
+                .zip(number("/value/magnitude").zip(word(value, "/value/units")))
+                .map(|(code, value)| Analyte {
+                    code,
+                    value,
+                    range: (
+                        number("/value/normal_range/lower/magnitude"),
+                        number("/value/normal_range/upper/magnitude"),
+                    ),
+                    comment: comments.first().and_then(|node| word(node, "/value/value")),
+                })
+                .ok_or_else(|| format!("an analyte lost a part: {analyte}").into())
+        })
+        .collect()
+}
+
+/// The order number the report of `composition` holds as its filler's.
+fn filler(composition: &Value) -> Option<&str> {
+    let mut found = Vec::new();
+    nodes(composition, "at0063", &mut found);
+    match found.as_slice() {
+        [one] => one.pointer("/value/id")?.as_str(),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(), Box<dyn Error>> {
+    let mut lane = face_settings(true);
+    lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let routes = lane.routes()?;
+    let running = Box::pin(Running::start_set(
+        (lane.listeners, routes, lane.inbox, lane.failures),
+        lookup,
+        None,
+        (std::path::Path::new(PROJECT), TEMPLATE_ID, TEMPLATE),
+    ))
+    .await?;
+    let message = [
+        format!(
+            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|{CONTROL_ID}|P|2.5.1"
+        ),
+        String::from(
+            "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
+        ),
+        order("FILLED-1"),
+        result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
+        result("2222-2", "13.1", "g/dL", "12-16"),
+        order("FILLED-2"),
+        result("3333-3", "140", "mmol/L", "135-145"),
+        result("4444-4", "71", "mL/min", ">60"),
+        result("5555-5", "0.2", "mg/L", "see report"),
+    ]
+    .join("\r")
+        + "\r";
+    let ack = running.send(message.as_bytes()).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let reports = compositions(&running).await?;
+    let read = reports
+        .iter()
+        .map(|report| Ok((filler(report), analytes(report)?)))
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let analyte = |code: &str, value, unit: &str, range, comment: Option<&str>| Analyte {
+        code: String::from(code),
+        value: (value, String::from(unit)),
+        range,
+        comment: comment.map(String::from),
+    };
+    assert_eq!(
+        vec![
+            (
+                Some("FILLED-1"),
+                vec![
+                    analyte("1111-1", 5.4, "mmol/L", (Some(3.5), Some(5.6)), None),
+                    analyte("2222-2", 13.1, "g/dL", (Some(12.0), Some(16.0)), None),
+                ]
+            ),
+            (
+                Some("FILLED-2"),
+                vec![
+                    analyte("3333-3", 140.0, "mmol/L", (Some(135.0), Some(145.0)), None),
+                    analyte("4444-4", 71.0, "mL/min", (Some(60.0), None), Some(">60")),
+                    analyte("5555-5", 0.2, "mg/L", (None, None), Some("see report")),
+                ]
+            ),
+        ],
+        read,
+        "each report the CDR received holds the results of its own order"
+    );
+    running.stop().await
+}

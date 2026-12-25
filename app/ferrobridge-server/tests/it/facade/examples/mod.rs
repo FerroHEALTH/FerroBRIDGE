@@ -334,8 +334,8 @@ fn app_of(compiled: &Compiled, cdr: &MockServer) -> axum::Router {
     ferrobridge_server::router(Arc::new(state), &server_settings())
 }
 
-/// Returns why the answer to `resource` does not name `path` as an element the
-/// record is stored without, if it does not.
+/// Returns why the answer to `resource` does not name `path`, or a part of it, as
+/// what the record is stored without, if it does not.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -354,7 +354,10 @@ async fn unnamed(
         ))?;
     let (status, body) = call(app_of(compiled, &cdr), request).await?;
     let named = body["issue"].as_array().into_iter().flatten().any(|issue| {
-        issue["severity"] == "warning" && issue["expression"][0].as_str() == Some(path)
+        issue["severity"] == "warning"
+            && issue["expression"][0]
+                .as_str()
+                .is_some_and(|named| named == path || named.starts_with(&format!("{path}.")))
     });
     Ok((status != StatusCode::OK || !named)
         .then(|| format!("the answer {status} does not name {path}: {body}")))

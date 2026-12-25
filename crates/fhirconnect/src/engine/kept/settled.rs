@@ -136,7 +136,7 @@ fn partner<'a>(
     back: &Value,
     created: &'a [Value],
 ) -> Option<&'a Value> {
-    let named = beside(document, back, &local(sent)?)?;
+    let named = reference_beside(document, back, &local(sent)?)?;
     created.iter().find(|resource| {
         let part = |name: &str| resource.get(name).and_then(Value::as_str);
         part("resourceType")
@@ -146,7 +146,7 @@ fn partner<'a>(
 }
 
 /// Returns the reference that stands in `back` where `sent` holds `literal`.
-fn beside<'a>(sent: &Value, back: &'a Value, literal: &str) -> Option<&'a str> {
+fn reference_beside<'a>(sent: &Value, back: &'a Value, literal: &str) -> Option<&'a str> {
     match (sent, back) {
         (Value::Object(members), Value::Object(others)) => {
             if members.get("reference").and_then(Value::as_str) == Some(literal) {
@@ -155,12 +155,12 @@ fn beside<'a>(sent: &Value, back: &'a Value, literal: &str) -> Option<&'a str> {
             members
                 .iter()
                 .filter(|(name, _)| *name != "contained")
-                .find_map(|(name, member)| beside(member, others.get(name)?, literal))
+                .find_map(|(name, member)| reference_beside(member, others.get(name)?, literal))
         }
         (Value::Array(items), Value::Array(others)) => items
             .iter()
             .zip(others)
-            .find_map(|(item, other)| beside(item, other, literal)),
+            .find_map(|(item, other)| reference_beside(item, other, literal)),
         _ => None,
     }
 }
@@ -176,7 +176,8 @@ fn step(segment: &str) -> (&str, Option<usize>) {
 /// Whether what stands in `sent` at `steps` stands in `back` as well.
 ///
 /// An item of a list may come back at another place, so it is held against
-/// the one that shares the most values with it.
+/// the one that shares the most of its other values: the one looked for says
+/// nothing about which item it is.
 fn comes_back(sent: &Value, back: &Value, steps: &[(&str, Option<usize>)]) -> bool {
     let Some((&(name, index), rest)) = steps.split_first() else {
         return within(sent, back);
@@ -205,10 +206,26 @@ fn comes_back(sent: &Value, back: &Value, steps: &[(&str, Option<usize>)]) -> bo
     ) else {
         return false;
     };
+    let sought = rest.first().map(|(name, _)| *name);
+    let near = |candidate: &Value| beside(item, candidate, sought);
+    let nearest = others.iter().map(near).max();
     others
         .iter()
-        .max_by_key(|candidate| shared(item, candidate))
-        .is_some_and(|nearest| comes_back(item, nearest, rest))
+        .filter(|candidate| Some(near(candidate)) == nearest)
+        .any(|candidate| comes_back(item, candidate, rest))
+}
+
+/// Returns how many primitives of `sent` stand in `back` at the same place, but
+/// for those in its member `sought`.
+fn beside(sent: &Value, back: &Value, sought: Option<&str>) -> usize {
+    match (sent, back) {
+        (Value::Object(members), Value::Object(others)) => members
+            .iter()
+            .filter(|(name, _)| Some(name.as_str()) != sought)
+            .filter_map(|(name, member)| Some(shared(member, others.get(name)?)))
+            .sum(),
+        _ => shared(sent, back),
+    }
 }
 
 /// Returns how many primitives of `sent` stand in `back` at the same place.

@@ -287,13 +287,26 @@ pub(crate) async fn document(
         Subject::Patient(id) => Box::pin(by_id(facade, &client, &patients, id)).await?,
         Subject::Identified(source) => Box::pin(by_identifier(&patients, access, source)).await?,
     };
-    let gathered = gathered(facade, &client, &person).await?;
+    // NOTE: no specification governs this: our own design; a patient with no pseudonym to keep a
+    // record under has an empty one, which says nothing about what the patient has.
+    let gathered = match &person {
+        Some(person) => gathered(facade, &client, person).await?,
+        None => eehrxf::record::gather(&[]),
+    };
     let timestamp = jiff::Timestamp::now().to_string();
     let base = facade.settings().base_url.trim_end_matches('/').to_owned();
-    let named = match subject {
-        Subject::Patient(id) => id.as_str(),
-        Subject::Identified(_) => person.id(),
+    let id = match subject {
+        Subject::Patient(id) => Some(id.as_str()),
+        Subject::Identified(_) => None,
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the name of a patient without a pseudonym is random, and no key"
+    )]
+    let unnamed = uuid::Uuid::new_v4().to_string();
+    let named = id
+        .or_else(|| person.as_ref().map(PersonId::id))
+        .unwrap_or(&unnamed);
     let identifier = uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
         format!(
@@ -335,8 +348,16 @@ pub(crate) async fn document(
             internal(format!("the patient summary could not be encoded: {error}"))
         })?;
         for kind in conform::entry_kinds(&object, &assembled.authored) {
-            compartment::admit_person(&patients, access, Permission::Read, &kind, Some(&person))
-                .await?;
+            match &person {
+                Some(person) => {
+                    let named = Some(person);
+                    compartment::admit_person(&patients, access, Permission::Read, &kind, named)
+                        .await?;
+                }
+                // NOTE: no specification governs this: our own design; a patient with no pseudonym has
+                // no record, so the summary tells of the party alone, which the token names by its id.
+                None => party::admit(access, Permission::Read, &kind, id)?,
+            }
         }
         let findings = conform::findings(summary, facade, form, &object).await?;
         if findings.is_empty() {
@@ -353,13 +374,14 @@ pub(crate) async fn document(
 }
 
 /// Returns the patient `id` names, as the `Patient` party context renders it,
-/// and the person it is; the caller is admitted to `id` already.
+/// and the person it is, `None` without a pseudonym; the caller is admitted to
+/// `id` already.
 async fn by_id(
     facade: &Facade,
     client: &CdrClient,
     patients: &Patients<'_>,
     id: &str,
-) -> Result<(Patient, PersonId), Refusal> {
+) -> Result<(Patient, Option<PersonId>), Refusal> {
     let loaded = facade.programs().party(PATIENT).cloned().ok_or_else(|| {
         unsupported(String::from(
             "this server serves no Patient by its logical id; name the patient with \
@@ -368,7 +390,7 @@ async fn by_id(
     })?;
     let uid = party::party_id(PATIENT, id).map_err(|_refused| unknown(id))?;
     facade.programs().ready(&loaded)?;
-    let person = patients.person_of_patient(id).await?;
+    let person = patients.look_up(Subject::Patient(id.to_owned())).await?;
     let (demographic, class) = party::reach(client, &loaded)?;
     let held = party::get(demographic, class, PATIENT, uid.value()).await?;
     let rendered = party::render(
@@ -387,7 +409,7 @@ async fn by_id(
 }
 
 /// Returns the patient `source` names, as the identity source answers it, and
-/// the person it is.
+/// the person it is, `None` without a pseudonym.
 ///
 /// The patient keeps no `id`, no `meta` and no reference to a resource of the
 /// identity source, which the document could not resolve.
@@ -395,9 +417,9 @@ async fn by_identifier(
     patients: &Patients<'_>,
     access: &Access,
     source: &SourceIdentifier,
-) -> Result<(Patient, PersonId), Refusal> {
+) -> Result<(Patient, Option<PersonId>), Refusal> {
     let person = patients
-        .person(Subject::Identified(source.clone()))
+        .look_up(Subject::Identified(source.clone()))
         .await
         .map_err(|refused| match refused.cause() {
             Some(Cause::PatientUnknown) => unidentified(),
@@ -406,7 +428,8 @@ async fn by_identifier(
     match access.reach(Permission::Read, PATIENT) {
         Some(Compartment::Any) => {}
         Some(Compartment::Patient(launched)) => {
-            if patients.known_person(&launched).await?.as_ref() != Some(&person) {
+            // Two patients without a pseudonym are not one person.
+            if person.is_none() || patients.known_person(&launched).await? != person {
                 return Err(unidentified());
             }
         }

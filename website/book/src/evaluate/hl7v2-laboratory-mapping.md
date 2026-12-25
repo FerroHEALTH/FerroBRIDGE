@@ -18,7 +18,9 @@ Knowledge Manager.
   `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report`.
 - The template is `ferrobridge_laboratory_report.v1.0.0`, in OPT 1.4 and English,
   at `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt`. The CDR needs
-  it before the first result.
+  it before the first result, and `[mappings] store_templates = true` puts it there.
+- The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-result-is-stored),
+  or when `[mappings] shipped` names `hl7v2-laboratory`.
 
 ## What is stored where
 
@@ -31,9 +33,9 @@ Knowledge Manager.
 | The status of the report (OBR-25) | Overall test status |
 | The specimen (SPM) | Specimen detail |
 | The name of a result (OBX-3) | Analyte name |
-| Its value, bound and unit (OBX-5, OBX-6) | Analyte result |
-| Its range (OBX-7) | The normal range of the value, or the comment when it is a text |
-| Its flag (OBX-8) | Reference range guidance |
+| Its value, bound and unit (OBX-5, OBX-6) | Analyte result, once for each value of a repeated OBX-5 |
+| Its range (OBX-7) | The normal range of the value, for a range of numbers such as `3.5-5.6`, `<5` or `>60`. A range of one limit also stands in the comment as the sender wrote it, since `<5` leaves 5 out. Any other text, such as `see report`, stands in the comment alone |
+| Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
 | Its status (OBX-11) | Result status |
 | Its method (OBX-17) | Test method |
 | The device that gave it (OBX-18) | Medical device, with that result |
@@ -58,6 +60,26 @@ that HL7 v2 calls preliminary, not verified or partial is stored as **Partial**:
 FHIR says of such a result that its data "may be incomplete or unverified". The
 archetype's Preliminary says "Verified early results", which the message does not
 promise.
+
+## Finding a result
+
+This AQL query lists the results of one record: the time, the code and its system, the
+value and the unit, the two ends of its normal range and its normal status.
+
+```sql
+SELECT o/data[at0001]/events[at0002]/time/value AS time,
+  a/items[at0024]/value/defining_code/code_string AS code,
+  a/items[at0024]/value/defining_code/terminology_id/value AS system,
+  a/items[at0001]/value/magnitude AS value,
+  a/items[at0001]/value/units AS unit,
+  a/items[at0001]/value/normal_range/lower/magnitude AS low,
+  a/items[at0001]/value/normal_range/upper/magnitude AS high,
+  a/items[at0001]/value/normal_status/code_string AS normal_status
+FROM EHR e CONTAINS COMPOSITION c
+  CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
+  CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
 
 ## What it does not carry
 
