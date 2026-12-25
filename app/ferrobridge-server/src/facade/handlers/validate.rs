@@ -78,8 +78,14 @@ pub(crate) async fn validate(
     };
     let client = facade.client_for(headers, access).await?;
     let patients = facade.patients(&client, access);
-    let person = patients.person(subject).await?;
-    admit(&patients, (access, operator), resource_type, &person).await?;
+    let person = patients.look_up(subject).await?;
+    admit(
+        &patients,
+        (access, operator),
+        resource_type,
+        person.as_ref(),
+    )
+    .await?;
     // NOTE: no specification governs this: our own design, one instant serves
     // every defaulted time of one run, and this one is discarded with the
     // composition it builds.
@@ -138,7 +144,7 @@ pub(crate) async fn validate(
             ))
             .detailing(VALIDATOR),
         Issue::information(IssueType::Informational)
-            .diagnosing(disposition(facade, &person).await?)
+            .diagnosing(disposition(facade, person.as_ref()).await?)
             .detailing(VALIDATOR),
     ];
     // NOTE: `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`;
@@ -179,25 +185,34 @@ fn unresolved(
 /// CDR, so an EHR the map does not know yet is reported by the policy that
 /// would decide it rather than looked up. No specification governs this: our
 /// own design.
-async fn disposition(facade: &Facade, person: &PersonId) -> Result<String, Refusal> {
-    let known = facade
-        .store()
-        .ehr_of(person)
-        .await
-        .map_err(|error| reply::exception(&error))?;
+async fn disposition(facade: &Facade, person: Option<&PersonId>) -> Result<String, Refusal> {
+    // NOTE: no specification governs this: our own design; a dry run gives nobody a pseudonym, and
+    // a patient without one has no EHR yet.
+    let known = match person {
+        Some(person) => facade
+            .store()
+            .ehr_of(person)
+            .await
+            .map_err(|error| reply::exception(&error))?,
+        None => None,
+    };
+    let subject = person.map_or_else(
+        || String::from("a patient who has no pseudonym yet"),
+        |person| format!("the subject {person}"),
+    );
     Ok(match (known, facade.settings().ehr_policy) {
         (Some(ehr_id), _) => format!(
             "the composition would be written into the EHR {} that the identity map holds for \
-             the subject {person}",
+             {subject}",
             ehr_id.as_str()
         ),
         (None, Policy::Existing) => format!(
-            "the identity map holds no EHR for the subject {person}; the create path looks it up \
+            "the identity map holds no EHR for {subject}; the create path looks it up \
              in the CDR and refuses when none exists, because the facade writes into an \
              existing EHR only"
         ),
         (None, Policy::CreateOnFirstWrite) => format!(
-            "the identity map holds no EHR for the subject {person}; the create path looks it up \
+            "the identity map holds no EHR for {subject}; the create path looks it up \
              in the CDR and creates one when none exists"
         ),
     })
@@ -229,13 +244,13 @@ async fn admit(
     patients: &crate::facade::patients::Patients<'_>,
     (access, operator): (&ferrohealth_smart::resource::Access, Option<&str>),
     resource_type: &str,
-    person: &PersonId,
+    person: Option<&PersonId>,
 ) -> Result<(), Refusal> {
     if operator.is_some_and(|operator| access.has_scope(operator)) {
         return Ok(());
     }
     for permission in [Permission::Create, Permission::Update] {
-        if compartment::admit_person(patients, access, permission, resource_type, Some(person))
+        if compartment::admit_person(patients, access, permission, resource_type, person)
             .await
             .is_ok()
         {

@@ -18,12 +18,14 @@ mod endpoint;
 mod finish;
 mod grouping;
 mod lost;
+mod range;
 mod registry;
 mod report;
 mod resource;
 mod segment;
 mod sibling;
 mod table;
+mod text;
 mod value;
 mod walk;
 mod write;
@@ -40,7 +42,8 @@ use crate::map::run::datum::Datum;
 use crate::map::run::report::{Finding, Report};
 use crate::map::run::walk::collect;
 use crate::map::terminology::Registry;
-use crate::map::{MapError, Outcome, RowRef};
+use crate::map::zone::Zones;
+use crate::map::{ClockChange, MapError, Outcome, RowRef};
 use crate::parse::{Item, Location, Parsed, Segment};
 
 /// The v2 date and time types the mapping guidelines convert to FHIR date and
@@ -291,6 +294,9 @@ struct Write {
     value: Pending,
     at: Location,
     row: RowRef,
+    /// The words of the text the row copies, which the value has to have;
+    /// empty for a write that copies no text.
+    words: Vec<String>,
     /// Whether the bridge derived the value where no row of the guide writes
     /// one ([`Run::endpoint`]), so a row of the guide at the same element
     /// replaces it.
@@ -406,6 +412,10 @@ struct Recorded {
 pub(in crate::map) struct Run<'a> {
     corpus: &'a Maps,
     parsed: &'a Parsed,
+    /// The zones the message's times are read in.
+    zones: Zones<'a>,
+    /// The local times the clock was changed over.
+    clock_changes: Vec<ClockChange>,
     resources: Vec<Resource>,
     requests: Vec<Request>,
     lookups: Vec<Lookup>,
@@ -427,6 +437,8 @@ impl<'a> Run<'a> {
         let mut run = Self {
             corpus,
             parsed,
+            zones: Zones::of(parsed.message(), None),
+            clock_changes: Vec::new(),
             resources: Vec::new(),
             requests: Vec::new(),
             lookups: Vec::new(),
@@ -443,6 +455,17 @@ impl<'a> Run<'a> {
         };
         run.create("Bundle", Identity::Envelope);
         run
+    }
+
+    /// Returns this run reading the message's times in `zones`.
+    pub(in crate::map) const fn in_zones(mut self, zones: Zones<'a>) -> Self {
+        self.zones = zones;
+        self
+    }
+
+    /// Takes the local times the clock was changed over that the run read.
+    pub(in crate::map) fn take_clock_changes(&mut self) -> Vec<ClockChange> {
+        core::mem::take(&mut self.clock_changes)
     }
 
     /// Takes the id of every map the run applied so far.

@@ -88,16 +88,6 @@ async fn a_text_result_is_the_value_of_its_observation() {
     }
 }
 
-// NOTE: `segment-obx-to-observation` writes OBX-5 into the one `valueString`, and the rows of the
-// guide's component map (`component[each]`) are not read yet (#3109), so the message is refused.
-#[tokio::test]
-async fn a_repeated_text_keeps_its_first_line_and_names_the_others() {
-    let result = "OBX|1|TX|1^First^L||Line one~Line two~Line three||||||F";
-    let mapped = run("2.5.1", &[result], support::shipped()).await;
-    assert_eq!(texts(&mapped), ["Line one"]);
-    assert_eq!(lost(&mapped), ["OBX[1]-5(2)", "OBX[1]-5(3)"]);
-}
-
 #[tokio::test]
 async fn the_guide_alone_loses_a_text_and_the_run_names_it() {
     let result = "OBX|1|ST|1^First^L||Reactive||||||F";
@@ -190,4 +180,144 @@ async fn in_every_version_a_text_is_held_or_named_as_lost() {
         .map(|(version, _, _)| *version)
         .collect();
     assert_eq!(held_nowhere, Vec::<&str>::new(), "{per_version:?}");
+}
+
+/// The one Observation of an ORU^R01 of 2.5.1 with the single `result`.
+async fn observation_of(result: &str) -> Value {
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    assert_eq!(lost(&mapped), Vec::<String>::new(), "{result}");
+    let held = resources(mapped.bundle(), "Observation");
+    assert_eq!(held.len(), 1, "{result}");
+    held.first().map(|held| (*held).clone()).expect("one")
+}
+
+/// The text of the one Observation of `result`.
+async fn text_of(result: &str) -> Option<String> {
+    observation_of(result)
+        .await
+        .get("valueString")
+        .and_then(Value::as_str)
+        .map(String::from)
+}
+
+// NOTE: HL7 v2.5.1 §2.A, `TX`: "the repeat delimiters are regarded as paragraph terminators or hard
+// carriage returns", and leading spaces are part of the text.
+#[tokio::test]
+async fn the_lines_of_a_microbiology_report_are_one_text_in_their_order() {
+    let report = "OBX|1|TX|600-7^Culture^L||Culture, wound swab~~1. Staphylococcus aureus: many~   \
+                  Flucloxacillin S, erythromycin R~2. Mixed skin flora^few~Reported by phone & letter||||||F";
+    assert_eq!(
+        text_of(report).await.as_deref(),
+        Some(
+            "Culture, wound swab\n\n1. Staphylococcus aureus: many\n   Flucloxacillin S, erythromycin R\n\
+             2. Mixed skin flora^few\nReported by phone & letter"
+        )
+    );
+}
+
+// NOTE: HL7 v2.4 §2.10.6, figures 2-3 and 2-4: a radiology impression as formatted text, each line
+// marked by the component separator, and how it reads.
+#[tokio::test]
+async fn formatted_text_reads_as_the_standard_shows_it() {
+    let report = r"OBX|1|FT|1^Impression^L||\.in+4\\.ti-4\1. The silhouette is normal.^\.sp\\.ti-4\2. Lung fields show a minimal change.^\.sp\\.ti-4\3. A loop of colon is abnormal.\.in-4\||||||F";
+    assert_eq!(
+        text_of(report).await.as_deref(),
+        Some(
+            "1. The silhouette is normal.\n2. Lung fields show a minimal change.\n3. A loop of colon is abnormal."
+        )
+    );
+    assert_eq!(
+        text_of(r"OBX|1|FT|1^Note^L||One\.br\Two~Three||||||F")
+            .await
+            .as_deref(),
+        Some("One\nTwo\nThree")
+    );
+}
+
+// NOTE: `segment-obx-component-to-observation` writes each value of a repeated OBX-5 into a
+// component of its own, with the code of OBX-3 beside it.
+#[tokio::test]
+async fn several_coded_answers_are_a_component_each() {
+    let observation =
+        observation_of("OBX|1|CWE|1^Risk factors^L||A^Smoking^L~B^Diabetes^L||||||F").await;
+    let components = observation
+        .get("component")
+        .and_then(Value::as_array)
+        .expect("components");
+    let shown = |element: &Value, name: &str| {
+        serde_json::to_string(element.get(name).expect("the element")).expect("JSON")
+    };
+    assert_eq!(components.len(), 2);
+    for (component, answer) in components.iter().zip(["Smoking", "Diabetes"]) {
+        assert!(
+            shown(component, "code").contains("Risk factors"),
+            "{answer}"
+        );
+        assert!(
+            shown(component, "valueCodeableConcept").contains(answer),
+            "{answer}"
+        );
+    }
+    assert!(observation.get("valueCodeableConcept").is_none());
+}
+
+// NOTE: tests/fixtures/practicum/PROVENANCE.md: messages of a device, made-up patients.
+#[tokio::test]
+async fn the_results_of_a_device_s_own_messages_all_arrive() {
+    let (_server, client) = tables().serve().await;
+    for (message, values) in [
+        (
+            include_bytes!("../fixtures/practicum/lipid-panel-bounds.hl7").as_slice(),
+            ["4.85", "<1.87", ">2.59", "0.86", "<2.26", "<1.9"].as_slice(),
+        ),
+        (
+            include_bytes!("../fixtures/practicum/acr-no-result.hl7").as_slice(),
+            ["---", "<5.0", "<1.5"].as_slice(),
+        ),
+    ] {
+        let mapped = map(&support::parsed(message), support::shipped(), Some(&client))
+            .await
+            .expect("the message maps");
+        assert_eq!(lost(&mapped), Vec::<String>::new());
+        let held: Vec<&str> = texts(&mapped).into_iter().map(str::trim).collect();
+        assert_eq!(held, values);
+    }
+}
+
+// NOTE: HL7 v2 has a sender escape a separator in a text. One that did not still wrote the whole
+// text, and the first part alone can say another finding.
+#[tokio::test]
+async fn a_text_with_a_separator_nobody_escaped_is_kept_whole() {
+    for (kind, sent, kept) in [
+        ("ST", "No growth & see note", "No growth & see note"),
+        ("ST", "Line one^Line two", "Line one^Line two"),
+        ("TX", "No growth & see note", "No growth & see note"),
+        ("FT", "No growth & see note", "No growth & see note"),
+        ("FT", "Line one^Line two", "Line one\nLine two"),
+    ] {
+        for version in ["2.3.1", "2.4", "2.5.1", "2.9.1"] {
+            let result = format!("OBX|1|{kind}|1^First^L||{sent}||||||F");
+            let mapped = run(version, &[&result], support::shipped()).await;
+            assert_eq!(texts(&mapped), [kept], "{kind} in {version}");
+            assert_eq!(lost(&mapped), Vec::<String>::new(), "{kind} in {version}");
+        }
+    }
+}
+
+// A note is a text as well (NTE-3, `FT`), and so is the name of a coded value (CWE.2, `ST`).
+#[tokio::test]
+async fn a_note_and_the_name_of_a_code_are_kept_whole() {
+    let mapped = run(
+        "2.5.1",
+        &[
+            "OBX|1|CWE|1^First^L||A^Phone & letter^L||||||F",
+            "NTE|1||Call the ward & repeat the test",
+        ],
+        support::shipped(),
+    )
+    .await;
+    let bundle = serde_json::to_string(mapped.bundle()).expect("JSON");
+    for whole in ["Phone & letter", "Call the ward & repeat the test"] {
+        assert!(bundle.contains(whole), "{whole}: {bundle}");
+    }
 }

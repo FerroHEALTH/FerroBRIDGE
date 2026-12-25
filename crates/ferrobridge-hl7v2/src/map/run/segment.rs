@@ -10,9 +10,13 @@ use std::collections::BTreeSet;
 use crate::map::condition::{self, Operand, Unevaluable};
 use crate::map::maps::{Condition, Map, Maps, Row};
 use crate::map::run::datum::Datum;
+use crate::map::run::text;
 use crate::map::run::{Base, Run, Scope};
 use crate::map::{MapError, Outcome, RowRef};
-use crate::parse::{Location, Segment};
+use crate::parse::{Field, Location, Segment};
+
+/// The field whose repetitions a map spreads, OBX-5.
+const SPREAD_FIELD: usize = 5;
 
 impl<'a> Run<'a> {
     /// Evaluates a row's condition, recording why a row does not apply.
@@ -105,12 +109,12 @@ impl<'a> Run<'a> {
                 segment: String::from(id),
                 path: path.clone(),
             };
-            let Some(field) = segment.field(position).filter(|field| field.is_valued()) else {
+            if !segment.field(position).is_some_and(Field::is_valued) {
                 let mut empty = scope.clone();
                 empty.at = scope.at.clone().with_field(position);
                 self.absence(&empty, row, &reference, own, base)?;
                 continue;
-            };
+            }
             // NOTE: no specification governs this: our own design; a computable condition
             // is evaluated per repetition, reading the repetition mapped, and any other
             // gate is met once per row, so a narrative row counts once.
@@ -158,22 +162,93 @@ impl<'a> Run<'a> {
                     ..row.clone()
                 })
             };
-            for (repetition, value) in field.repetitions().iter().enumerate() {
-                let datum = Datum::Repetition(value).at(components);
-                let mut inner = scope.clone();
-                inner.at = Location {
-                    repetition: Some(repetition.saturating_add(1)),
-                    ..once.at.clone()
-                };
-                inner.repetition = Some((position, repetition));
-                if !datum.valued() {
-                    self.absence(&inner, row, &reference, own, base)?;
-                    continue;
-                }
-                if computable && !self.gate(&inner, row, &reference)? {
-                    continue;
-                }
-                self.apply(&inner, &typed, &reference, datum, repetition, base)?;
+            self.valued(
+                &once,
+                (&typed, own),
+                &reference,
+                (segment, position, components),
+                base,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Applies a row to its valued field: the text of a result as one value
+    /// ([`Run::text`]), a row that spreads to each instance it makes
+    /// ([`Run::spread`]), and any other to each repetition, reading the
+    /// repetition mapped in the row's condition.
+    ///
+    /// # Errors
+    ///
+    /// Returns what the row's condition returns.
+    fn valued(
+        &mut self,
+        once: &Scope<'a>,
+        (row, own): (&Row, impl Fn() -> Operand + Copy),
+        reference: &RowRef,
+        (segment, position, components): (&'a Segment, usize, &[usize]),
+        base: &Base,
+    ) -> Result<(), MapError> {
+        let Some(field) = segment.field(position) else {
+            return Ok(());
+        };
+        let kind = segment.text(2).unwrap_or_default();
+        if segment.id() == "OBX"
+            && (position, components) == (SPREAD_FIELD, &[][..])
+            && row.target_type.as_deref() == Some("string")
+            && row.assignment.is_none()
+            && text::is_text(kind, field)
+        {
+            return self.text(once, row, reference, (kind, field), base);
+        }
+        if position != SPREAD_FIELD && row.spread {
+            return self.spread(once, row, reference, (segment, field, components), base);
+        }
+        let computable = matches!(row.condition, Condition::Computable(_));
+        for (repetition, value) in field.repetitions().iter().enumerate() {
+            let datum = Datum::Repetition(value).at(components);
+            let mut inner = once.clone();
+            inner.at = Location {
+                repetition: Some(repetition.saturating_add(1)),
+                ..once.at.clone()
+            };
+            inner.repetition = Some((position, repetition));
+            if !datum.valued() {
+                self.absence(&inner, row, reference, own, base)?;
+                continue;
+            }
+            if computable && !self.gate(&inner, row, reference)? {
+                continue;
+            }
+            self.apply(&inner, row, reference, datum, repetition, base)?;
+        }
+        Ok(())
+    }
+
+    /// Applies a row of a map that spreads OBX-5 to each instance it makes: the
+    /// name, the unit and the range of a repeated result stand beside each of
+    /// its values.
+    fn spread(
+        &mut self,
+        scope: &Scope<'a>,
+        row: &Row,
+        reference: &RowRef,
+        (segment, field, components): (&'a Segment, &'a Field, &[usize]),
+        base: &Base,
+    ) -> Result<(), MapError> {
+        let Some(value) = field.repetitions().first() else {
+            return Ok(());
+        };
+        let datum = Datum::Repetition(value).at(components);
+        if !datum.valued() || !self.gate(scope, row, reference)? {
+            return Ok(());
+        }
+        let values = segment
+            .field(SPREAD_FIELD)
+            .map_or_default(Field::repetitions);
+        for (instance, value) in values.iter().enumerate() {
+            if value.is_valued() {
+                self.apply(scope, row, reference, datum, instance, base)?;
             }
         }
         Ok(())
