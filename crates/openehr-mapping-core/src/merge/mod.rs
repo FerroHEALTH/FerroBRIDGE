@@ -43,6 +43,9 @@ use self::alike::same;
 /// ones stay, and a caller that needs others sets them.
 const OWN: [&str; 4] = ["uid", "archetype_details", "links", "feeder_audit"];
 
+/// The members of one JSON object.
+type Members = Map<String, Value>;
+
 /// A change that cannot be told apart from another one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -116,14 +119,10 @@ fn value((standing, base, built): (&Value, &Value, &Value), path: &str) -> Resul
 
 /// Merges the members of one structure at `path`.
 fn members(
-    (standing, base, built): (
-        &Map<String, Value>,
-        &Map<String, Value>,
-        &Map<String, Value>,
-    ),
+    (standing, base, built): (&Members, &Members, &Members),
     path: &str,
-) -> Result<Map<String, Value>, Unclear> {
-    let mut merged = Map::new();
+) -> Result<Members, Unclear> {
+    let mut merged = Members::new();
     for (key, stands) in standing {
         let at = format!("{path}/{key}");
         if key == "contacts"
@@ -164,7 +163,9 @@ fn added(standing: &Value, sent: &Value, path: String) -> Result<Value, Unclear>
         (Value::Array(stands), Value::Array(new)) if nodes(stands) && nodes(new) => {
             Ok(Value::Array(stands.iter().chain(new).cloned().collect()))
         }
-        (Value::Array(stands), Value::Array(sent)) => values((stands, &[], sent), &path),
+        (Value::Array(stands), Value::Array(sent)) => {
+            values((stands, &[], sent), &path).map(Value::Array)
+        }
         _ if same(standing, sent) => Ok(standing.clone()),
         _ => Err(Unclear::Occupied { path }),
     }
@@ -552,6 +553,27 @@ mod tests {
             Err(Unclear::Several { .. })
         ));
         assert_eq!(Ok(built.clone()), merged(&base, &base, &built));
+    }
+
+    #[test]
+    fn a_new_thing_is_compared_with_the_one_it_may_be_and_no_other() {
+        let with = |substance: &str, sign: &str, severity: Option<&str>| {
+            let mut reaction = reaction(substance, severity);
+            let items = reaction["items"].as_array_mut().expect("the items");
+            items.push(element("id33", sign));
+            reaction
+        };
+        let (latex, shown) = (with("latex", "rash", None), with("pollen", "rash", None));
+        let standing = person(
+            &[latex.clone(), with("pollen", "rash", Some("severe"))],
+            &[],
+        );
+        let base = person(&[latex.clone(), shown], &[]);
+        let built = person(&[latex, with("dust", "cough", None)], &[]);
+        assert!(matches!(
+            merged(&standing, &base, &built),
+            Err(Unclear::Several { .. })
+        ));
     }
 
     #[test]

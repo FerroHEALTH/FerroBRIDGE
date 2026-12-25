@@ -73,7 +73,7 @@ fn text(id: &str, text: &str) -> serde_json::Value {
 
 /// An electronic address of the type `kind`, for the use `usage`.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn number(kind: serde_json::Value, usage: serde_json::Value, value: &str) -> serde_json::Value {
+fn number(kind: &serde_json::Value, usage: &serde_json::Value, value: &str) -> serde_json::Value {
     let usage = node("ELEMENT", "id21", json!({"value": usage}));
     let items = json!({"items": [usage, text("id22", value)]});
     let details = node("ITEM_TREE", "id20", items);
@@ -105,13 +105,13 @@ fn standing() -> serde_json::Value {
     ]});
     let full = json!({"items": [text("id9", "Sanne"), text("id10", "Wolderink")]});
     let phone = number(
-        coded("at40", "Telephone"),
-        coded("at50", "Personal"),
+        &coded("at40", "Telephone"),
+        &coded("at50", "Personal"),
         "555-0100",
     );
     let mobile = number(
-        coded("at42", "Mobile"),
-        coded("at51", "Business"),
+        &coded("at42", "Mobile"),
+        &coded("at51", "Business"),
         "555-0111",
     );
     let cared = json!({"items": [node(

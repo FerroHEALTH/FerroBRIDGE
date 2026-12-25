@@ -98,6 +98,7 @@ fn named(outcome: &serde_json::Value) -> Vec<String> {
 }
 
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
 -> Result<(), Box<dyn Error>> {
     let (facade, cdr) = facade().await?;
@@ -178,6 +179,7 @@ async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
 }
 
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn what_every_client_sends_refuses_nothing() -> Result<(), Box<dyn Error>> {
     let (facade, _cdr) = facade().await?;
     for (resource_type, more) in [
