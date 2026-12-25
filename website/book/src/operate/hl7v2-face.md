@@ -44,7 +44,7 @@ first message:
 |---|---|
 | does not answer | answers every message `AR`, so the sender sends it again, and asks anew at the next message. The readiness indicator `hl7v2-table-maps` is `degraded` and says why. The FHIR side does not wait for it |
 | holds none of the maps | the same, and the reason names the package to load |
-| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table stays as the sender wrote it and is counted |
+| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table is [a code without a translation](#a-code-without-a-translation) |
 | lacks the maps of tables 0165, 0276, 0443 or 0488 | reads messages and logs it once. Those maps list SNOMED CT codes, so your site loads them under its own licence |
 
 ```toml
