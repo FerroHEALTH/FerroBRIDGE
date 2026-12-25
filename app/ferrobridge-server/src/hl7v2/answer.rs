@@ -63,6 +63,9 @@ pub enum Settled {
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The terminology server has not said which HL7 table maps it holds, or
+    /// holds none.
+    TableMaps,
     /// The sender's source names no `patient_domains`, so no patient of it
     /// can be taken.
     Undomained,
@@ -249,9 +252,11 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::Application,
             String::from("MSH-3 and MSH-4 name a sender no enabled route of this receiver takes"),
         ),
-        Settled::Routes | Settled::SwitchedOff | Settled::Unrecorded | Settled::Unstored => {
-            of_receiver(settled)
-        }
+        Settled::Routes
+        | Settled::SwitchedOff
+        | Settled::TableMaps
+        | Settled::Unrecorded
+        | Settled::Unstored => of_receiver(settled),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -309,6 +314,12 @@ fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::SwitchedOff => (
             Code::Reject,
             "the receiver is switched off; send the message again later",
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
+        // unrelated to its content, so AR, and the sender resends it once they are there.
+        Settled::TableMaps => (
+            Code::Reject,
+            "the receiver cannot translate codes yet; send the message again later",
         ),
         Settled::Unrecorded => (
             Code::Reject,
@@ -842,6 +853,13 @@ mod tests {
     #[test]
     fn a_face_switched_off_is_ar_so_the_sender_resends() {
         let (code, errors) = acknowledgment(&Settled::SwitchedOff);
+        assert_eq!(Code::Reject, code);
+        assert_eq!(1, errors.len());
+    }
+
+    #[test]
+    fn a_face_without_the_table_maps_is_ar_so_the_sender_resends() {
+        let (code, errors) = acknowledgment(&Settled::TableMaps);
         assert_eq!(Code::Reject, code);
         assert_eq!(1, errors.len());
     }

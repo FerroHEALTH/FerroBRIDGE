@@ -10,6 +10,7 @@
 //! name. No specification governs any of it: our own design.
 
 use fhir_types::codec::Value;
+use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::tree::element::{Location as Element, Resolved};
 
 use crate::map::maps::{Kind, MappedVia};
@@ -87,8 +88,7 @@ impl<'a> Run<'a> {
         let kept = match resolved.location() {
             Element::Complex(schema) if schema.name == "CodeableConcept" => Kept::Concept,
             Element::Complex(schema) if schema.name == "Coding" => Kept::Coding,
-            _ if self.is_needed(leaf) => Kept::Never,
-            _ => Kept::Beside,
+            _ => self.kept_beside(leaf),
         };
         let sent = Sent::of(datum);
         let found = match mapped_via {
@@ -133,7 +133,7 @@ impl<'a> Run<'a> {
         let coding = match kept {
             Kept::Coding => leaf.clone(),
             Kept::Concept => leaf.child("coding", ""),
-            Kept::Beside | Kept::Never => {
+            Kept::Beside | Kept::Named | Kept::Nowhere => {
                 let value = Pending::Translation {
                     request,
                     part: Part::Code,
@@ -148,23 +148,33 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Whether the content means something else without the code at `leaf`.
-    fn is_needed(&self, leaf: &Base) -> bool {
-        let [slot] = leaf.slots.as_slice() else {
-            return false;
+    /// Returns where the code of the element `leaf`, whose codes are FHIR's own,
+    /// is kept.
+    ///
+    /// An element R4 requires holds a code of FHIR's or its resource is left out,
+    /// so nothing beside it stands for it.
+    fn kept_beside(&self, leaf: &Base) -> Kept {
+        let ([slot], Some(resource)) = (leaf.slots.as_slice(), self.resources.get(leaf.resource))
+        else {
+            return Kept::Beside;
         };
-        self.resources.get(leaf.resource).is_some_and(|resource| {
-            NEEDED
-                .iter()
-                .any(|(of, name)| *of == resource.type_name && *name == &*slot.name)
-        })
+        let named = (resource.type_name.as_str(), &*slot.name);
+        if NEEDED.contains(&named) {
+            return Kept::Named;
+        }
+        let required = SCHEMAS
+            .element(&format!("{}.{}", named.0, named.1))
+            .is_some_and(|(_, field)| field.min > 0);
+        if required {
+            Kept::Nowhere
+        } else {
+            Kept::Beside
+        }
     }
 
-    /// Writes what the message wrote for each request nothing translated.
-    ///
-    /// `asked` says whether a terminology server was: without one the run
-    /// knows of no code whether it has a translation.
-    pub(super) fn keep_untranslated(&mut self, asked: bool) {
+    /// Writes what the message wrote for each request the terminology server has
+    /// no translation for.
+    pub(super) fn keep_untranslated(&mut self) {
         let requests = core::mem::take(&mut self.requests);
         for request in requests.iter().filter(|request| request.answer.is_none()) {
             let (at, row) = (&request.at, &request.row);
@@ -172,11 +182,11 @@ impl<'a> Run<'a> {
                 Kept::Concept => self.keep_concept(&request.leaf, &request.sent, at, row),
                 Kept::Coding => self.keep_coding(&request.leaf, &request.sent, true, at, row),
                 Kept::Beside => self.keep_beside(&request.leaf, &request.sent, at, row),
-                Kept::Never if asked => self.outcomes.push(Outcome::CodeNeeded {
+                Kept::Named => self.outcomes.push(Outcome::CodeNeeded {
                     at: at.clone(),
                     row: row.clone(),
                 }),
-                Kept::Never => {}
+                Kept::Nowhere => {}
             }
         }
         self.requests = requests;

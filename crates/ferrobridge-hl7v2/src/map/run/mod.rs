@@ -248,8 +248,11 @@ enum Kept {
     Coding,
     /// Beside an element whose codes are FHIR's own.
     Beside,
-    /// Nowhere: the content means something else without the code.
-    Never,
+    /// Nowhere, and the run names it: the content means something else without
+    /// the code.
+    Named,
+    /// Nowhere: R4 has no such resource without the code.
+    Nowhere,
 }
 
 /// The value a write carries.

@@ -82,6 +82,16 @@ expression: pretty(mapped.bundle())
         ],
         "name": [
           {
+            "_use": {
+              "extension": [
+                {
+                  "url": "http://hl7.org/fhir/StructureDefinition/alternate-codes",
+                  "valueCodeableConcept": {
+                    "text": "D"
+                  }
+                }
+              ]
+            },
             "family": "JOHN",
             "given": [
               "DOE",
@@ -95,6 +105,26 @@ expression: pretty(mapped.bundle())
         "resourceType": "Patient",
         "telecom": [
           {
+            "_system": {
+              "extension": [
+                {
+                  "url": "http://hl7.org/fhir/StructureDefinition/alternate-codes",
+                  "valueCodeableConcept": {
+                    "text": "H"
+                  }
+                }
+              ]
+            },
+            "_use": {
+              "extension": [
+                {
+                  "url": "http://hl7.org/fhir/StructureDefinition/alternate-codes",
+                  "valueCodeableConcept": {
+                    "text": "P"
+                  }
+                }
+              ]
+            },
             "extension": [
               {
                 "url": "http://hl7.org/fhir/StructureDefinition/contactpoint-area",
@@ -257,6 +287,9 @@ expression: pretty(mapped.bundle())
       "resource": {
         "identifier": [
           {
+            "type": {
+              "text": "NPI"
+            },
             "value": "1123456771"
           }
         ],
@@ -308,6 +341,11 @@ expression: pretty(mapped.bundle())
         "identifier": [
           {
             "value": "5742200012"
+          },
+          {
+            "type": {
+              "text": "NPI"
+            }
           }
         ],
         "name": [
@@ -327,6 +365,9 @@ expression: pretty(mapped.bundle())
       "resource": {
         "identifier": [
           {
+            "type": {
+              "text": "NPI"
+            },
             "value": "5742200012"
           }
         ],
@@ -457,6 +498,9 @@ expression: pretty(mapped.bundle())
       "resource": {
         "identifier": [
           {
+            "type": {
+              "text": "NPI"
+            },
             "value": "5742200012"
           }
         ],
@@ -477,6 +521,9 @@ expression: pretty(mapped.bundle())
       "resource": {
         "identifier": [
           {
+            "type": {
+              "text": "NPI"
+            },
             "value": "1123456771"
           }
         ],
