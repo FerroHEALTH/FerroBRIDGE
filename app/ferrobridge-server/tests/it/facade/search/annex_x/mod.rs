@@ -304,6 +304,7 @@ mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod written;
 
 use endpoint::serve_endpoint;
 use groups::groups;
