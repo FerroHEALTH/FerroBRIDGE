@@ -182,28 +182,34 @@ mappings:
   # NOTE: FHIRconnect NULL_FLAVOUR.adoc: a data-absent-reason code is the null flavour of an ELEMENT.
   - name: "absent"
     with:
-      fhir: "$resource.dataAbsentReason.coding.code"
-      openehr: "$archetype/items[at0001]/null_flavour"
+      fhir: "$resource.dataAbsentReason.coding"
+      openehr: "$archetype/items[at0001]"
+      type: "NONE"
     fhirCondition:
       targetRoot: "$resource"
       targetAttribute: "value"
       operator: "empty"
-
-  - name: "absentSystem"
-    unidirectional: "openehr->fhir"
-    with:
-      fhir: "$resource.dataAbsentReason.coding"
-      openehr: "$archetype/items[at0001]"
-      type: "NONE"
     openehrCondition:
       targetRoot: "$archetype/items[at0001]"
       targetAttribute: "null_flavour"
       operator: "not empty"
-    manual:
-      - name: "dataAbsentReason"
-        fhir:
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+    followedBy:
+      mappings:
+        - name: "code"
+          with:
+            fhir: "code"
+            openehr: "null_flavour"
+        - name: "system"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          manual:
+            - name: "dataAbsentReason"
+              fhir:
+                - path: "system"
+                  value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
 
   # A range of two limits is the normal range of the value. One in any other form stays the text the
   # sender wrote, and so does one of a single limit: "<5" leaves 5 out, and R4 Range counts it in.
