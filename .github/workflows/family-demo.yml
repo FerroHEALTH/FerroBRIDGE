@@ -131,6 +131,9 @@ jobs:
       - name: The merge undone in FerroPIX (merge-undone)
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         run: bash e2e/family/run.sh lane merge-undone
+      - name: Each person's own results after it (merge-undone-results)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane merge-undone-results
 
       # The table every lane is in, on the page of the run.
       - name: What every lane found
