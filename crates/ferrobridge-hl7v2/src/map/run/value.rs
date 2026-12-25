@@ -367,7 +367,7 @@ impl<'a> Run<'a> {
     /// and the comparator of the quantity `leaf` is the value of, and returns
     /// whether it is one.
     ///
-    /// HL7 v2.5.1 §2.A.47 gives `NM` a sign and digits alone, and `SN` to a
+    /// HL7 v2.5.1 §2.A.1.47 gives `NM` a sign and digits alone, and `SN` to a
     /// number with a bound. Senders write the bound into an `NM` all the same, and
     /// it can be read in one way only, so it is kept where a refusal would hold
     /// back a whole report. No specification governs that: our own design.
