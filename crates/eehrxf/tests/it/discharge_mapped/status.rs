@@ -4,6 +4,11 @@
 //! The status of a diagnosis in the discharge report, and a refuted one,
 //! which its diagnostic summary does not list (#3222).
 
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "a test asserts, and returns its setup errors"
+)]
+
 use std::error::Error;
 
 use fhirconnect::engine::context::CallContext;

@@ -378,7 +378,7 @@ fn a_refuted_problem_of_the_summary_template_is_counted_and_not_listed()
     assert_eq!(entry["code"]["coding"][0]["code"], HYPERTENSION);
     assert_eq!(
         vec!["1 problem is in the record marked as refuted, and not in this summary."],
-        eehrxf::record::lines(&gathered.unplaced)
+        lines(&gathered.unplaced)
     );
     Ok(())
 }
