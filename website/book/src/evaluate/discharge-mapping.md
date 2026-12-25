@@ -41,7 +41,7 @@ time.
 | the composition | `composition-eu-hdr`, of type LOINC `34105-7` |
 | the composition's `context/start_time` and `context/end_time` | `encounter-eu-hdr`, its `period` |
 | each `EVALUATION.problem_diagnosis.v1` of the diagnostic summary | one `condition-eu-core` entry of `sectionDiagnosticSummary`: its `code`, `onset[x]`, `assertedDate` extension, `severity`, `abatement[x]` from the date of resolution, `verificationStatus` from the diagnostic certainty, `bodySite` and `note` |
-| each `ACTION.procedure.v1` of the significant procedures | one `procedure-eu-core` entry of `sectionSignificantProcedures`: its `status` from the careflow step, `code`, `performed[x]` from the action's time, `bodySite`, `reasonCode`, `outcome`, `complication` and `note` |
+| each `ACTION.procedure.v1` of the significant procedures | one `procedure-eu-core` entry of `sectionSignificantProcedures`: its `status` from the careflow step, `code`, `performed[x]` from its start and end, or from the action's time when it has neither, `bodySite`, `reasonCode` from the indication, `statusReason` from the reason of the step, `outcome`, `complication` and `note` |
 | each `INSTRUCTION.medication_order.v3` of the discharge medications | one `medicationRequest-eu-core` entry of `sectionDischargeMedications`: its `medicationCodeableConcept`, one `dosageInstruction` holding the overall directions as `text`, the route as `route` and the order start as `timing.repeat.boundsPeriod.start`, and `note`, with `authoredOn` from the composition's `context/end_time` and `requester` from its `composer` |
 
 The template records neither the status nor the class of the stay, and
@@ -49,8 +49,10 @@ The template records neither the status nor the class of the stay, and
 and the class `IMP` from the v3 `ActCode` system, a member of the
 `encounter-class-eu-hdr` value set, because a discharge report reports a
 finished hospital stay. A procedure commenced is `in-progress`, one
-completed `completed` and one aborted `stopped`, the three careflow steps of
-the CKM procedure action at which it was performed. An `INSTRUCTION` records
+performed or completed `completed`, one suspended `on-hold`, one aborted
+`stopped` and one cancelled before it began `not-done`. A procedure that is
+only planned, requested, scheduled or postponed is no entry, and the report
+names what it leaves out of it. An `INSTRUCTION` records
 no request status, so a discharge medication is `unknown` and an `order`, as
 in the MPD project. The orders are written with the report at the end of the
 stay, so each is authored at the context's end time by the composer. The
