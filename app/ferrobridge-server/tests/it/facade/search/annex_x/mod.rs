@@ -333,6 +333,7 @@ mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod stay;
 mod versions;
 mod withdrawn;
 mod written;

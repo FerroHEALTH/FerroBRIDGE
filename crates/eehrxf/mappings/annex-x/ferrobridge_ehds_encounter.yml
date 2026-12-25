@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of COMPOSITION.encounter.v1.Encounter for the
-# encounter-eu-hdr profile: the status R4 requires, `finished` for a
-# committed encounter composition, and the class as its sender coded it, in
+# encounter-eu-hdr profile: the status R4 requires, by whether the visit has
+# an end, and the class as its sender coded it, in
 # the "Contact type" of EVALUATION.reason_for_encounter.v1, the element a
 # visit of an ADT message has too. No published map pairs a class with an
 # openEHR setting, so none is made here: the composition keeps the default,
@@ -18,16 +18,81 @@ spec:
   extends: COMPOSITION.encounter.v1.Encounter
 
 mappings:
-  - name: "status"
+  # The end of the visit says whether it is over, as in the visit of an ADT message (#3086). A record of one
+  # event, such as a vaccination, stands in the same template with no end: it is over, and no stay.
+  - name: "ended"
     extension: "add"
     unidirectional: "openehr->fhir"
     with:
       fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "not empty"
     manual:
       - name: "finished"
         fhir:
           - path: "status"
             value: "finished"
+
+  - name: "open"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "empty"
+    manual:
+      - name: "in-progress"
+        fhir:
+          - path: "status"
+            value: "in-progress"
+        openehrCondition:
+          targetRoot: "$composition"
+          targetAttributes:
+            - "content[openEHR-EHR-ACTION.medication.v1]"
+            - "content[openEHR-EHR-OBSERVATION.body_weight.v2]"
+            - "content[openEHR-EHR-EVALUATION.precaution.v1]"
+            - "content[openEHR-EHR-EVALUATION.advance_care_directive.v2]"
+            - "content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+            - "content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"
+            - "content[openEHR-EHR-OBSERVATION.pregnancy_assertion.v0]"
+            - "content[openEHR-EHR-EVALUATION.obstetric_summary.v1]"
+            - "content[openEHR-EHR-ADMIN_ENTRY.travel_event.v0]"
+          operator: "empty"
+
+  - name: "recorded"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "empty"
+    manual:
+      - name: "finished"
+        fhir:
+          - path: "status"
+            value: "finished"
+        openehrCondition:
+          targetRoot: "$composition"
+          targetAttributes:
+            - "content[openEHR-EHR-ACTION.medication.v1]"
+            - "content[openEHR-EHR-OBSERVATION.body_weight.v2]"
+            - "content[openEHR-EHR-EVALUATION.precaution.v1]"
+            - "content[openEHR-EHR-EVALUATION.advance_care_directive.v2]"
+            - "content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+            - "content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"
+            - "content[openEHR-EHR-OBSERVATION.pregnancy_assertion.v0]"
+            - "content[openEHR-EHR-EVALUATION.obstetric_summary.v1]"
+            - "content[openEHR-EHR-ADMIN_ENTRY.travel_event.v0]"
+          operator: "not empty"
 
   - name: "class"
     extension: "add"
