@@ -123,8 +123,8 @@ impl Missing {
 /// status is what every reader gets.
 #[must_use]
 pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<Missing> {
-    let mut fixed = Vec::new();
-    constants(program.mappings(), false, &mut fixed);
+    let mut fixed = Constants::default();
+    constants(program.mappings(), false, false, &mut fixed);
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
         let held = |reference: Option<&str>| {
@@ -136,7 +136,7 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
         };
         Walk {
             held: held(None),
-            fixed: &fixed,
+            fixed: &fixed.own,
         }
         .resource(resource, None, &mut found);
         for (index, contained) in resource
@@ -153,18 +153,27 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
                 .get("id")
                 .and_then(Value::as_str)
                 .map(|id| format!("#{id}"));
-            Walk {
-                held: held(reference.as_deref()),
-                fixed: &fixed,
+            let held = held(reference.as_deref());
+            let shown = format!("{}.contained[{index}]", program.resource().as_str());
+            let entered = inner
+                .get("resourceType")
+                .and_then(Value::as_str)
+                .is_some_and(|name| fixed.entered.contains(&name));
+            // A resource no mapping enters is left out whole, so nothing of it is stored under
+            // another meaning.
+            if held.is_empty() && !entered {
+                found.push(Missing {
+                    weight: Weight::Detail,
+                    path: shown,
+                    code: None,
+                });
+                continue;
             }
-            .resource(
-                inner,
-                Some(&format!(
-                    "{}.contained[{index}]",
-                    program.resource().as_str()
-                )),
-                &mut found,
-            );
+            Walk {
+                held,
+                fixed: &fixed.entries,
+            }
+            .resource(inner, Some(&shown), &mut found);
         }
         followed(resource, arrived, &mut found);
     }
@@ -215,10 +224,27 @@ fn references(value: &Value, path: &str, found: &mut Vec<(String, String)>) {
     }
 }
 
-/// Collects the literal each of `mappings` writes into FHIR whatever the
-/// composition holds, with its path; `conditional` says whether a mapping
+/// The literals a program writes into FHIR whatever the composition holds,
+/// each with its path.
+#[derive(Debug, Default)]
+struct Constants<'a> {
+    /// Those of the resource the program is of.
+    own: Vec<(String, String)>,
+    /// Those of the resources a `reference` mapping enters.
+    entries: Vec<(String, String)>,
+    /// The types of the resources a `reference` mapping enters.
+    entered: Vec<&'a str>,
+}
+
+/// Collects the [`Constants`] of `mappings`; `inside` says whether a
+/// `reference` mapping encloses them, and `conditional` whether a mapping
 /// above them has a condition.
-fn constants(mappings: &[Mapping], conditional: bool, found: &mut Vec<(String, String)>) {
+fn constants<'a>(
+    mappings: &'a [Mapping],
+    inside: bool,
+    conditional: bool,
+    found: &mut Constants<'a>,
+) {
     for mapping in mappings {
         // NOTE: no specification governs this: our own design; a literal written where the record holds
         // nothing is what a resource reads back with when its own value did not arrive.
@@ -236,7 +262,12 @@ fn constants(mappings: &[Mapping], conditional: bool, found: &mut Vec<(String, S
                     if let (Target::Fhir(target), ManualValue::Literal(value)) =
                         (written.target(), written.value())
                     {
-                        found.push((
+                        let place = if inside {
+                            &mut found.entries
+                        } else {
+                            &mut found.own
+                        };
+                        place.push((
                             locate(&Value::Null, target.resolved(), &Occurrence::default()),
                             value.clone(),
                         ));
@@ -244,13 +275,16 @@ fn constants(mappings: &[Mapping], conditional: bool, found: &mut Vec<(String, S
                 }
             }
         }
-        constants(mapping.followed_by(), conditional, found);
+        constants(mapping.followed_by(), inside, conditional, found);
         match mapping.method() {
             Method::Slot { mappings, .. } | Method::SlotContext { mappings, .. } => {
-                constants(mappings, conditional, found);
+                constants(mappings, inside, conditional, found);
             }
-            Method::Reference { .. }
-            | Method::Value
+            Method::Reference { resource, mappings } => {
+                found.entered.push(resource.as_str());
+                constants(mappings, true, conditional, found);
+            }
+            Method::Value
             | Method::Link { .. }
             | Method::Programmed { .. }
             | Method::Participation { .. } => {}

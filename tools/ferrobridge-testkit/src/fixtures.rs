@@ -703,6 +703,10 @@ pub const TERM_UNKNOWN_CODE: &str = "gamma";
 /// A synthetic FHIR R4 `Condition`.
 pub const R4_CONDITION: &str = include_str!("../fixtures/fhir/r4/condition.json");
 
+/// [`R4_CONDITION`] with no status, for a mapping that gives a status no place:
+/// a write that would lose one is refused.
+pub const R4_CONDITION_PLAIN: &str = include_str!("../fixtures/fhir/r4/condition-plain.json");
+
 /// A synthetic FHIR R4 `Condition` shaped like the MII Diagnose profile.
 ///
 /// It claims the profile the `KDS_Diagnose` mappings compile against, codes
@@ -845,7 +849,7 @@ pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 10] = [
 mod tests {
     use super::{
         MINIMAL_EVALUATION_COMPOSITION, MINIMAL_EVALUATION_NOTE, MINIMAL_EVALUATION_OPT,
-        MINIMAL_EVALUATION_TEMPLATE_ID, R4_CONDITION, R4_OBSERVATION,
+        MINIMAL_EVALUATION_TEMPLATE_ID, R4_CONDITION, R4_CONDITION_PLAIN, R4_OBSERVATION,
     };
 
     /// The code systems the R4 required bindings of the two `Condition`
@@ -987,7 +991,11 @@ mod tests {
             .iter()
             .map(|system| system.trim_start_matches("http://"))
             .collect();
-        for (name, resource) in [("Condition", R4_CONDITION), ("Observation", R4_OBSERVATION)] {
+        for (name, resource) in [
+            ("Condition", R4_CONDITION),
+            ("Condition without a status", R4_CONDITION_PLAIN),
+            ("Observation", R4_OBSERVATION),
+        ] {
             for url in resource.split("http://").skip(1) {
                 assert!(
                     url.starts_with("example.org/")

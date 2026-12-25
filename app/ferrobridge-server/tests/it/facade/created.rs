@@ -43,7 +43,7 @@ const SPLIT_PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobr
 )]
 fn condition_claiming(profile: &str, members: serde_json::Value) -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .expect("the synthetic Condition reads");
     resource["meta"] = serde_json::json!({ "profile": [profile] });
     if let (Some(object), serde_json::Value::Object(added)) = (resource.as_object_mut(), members) {
