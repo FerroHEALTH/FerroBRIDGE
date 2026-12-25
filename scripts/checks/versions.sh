@@ -214,7 +214,7 @@ licence_check() {
   # start of its line, after an optional comment marker, so a header claim is
   # caught while the same text quoted inside a string literal (the emitter that
   # writes the generated headers) is not.
-  # The KDS project fixtures (FHIRconnect and OMOCL) are modified copies of Apache-2.0 mapping-library files, so they keep that licence.
+  # The KDS projects (FHIRconnect fixtures and the shipped OMOCL set) are modified copies of Apache-2.0 mapping-library files, so they keep that licence.
   # So do the EU profile fixtures that copy library methods; a file there of FerroBRIDGE's own design names the crate's licence.
   # A shipped eehrxf project may hold such copies too, each named Apache-2.0 in the PROVENANCE.md beside it.
   # The omop-cdm era scripts are the PostgreSQL form of OHDSI's Apache-2.0 SQL, so they keep it too.
@@ -242,7 +242,7 @@ licence_check() {
     ':(glob,exclude)docs/specs/**' \
     ':(glob,exclude)crates/fhirconnect/tests/fixtures/projects/ferrobridge/kds_*/**' \
     ':(glob,exclude)crates/fhirconnect/tests/fixtures/projects/ferrobridge/eu_*/**' \
-    ':(glob,exclude)crates/omocl/tests/fixtures/projects/ferrobridge/kds_*/**' \
+    ':(glob,exclude)crates/omocl/mappings/kds-person/**' \
     ':(glob,exclude)crates/omop-cdm/sql/*.sql' || true)
   # Each open crate declares the dual licence, ships both texts and no BUSL
   # LICENSE, and no file of its own keeps a BUSL-1.1 header.

@@ -29,7 +29,8 @@ and the AQL path each one compares. It is FerroBRIDGE's own format, because
 FHIRconnect leaves search out, and the FHIRconnect loader skips it.
 [The FHIR facade](facade-search.md#search) describes it.
 
-On the OMOP side you supply OMOCL files: a flat list of records keyed by CDM
+On the OMOP side the mappings are OMOCL files, and the published library [comes
+with FerroBRIDGE](omop-etl.md#the-omocl-files). An OMOCL file is a flat list of records keyed by CDM
 target, each record's keys drawn from OMOCL's own column vocabulary (`value`,
 `unit`, `concept_id`, `measurement_date`) with ordered `alternatives`.
 FerroBRIDGE carries the table that projects each key onto CDM columns, because
@@ -64,7 +65,7 @@ reports every diagnostic instead of stopping at the first. It reads the
 `[mappings]` section of the configuration: the FHIRconnect tree in
 `directory`, compiled context by context against the templates in
 `templates` or, without that key, the templates the `[cdr]` serves, and the
-OMOCL files in `omocl`, which it loads and validates. OMOCL names no
+OMOCL files in `omocl` and `shipped_omocl`, which it loads and validates. OMOCL names no
 template, so its files compile when `etl run` first meets a composition, and
 the check does not compile them.
 

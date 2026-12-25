@@ -51,6 +51,9 @@ services:
   net:
     image: *postgres-image
     entrypoint: [sleep, infinity]
+    # The name the certificate of the OMOP database carries (the lane omop).
+    extra_hosts:
+      - "cdm:127.0.0.1"
     init: true
     cap_drop: [ALL]
     security_opt:

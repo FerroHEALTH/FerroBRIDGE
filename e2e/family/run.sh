@@ -26,7 +26,8 @@
 # rights.tsv lists for the lanes that work, and no other.
 #
 # The demo gives the bridge only files its image ships, and codes only from
-# FerroTERM: no mapping, template or code map of a test directory. Needs bash,
+# FerroTERM: no mapping, template or code map of a test directory. The OMOP
+# vocabulary is a licensed download, so its lane loads a made-up one. Needs bash,
 # curl, jq, openssl, tar, xxd and docker compose. Messages, patient, names
 # and numbers are invented.
 set -euo pipefail
@@ -463,6 +464,34 @@ lane_laboratory_code() {
   jq -e '[.rows[][2]] == ["http://loinc.org"]' "$WORK/answer" >/dev/null
 }
 
+# omop_steps STEP...: runs docker compose, or a script that calls it, over the
+# product's own compose.yaml in the folder a reader would make.
+omop_steps() {
+  (
+    cd "$WORK/omop"
+    export COMPOSE_PROJECT_NAME=ferrobridge-family-omop
+    export COMPOSE_FILE="compose.yaml:$here/omop.compose.yaml"
+    export FAMILY_WORK="$WORK" CDR_PASSWORD="" FERROBRIDGE_VOCAB_DIR="$root/tools/ferrobridge-testkit/fixtures/vocabulary"
+    FAMILY_CDR_SCOPE="$(cd "$here" && cdr_scope)"
+    export FAMILY_CDR_SCOPE
+    export FERROBRIDGE__CDR__ENDPOINT__URL="$CDR"
+    export FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__ISSUER="$SMART"
+    export FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__CLIENT_ID=ferrobridge
+    "$@"
+  )
+}
+
+# The steps of the book's page about the OMOP load, as it shows them. The first
+# run finds no person with a year of birth and says so, the second writes a
+# placeholder person, and the laboratory result is a row a researcher can count.
+lane_omop() {
+  mkdir -p "$WORK/omop"
+  cp "$root/compose.yaml" "$WORK/omop/"
+  omop_steps bash "$root/scripts/quickstart/omop.sh" 2>&1 | tee "$WORK/answer" || return 1
+  grep -q '^NOTHING WAS WRITTEN\.$' "$WORK/answer" || { say "the first run does not say that it wrote nothing"; return 1; }
+  grep -Eq '2026-12-01 .*\| +5\.4 \| mmol/L +\| +3\.9 \| +5\.8' "$WORK/answer"
+}
+
 # The admission, a transfer, the discharge and its cancel are one visit: one
 # composition, open again, with a version for each message.
 lane_visit() {
@@ -621,8 +650,9 @@ logs() {
 }
 
 down() {
+  if [[ -f "$WORK/omop/compose.yaml" ]]; then omop_steps docker compose --profile etl down -v; fi
   docker compose down -v --remove-orphans
-  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo"
+  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/omop"
   rm -f "${WORK:?}"/*.ack "${WORK:?}"/*.person "${WORK:?}/report.tsv" "${WORK:?}/bridge.env"
 }
 

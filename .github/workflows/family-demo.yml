@@ -23,6 +23,7 @@ on:
     paths:
       - ".github/workflows/family-demo.yml"
       - "Cargo.lock"
+      - "compose.yaml"
       - "app/ferrobridge-server/src/**"
       - "crates/eehrxf/mappings/**"
       - "crates/eehrxf/templates/**"
@@ -30,6 +31,7 @@ on:
       - "crates/fhirconnect/src/**"
       - "docker/Dockerfile"
       - "e2e/family/**"
+      - "scripts/quickstart/omop.sh"
 
 permissions: {}
 
@@ -69,6 +71,7 @@ jobs:
           cp target/x86_64-unknown-linux-musl/debug/ferrobridge dist/linux_amd64/ferrobridge
           strip dist/linux_amd64/ferrobridge
           cp -R crates/eehrxf/mappings crates/eehrxf/templates dist/linux_amd64/eehrxf/
+          bash scripts/release/omocl-files.sh dist/linux_amd64/omocl
           docker buildx build --load --platform linux/amd64 -f docker/Dockerfile -t ferrobridge:candidate .
           echo "FAMILY_BRIDGE_IMAGE=ferrobridge:candidate" >> "$GITHUB_ENV"
 
@@ -110,6 +113,9 @@ jobs:
       - name: A laboratory result is coded in LOINC (laboratory-code)
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         run: bash e2e/family/run.sh lane laboratory-code
+      - name: That result in an OMOP database (omop)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh lane omop
       - name: The visit over HL7 v2 (visit)
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         run: bash e2e/family/run.sh lane visit

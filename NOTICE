@@ -15,6 +15,11 @@ License or the Apache License, Version 2.0, at your option, under the
 LICENSE-MIT and LICENSE-APACHE files in each crate's directory. Their earlier
 versions keep the licence they were published under.
 
+The server ships the published OMOCL library (https://github.com/SevKohler/OMOCL)
+unchanged, under the Apache License, Version 2.0, whose text stands beside the
+files in the release archive and the image. crates/omocl/mappings/kds-person
+holds a changed copy of one of its files, under the same licence.
+
 The FHIR, FHIRconnect, OMOP Common Data Model, OMOCL, and openEHR specifications
 this software implements are published by their own bodies under their own
 terms, and vendored material keeps its upstream terms, recorded beside it.

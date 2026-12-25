@@ -7,6 +7,7 @@ registration	-	ADT^A04 in: the patient in FerroPIX, and one record in FerroEHR
 registration-answer	-	the same ADT^A04 is answered AA
 laboratory	-	ORU^R01 in: 5.4 mmol/L in the patient's record, with its test code, its normal range and the time of its specimen
 laboratory-code	-	that test code names LOINC as its system
+omop	-	that result as a row of an OMOP database, with its unit, its day and its normal range, by the steps of the book
 visit	#3086	ADT^A01, A02, A03 and A13 in: one visit in the patient's record, open again, its earlier versions kept
 documents	#3087	MDM^T02 in: the letter in the patient's record
 vaccinations	#3088	VXU^V04 in: the vaccination in the patient's record
