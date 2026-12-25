@@ -376,10 +376,6 @@ async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Resul
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn an_update_of_a_visit_changes_its_end_and_keeps_the_alert_in_it()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

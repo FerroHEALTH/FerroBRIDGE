@@ -295,11 +295,11 @@ impl Hospital {
         let id = visit
             .and_then(|visit| visit.record.encounter)
             .ok_or("a stored visit")?;
-        let request = axum::http::Request::get(format!("/fhir/Encounter/{id}"))
-            .body(axum::body::Body::empty())?;
+        let request =
+            http::Request::get(format!("/fhir/Encounter/{id}")).body(axum::body::Body::empty())?;
         let app = crate::facade_e2e::app(&self.facade);
         let (status, encounter) = crate::facade_e2e::call(app, request).await?;
-        assert_eq!(axum::http::StatusCode::OK, status, "{encounter}");
+        assert_eq!(http::StatusCode::OK, status, "{encounter}");
         Ok(encounter)
     }
 
