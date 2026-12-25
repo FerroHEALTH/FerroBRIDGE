@@ -391,7 +391,6 @@ pub(crate) async fn mapping_check_command(
     };
     let inputs =
         crate::check::inputs(settings, cdr.as_ref()).map_err(CheckFailure::Configuration)?;
-    let omocl = crate::check::omocl_tree(&inputs).map_err(CheckFailure::Configuration)?;
     let mut report = crate::check::check(inputs)
         .await
         .context("checking the mapping set")
@@ -400,9 +399,12 @@ pub(crate) async fn mapping_check_command(
         let cdm = settings.cdm.as_ref().ok_or(CheckFailure::Configuration(
             crate::check::Error::NoVocabulary,
         ))?;
-        let files = omocl.ok_or(CheckFailure::Configuration(
-            crate::check::Error::NoVocabulary,
-        ))?;
+        let files = crate::check::omocl_tree(&inputs)
+            .context("reading the OMOCL files")
+            .map_err(CheckFailure::Run)?
+            .ok_or(CheckFailure::Configuration(
+                crate::check::Error::NoVocabulary,
+            ))?;
         let diagnostics = vocabulary_diagnostics(cdm, &files)
             .await
             .map_err(CheckFailure::Run)?;
