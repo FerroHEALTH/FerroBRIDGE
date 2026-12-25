@@ -158,3 +158,75 @@ fn a_section_whose_entries_are_carried_is_not_declared() -> Result<(), Box<dyn E
     );
     Ok(())
 }
+
+#[test]
+fn a_cancelled_medicine_and_a_mistaken_diagnosis_are_left_out_and_named()
+-> Result<(), Box<dyn Error>> {
+    let text = sent(
+        &mapping()?,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d121",
+    )?;
+    for (kind, element, value, archetype) in [
+        (
+            "MedicationRequest",
+            "status",
+            serde_json::json!("cancelled"),
+            "openEHR-EHR-INSTRUCTION.medication_order.v3",
+        ),
+        (
+            "Condition",
+            "verificationStatus",
+            serde_json::json!({"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+                "code": "entered-in-error"
+            }]}),
+            "openEHR-EHR-EVALUATION.problem_diagnosis.v1",
+        ),
+    ] {
+        let mut document: Value = serde_json::from_str(&text)?;
+        let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+        let place = entries
+            .iter()
+            .position(|entry| entry["resource"]["resourceType"] == kind)
+            .ok_or("the entry")?;
+        let stored = |document: &Value| -> Result<(String, Vec<String>), Box<dyn Error>> {
+            let received = ReceivedDocument::read(&document.to_string())?;
+            let composition = mapping()?.to_openehr(&received, &settings())?;
+            let mut canonical: Value = serde_json::from_str(composition.composition())?;
+            canonical["feeder_audit"]["original_content"] = Value::Null;
+            Ok((
+                canonical["content"].to_string(),
+                composition.not_carried().to_vec(),
+            ))
+        };
+        entries[place]["resource"][element] = value;
+        let (content, named) = stored(&document)?;
+        assert!(
+            !content.contains(archetype),
+            "{kind}: nothing of it is stored: {content}"
+        );
+        assert!(
+            named.contains(&format!("Bundle.entry[{place}]")),
+            "{kind}: the entry is named: {named:?}"
+        );
+        let entries = document["entry"].as_array_mut().ok_or("the entries")?;
+        entries[place]["resource"]
+            .as_object_mut()
+            .ok_or("a resource")?
+            .remove(element);
+        if kind == "MedicationRequest" {
+            entries[place]["resource"][element] = serde_json::json!("active");
+        }
+        let (content, named) = stored(&document)?;
+        assert!(
+            content.contains(archetype),
+            "{kind}: without the status it is stored: {content}"
+        );
+        assert!(
+            !named.iter().any(|path| path.starts_with("Bundle.entry")),
+            "{named:?}"
+        );
+    }
+    Ok(())
+}

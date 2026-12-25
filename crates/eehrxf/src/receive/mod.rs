@@ -41,6 +41,8 @@ pub mod conform;
 pub mod displays;
 mod entries;
 #[cfg(feature = "openehr")]
+mod meaning;
+#[cfg(feature = "openehr")]
 pub mod openehr;
 pub mod reference;
 mod references;

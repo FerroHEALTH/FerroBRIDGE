@@ -318,7 +318,7 @@ async fn run_to_openehr(
     } else {
         None
     };
-    let answer = built.checked(back.as_ref())?.into_response();
+    let answer = built.checked(back.as_ref(), &|_| false)?.into_response();
     // NOTE: no specification governs this: our own design; a flat composition names
     // no template inline, so the template the call pinned classifies it instead.
     reached(request.template_id().cloned().or_else(|| {

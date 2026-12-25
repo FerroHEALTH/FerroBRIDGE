@@ -342,7 +342,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     } else {
         None
     };
-    built.checked(back.as_ref())
+    built.checked(back.as_ref(), &|_| false)
 }
 
 /// A composition `$toopenehr` built, before what was sent is held against it.
@@ -402,6 +402,9 @@ impl Built<'_> {
 
     /// Holds what was sent against the composition and answers it.
     ///
+    /// `stands` says of an element that changes the meaning whether the
+    /// composition may answer without it, which then names it as a detail.
+    ///
     /// # Errors
     ///
     /// Returns [`OperationError::Meaning`] when the composition would say
@@ -410,12 +413,13 @@ impl Built<'_> {
     pub fn checked(
         self,
         back: Option<&Outcome<Value>>,
+        stands: &dyn Fn(&Lost) -> bool,
     ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
         let (meaning, details): (Vec<Lost>, Vec<Lost>) = self
             .check
             .lost(back.map(|back| (back.value(), back.created())))
             .into_iter()
-            .partition(|lost| lost.missing().weight() == Weight::Meaning);
+            .partition(|lost| lost.missing().weight() == Weight::Meaning && !stands(lost));
         if !meaning.is_empty() {
             return Err(OperationError::Meaning { lost: meaning });
         }

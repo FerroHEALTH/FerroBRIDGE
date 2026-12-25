@@ -37,14 +37,11 @@ use std::fmt;
 use fhir_types::codec::Value;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
-use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::outcome::{Loss, Warning};
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
-use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::issues::of_warnings;
-use fhirconnect::operations::run;
 use fhirconnect::operations::run::Settings;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
@@ -68,6 +65,8 @@ use crate::mappings::Note;
 use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
 use crate::receive::accounted;
+use crate::receive::meaning;
+use crate::receive::meaning::Run;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
 /// `DV_PARSABLE.formalism` the original document is kept under.
@@ -174,10 +173,14 @@ impl Mapping {
     /// [`COMMENT_LEAD`] names the same paths in the composition's
     /// `other_context`, where the record's reader sees it.
     ///
+    /// An entry that would be stored as something else than it says, such as a
+    /// cancelled medicine whose status has no place in the template, is left
+    /// out and named by its place in the Bundle.
+    ///
     /// # Errors
     ///
     /// Returns [`ReceiveMappingError::Run`] when the engine refuses the
-    /// document, [`ReceiveMappingError::Original`] when its text does not
+    /// document, or when that resource is the one the composition is made of, [`ReceiveMappingError::Original`] when its text does not
     /// read as JSON, [`ReceiveMappingError::Composition`] when its composition
     /// does not read as RM canonical JSON, [`ReceiveMappingError::Untemplated`]
     /// when it names no template, [`ReceiveMappingError::OriginalTaken`] when
@@ -226,35 +229,44 @@ impl Mapping {
         original: &str,
         settings: &Settings,
     ) -> Result<ReceivedComposition, ReceiveMappingError> {
-        let request =
-            ToOpenehrRequest::new(bundle.clone()).with_template_id(self.template().clone());
-        let transformed = run::to_openehr_with_warnings(
+        let Run {
+            transformed,
+            left_out,
+        } = meaning::run(
             self.programs(),
-            &SCHEMAS,
             &Seams::default().with_references(&NoReferences),
             settings,
-            &request,
+            bundle,
+            self.template(),
         )
         .map_err(|source| ReceiveMappingError::Run {
             source: Box::new(source),
         })?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
-        let not_carried = accounted::not_carried(
+        let accounted = self.accounted();
+        let mut not_carried = left_out;
+        not_carried.extend(accounted::not_carried(
             &received,
-            self.accounted(),
+            accounted,
             self.followed(),
             transformed.reads(),
-        );
-        let lost = lost_paths(&not_carried);
-        // The elements this project accounts for are declared below, each at the place its reader
-        // is told of, so what the operation left out is not named a second time.
-        let declared: Vec<Warning> = transformed
+        ));
+        // A project that accounts for its elements says which a reader is told of, each at its
+        // place. For any other the run tells every element it left out.
+        let (unstored, declared): (Vec<Warning>, Vec<Warning>) = transformed
             .warnings()
             .iter()
-            .filter(|warning| !matches!(warning.loss(), Loss::NotStored))
             .cloned()
-            .collect();
+            .partition(|warning| matches!(warning.loss(), Loss::NotStored));
+        if accounted.is_empty() {
+            not_carried.extend(
+                of_warnings(&unstored)
+                    .into_iter()
+                    .flat_map(|outcome| outcome.issue),
+            );
+        }
+        let lost = lost_paths(&not_carried);
         let mut outcome = of_warnings(&declared);
         let response = transformed.into_response();
         if !not_carried.is_empty() {
