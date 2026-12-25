@@ -11,11 +11,14 @@
 //! holds that one alone, so replacing the entry would take the others out of the
 //! record. No specification governs such an update: our own design.
 
+use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::hierarchy::{Hierarchy, Split};
+use fhirconnect::resolve::program::target::OpenehrTarget;
 use http::StatusCode;
-use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::{CanonicalComposition, RmPosition};
 
-use crate::facade::engine::entry::Entry;
+use crate::facade::engine::entry::{Entry, EntryError};
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -27,7 +30,8 @@ use super::Refused;
 ///
 /// # Errors
 ///
-/// Returns a `422` [`Refused`] that says how many it holds.
+/// Returns a `422` [`Refused`] that says how many it holds, and a `500` when they
+/// cannot be counted: what is not counted is not replaced.
 pub(super) fn refuse(
     program: &Loaded,
     entry: &Entry,
@@ -40,7 +44,16 @@ pub(super) fn refuse(
     else {
         return Ok(());
     };
-    let held = entry.held_at(standing, split.path()).len();
+    let held = counted(program, entry, split, standing)
+        .map_err(EntryError::Engine)?
+        .ok_or_else(|| {
+            Refused::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Issue::error(IssueType::Exception).diagnosing(
+                    "the resources of the entry cannot be counted, so nothing is changed",
+                ),
+            )
+        })?;
     if held <= 1 {
         return Ok(());
     }
@@ -51,4 +64,52 @@ pub(super) fn refuse(
             program.program().resource().as_str()
         )),
     ))
+}
+
+/// Counts the occurrences of `split` that `entry` holds in `standing`, by the
+/// positions the engine's own walk gives it, and `None` when that walk does not
+/// find the entry.
+fn counted(
+    program: &Loaded,
+    entry: &Entry,
+    split: &OpenehrTarget,
+    standing: &CanonicalComposition,
+) -> Result<Option<usize>, EngineError> {
+    let (mapping, index) = (program.program(), program.index());
+    let found = occurrences(mapping, index, standing)?;
+    let Some(own) = found
+        .iter()
+        .find(|occurrence| occurrence.path() == entry.identity_path())
+    else {
+        return Ok(None);
+    };
+    let position = |place: u32| {
+        RmPosition::new(place).map_err(|source| EngineError::Position {
+            mapping: String::from(mapping.context().as_str()),
+            source,
+        })
+    };
+    let mut at = own
+        .positions()
+        .iter()
+        .map(|place| position(*place))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut held = 0;
+    for place in 1.. {
+        at.push(position(place)?);
+        let there =
+            index
+                .holds(standing, split.node(), &at)
+                .map_err(|source| EngineError::Template {
+                    mapping: String::from(mapping.context().as_str()),
+                    node: String::from(split.node().aql_path().as_str()),
+                    source: Box::new(source),
+                })?;
+        if !there {
+            break;
+        }
+        at.pop();
+        held += 1;
+    }
+    Ok(Some(held))
 }
