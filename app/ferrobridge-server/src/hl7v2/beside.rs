@@ -12,6 +12,9 @@
 //! there as the sender wrote them. No specification governs this use: our own
 //! design.
 //!
+//! A note that stands beside the source of a vaccination told from history
+//! (RXA-9 repeats) goes the same way, since the action has one comment.
+//!
 //! A result of a laboratory never goes this way, since nobody would find it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +27,15 @@ use fhirconnect::engine::origin::OriginalContent;
 /// a v2 message in its vertical bar encoding.
 pub const FORMALISM: &str = "x-application/hl7-v2+er7";
 
+/// The notes of an administration, RXA-9.
+const NOTES: usize = 9;
+
+/// The table whose codes say who tells of a vaccination (HL7 table NIP001).
+const SOURCES: &str = "NIP001";
+
+/// Its code for a vaccination given by the one who tells of it.
+const NEW_RECORD: &str = "00";
+
 /// The observations of a message that are kept as text.
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct Beside {
@@ -32,6 +44,9 @@ pub struct Beside {
     pub texts: BTreeMap<usize, String>,
     /// The place of each OBX among the OBX segments of the message, from one.
     pub places: BTreeSet<usize>,
+    /// The place of each RXA whose notes (RXA-9) stand beside the source of its
+    /// information, among the RXA segments of the message, from one.
+    pub notes: BTreeSet<usize>,
 }
 
 /// The segments can hold anything a sender says of a patient, so they are left
@@ -40,11 +55,26 @@ impl std::fmt::Debug for Beside {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Beside")
             .field("places", &self.places)
+            .field("notes", &self.notes)
             .finish_non_exhaustive()
     }
 }
 
 impl Beside {
+    /// Returns the places of what is kept as text.
+    #[must_use]
+    pub fn told(&self) -> Vec<Location> {
+        let notes = self
+            .notes
+            .iter()
+            .map(|place| Location::segment("RXA", *place).with_field(NOTES));
+        let observations = self
+            .places
+            .iter()
+            .map(|place| Location::segment("OBX", *place));
+        notes.chain(observations).collect()
+    }
+
     /// Returns the segments of each vaccination as the original content of its
     /// composition.
     #[must_use]
@@ -62,6 +92,32 @@ impl Beside {
     }
 }
 
+/// Returns whether `segment`, an RXA, has a note beside the source of what it
+/// tells from history.
+///
+/// The record has one place for both, the comment of the action, and the source
+/// stands there, since it says that the dose was not given here.
+fn has_note_beside_source(segment: &Segment) -> bool {
+    let Some(field) = segment.field(NOTES) else {
+        return false;
+    };
+    let (mut source, mut note) = (false, false);
+    for repetition in field.repetitions() {
+        let part = |place| {
+            repetition
+                .component(place)
+                .and_then(|component| component.subcomponent(1))
+                .filter(|text| !text.is_empty())
+        };
+        if part(3) == Some(SOURCES) {
+            source |= part(1).is_some_and(|code| code != NEW_RECORD);
+        } else {
+            note |= part(1).or_else(|| part(2)).is_some();
+        }
+    }
+    source && note
+}
+
 /// Returns `segment` as the message wrote it.
 fn written(segment: &Segment, separator: char) -> String {
     let mut text = String::from(segment.id());
@@ -73,7 +129,8 @@ fn written(segment: &Segment, separator: char) -> String {
 }
 
 /// Takes the observations beside the vaccinations of `message` out of
-/// `bundle` and out of `lost`, and returns their segments.
+/// `bundle` and out of `lost`, and returns their segments, after the RXA whose
+/// notes have no other place.
 ///
 /// It takes none when one of them is about the patient and no vaccination,
 /// or when a vaccination has no entry: the message is refused then, and names
@@ -85,14 +142,22 @@ pub fn keep(message: &Message, bundle: &mut Value, lost: &mut Vec<Location>) -> 
     let separator = message.delimiters().field;
     let mut segments: Vec<Vec<String>> = Vec::new();
     let mut places = BTreeSet::new();
-    let mut place = 0_usize;
+    let mut notes = BTreeSet::new();
+    let (mut place, mut rxa) = (0_usize, 0_usize);
     // Whether the segments now read stand after an RXA and after an OBX of it.
     let (mut given, mut observed) = (false, false);
     for segment in message.segments() {
         match segment.id() {
             "ORC" => (given, observed) = (false, false),
             "RXA" => {
+                rxa = rxa.saturating_add(1);
                 segments.push(Vec::new());
+                if has_note_beside_source(segment) {
+                    notes.insert(rxa);
+                    if let Some(vaccination) = segments.last_mut() {
+                        vaccination.push(written(segment, separator));
+                    }
+                }
                 (given, observed) = (true, false);
             }
             "OBX" => {
@@ -129,10 +194,12 @@ pub fn keep(message: &Message, bundle: &mut Value, lost: &mut Vec<Location>) -> 
         .iter()
         .filter(|entry| is(entry, "Immunization"))
         .count();
-    if places.is_empty() || vaccinations != segments.len() {
+    if (places.is_empty() && notes.is_empty()) || vaccinations != segments.len() {
         return Beside::default();
     }
-    entries.retain(|entry| !is(entry, "Observation"));
+    if !places.is_empty() {
+        entries.retain(|entry| !is(entry, "Observation"));
+    }
     lost.retain(|at| !(at.segment == "OBX" && places.contains(&at.sequence)));
     let texts = entries
         .iter()
@@ -143,7 +210,11 @@ pub fn keep(message: &Message, bundle: &mut Value, lost: &mut Vec<Location>) -> 
         .filter(|(_, kept)| !kept.is_empty())
         .map(|(position, kept)| (position, kept.join("\r")))
         .collect();
-    Beside { texts, places }
+    Beside {
+        texts,
+        places,
+        notes,
+    }
 }
 
 #[cfg(test)]

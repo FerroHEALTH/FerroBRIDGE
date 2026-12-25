@@ -83,8 +83,17 @@ part when:
 ## What an application has to read
 
 A document whose availability is `UN`, "unavailable for patient care", is stored with
-that status. The application on top decides whether to show it. The confidentiality of
+that status. The application on top decides whether to show it. It is not read as
+FHIR, nor is one that is deleted (`CA`) or obsolete (`OB`), since FHIR would call it
+current. The confidentiality of
 a document is stored as well, and who may read it is for the CDR's own access control.
+
+## Read as FHIR
+
+The set reads a document back as a `DocumentReference`, with its type, its files, when
+they were made and the code of each status. One that is authenticated or legally
+authenticated (TXA-17 `AU`, `LA`) has the `docStatus` `final`. Any other, such as one that
+is dictated or not finished, is `preliminary`, so no letter reads as signed before it is.
 
 ## What it does not carry
 

@@ -14,7 +14,7 @@
 //! content (the CDR or the terminology server unreachable, refusing the
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
@@ -215,9 +215,8 @@ pub struct Tally {
     pub committed: usize,
     /// The entries the ingest skipped.
     pub skipped: usize,
-    /// The places of the observations that are kept as text beside a
-    /// vaccination.
-    pub beside: BTreeSet<usize>,
+    /// The places of what is kept as text beside a vaccination.
+    pub beside: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
 }
@@ -315,17 +314,17 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     }
 }
 
-/// Returns what the sender is told of the observations at the places `beside`,
+/// Returns what the sender is told of the parts of a vaccination at `beside`,
 /// which are stored where no query finds them by their meaning.
-pub(super) fn kept_as_text(beside: &BTreeSet<usize>) -> Vec<Error> {
+pub(super) fn kept_as_text(beside: &[Location]) -> Vec<Error> {
     beside
         .iter()
-        .map(|place| Error {
+        .map(|at| Error {
             severity: Severity::Information,
-            location: Some(Location::segment("OBX", *place)),
+            location: Some(at.clone()),
             code: ErrorCode::Accepted,
             text: String::from(
-                "this observation is kept as text with the vaccination, and cannot be searched by its meaning",
+                "this is kept as text with the vaccination, and cannot be searched by its meaning",
             ),
         })
         .collect()

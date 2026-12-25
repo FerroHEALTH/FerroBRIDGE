@@ -244,10 +244,13 @@ async fn a_dose_is_a_quantity_only_with_its_unit_and_never_of_what_was_not_given
     assert_eq!(None, not_given.get("doseQuantity"));
 
     let unknown = immunization(&[(6, "999"), (7, ""), (20, "CP")], support::shipped()).await;
-    let dose = unknown.get("doseQuantity").expect("the number is kept");
+    assert_eq!(None, unknown.get("doseQuantity"), "999 is no amount");
+
+    let bare = immunization(&[(6, "0.5"), (7, ""), (20, "CP")], support::shipped()).await;
+    let dose = bare.get("doseQuantity").expect("the number is kept");
     assert_eq!(None, dose.get("value"), "{dose:?}");
     assert_eq!(
-        Some("999"),
+        Some("0.5"),
         text(dose, &["extension", "0", "valueString"]),
         "{dose:?}"
     );
@@ -256,6 +259,25 @@ async fn a_dose_is_a_quantity_only_with_its_unit_and_never_of_what_was_not_given
     let dose = given.get("doseQuantity").expect("a dose");
     assert!(dose.get("value").is_some(), "{dose:?}");
     assert_eq!(None, dose.get("extension"), "{dose:?}");
+}
+
+/// Table 0292 has a code for a message that gives no vaccine.
+#[tokio::test]
+async fn the_code_for_no_vaccine_is_never_a_vaccination_given() {
+    for status in ["", "CP"] {
+        let none = immunization(
+            &[
+                (5, "998^No vaccine administered^CVX"),
+                (6, "999"),
+                (7, ""),
+                (20, status),
+            ],
+            support::shipped(),
+        )
+        .await;
+        assert_eq!(Some("not-done"), text(&none, &["status"]), "{none:?}");
+        assert_eq!(None, none.get("doseQuantity"));
+    }
 }
 
 /// The guide sends RXR-1 and RXR-2 through tables 0162 and 0550, and a site's own codes are in

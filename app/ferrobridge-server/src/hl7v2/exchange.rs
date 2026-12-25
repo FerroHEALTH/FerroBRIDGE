@@ -530,7 +530,7 @@ impl Face {
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
-                tally.beside = beside.places;
+                tally.beside = beside.told();
                 let settled = self.kept(ingested, visit, (place, message, peer)).await;
                 (settled, tally)
             }

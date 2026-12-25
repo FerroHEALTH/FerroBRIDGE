@@ -217,3 +217,121 @@ fn a_vaccine_without_a_code_is_a_text() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+/// The vaccination with `more`, stored and read back as FHIR.
+fn read_back(more: Value) -> Result<Value, Box<dyn Error>> {
+    let composition = stored(&bundle(more))?;
+    let answer = super::laboratory::to_fhir_in(
+        (PROJECT, TEMPLATES, "ferrobridge_vaccination.opt"),
+        "ferrobridge_hl7v2_vaccination.context",
+        &composition,
+    )?
+    .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let answer =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    let vaccinations: Vec<Value> = answer["entry"]
+        .as_array()
+        .ok_or("the answer has entries")?
+        .iter()
+        .map(|entry| entry["resource"].clone())
+        .filter(|resource| resource["resourceType"] == "Immunization")
+        .collect();
+    match vaccinations.as_slice() {
+        [one] => Ok(one.clone()),
+        several => Err(format!("{} vaccinations, not one", several.len()).into()),
+    }
+}
+
+#[test]
+fn each_step_comes_back_as_the_status_that_was_sent() -> Result<(), Box<dyn Error>> {
+    let partial = json!({"isSubpotent": true, "subpotentReason": [{"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason",
+        "code": "partial"}]}]});
+    for (more, status, in_part) in [
+        (json!({}), "completed", None),
+        (partial, "completed", Some("partial")),
+        (json!({"status": "not-done"}), "not-done", None),
+    ] {
+        let read = read_back(more)?;
+        assert_eq!(status, read["status"], "{read}");
+        assert_eq!(
+            in_part,
+            read.pointer("/subpotentReason/0/coding/0/code")
+                .and_then(Value::as_str),
+            "{read}"
+        );
+        assert_eq!(
+            in_part.map(|_| true),
+            read["isSubpotent"].as_bool(),
+            "{read}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn what_a_vaccination_says_comes_back() -> Result<(), Box<dyn Error>> {
+    let read = read_back(json!({
+        "lotNumber": "LOT-1",
+        "route": {"coding": [{"system": "urn:oid:2.999.11", "code": "IM",
+            "display": "Intramuscular"}]},
+        "site": {"coding": [{"system": "urn:oid:2.999.12", "code": "LA",
+            "display": "Left arm"}]},
+        "doseQuantity": {"value": 0.5, "unit": "mL",
+            "system": "http://unitsofmeasure.org", "code": "mL"}}))?;
+    for (path, wanted) in [
+        ("/vaccineCode/coding/0/code", json!("141")),
+        (
+            "/vaccineCode/coding/0/system",
+            json!("http://hl7.org/fhir/sid/cvx"),
+        ),
+        ("/lotNumber", json!("LOT-1")),
+        ("/route/coding/0/code", json!("IM")),
+        ("/site/coding/0/code", json!("LA")),
+        ("/doseQuantity/value", json!(0.5)),
+        ("/doseQuantity/code", json!("mL")),
+    ] {
+        assert_eq!(Some(&wanted), read.pointer(path), "{path}: {read}");
+    }
+    assert!(
+        read["occurrenceDateTime"]
+            .as_str()
+            .is_some_and(|time| time.starts_with("2026-12-04T09:00:00")),
+        "{read}"
+    );
+    let refused = read_back(json!({"status": "not-done",
+        "statusReason": {"coding": [{"system": "urn:oid:2.999.9", "code": "00",
+            "display": "Parental decision"}]}}))?;
+    assert_eq!(
+        Some("00"),
+        refused
+            .pointer("/statusReason/coding/0/code")
+            .and_then(Value::as_str),
+        "{refused}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_note_and_a_source_come_back_as_what_they_were() -> Result<(), Box<dyn Error>> {
+    let noted = read_back(json!({"primarySource": true, "note": [{"text": "Left arm sore"}]}))?;
+    assert_eq!(
+        Some("Left arm sore"),
+        noted.pointer("/note/0/text").and_then(Value::as_str),
+        "{noted}"
+    );
+    assert!(noted.get("reportOrigin").is_none(), "{noted}");
+    assert!(noted.get("primarySource").is_none(), "{noted}");
+    let told = read_back(json!({"primarySource": false, "reportOrigin": {"coding": [{
+        "system": "urn:oid:2.999.10", "code": "01", "display": "Historical information"}]}}))?;
+    assert_eq!(Some(false), told["primarySource"].as_bool(), "{told}");
+    assert_eq!(
+        Some("01"),
+        told.pointer("/reportOrigin/coding/0/code")
+            .and_then(Value::as_str),
+        "{told}"
+    );
+    assert!(told.get("note").is_none(), "{told}");
+    Ok(())
+}
