@@ -749,6 +749,9 @@ pub(crate) async fn commit_one<M: Mapper>(
         }
         Err(error) if writer.is_closed() => Err(RunError::Database(error)),
         Err(error) => {
+            if matches!(error, WriteError::UnknownPerson { .. }) {
+                report.without_person = report.without_person.saturating_add(1);
+            }
             let refusal = Refusal::new(ferrohealth_server::run::chain(&error));
             report.engine_outcomes(Some(read.source), graph.report());
             report.composition_refused(Some(read.source), &refusal);

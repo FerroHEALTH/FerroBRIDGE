@@ -174,6 +174,10 @@ pub struct RunReport {
     pub persons: Persons,
     /// The compositions checked for a deletion in the CDR.
     pub deletions: Deletions,
+    /// Compositions refused because their person has no `PERSON` row and
+    /// `[cdm] person_policy` creates none.
+    #[serde(skip_serializing_if = "none")]
+    pub without_person: u64,
     /// Every refused record.
     pub refusals: Vec<RefusalEntry>,
     /// The versioned compositions the run committed, or found committed at the
@@ -353,6 +357,15 @@ impl RunReport {
     }
 }
 
+/// Whether `count` counts nothing.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde hands `skip_serializing_if` a reference"
+)]
+const fn none(count: &u64) -> bool {
+    *count == 0
+}
+
 /// Adds `count` to `total`, saturating.
 fn add(total: &mut u64, count: u64) {
     *total = total.saturating_add(count);
@@ -380,6 +393,22 @@ impl RunReport {
             write!(f, ", guide {guide}")?;
         }
         writeln!(f)
+    }
+
+    /// Writes what the persons without a source cost the run, and the setting
+    /// that decides it.
+    fn write_without_person(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.without_person == 0 {
+            return Ok(());
+        }
+        if self.rows.is_empty() {
+            writeln!(f, "NOTHING WAS WRITTEN.")?;
+        }
+        writeln!(
+            f,
+            "{} compositions were refused because their person has no PERSON row. [cdm] person_policy is \"existing\": a person needs a source with a year of birth, such as an openEHR-EHR-ADMIN_ENTRY.person_data.v0 composition. With \"create_on_first_sight\" the run writes a placeholder person instead.",
+            self.without_person
+        )
     }
 
     /// Writes the lines a run adds only when it has them: the rows the bridge
@@ -415,6 +444,7 @@ impl fmt::Display for RunReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let compositions = &self.compositions;
         writeln!(f, "run {}", self.run_id)?;
+        self.write_without_person(f)?;
         self.write_origin(f)?;
         self.write_notices(f)?;
         writeln!(

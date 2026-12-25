@@ -237,7 +237,7 @@ impl Case {
             fhirconnect: Some(provisioned.clone()),
             templates: None,
             cdr: Some(client),
-            omocl: true,
+            omocl: Some(omocl.clone()),
             facade: Some(facade),
             operations: state.operations_handle().cloned(),
             structuremaps: Some(Arc::clone(&structuremaps)),

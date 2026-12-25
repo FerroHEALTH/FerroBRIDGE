@@ -35,6 +35,8 @@ use crate::mappings::compile;
 use crate::mappings::compile::TemplateEntry;
 use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Shipped;
+use crate::mappings::shipped::omop;
+use crate::mappings::shipped::omop::OmoclSet;
 use crate::mappings::tree::Tree;
 
 /// The extensions an OMOCL file carries.
@@ -45,10 +47,12 @@ const OMOCL_EXTENSIONS: [&str; 2] = ["yml", "yaml"];
 #[non_exhaustive]
 pub enum Error {
     /// `--vocabulary` is asked for without `[cdm]` or `[mappings] omocl`.
-    #[error("checking against the vocabulary needs a [cdm] section and [mappings] omocl")]
+    #[error(
+        "checking against the vocabulary needs a [cdm] section and [mappings] omocl or shipped_omocl"
+    )]
     NoVocabulary,
-    /// None of `[mappings] directory`, `shipped` and `omocl` is set.
-    #[error("there is nothing to check: set [mappings] directory, shipped or omocl")]
+    /// None of `[mappings] directory`, `shipped`, `omocl` and `shipped_omocl` is set.
+    #[error("there is nothing to check: set [mappings] directory, shipped, omocl or shipped_omocl")]
     NothingConfigured,
     /// The FHIRconnect tree is set with nowhere to take its templates from.
     #[error(
@@ -106,6 +110,8 @@ pub struct Inputs<'a> {
     pub templates: Option<Templates<'a>>,
     /// The OMOCL directory, when one is checked.
     pub omocl: Option<&'a Path>,
+    /// The shipped OMOCL sets below it.
+    pub shipped_omocl: &'a [OmoclSet],
 }
 
 /// Every diagnostic one check raised, in the order it raised them.
@@ -307,7 +313,7 @@ pub fn inputs<'a>(
 ) -> Result<Inputs<'a>, Error> {
     let fhirconnect = settings.mapping_directory.as_deref();
     let omocl = settings.omocl_directory.as_deref();
-    if !settings.maps_fhir() && omocl.is_none() {
+    if !settings.maps_fhir() && omocl.is_none() && settings.shipped_omocl.is_empty() {
         return Err(Error::NothingConfigured);
     }
     // NOTE: no specification governs this: our own design; a template
@@ -327,6 +333,7 @@ pub fn inputs<'a>(
         shipped: &settings.shipped,
         templates,
         omocl,
+        shipped_omocl: &settings.shipped_omocl,
     })
 }
 
@@ -353,10 +360,7 @@ pub async fn check(inputs: Inputs<'_>) -> Result<Report, Error> {
         ),
         None => None,
     };
-    let omocl = match inputs.omocl {
-        Some(directory) => Some(Tree::read(omocl_files(directory)?).map_err(read_error)?),
-        None => None,
-    };
+    let omocl = omocl_tree(&inputs)?;
     check_files(
         (fhirconnect.as_ref(), inputs.shipped),
         inputs.templates,
@@ -366,16 +370,23 @@ pub async fn check(inputs: Inputs<'_>) -> Result<Report, Error> {
     .await
 }
 
-/// Returns the OMOCL files under `directory`, sorted.
+/// Returns the OMOCL files `inputs` names, those of the directory over those of
+/// the shipped sets; `None` when it names neither.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Read`] when the directory cannot be read.
-pub fn omocl_files(directory: &Path) -> Result<Vec<PathBuf>, Error> {
-    crate::walk::files(directory, |path| {
-        crate::walk::has_extension(path, &OMOCL_EXTENSIONS)
-    })
-    .map_err(read_error)
+pub fn omocl_tree(inputs: &Inputs<'_>) -> Result<Option<Tree>, Error> {
+    let own = match inputs.omocl {
+        Some(directory) => crate::walk::files(directory, |path| {
+            crate::walk::has_extension(path, &OMOCL_EXTENSIONS)
+        })
+        .and_then(Tree::read)
+        .map_err(read_error)?,
+        None if inputs.shipped_omocl.is_empty() => return Ok(None),
+        None => Tree::default(),
+    };
+    Ok(Some(omop::below(own, inputs.omocl, inputs.shipped_omocl)))
 }
 
 /// Checks the FHIRconnect files of `own` with the `shipped` sets, the OMOCL files of
@@ -509,7 +520,7 @@ fn read_error(crate::walk::Error { path, source }: crate::walk::Error) -> Error 
     Error::Read { path, source }
 }
 
-/// Checks every literal concept id the OMOCL files `files` write against the
+/// Checks every literal concept id the OMOCL files of `files` write against the
 /// vocabulary `resolver` reads, and returns a diagnostic per disagreement.
 ///
 /// A file a load diagnostic names is left out and the rest is loaded again,
@@ -525,7 +536,7 @@ fn read_error(crate::walk::Error { path, source }: crate::walk::Error) -> Error 
 /// Returns [`omop_cdm::vocabulary::LookupError`] when the database fails the
 /// lookup.
 pub async fn concept_domains(
-    files: &[PathBuf],
+    files: &Tree,
     resolver: &omop_cdm::vocabulary::ConceptResolver,
 ) -> Result<Vec<Diagnostic>, omop_cdm::vocabulary::LookupError> {
     let Some(set) = loadable_set(files) else {
@@ -548,24 +559,27 @@ pub async fn concept_domains(
 
 /// Loads the part of `files` that loads: each pass leaves out every file a
 /// load diagnostic names, and `None` means no file is left.
-fn loadable_set(files: &[PathBuf]) -> Option<omocl::model::load::MappingSet> {
+fn loadable_set(files: &Tree) -> Option<omocl::model::load::MappingSet> {
     // NOTE: no specification governs this: our own design; the refused files are
     // reported by `check_files`, and the vocabulary pass checks every other file.
-    let mut remaining = files.to_vec();
+    let mut remaining = files.clone();
     while !remaining.is_empty() {
-        match omocl::model::load::load_set(
-            &remaining,
-            &omocl::model::semantic::FirstPartyConverters,
-        ) {
+        match crate::mappings::tree::omocl_set(&remaining) {
             Ok(set) => return Some(set),
             Err(diagnostics) => {
                 let refused: std::collections::BTreeSet<&Path> =
                     diagnostics.iter().map(Diagnostic::file).collect();
                 let before = remaining.len();
-                remaining.retain(|file| !refused.contains(file.as_path()));
-                if remaining.len() == before {
+                let mut kept = Tree::default();
+                for (path, bytes) in remaining.iter() {
+                    if !refused.contains(path) {
+                        kept.insert(path, Arc::clone(bytes));
+                    }
+                }
+                if kept.len() == before {
                     return None;
                 }
+                remaining = kept;
             }
         }
     }

@@ -385,6 +385,7 @@ async fn a_set_named_twice_over_is_a_context_name_the_check_reports() -> Result<
         shipped: &set,
         templates: Some(check::Templates::Cdr(&client)),
         omocl: None,
+        shipped_omocl: &[],
     })
     .await?;
     let codes: Vec<&str> = report
@@ -415,6 +416,7 @@ async fn a_check_before_the_first_start_compiles_against_the_shipped_template()
         shipped: &set,
         templates: Some(check::Templates::Cdr(&client)),
         omocl: None,
+        shipped_omocl: &[],
     })
     .await?;
     assert!(report.is_clean(), "{report}");

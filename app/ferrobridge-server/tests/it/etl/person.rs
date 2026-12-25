@@ -35,7 +35,7 @@ const PERSON_DATA: &str = "person_data/person_data_v0.yml";
 /// FerroBRIDGE's `Person` mapping for `KDS_Person`.
 const KDS_PERSON_DATA: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/omocl/tests/fixtures/projects/ferrobridge/kds_person/kds_person_data.yml"
+    "/../../crates/omocl/mappings/kds-person/person_data/person_data_v0.yml"
 );
 
 /// The FLAT path of the administrative gender's terminology.

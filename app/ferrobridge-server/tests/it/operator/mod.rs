@@ -263,6 +263,7 @@ impl Case {
             shipped: &[],
             templates: Some(Templates::Directory(&templates)),
             omocl: Some(&omocl),
+            shipped_omocl: &[],
         })
         .await?;
         let roots = vec![

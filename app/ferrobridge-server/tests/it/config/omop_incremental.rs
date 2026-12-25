@@ -7,6 +7,7 @@
 use ferrobridge_server::config::Config;
 use ferrobridge_server::config::Process;
 use ferrobridge_server::config::error::Error;
+use ferrobridge_server::mappings::shipped::omop::OmoclSet;
 use std::collections::BTreeMap;
 
 use super::refusal;
@@ -87,7 +88,6 @@ fn a_load_without_what_it_runs_over_is_refused() -> Result<(), Box<dyn std::erro
         ("[change_feed]\nenabled = true\n", "change_feed.enabled"),
         ("[cdm]\n", "[cdm]"),
         ("[etl]\n", "[etl]"),
-        ("[mappings]\n", "[mappings] omocl"),
     ] {
         let base = drop_section(BASE, dropped);
         let error = refusal(&load(&base, "reader = \"ferrobridge-omop\"\n"))?;
@@ -96,6 +96,28 @@ fn a_load_without_what_it_runs_over_is_refused() -> Result<(), Box<dyn std::erro
             "{needed}: {error:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_load_that_turns_every_omocl_file_off_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let base = BASE.replace("omocl = \"/tmp/omocl\"", "shipped_omocl = []");
+    let error = refusal(&load(&base, "reader = \"ferrobridge-omop\"\n"))?;
+    assert!(
+        matches!(&error, Error::Needs { key, needs } if key == "omop_incremental.enabled" && needs == "[mappings] omocl"),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_load_that_names_no_omocl_file_runs_the_published_library()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = drop_section(BASE, "[mappings]\n");
+    let text = load(&base, "reader = \"ferrobridge-omop\"\n");
+    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
+    assert!(settings.omop_incremental.is_some());
+    assert_eq!(vec![OmoclSet::Library], settings.shipped_omocl);
     Ok(())
 }
 
