@@ -199,9 +199,12 @@ impl Ingest<'_> {
         inbound: &Inbound,
         provenance: &Provenance,
     ) -> Result<Engined, Refused> {
-        self.run_linking(program, inbound, provenance, None)
+        let engined = self
+            .run_linking(program, inbound, provenance, None)
             .await
-            .map_err(|error| engine_refusal(&error))
+            .map_err(|error| engine_refusal(&error))?;
+        super::meaning::kept(provenance, (program, inbound), &engined.arrived)?;
+        Ok(engined)
     }
 
     /// Runs the engine over one inbound resource, and returns the composition
@@ -309,11 +312,11 @@ impl Ingest<'_> {
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
         let mut losses = built.warnings().to_vec();
-        losses.extend(super::meaning::kept(
+        losses.extend(super::meaning::left_out(
             provenance,
             (program, inbound),
             &arrived,
-        )?);
+        ));
         Ok(Engined {
             composition: built.into_value(),
             instant: now,

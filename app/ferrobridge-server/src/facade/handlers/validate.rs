@@ -119,6 +119,11 @@ pub(crate) async fn validate(
         }
         Err(error) => return Ok(invalid(&ferrohealth_server::run::chain(&error))),
     };
+    let changed =
+        crate::facade::ingest::meaning::changed(program, inbound.document(), built.arrived());
+    if !changed.is_empty() {
+        return Ok(reply::issues(StatusCode::OK, &changed, &[]));
+    }
     let text = serde_json::to_string(built.value().value()).map_err(|error| {
         reply::refusal(
             StatusCode::INTERNAL_SERVER_ERROR,

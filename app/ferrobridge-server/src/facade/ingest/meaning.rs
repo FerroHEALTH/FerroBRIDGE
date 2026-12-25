@@ -10,6 +10,7 @@
 //! is not there is named beside the losses the mapping declared. The results
 //! of a message have a check of their own ([`super::results`]).
 
+use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::kept::Weight;
@@ -21,14 +22,37 @@ use http::StatusCode;
 
 use crate::facade::ingest::Provenance;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::plan::Mapped;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 
+/// Returns a loss for each element of `inbound` that the composition
+/// `program` built of it only leaves out, `arrived` naming the elements it
+/// holds; none for a message, whose lane checks what it brought.
+pub(super) fn left_out(
+    provenance: &Provenance,
+    (program, inbound): (&Loaded, &Inbound),
+    arrived: &[Arrival],
+) -> Vec<Warning> {
+    if matches!(*provenance, Provenance::Message { .. }) {
+        return Vec::new();
+    }
+    missing(program.program(), inbound.document(), arrived)
+        .iter()
+        .filter(|missing| missing.weight() == Weight::Detail)
+        .map(|missing| {
+            Warning::new(
+                Loss::NotStored,
+                Location::default().with_fhir(missing.path()),
+            )
+        })
+        .collect()
+}
+
 /// Checks that the composition `program` built of `inbound` says what the
-/// resource says, `arrived` naming the elements it holds, and returns a loss
-/// for each element it only leaves out.
+/// resource says.
 ///
 /// # Errors
 ///
@@ -38,29 +62,51 @@ pub(super) fn kept(
     provenance: &Provenance,
     (program, inbound): (&Loaded, &Inbound),
     arrived: &[Arrival],
-) -> Result<Vec<Warning>, Refused> {
+) -> Result<(), Refused> {
     if matches!(*provenance, Provenance::Message { .. }) {
-        return Ok(Vec::new());
+        return Ok(());
     }
-    let (changed, left_out): (Vec<Missing>, Vec<Missing>) =
-        missing(program.program(), inbound.document(), arrived)
-            .into_iter()
-            .partition(|missing| missing.weight() == Weight::Meaning);
-    if changed.is_empty() {
-        return Ok(left_out
+    refused(changed(program, inbound.document(), arrived))
+}
+
+/// Checks [`kept`] for every entry of a Bundle, so nothing of it is committed
+/// when one of them would be stored under another meaning.
+///
+/// # Errors
+///
+/// Returns a `422` with an issue for each such element of each entry.
+pub(super) fn all_kept(provenance: &Provenance, mapped: &[Mapped]) -> Result<(), Refused> {
+    if matches!(*provenance, Provenance::Message { .. }) {
+        return Ok(());
+    }
+    refused(
+        mapped
             .iter()
-            .map(|missing| {
-                Warning::new(
-                    Loss::NotStored,
-                    Location::default().with_fhir(missing.path()),
-                )
+            .flat_map(|entry| {
+                changed(&entry.program, entry.inbound.document(), &entry.arrived)
+                    .into_iter()
+                    .map(|issue| issue.at(entry.full_url.clone()))
             })
-            .collect());
+            .collect(),
+    )
+}
+
+/// Returns an issue for each element of `document` whose loss changes what
+/// the resource says.
+pub(crate) fn changed(program: &Loaded, document: &Value, arrived: &[Arrival]) -> Vec<Issue> {
+    missing(program.program(), document, arrived)
+        .iter()
+        .filter(|missing| missing.weight() == Weight::Meaning)
+        .map(issue)
+        .collect()
+}
+
+/// Returns the refusal that carries `issues`, when there are any.
+fn refused(issues: Vec<Issue>) -> Result<(), Refused> {
+    if issues.is_empty() {
+        return Ok(());
     }
-    Err(Refused::of(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        changed.iter().map(issue).collect(),
-    ))
+    Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues))
 }
 
 /// Returns the issue that names `missing`.
