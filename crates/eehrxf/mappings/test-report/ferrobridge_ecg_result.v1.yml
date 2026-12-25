@@ -179,6 +179,7 @@ mappings:
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0009]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "interpretation"
