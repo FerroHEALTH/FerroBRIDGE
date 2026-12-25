@@ -6,11 +6,16 @@
 //! A result may carry several flags, such as critically high and rising (HL7
 //! v2.5.1 §7.4.2.8, R4 `Observation.interpretation` 0..*), and
 //! `openEHR-EHR-CLUSTER.laboratory_test_analyte.v1` `at0004` holds one text or
-//! code. One concept converts through the engine's own cell. Several stand in
-//! one `DV_TEXT` in the order sent, with a `TERM_MAPPING` for each code. The text says more than any one of the codes, so each mapping's `match`
-//! is `>`, "the mapping is to a broader term" (openEHR RM 1.1.0 data types,
-//! `TERM_MAPPING`). Coming out, each code is a concept of its own again. No
-//! specification defines the function: our own design.
+//! code. One concept converts through the engine's own cell
+//! ([`MappingFunctions::leaves_one_to_the_cell`]). Several stand in one
+//! `DV_TEXT` in the order sent, with a `TERM_MAPPING` for each code, and are
+//! refused where the template holds a code alone. The text says more than any
+//! one of the codes, so each mapping's `match` is `>`, "the mapping is to a
+//! broader term" (openEHR RM 1.1.0 data types, `TERM_MAPPING`). Coming out,
+//! each code is a concept of its own again. No specification defines the
+//! function: our own design.
+//!
+//! [`MappingFunctions::leaves_one_to_the_cell`]: crate::engine::traverse::functions::MappingFunctions::leaves_one_to_the_cell
 
 use fhir_types::codec::Value;
 use fhir_types::r4::codeable_concept::CodeableConcept;

@@ -43,9 +43,10 @@ pub enum EngineError {
         /// The context mapping the program compiled from.
         context: String,
     },
-    /// The attributes of two entries of a list would make one openEHR value.
+    /// Several entries of a list would share one openEHR value that can hold
+    /// one of them.
     #[error(
-        "{mapping}: several entries of a list would make one value of {node}, which is none of them"
+        "{mapping}: several entries of a list would have to share {node}, which can hold one of them"
     )]
     SeveralInOne {
         /// The mapping, by its name.

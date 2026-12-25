@@ -257,6 +257,10 @@ impl MappingFunctions for Library {
         function(code).is_ok_and(|function| function.whole_list)
     }
 
+    fn leaves_one_to_the_cell(&self, code: &str) -> bool {
+        code == flags::JOINED_CONCEPTS
+    }
+
     fn reads(&self, code: &str) -> &'static [&'static str] {
         function(code).map_or(&[], |function| function.reads)
     }

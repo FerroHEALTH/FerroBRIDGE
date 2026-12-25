@@ -157,20 +157,39 @@ fn flag(code: &str, text: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn every_flag_of_a_result_is_kept_and_the_critical_one_is_its_status()
--> Result<(), Box<dyn Error>> {
-    // R4 Observation.interpretation is 0..*; openEHR normal_statuses has HH.
+async fn one_flag_of_a_result_is_its_code_and_its_status() -> Result<(), Box<dyn Error>> {
+    // openEHR normal_statuses has HH.
+    let sent = serde_json::json!([flag("HH", "Critically high")]);
+    let group = result_with(&[("interpretation", sent.clone())])?;
+    let read = serve(&group).await?;
+    assert_eq!(sent, read["interpretation"], "{read}");
+    let harness = super::annex_x().await?;
+    let composition = super::composition_of(&harness, &group);
+    let analyte = super::node_of(&composition, group.archetype).ok_or("the analyte is written")?;
+    let held = super::node_of(analyte, "at0004").ok_or("the flag is written")?;
+    assert_eq!("DV_CODED_TEXT", held["value"]["_type"], "{held}");
+    let value = quantity(&group).await?;
+    assert_eq!("HH", value["normal_status"]["code_string"], "{value}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn several_flags_where_the_template_holds_one_code_refuse() -> Result<(), Box<dyn Error>> {
+    // R4 Observation.interpretation is 0..*, and at0004 of KDS_Laborbericht is one code.
     let critical = flag("HH", "Critically high");
     let rising = flag("U", "Rising");
     for sent in [
         serde_json::json!([critical, rising]),
         serde_json::json!([rising, critical]),
     ] {
-        let group = result_with(&[("interpretation", sent.clone())])?;
-        let read = serve(&group).await?;
-        assert_eq!(sent, read["interpretation"], "{read}");
-        let value = quantity(&group).await?;
-        assert_eq!("HH", value["normal_status"]["code_string"], "{value}");
+        let group = result_with(&[("interpretation", sent)])?;
+        let refused = lost(group.context, group.resource).await;
+        assert!(
+            refused.as_ref().is_err_and(|error| error
+                .to_string()
+                .starts_with("interpretation: several entries of a list")),
+            "{refused:?}"
+        );
     }
     Ok(())
 }

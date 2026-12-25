@@ -112,16 +112,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if let Some(openehr) = converted(mapping).filter(|target| target.ends_on_list()) {
             return Err(unsupported_tail(mapping, openehr));
         }
-        for (input, binding) in inputs.iter().zip(bindings.iter()) {
-            if self.direction == Direction::FhirToOpenehr {
-                self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
-            }
-            self.convert(mapping, input, binding)?;
-            self.arrivals.end();
-            if self.direction == Direction::FhirToOpenehr {
-                self.reads.push(self.locate(mapping, input));
-            }
-        }
+        self.convert_each(mapping, inputs, &bindings)?;
         Ok(bindings)
     }
 
@@ -183,6 +174,27 @@ impl<T: Table + ?Sized> Run<'_, T> {
             mapping: String::from(mapping.name()),
             element: String::from(written.target().resolved().leaf()),
         })
+    }
+
+    /// Runs each of `inputs` through the data-type cell of `mapping`, into the
+    /// binding at its place.
+    pub(super) fn convert_each(
+        &mut self,
+        mapping: &Mapping,
+        inputs: &[Occurrence],
+        bindings: &[Binding],
+    ) -> Result<(), EngineError> {
+        for (input, binding) in inputs.iter().zip(bindings) {
+            if self.direction == Direction::FhirToOpenehr {
+                self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
+            }
+            self.convert(mapping, input, binding)?;
+            self.arrivals.end();
+            if self.direction == Direction::FhirToOpenehr {
+                self.reads.push(self.locate(mapping, input));
+            }
+        }
+        Ok(())
     }
 
     /// Runs one occurrence of a mapping through its data-type cell.

@@ -25,6 +25,7 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::port::Port;
 use crate::resolve::program::target::FhirTarget;
+use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
 use crate::tree::element::Table;
 use crate::tree::read::Match;
@@ -34,6 +35,8 @@ use crate::engine::traverse::Held;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::place::CODED_TEXT;
+use crate::engine::traverse::place::TEXT;
 use crate::engine::traverse::place::rm_positions;
 
 impl<T: Table + ?Sized> Run<'_, T> {
@@ -72,7 +75,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Runs a function that takes a whole list: over every entry of `inputs` at
     /// once going in, so each of them arrives in what it writes, and going out
-    /// with each entry it returns at an element of its own.
+    /// with each entry it returns at an element of its own. One entry alone
+    /// converts through the engine's own cell where the function leaves it.
     fn programmed_list(
         &mut self,
         mapping: &Mapping,
@@ -83,6 +87,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let (Some(target), Some(last)) = (mapping.fhir(), inputs.last()) else {
             return Ok(Vec::new());
         };
+        let cell = self.seams.functions().leaves_one_to_the_cell(code)
+            && mapping
+                .openehr()
+                .is_some_and(|target| [CODED_TEXT, TEXT].contains(&target.node().rm_type()));
         if self.direction == Direction::OpenehrToFhir {
             let mut all = Vec::new();
             for input in inputs {
@@ -92,6 +100,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 };
                 let several = vec![input.clone(); entries.len()];
                 let bindings = self.bindings(mapping, parent, &several)?;
+                if cell && entries.len() == 1 {
+                    self.convert_each(mapping, &several, &bindings)?;
+                    all.extend(bindings);
+                    continue;
+                }
                 for (entry, binding) in entries.into_iter().zip(&bindings) {
                     self.merge_fhir(mapping, target, binding, entry)?;
                 }
@@ -100,6 +113,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(all);
         }
         let bindings = self.bindings(mapping, parent, core::slice::from_ref(last))?;
+        if cell && inputs.len() == 1 {
+            self.convert_each(mapping, inputs, &bindings)?;
+            return Ok(bindings);
+        }
         let mut entries = Vec::with_capacity(inputs.len());
         for input in inputs {
             entries.extend(self.fhir_element(mapping, target, input)?);
@@ -172,7 +189,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 ));
             }
             for (index, datum) in data.iter().enumerate() {
-                let node = port.value_of(datum.class()).ok_or_else(|| {
+                let node = admitted(port, datum.class()).ok_or_else(|| {
+                    if let Some((_, target)) = port.values().next()
+                        && element.as_array().is_some_and(|entries| entries.len() > 1)
+                    {
+                        return EngineError::SeveralInOne {
+                            mapping: String::from(mapping.name()),
+                            node: String::from(target.node().aql_path().as_str()),
+                        };
+                    }
                     refusal(
                         mapping,
                         code,
@@ -311,6 +336,17 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         self.write_at(mapping.name(), target, &binding.fhir, merged)
     }
+}
+
+/// Returns the value node of `port` that holds a value of `class`.
+///
+/// An open coded node holds a `DV_TEXT` too (Simplified Formats, §Open
+/// Value-Sets), as [`Run::text_place`] reads it for a cell.
+fn admitted<'port>(port: &'port Port, class: &str) -> Option<&'port OpenehrTarget> {
+    port.value_of(class).or_else(|| {
+        port.value_of(CODED_TEXT)
+            .filter(|target| class == TEXT && target.node().list_open())
+    })
 }
 
 /// Returns the position of the `index`th instance, counted from zero, of a

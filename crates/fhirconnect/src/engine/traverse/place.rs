@@ -575,10 +575,10 @@ fn render(indices: &[usize]) -> String {
 }
 
 /// The class of a coded text.
-const CODED_TEXT: &str = "DV_CODED_TEXT";
+pub(super) const CODED_TEXT: &str = "DV_CODED_TEXT";
 
 /// The class of a free text.
-const TEXT: &str = "DV_TEXT";
+pub(super) const TEXT: &str = "DV_TEXT";
 
 /// Whether `view` is a concept that names no code, only its text.
 fn uncoded(view: &FhirValue) -> bool {
