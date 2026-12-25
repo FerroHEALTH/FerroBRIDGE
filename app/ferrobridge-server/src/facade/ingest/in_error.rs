@@ -20,7 +20,6 @@ use fhirconnect::resolve::program::target::Target;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
-use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::matching::node_id_matches;
 use openehr_rm::v1_2::composition::composition::Composition;
 
@@ -81,7 +80,7 @@ pub(crate) struct InError {
 impl Ingest<'_> {
     /// Returns this ingest withdrawing the composition of each of `resources`,
     /// in the CONTRIBUTION [`Ingest::ingest_bundle`] commits or in one of
-    /// their own ([`Ingest::withdraw_in_error`]).
+    /// their own (`Ingest::withdraw_in_error`).
     #[must_use]
     pub(crate) fn with_in_error(mut self, resources: Vec<InError>) -> Self {
         self.in_error = resources;
@@ -94,7 +93,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// The refusal of [`Ingest::in_error_versions`], and the CDR's refusal of
+    /// The refusal of `Ingest::in_error_versions`, and the CDR's refusal of
     /// the commit, a `412` when another writer changed a composition in
     /// between. Nothing is withdrawn then. A `500` for an identity store that
     /// cannot be written comes after the compositions are withdrawn.
