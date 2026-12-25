@@ -21,8 +21,7 @@ fn with_result(result: &str) -> Vec<u8> {
 #[tokio::test]
 async fn a_text_result_is_taken() -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
-    let text =
-        "OBX|2|ST|600-7^Culture^LN^^^^^^Synthetic culture||No growth & see note||||||F|||20260925130000+0200";
+    let text = "OBX|2|ST|600-7^Culture^LN^^^^^^Synthetic culture||No growth & see note||||||F|||20260925130000+0200";
     let ack = running.send(&with_result(text)).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],

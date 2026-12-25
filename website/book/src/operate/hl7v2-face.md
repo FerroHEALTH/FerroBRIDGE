@@ -727,9 +727,9 @@ A sender that writes each line in an OBX of its own sends as many results, and
 each is stored as one.
 
 An OBX-5 that repeats a coded answer (`CE`, `CWE`) becomes one Observation with a
-component for each answer. The laboratory mapping FerroBRIDGE ships has no place
-for components yet. A message with such a result is refused whole, nothing of it
-is stored, and it can be sent again once a later version holds them.
+component for each answer, and the laboratory mapping FerroBRIDGE ships stores each
+of them. With a mapping of your own that stores values and reads no
+components, such a message is refused and nothing of it is stored.
 
 ### Corrected and withdrawn results
 
