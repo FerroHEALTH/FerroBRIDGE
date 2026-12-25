@@ -428,23 +428,13 @@ impl Face {
             Ok(id) => self.facade.client().with_request_id(id),
             Err(_) => self.facade.client().clone(),
         };
-        let place = match self.access_log.as_ref() {
-            Some((log, _)) => match log.recorder().reserve().await {
-                Ok(place) => place,
-                Err(error) => {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
-                    return (Settled::Unrecorded, tally);
-                }
-            },
-            None => None,
+        let place = match self.reserved().await {
+            Ok(place) => place,
+            Err(settled) => return (settled, tally),
         };
-        let mut settings = self.facade.settings().clone();
-        if let Some(policy) = mllp.policy() {
-            settings.ehr_policy = policy;
-        }
+        let settings = self.settings_of(mllp);
         // Whatever a message refers to is in the message, so nothing lies beyond its entries.
         let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
-        settings.subject = settings.subject.accepting(mllp.domains());
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
@@ -546,6 +536,33 @@ impl Face {
                 false
             }
         }
+    }
+
+    /// Returns the place the import record of a message is kept in, `None`
+    /// without an access log.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Unrecorded`] when the log has none.
+    async fn reserved(&self) -> Result<Option<Box<dyn ihe_atna::balp::Reserved>>, Settled> {
+        let Some((log, _)) = self.access_log.as_ref() else {
+            return Ok(None);
+        };
+        log.recorder().reserve().await.map_err(|error| {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
+            Settled::Unrecorded
+        })
+    }
+
+    /// Returns the facade's settings as the source `mllp` has them: its policy
+    /// for a patient without an EHR, and the domains of its patients.
+    fn settings_of(&self, mllp: &Mllp) -> crate::facade::Settings {
+        let mut settings = self.facade.settings().clone();
+        if let Some(policy) = mllp.policy() {
+            settings.ehr_policy = policy;
+        }
+        settings.subject = settings.subject.accepting(mllp.domains());
+        settings
     }
 
     /// Returns the key `message` is recognised by when it is sent again, once
