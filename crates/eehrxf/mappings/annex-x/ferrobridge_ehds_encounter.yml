@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of COMPOSITION.encounter.v1.Encounter for the
-# encounter-eu-hdr profile: the status R4 requires, `finished` for a
-# committed encounter composition, and the class from the composition's
-# setting, each openEHR setting paired with the v3 ActCode class of the
-# same care (no specification governs the pairing: our own design).
+# encounter-eu-hdr profile: the status R4 requires, by whether the visit has
+# an end, and the class as its sender coded it, in
+# the "Contact type" of EVALUATION.reason_for_encounter.v1, the element a
+# visit of an ADT message has too. No published map pairs a class with an
+# openEHR setting, so none is made here: the composition keeps the default,
+# 238 other care.
 grammar: FHIRConnect/v1.0.0
 type: extension
 metadata:
@@ -16,112 +18,169 @@ spec:
   extends: COMPOSITION.encounter.v1.Encounter
 
 mappings:
-  - name: "status"
+  # The end of the visit says whether it is over, as in the visit of an ADT message (#3086).
+  - name: "ended"
     extension: "add"
     unidirectional: "openehr->fhir"
     with:
       fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "not empty"
     manual:
       - name: "finished"
         fhir:
           - path: "status"
             value: "finished"
 
+  # A visit has its class in the reason for the encounter, whatever else it holds, or holds nothing.
+  - name: "open"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "empty"
+    manual:
+      - name: "in-progress"
+        fhir:
+          - path: "status"
+            value: "in-progress"
+        openehrCondition:
+          targetRoot: "$composition"
+          targetAttribute: "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]"
+          operator: "not empty"
+
+  - name: "openAndEmpty"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttributes:
+        - "context/end_time"
+        - "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]"
+        - "content[openEHR-EHR-ACTION.medication.v1]"
+        - "content[openEHR-EHR-OBSERVATION.body_weight.v2]"
+        - "content[openEHR-EHR-EVALUATION.precaution.v1]"
+        - "content[openEHR-EHR-EVALUATION.advance_care_directive.v2]"
+        - "content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+        - "content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"
+        - "content[openEHR-EHR-OBSERVATION.pregnancy_assertion.v0]"
+        - "content[openEHR-EHR-EVALUATION.obstetric_summary.v1]"
+        - "content[openEHR-EHR-ADMIN_ENTRY.travel_event.v0]"
+      operator: "empty"
+    manual:
+      - name: "in-progress"
+        fhir:
+          - path: "status"
+            value: "in-progress"
+
+  # A record of one event, such as a vaccination, stands in the same template. With no end and no
+  # reason for an encounter it does not say that it was a visit, let alone that it is over.
+  - name: "record"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttributes:
+        - "context/end_time"
+        - "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$composition"
+          targetAttributes:
+            - "content[openEHR-EHR-ACTION.medication.v1]"
+            - "content[openEHR-EHR-OBSERVATION.body_weight.v2]"
+            - "content[openEHR-EHR-EVALUATION.precaution.v1]"
+            - "content[openEHR-EHR-EVALUATION.advance_care_directive.v2]"
+            - "content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+            - "content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"
+            - "content[openEHR-EHR-OBSERVATION.pregnancy_assertion.v0]"
+            - "content[openEHR-EHR-EVALUATION.obstetric_summary.v1]"
+            - "content[openEHR-EHR-ADMIN_ENTRY.travel_event.v0]"
+          operator: "not empty"
+
   - name: "class"
     extension: "add"
     with:
       fhir: "$resource.class"
-      openehr: "$composition/context/setting"
+      openehr: "$composition/content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]"
+
+  # A visit another system wrote may have a setting and no class. Home (225) and emergency care (227)
+  # say what the v3 ActCode classes HH and EMER do. No other setting says a class.
+  - name: "classOfSetting"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.class"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]/mappings/target/code_string"
+      operator: "empty"
     manual:
-      - name: "ambulatory"
-        fhir:
-          - path: "code"
-            value: "AMB"
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/v3-ActCode"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "code"
-          operator: "one of"
-          criteria: "AMB"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "openehr"
-          - path: "defining_code/code_string"
-            value: "228"
-          - path: "value"
-            value: "primary medical care"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "228"
-      - name: "inpatient"
-        fhir:
-          - path: "code"
-            value: "IMP"
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/v3-ActCode"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "code"
-          operator: "one of"
-          criteria: "IMP"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "openehr"
-          - path: "defining_code/code_string"
-            value: "232"
-          - path: "value"
-            value: "secondary medical care"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "232"
-      - name: "emergency"
-        fhir:
-          - path: "code"
-            value: "EMER"
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/v3-ActCode"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "code"
-          operator: "one of"
-          criteria: "EMER"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "openehr"
-          - path: "defining_code/code_string"
-            value: "227"
-          - path: "value"
-            value: "emergency care"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "227"
       - name: "home"
         fhir:
           - path: "code"
             value: "HH"
           - path: "system"
             value: "http://terminology.hl7.org/CodeSystem/v3-ActCode"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "code"
-          operator: "one of"
-          criteria: "HH"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "openehr"
-          - path: "defining_code/code_string"
-            value: "225"
-          - path: "value"
-            value: "home"
         openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
+          targetRoot: "$composition"
+          targetAttribute: "context/setting/defining_code/code_string"
           operator: "one of"
           criteria: "225"
+      - name: "emergency"
+        fhir:
+          - path: "code"
+            value: "EMER"
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/v3-ActCode"
+        openehrCondition:
+          targetRoot: "$composition"
+          targetAttribute: "context/setting/defining_code/code_string"
+          operator: "one of"
+          criteria: "227"
+
+  # NOTE: R4 Encounter.class is 1..1, so a visit that says no class states it absent (R4 extension
+  # data-absent-reason).
+  - name: "classAbsent"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.class.extension"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]/mappings/target/code_string"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "value.as(Code)"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$composition"
+          targetAttribute: "context/setting/defining_code/code_string"
+          operator: "not of"
+          criteria:
+            - "225"
+            - "227"

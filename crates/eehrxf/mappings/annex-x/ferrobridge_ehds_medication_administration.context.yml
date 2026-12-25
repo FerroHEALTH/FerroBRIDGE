@@ -20,7 +20,7 @@ context:
     url: "http://hl7.eu/fhir/hdr/StructureDefinition/medicationAdministration-eu-hdr"
     version: "1.0.0"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.1.0"
   archetypes:
     - "ACTION.medication.v1.MedicationAdministration"
     - "CLUSTER.dosage.v2.AdministeredDosage"

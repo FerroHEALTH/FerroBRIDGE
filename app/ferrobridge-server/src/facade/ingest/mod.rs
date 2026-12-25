@@ -21,6 +21,7 @@ mod claim;
 mod ehr_status;
 mod entries;
 mod held;
+pub(crate) mod in_error;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 mod pairing;
@@ -552,6 +553,9 @@ pub struct Ingest<'a> {
     updates: BTreeMap<usize, Update>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
+    /// The resources a sender calls entered in error, whose compositions are
+    /// withdrawn.
+    in_error: Vec<in_error::InError>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -595,6 +599,7 @@ impl<'a> Ingest<'a> {
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
             withdrawals: Vec::new(),
+            in_error: Vec::new(),
         }
     }
 

@@ -254,6 +254,7 @@ async fn journey(stack: &Stack) -> Result<(), Box<dyn Error>> {
     let served = walk.download().await?;
     let shared = walk.share(&served).await?;
     let revoked = walk.revoke().await?;
+    walk.withdrawn(stack).await?;
     audited(stack, &shared, &revoked).await
 }
 
@@ -330,6 +331,34 @@ impl Walk {
             &send(client.post(url).json(&receiver)).await?,
         );
         Ok(created["handle"].as_str().ok_or("the handle")?.to_owned())
+    }
+
+    /// Withdraws the patient's composition from the CDR, and sees that the
+    /// summary lists none of it any more (RM Common IM, Logical Deletion).
+    async fn withdrawn(&self, stack: &Stack) -> Result<(), Box<dyn Error>> {
+        let listed = |(status, body): Answer| {
+            assert_eq!(StatusCode::OK, status, "{body}");
+            kinds(&body).iter().any(|kind| *kind == "Condition")
+        };
+        let request = || self.client.get(&self.summary).bearer_auth(&self.bearer);
+        assert!(listed(send(request()).await?), "the problem is listed");
+        let deleted = self
+            .client
+            .delete(format!(
+                "{}/ehr/{}/composition/{}",
+                stack.cdr.base_url(),
+                stack.patients.ehr_id,
+                stack.patients.composition
+            ))
+            .send()
+            .await?;
+        assert_eq!(
+            StatusCode::NO_CONTENT,
+            deleted.status(),
+            "the CDR deletes it"
+        );
+        assert!(!listed(send(request()).await?), "nothing of it is left");
+        Ok(())
     }
 
     /// Creates a second link, sees another patient's revoke refused, revokes

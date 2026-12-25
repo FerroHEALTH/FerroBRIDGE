@@ -51,6 +51,7 @@ pub(super) const ADL: &[Source] = &[
     source!("templates/ckm/ehds/openEHR-EHR-EVALUATION.advance_care_directive.v2.adl"),
     source!("templates/ckm/ehds/openEHR-EHR-EVALUATION.obstetric_summary.v1.adl"),
     source!("templates/ckm/ehds/openEHR-EHR-EVALUATION.precaution.v1.adl"),
+    source!("templates/ckm/ehds/openEHR-EHR-EVALUATION.reason_for_encounter.v1.adl"),
     source!("templates/ckm/ehds/openEHR-EHR-INSTRUCTION.care_plan_request.v0.adl"),
     source!("templates/ckm/ehds/openEHR-EHR-OBSERVATION.body_weight.v2.adl"),
     source!("templates/ckm/ehds/openEHR-EHR-OBSERVATION.pregnancy_assertion.v0.adl"),

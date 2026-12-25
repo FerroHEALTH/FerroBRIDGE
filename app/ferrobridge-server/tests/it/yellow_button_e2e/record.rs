@@ -33,6 +33,8 @@ pub(super) struct Patients {
     pub(super) patient: String,
     /// The EHR of [`Self::patient`].
     pub(super) ehr_id: String,
+    /// The version of the patient summary composition in that EHR.
+    pub(super) composition: String,
     /// A second patient, with no EHR.
     pub(super) other: String,
 }
@@ -110,7 +112,7 @@ pub(super) async fn seed(base: &str, extensions: &str) -> Result<Patients, Box<d
         .body(composition()?.to_string())
         .send()
         .await?;
-    expect(
+    let response = expect(
         response,
         &[StatusCode::CREATED],
         "the patient summary composition",
@@ -119,6 +121,7 @@ pub(super) async fn seed(base: &str, extensions: &str) -> Result<Patients, Box<d
     Ok(Patients {
         patient,
         ehr_id,
+        composition: etag(&response)?,
         other,
     })
 }

@@ -18,7 +18,7 @@ context:
     url: "http://hl7.eu/fhir/eps/StructureDefinition/observation-travel-eu-eps"
     version: "1.0.0-ballot"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "ADMIN_ENTRY.travel_event.v0.Observation"
   start: "ADMIN_ENTRY.travel_event.v0.Observation"

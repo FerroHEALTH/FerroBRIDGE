@@ -3,7 +3,7 @@
 
 # Provenance: the CKM EHDS archetypes
 
-8 published archetypes of the openEHR Clinical Knowledge Manager,
+9 published archetypes of the openEHR Clinical Knowledge Manager,
 vendored verbatim by `scripts/vendor/ckm-ehds.sh`
 (.claude/rules/vendored-inputs.md). Never edit a file here: change the pin in
 docs/VERSIONS.md and re-run the script.
@@ -11,8 +11,8 @@ docs/VERSIONS.md and re-run the script.
 - Source: <https://github.com/openEHR/CKM-mirror>, the mirror of the international CKM
 - Pin: commit `a5e27fa133e77a6d176e676d95276a58b81b15c2`
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `68a0452fcbcb386ea81fcc9fd33af3ec7250fc257d3cec521d3189e502349f9c`
-- Fetched: 2026-11-25
+  `PROVENANCE.md` excluded): `734eff9aabe5e68be21eceb6c32d133d1bd2d2f814d61265593a9b0a64ea46f8`
+- Fetched: 2026-12-25
 - Upstream licence: Creative Commons Attribution-ShareAlike 3.0 Unported, the
   mirror's `LICENSE` file at the same commit, vendored beside this file
 - Use: the entries FerroBRIDGE's EHDS record template holds for the draft
@@ -29,3 +29,4 @@ Files:
 - `openEHR-EHR-OBSERVATION.pregnancy_assertion.v0.adl` from `local/archetypes/entry/observation/openEHR-EHR-OBSERVATION.pregnancy_assertion.v0.adl`, sha256 `91305289e90168c14a218e924dbe2c7fe4e7aa4513c253f49e42bb98ac4a6918`
 - `openEHR-EHR-EVALUATION.obstetric_summary.v1.adl` from `local/archetypes/entry/evaluation/openEHR-EHR-EVALUATION.obstetric_summary.v1.adl`, sha256 `e0d9819eff16fa60c399ed1436cca3f1e74b2b275096434f99db4eab11d86328`
 - `openEHR-EHR-ADMIN_ENTRY.travel_event.v0.adl` from `local/archetypes/entry/admin_entry/openEHR-EHR-ADMIN_ENTRY.travel_event.v0.adl`, sha256 `26ab0bf58a5795f722abedf6b0d4949b1df2b5dcb5918768c47363a9dd17522b`
+- `openEHR-EHR-EVALUATION.reason_for_encounter.v1.adl` from `local/archetypes/entry/evaluation/openEHR-EHR-EVALUATION.reason_for_encounter.v1.adl`, sha256 `8ba361a1e709dfb63f30b75a3510a05d0911f8418070b44c1c56a12a3734161b`

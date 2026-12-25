@@ -25,6 +25,7 @@ mod document;
 mod ehr_status;
 mod examples;
 mod held;
+mod in_error;
 mod launch_task;
 mod linked;
 mod losses;

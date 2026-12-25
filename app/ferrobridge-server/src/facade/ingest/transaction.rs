@@ -405,7 +405,8 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns the refusals of an update that belongs to another EHR, of two
-    /// changes to one composition, and the CDR's refusal of a read.
+    /// changes to one composition, of a resource entered in error that is not
+    /// alone in its composition, and the CDR's refusal of a read.
     pub(super) async fn changes(
         &self,
         ehr_id: &EhrId,
@@ -417,7 +418,8 @@ impl Ingest<'_> {
             .map(|entry| self.updates.get(&entry.position).cloned())
             .collect();
         let preceding = self.preceding(ehr_id, mapped, &targets, provenance).await?;
-        let withdrawn = self.standing_versions(ehr_id, &self.withdrawals).await?;
+        let mut withdrawn = self.standing_versions(ehr_id, &self.withdrawals).await?;
+        withdrawn.extend(self.in_error_versions(ehr_id).await?);
         Ok(Changes {
             targets,
             preceding,
@@ -517,6 +519,11 @@ impl Ingest<'_> {
             .withdrawals
             .iter()
             .map(|container| container.value().to_owned())
+            .chain(
+                self.in_error
+                    .iter()
+                    .map(|resource| resource.update.binding.versioned_object_uid.clone()),
+            )
             .collect();
         let mut preceding = Vec::with_capacity(targets.len());
         for (entry, target) in mapped.iter_mut().zip(targets) {

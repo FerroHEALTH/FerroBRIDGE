@@ -153,6 +153,38 @@ included. Map it to a node of the template, or write its one value back with a
 does. `$validate` answers the same refusal and stores nothing, so it shows what
 is missing before a client writes.
 
+### A resource that was entered in error
+
+A sender that finds it stored something by mistake sends the resource again
+with the status `entered-in-error`, or that `verificationStatus` for a
+`Condition` and an `AllergyIntolerance`. FHIR R4 defines the status as "This
+electronic record should never have existed". openEHR says that by withdrawing
+the composition, so an update to this status does so, over FHIR as for a result
+an HL7 v2 message takes back:
+
+| After the update | Answer |
+|---|---|
+| The update itself | `200` with an `OperationOutcome` of the code `deleted` |
+| A read of the resource | `410` |
+| A search, and the patient summary | without it |
+| A read of an earlier version, `_history/1` | `200`, as it was |
+
+- **Nothing else goes with it.** When the composition holds other content too,
+  such as a second diagnosis or a result of the same report, the update is
+  refused with `422` and nothing changes. Send the report again without the
+  wrong result.
+- **A transaction** withdraws in the same CONTRIBUTION as what its other entries
+  store, so a wrong resource and the right one change places at once.
+- **A client with a copy of its own** learns nothing from a search, which leaves
+  the resource out. It has to read the resource again.
+- **A new resource** with this status is refused where the record has no place
+  for it: there is nothing to withdraw.
+- **The rights:** the caller needs `update` on the resource, and the bridge or
+  the caller's own token needs the right to delete a composition in the CDR.
+
+R4 leaves open what such an update does (`http.html` §3.1.0.7), so this is
+FerroBRIDGE's own design.
+
 Everything the facade authors is an `OperationOutcome` with an `issue.code`
 from the R4 value set. An openEHR error body never reaches the wire as its own
 document: the CDR's `message` and every `validationErrors` entry travel

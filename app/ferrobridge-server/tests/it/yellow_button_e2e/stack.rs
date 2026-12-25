@@ -61,8 +61,8 @@ pub(super) enum Onward {
 
 /// The started platform and the bridge's settings over it.
 pub(super) struct Stack {
-    /// The reference CDR, kept for the run's length.
-    _cdr: Cdr,
+    /// The reference CDR.
+    pub(super) cdr: Cdr,
     /// FerroSMART.
     pub(super) smart: FerroSmart,
     /// FerroSMART's upstream provider.
@@ -149,7 +149,7 @@ impl Stack {
         let settings =
             Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
         Ok(Self {
-            _cdr: cdr,
+            cdr,
             smart,
             upstream,
             arr,

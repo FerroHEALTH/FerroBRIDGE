@@ -230,7 +230,9 @@ async fn annex_x_over(
         FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID,
         operational(
             FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE,
-            CKM_MEDICATION_ARCHETYPES.iter(),
+            CKM_MEDICATION_ARCHETYPES
+                .iter()
+                .chain(CKM_EHDS_ARCHETYPES.iter()),
         )?,
     )
     .await;
@@ -325,12 +327,15 @@ struct Group {
     searches: &'static [&'static str],
 }
 
+mod class;
 mod consent;
 mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod stay;
 mod versions;
+mod withdrawn;
 mod written;
 
 use endpoint::serve_endpoint;

@@ -47,6 +47,8 @@ use crate::facade::ingest::Provenance;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::Written;
+use crate::facade::ingest::in_error;
+use crate::facade::ingest::in_error::InError;
 use crate::facade::media;
 use crate::facade::outcome;
 use crate::facade::outcome::Issue;
@@ -225,9 +227,46 @@ async fn update_bound(
         cx.headers,
     )
     .await?;
-    let program = &program;
     let ingest = ingest_for(cx.facade, cx.access, client, composer, &resolved);
-    resend(cx.facade, &ingest, program, inbound, bound, cx.headers).await
+    if in_error::stated(inbound.document()) {
+        return withdraw(ingest, program, bound, cx.headers).await;
+    }
+    resend(cx.facade, &ingest, &program, inbound, bound, cx.headers).await
+}
+
+/// Withdraws the composition of the resource `bound` names, which its sender
+/// calls entered in error ([`in_error`]).
+///
+/// The answer is a `200` with an `OperationOutcome`, whatever `Prefer` asks
+/// but for no body at all: the record holds no resource any more to answer
+/// with (no specification governs this: our own design).
+async fn withdraw(
+    ingest: Ingest<'_>,
+    program: Loaded,
+    (id, binding): (&FhirResourceId, &CompositionBinding),
+    headers: &HeaderMap,
+) -> Result<axum::response::Response, Refusal> {
+    let ehr_id = binding.ehr(id).map_err(|error| store_identifier(&error))?;
+    let container = binding
+        .container(id)
+        .map_err(|error| store_identifier(&error))?;
+    let (version, _standing) = precondition(ingest.client(), headers, &ehr_id, &container).await?;
+    ingest
+        .with_in_error(vec![InError {
+            program,
+            update: ingest::Update {
+                id: id.clone(),
+                binding: binding.clone(),
+            },
+            follows: Some(version),
+        }])
+        .withdraw_in_error(&ehr_id)
+        .await?;
+    if media::Prefer::of(headers) == media::Prefer::Minimal {
+        return Ok(reply::minimal(StatusCode::OK, &[]));
+    }
+    let said = outcome::outcome(&[in_error::withdrawn()]);
+    Ok(reply::built(StatusCode::OK, &said, &[]))
 }
 
 /// Checks that the resource an update carries names the id its URL names.
