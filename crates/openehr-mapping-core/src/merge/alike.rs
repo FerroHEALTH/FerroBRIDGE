@@ -86,7 +86,10 @@ pub(super) fn paired(
         let pair = stands(at).zip(base.get(at));
         pair.is_none_or(|(stands, shown)| carries_more(stands, shown))
     };
-    for sent in built {
+    for (place, sent) in built.iter().enumerate() {
+        if pairs.get(place).is_some_and(Option::is_some) {
+            continue;
+        }
         let shown: Vec<usize> = (0..base.len())
             .filter(|at| !pairs.contains(&Some(*at)))
             .filter(|at| base.get(*at).is_some_and(|shown| kind(shown) == kind(sent)))
