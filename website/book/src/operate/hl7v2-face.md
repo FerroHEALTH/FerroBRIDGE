@@ -414,8 +414,8 @@ bridge's `[terminology]` section at the server's R4 base.
 Four maps of the guide give SNOMED CT codes (tables 0165, 0276, 0443 and 0488).
 FerroTERM leaves them out, since it distributes no SNOMED CT content. If you may
 use SNOMED CT, take those files from the guide's package and load them as well.
-Without them a value of these tables is kept as text where FHIR takes one, and
-counted as `untranslated`.
+Without them a value of these tables is left out of the Bundle and counted as
+`untranslated`.
 
 With another terminology server, load the `package` directories of HL7
 Terminology 7.5.0 (`hl7.terminology`) and `hl7.fhir.uv.v2mappings` 1.0.0 from the
