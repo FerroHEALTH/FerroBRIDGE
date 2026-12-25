@@ -30,9 +30,10 @@ use crate::facade::emit;
 use crate::facade::ingest::withdrawal::Withdrawn;
 use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
 use crate::identity::FhirResourceId;
+use crate::identity::placed::{self, Issuer, Key};
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::StoreError;
-use crate::identity::visit::{Issuer, VisitField, VisitKey, VisitRecord};
+use crate::identity::visit::{VisitField, VisitRecord};
 
 /// The profile the shipped visit mapping answers for.
 pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit";
@@ -109,7 +110,7 @@ pub struct Due {
     /// The number, as the sender wrote it.
     number: ItemId,
     /// The visit.
-    key: VisitKey,
+    key: Key,
     /// The revision the message was read against.
     after: Option<i64>,
     /// What is remembered once the record holds it.
@@ -205,11 +206,7 @@ impl Due {
                 None => return Ok(()),
             },
         };
-        if facade
-            .store()
-            .record_visit(&self.key, &next, self.after)
-            .await?
-        {
+        if placed::write(facade.store(), &self.key, &next, self.after).await? {
             Ok(())
         } else {
             Err(Fault::Contended)
@@ -267,8 +264,8 @@ pub async fn due(
             Issuer::Sender { application, .. } => Some(application.to_owned()),
         },
     };
-    let key = VisitKey::of(facade.store(), issuer, number);
-    let held = facade.store().visit_of(&key).await?;
+    let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
+    let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
     let said = read::said(message, trigger, zones)?;
     let decided = plan::decide(held.as_ref().map(|visit| &visit.record), &said)?;
     let mut due = Due {

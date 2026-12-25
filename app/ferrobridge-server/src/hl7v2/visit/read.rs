@@ -11,7 +11,8 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
 use crate::hl7v2::times;
-use crate::identity::visit::{Issuer, TimeSource, VisitField};
+use crate::identity::placed::Issuer;
+use crate::identity::visit::{TimeSource, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
