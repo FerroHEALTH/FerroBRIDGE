@@ -437,6 +437,9 @@ jobs:
       - run: bash scripts/checks/upstream-rows.sh --self-test
       # The patches that correct a vendored text, against fixture trees (#2928).
       - run: bash scripts/checks/spec-patches.sh --self-test
+      # A shipped template never changes under an id it was released with (#3198).
+      - run: bash scripts/checks/published-templates.sh --self-test
+      - run: bash scripts/checks/published-templates.sh
       # Every released changelog section against its text at its tag, which
       # it fetches from origin when the shallow checkout lacks it.
       - run: bash scripts/checks/changelog-released.sh
