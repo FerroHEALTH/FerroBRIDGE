@@ -17,6 +17,7 @@ mod inbound;
 mod subjects;
 
 use crate::config::{self, Settings};
+use crate::mappings::claims;
 use crate::mappings::shipped::provision::Keeper;
 use crate::mappings::shipped::{self, Library};
 use crate::state::AppState;
@@ -339,6 +340,7 @@ async fn build_facade(
     let sets = facade::programs::read_sets(&settings.shipped, directory)
         .context("reading the mapping sets")?;
     shipped::say_left_out(&settings.shipped);
+    claims::say(&sets);
     let library = app.shipped().map(|keeper| keeper.library());
     let templates = facade::programs::fetch_templates(&sets, &client, library)
         .await

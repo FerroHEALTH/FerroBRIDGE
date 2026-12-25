@@ -296,7 +296,16 @@ fn only<'a>(bundle: &'a Value, kind: &str) -> Result<&'a Value, Box<dyn Error>> 
 #[test]
 fn the_shipped_project_compiles_against_the_test_report_template() -> Result<(), Box<dyn Error>> {
     assert_eq!(TEST_REPORT.contexts(), &[SPIROMETRY_CONTEXT, ECG_CONTEXT]);
-    for context in [SPIROMETRY_CONTEXT, ECG_CONTEXT] {
+    for (context, profile) in [
+        (
+            SPIROMETRY_CONTEXT,
+            "https://ferrobridge.eu/fhir/StructureDefinition/spirometry-report",
+        ),
+        (
+            ECG_CONTEXT,
+            "https://ferrobridge.eu/fhir/StructureDefinition/ecg-report",
+        ),
+    ] {
         let mapping = mapping(context)?;
         let contexts: Vec<_> = mapping
             .contexts()
@@ -304,11 +313,7 @@ fn the_shipped_project_compiles_against_the_test_report_template() -> Result<(),
             .collect();
         assert_eq!(
             contexts,
-            [(
-                context,
-                FERROBRIDGE_TEST_REPORT_TEMPLATE_ID,
-                "http://hl7.org/fhir/StructureDefinition/DiagnosticReport"
-            )]
+            [(context, FERROBRIDGE_TEST_REPORT_TEMPLATE_ID, profile)]
         );
     }
     Ok(())
