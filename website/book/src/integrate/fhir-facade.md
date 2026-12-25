@@ -139,6 +139,7 @@ kept: a body weight is `final` for every reader, so `final` is accepted and
 A lost value that says what a missing one says is only named: `active` of a
 `Patient` that is `true`, and a `use` that marks the current name, number or
 address, as `official` does. A lost `old`, `temp` or `maiden` refuses the write.
+
 A mapping of your own has to say where a status goes, `active` and `final`
 included. Map it to a node of the template, or write its one value back with a
 `manual` entry that has no condition, as
