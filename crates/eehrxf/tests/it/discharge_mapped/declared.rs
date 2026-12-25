@@ -310,6 +310,20 @@ fn every_element() -> Result<String, Box<dyn Error>> {
     Ok(serde_json::to_string(&example)?)
 }
 
+/// The elements that decide the status of a diagnosis together. A run reads
+/// each, and names the ones the status it tells does not come from.
+const DECIDES_A_STATUS: [&str; 9] = [
+    "/data[at0001]/items[at0030]",
+    "/data[at0001]/items[at0073]",
+    "problem_qualifier.v2]/items[at0004]",
+    "problem_qualifier.v2]/items[at0060]",
+    "problem_qualifier.v2]/items[at0003]",
+    "problem_qualifier.v2]/items[at0083]",
+    "problem_qualifier.v2]/items[at0089]",
+    "problem_qualifier.v2]/items[at0071]",
+    "problem_qualifier.v2]/items[at0001]",
+];
+
 /// Asserts that the left-out elements `named` of the entries of
 /// `archetype` are exactly the ones the HDR project declares for it.
 fn exactly_declared(named: &[String], archetype: &str) {
@@ -317,6 +331,7 @@ fn exactly_declared(named: &[String], archetype: &str) {
     let held: Vec<&String> = named
         .iter()
         .filter(|path| path.contains(&opening))
+        .filter(|path| !DECIDES_A_STATUS.iter().any(|node| path.contains(node)))
         .collect();
     let declared: Vec<_> = HDR
         .left_out()

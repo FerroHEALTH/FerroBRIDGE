@@ -14,7 +14,7 @@ The openEHR international CKM publishes no discharge report template. By
 the owner ruling on #116 of 2026-11-06, FerroBRIDGE writes its own ADL 2
 template over published CKM archetypes only, as it does for the medication
 template, and never a new archetype. The template is
-`openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.1.0`:
+`openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.2.0`:
 
 | Node | CKM archetype | HDR section |
 |---|---|---|
@@ -40,7 +40,7 @@ time.
 |---|---|
 | the composition | `composition-eu-hdr`, of type LOINC `34105-7` |
 | the composition's `context/start_time` and `context/end_time` | `encounter-eu-hdr`, its `period` |
-| each `EVALUATION.problem_diagnosis.v1` of the diagnostic summary | one `condition-eu-core` entry of `sectionDiagnosticSummary`: its `code`, `onset[x]`, `assertedDate` extension, `severity`, `abatement[x]` from the date of resolution, `verificationStatus` from the diagnostic certainty, `bodySite` and `note` |
+| each `EVALUATION.problem_diagnosis.v1` of the diagnostic summary | one `condition-eu-core` entry of `sectionDiagnosticSummary`: its `code`, `onset[x]`, `assertedDate` extension, `severity`, `abatement[x]` from the date of resolution, `verificationStatus` and `clinicalStatus` as [the page on resources](../integrate/facade-documents.md) lists them, `bodySite` and `note` |
 | each `ACTION.procedure.v1` of the significant procedures | one `procedure-eu-core` entry of `sectionSignificantProcedures`: its `status` from the careflow step, `code`, `performed[x]` from the action's time, `bodySite`, `reasonCode`, `outcome`, `complication` and `note` |
 | each `INSTRUCTION.medication_order.v3` of the discharge medications | one `medicationRequest-eu-core` entry of `sectionDischargeMedications`: its `medicationCodeableConcept`, one `dosageInstruction` holding the overall directions as `text`, the route as `route` and the order start as `timing.repeat.boundsPeriod.start`, whether it may be substituted and why not as `substitution`, and `note`, with `authoredOn` from the composition's `context/end_time` and `requester` from its `composer` |
 
@@ -61,9 +61,10 @@ only when the composition holds an entry for it.
 The archetypes code a problem's severity locally (mild, moderate, severe),
 and R4 `Condition.severity` prefers SNOMED CT, so the local code is served
 and a received severity is not read. R4 `Condition.verificationStatus`
-requires `condition-ver-status`: a suspected or probable diagnosis is served
-`provisional` and a confirmed one `confirmed`, and a received status is not
-read. The profiles have no place for a problem's clinical description, a
+requires `condition-ver-status`, and a received status is not
+read. A refuted diagnosis is not listed, since the section holds the problems "as
+they were recognised at the end of hospitalisation, after all examinations". The
+narrative names its elements as left out. The profiles have no place for a problem's clinical description, a
 procedure's method or type, or a medication order's `ACTIVITY.timing`, a
 `DV_PARSABLE` no FHIRconnect data-type page pairs with R4 `Timing`.
 

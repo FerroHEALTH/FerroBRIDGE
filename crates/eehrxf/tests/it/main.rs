@@ -141,6 +141,12 @@ mod own;
 #[cfg(feature = "fhir-r4")]
 mod own_definitions;
 #[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "patient-summary", feature = "discharge")
+))]
+mod problem_status;
+#[cfg(test)]
 mod profile;
 #[cfg(test)]
 mod property;
