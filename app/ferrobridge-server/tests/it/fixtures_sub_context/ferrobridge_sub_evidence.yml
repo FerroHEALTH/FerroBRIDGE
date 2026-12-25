@@ -21,3 +21,13 @@ mappings:
       fhir: "$fhirRoot.code"
       openehr: "$archetype/items[at0063]"
       type: "CODEABLECONCEPT"
+
+  - name: "status"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$fhirRoot"
+    manual:
+      - name: "final"
+        fhir:
+          - path: "status"
+            value: "final"

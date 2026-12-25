@@ -305,11 +305,12 @@ item it parked, the FHIR facade each write its mapping refused (by
 the HL7 v2 face each message it answered `AE` or `AR` (by sender and
 MSH-10), once per record: a lane that fails the record again counts one
 more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
-`change-feed`, `inbound`), the `record` by id, the `mapping`, a
+`change-feed`, `inbound`, `patient-record`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `patient-domain-unknown`, `patient-domains-missing`) and the
+`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`,
+`another-persons-record`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest
@@ -319,7 +320,7 @@ It never carries a clinical value. The bridge keeps the queue in the state
 store, so a bridge without `[state]` answers `404`.
 
 The query takes `state` (`open`, the default, for `needs-mapping-change`,
-`waiting-to-retry` and `parked`, or one of those or `resolved` or
+`waiting-to-retry`, `parked` and `needs-decision`, or one of those or `resolved` or
 `dismissed`), `lane`, `mapping`, `offset` and `limit` (50 by default, 200
 at most). The answer holds the page, the `total` the filters select and the
 `counts` of open, resolved and dismissed failures over every lane, and the
@@ -360,7 +361,8 @@ a failure answers `sender-resends` and nothing changes. A `record-unnamed` failu
 names nothing to read again, and a `resource-refused` one was in a file a load was
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
-`sender-resends` or `not-readable`) and the started `run`. A
+`sender-resends`, `not-readable`, or `needs-decision` for one of the lane
+`patient-record`, which a person moves or dismisses) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
@@ -381,6 +383,26 @@ assignee. The answer names what became of each failure.
 Adds the operator's note (`text`, at most 2000 characters) to the
 failure's history and answers `204`.
 
+### `POST /operator/failures/{id}/move`
+
+Moves the composition of an open failure of the lane `patient-record` to the record
+of the person it belongs to ([After an undone merge](undone-merge.md)), or goes on
+with a move that stopped. The body names the `reason`, which the CDR keeps in both
+audits. The answer names the version it moved (`from`) and the one the composition
+has now (`to`). It answers `409` ([`not-movable`](problems.md#not-movable)) when it
+cannot be moved, and `502` ([`move-stopped`](problems.md#move-stopped)) when it
+stopped halfway.
+
+### `POST /operator/failures/patient-records/check`
+
+Looks now at every record a merge may have reached, and puts what stands with the
+wrong person into the queue. The body may name patient `numbers` (each a `system` and
+a `value`, 200 at most) to ask the patient index about as well, which proves a person
+nothing came in for ([Undecided](undone-merge.md#what-ferrobridge-cannot-see)). The answer counts the `records` it looked at, the
+compositions that belong to another person (`misfiled`), the `mixed` ones and the
+`undecided` ones. It answers `503` when the patient index or the state store does not
+answer.
+
 Each action writes an audit line naming the operator, the action and how
 many failures it selected.
 
@@ -389,7 +411,7 @@ many failures it selected.
 The operator action record, newest first: every change an operator made
 through the operator API (a save, an import, an apply, a reload, a register
 write, a connection check, a run start, a failure retry, dismissal,
-assignment or note, a source change, a parked event's settlement) and every
+assignment, note or move, a source change, a parked event's settlement) and every
 console sign-in. An entry names its `id`, the instant `at`, the `actor`
 (the subject of the operator's token), the `action`, the `object` as the
 `name=value` fields of its audit line, the `reason` the operator gave when

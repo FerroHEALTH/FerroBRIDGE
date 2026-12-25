@@ -389,6 +389,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             )),
             Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
             Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
+            Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
             Cause::NothingMapped => None,
         },
         _ => None,
@@ -471,6 +472,10 @@ const PARKED: &str = "the registration of this patient failed and is parked in t
 
 /// What a person has to do about a domain the identity source does not know.
 const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of this patient number: correct the domains of the source or add the domain there, then send the message again";
+
+/// What has to happen before a composition that stands in the record of another
+/// person changes.
+const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
@@ -607,6 +612,16 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
             Some(("PID", 3)),
             ErrorCode::UnknownKeyIdentifier,
             String::from(text),
+        );
+    }
+    if refused.cause() == Some(Cause::AwaitsDecision) {
+        // NOTE: HL7 v2.5.1 §2.9.2.2: nothing is wrong with the message, so AR, and the sender keeps
+        // it and sends it again.
+        return one(
+            Code::Reject,
+            None,
+            ErrorCode::Application,
+            String::from(AWAITS_DECISION),
         );
     }
     if refused.number_reused() {

@@ -91,7 +91,7 @@ mappings:
       openehr: "$archetype/data[at0001]/items[at0030]"
 
   # NOTE: R4 Condition.verificationStatus binds condition-ver-status as required; a suspected
-  # or probable diagnosis is provisional there and a confirmed one confirmed.
+  # or probable diagnosis is provisional there, which a client sends as a working one.
   - name: "certainty"
     unidirectional: "openEHR->fhir"
     with:
@@ -120,7 +120,25 @@ mappings:
           targetAttribute: "defining_code/code_string"
           operator: "one of"
           criteria: "at0075"
+
+  - name: "confirmed"
+    with:
+      fhir: "$resource.verificationStatus.coding"
+      openehr: "$archetype/data[at0001]/items[at0073]"
+    manual:
       - name: "confirmed"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0076"
+          - path: "value"
+            value: "Confirmed"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "confirmed"
         fhir:
           - path: "system"
             value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
@@ -131,3 +149,9 @@ mappings:
           targetAttribute: "defining_code/code_string"
           operator: "one of"
           criteria: "at0076"
+
+  - name: "status"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]"
+    slotArchetype: "CLUSTER.problem_qualifier.v2.Condition"

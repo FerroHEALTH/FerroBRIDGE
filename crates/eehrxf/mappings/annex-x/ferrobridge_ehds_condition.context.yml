@@ -18,7 +18,8 @@ context:
     url: "http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core"
     version: "2.0.1"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0"
   archetypes:
     - "EVALUATION.problem_diagnosis.v1"
+    - "CLUSTER.problem_qualifier.v2.Condition"
   start: "EVALUATION.problem_diagnosis.v1"

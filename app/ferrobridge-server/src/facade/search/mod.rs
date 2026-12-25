@@ -33,6 +33,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::cdr::versions::reads;
 use crate::facade::engine;
 use crate::facade::programs::Programs;
 use crate::facade::search::aql::Conditions;
@@ -461,7 +462,7 @@ fn insert(catalog: &mut Catalog, declared: Declared) -> Result<(), DeclarationEr
     };
     if let Some(twin) = entries
         .iter()
-        .find(|entry| entry.template_id == declared.template_id && !disjoint(entry))
+        .find(|entry| reads(&entry.template_id, &declared.template_id) && !disjoint(entry))
     {
         return Err(DeclarationError::Duplicate {
             first: twin.file.clone(),

@@ -41,7 +41,7 @@ fn context(system: &str, hmac: &[u8]) -> Vec<u8> {
 
 /// Returns the digest of `number` under the lookup key of `keys`, its system
 /// framed by its length.
-fn digest(keys: &SealKeys, number: &SourceIdentifier) -> Vec<u8> {
+pub(super) fn digest(keys: &SealKeys, number: &SourceIdentifier) -> Vec<u8> {
     let system = number.system();
     keys.lookup().digest(
         NUMBER,
@@ -118,26 +118,34 @@ pub(super) async fn of(
     .fetch_all(pool)
     .await?;
     rows.iter()
-        .map(|row| {
-            let system: String = row.try_get("system")?;
-            let hmac: Vec<u8> = row.try_get("number_hmac")?;
-            let key_id: String = row.try_get("key_id")?;
-            let sealed: Vec<u8> = row.try_get("number_sealed")?;
-            let key_id = checked(container, "sealing key id", key_id, KeyId::new)?;
-            let number = keys
-                .open(&key_id, &context(&system, &hmac), &sealed)
-                .and_then(|plain| String::from_utf8(plain).map_err(|_bytes| SealError::Cipher))
-                .map_err(|source| StoreError::Seal { source })?;
-            SourceIdentifier::new(system.as_str(), SecretString::from(number)).map_err(|source| {
-                StoreError::Identifier {
-                    key: container.to_owned(),
-                    kind: "patient number",
-                    value: system,
-                    source: Box::new(source),
-                }
-            })
-        })
+        .map(|row| opened(keys, container, row))
         .collect()
+}
+
+/// Returns the number `row` holds in its `system`, `number_hmac`, `key_id` and
+/// `number_sealed` columns, opened with `keys`, read for `container`.
+pub(super) fn opened(
+    keys: &SealKeys,
+    container: &str,
+    row: &sqlx::postgres::PgRow,
+) -> Result<SourceIdentifier, StoreError> {
+    let system: String = row.try_get("system")?;
+    let hmac: Vec<u8> = row.try_get("number_hmac")?;
+    let key_id: String = row.try_get("key_id")?;
+    let sealed: Vec<u8> = row.try_get("number_sealed")?;
+    let key_id = checked(container, "sealing key id", key_id, KeyId::new)?;
+    let number = keys
+        .open(&key_id, &context(&system, &hmac), &sealed)
+        .and_then(|plain| String::from_utf8(plain).map_err(|_bytes| SealError::Cipher))
+        .map_err(|source| StoreError::Seal { source })?;
+    SourceIdentifier::new(system.as_str(), SecretString::from(number)).map_err(|source| {
+        StoreError::Identifier {
+            key: container.to_owned(),
+            kind: "patient number",
+            value: system,
+            source: Box::new(source),
+        }
+    })
 }
 
 /// Forgets the numbers of what `of` names, and each number no composition

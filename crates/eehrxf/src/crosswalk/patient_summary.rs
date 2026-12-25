@@ -42,7 +42,7 @@ pub static PATIENT_SUMMARY: Crosswalk<'static> = Crosswalk {
 /// The id of FerroBRIDGE's patient summary template, whose sections place
 /// the openEHR content of the entry rows [`SOURCES`] names.
 pub const PATIENT_SUMMARY_TEMPLATE: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// One openEHR source of an entry row: the archetype that feeds the row and
 /// the section archetype that holds it in a template.
