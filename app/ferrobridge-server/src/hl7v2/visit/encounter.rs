@@ -274,8 +274,9 @@ fn written(message: &Message, position: usize, system: &str) -> Option<Value> {
         (String::from("system"), text(system)),
         (String::from("code"), text(&part(1)?)),
     ]);
-    // The terminology server does not know a code of the site's own, so the code stands for its text.
-    let display = part(2).or_else(|| part(1))?;
+    // NOTE: HL7 v2.7 chapter 2A, `CWE`: CWE.2 is the text and CWE.9 the original text. A code sent
+    // without words is all the sender wrote, and no terminology server knows a site's own.
+    let display = part(2).or_else(|| part(9)).or_else(|| part(1))?;
     coding.insert(String::from("display"), text(&display));
     Some(Value::Object(coding))
 }

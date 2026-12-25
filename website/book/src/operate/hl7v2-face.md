@@ -345,7 +345,10 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 - **A death** (PID-29, PID-30) stands in the visit with its time. When the message
   gives no time, the record says that it is unknown.
 - **The patient class and the admission type** are stored as the terminology server
-  translates them, or as the sender wrote them. A reason without a code system is
+  translates them. A code of the site's own is stored as sent, until the terminology
+  server has a new version of the table's `ConceptMap` with that code in it
+  ([how FerroTERM takes one](https://ferroterm.eu/docs/integrate/persisted-resources.html)).
+  A reason without a code system is
   stored as a text.
 - A visit is numbered by who issued the number. The same number from another
   hospital is another visit.

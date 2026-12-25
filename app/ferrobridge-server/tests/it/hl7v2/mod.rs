@@ -159,7 +159,7 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 }
 
 /// The table values the stub terminology server translates: the map, the code
-/// and the system, code and display it becomes. As FerroTERM over the published maps, a
+/// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 `F` and
 /// OBR-25 `F`, and the visit PV1-2 `I` and PV1-4 `R`.
 const TRANSLATED: [(&str, &str, [&str; 3]); 4] = [

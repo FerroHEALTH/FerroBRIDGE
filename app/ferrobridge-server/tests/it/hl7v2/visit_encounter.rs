@@ -278,6 +278,9 @@ fn a_place_and_a_code_are_kept_whole_with_a_separator_in_them() -> Result<(), Bo
     let fields = format!("KL^Day & night|{place}");
     let shown = shown(&merged(&message(&fields)?, (&empty, None), &edits))?;
     assert_eq!(json!("Day & night"), shown["class"]["display"]);
+    let own = message("KL^^^^^^^^Night clinic|W1")?;
+    let own = self::shown(&merged(&own, (&empty, None), &edits))?;
+    assert_eq!(json!("Night clinic"), own["class"]["display"]);
     assert_eq!(
         json!("Eye & ear, 12, B, Left & back & high"),
         shown["location"][0]["location"]["display"]
