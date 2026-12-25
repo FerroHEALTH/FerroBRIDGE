@@ -156,10 +156,34 @@ fn mapped(
     document: &Value,
     seams: &Seams<'_>,
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
-    let program =
-        compiled("ferrobridge_display_text").map_err(|error| EngineError::NotApplicable {
-            context: error.to_string(),
-        })?;
+    through("ferrobridge_display_text", document, seams)
+}
+
+/// Maps an `Encounter` of the class `coding` over `seams`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn classed(
+    coding: &serde_json::Value,
+    seams: &Seams<'_>,
+) -> Result<Outcome<CanonicalComposition>, EngineError> {
+    let encounter = Value::from_serde_json(serde_json::json!({
+        "resourceType": "Encounter",
+        "class": coding
+    }));
+    through("ferrobridge_display_coding", &encounter, seams)
+}
+
+/// Maps `document` into openEHR through the fixture `context` over `seams`.
+fn through(
+    context: &str,
+    document: &Value,
+    seams: &Seams<'_>,
+) -> Result<Outcome<CanonicalComposition>, EngineError> {
+    let program = compiled(context).map_err(|error| EngineError::NotApplicable {
+        context: error.to_string(),
+    })?;
     let index = template().map_err(|error| EngineError::NotApplicable {
         context: error.to_string(),
     })?;
@@ -292,4 +316,45 @@ fn a_concept_that_carries_a_display_or_a_text_asks_the_server_nothing() -> Resul
     assert_eq!(problem_value(texted.value())?, "Written");
     assert_eq!(stub.asked(), Vec::<Asked>::new());
     Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_coding_takes_its_own_display_and_else_the_servers() -> Result<(), Box<dyn Error>> {
+    let stub = Stub::new(Answer::Found("Synthetic class"), false);
+    let seams = Seams::default().with_terminology(&stub);
+    let displayed = serde_json::json!({"system": SYSTEM, "code": "P-17", "display": "Shown"});
+    assert_eq!(
+        problem_value(classed(&displayed, &seams)?.value())?,
+        "Shown"
+    );
+    assert_eq!(stub.asked(), Vec::<Asked>::new());
+    let outcome = classed(&undisplayed(None), &seams)?;
+    assert_eq!(problem_value(outcome.value())?, "Synthetic class");
+    assert!(!fell_back(&outcome), "a found display is no fallback");
+    assert_eq!(
+        stub.asked(),
+        vec![(Some(String::from(SYSTEM)), Some(String::from("P-17")), None)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_coding_whose_name_nobody_has_is_refused_by_its_code_and_system() {
+    let stub = Stub::new(Answer::Unknown, false);
+    let refused = classed(
+        &undisplayed(None),
+        &Seams::default().with_terminology(&stub),
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(EngineError::UnknownDisplay { ref code, ref system, .. })
+                if code == "P-17" && system == SYSTEM
+        ),
+        "{refused:?}"
+    );
 }

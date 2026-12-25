@@ -726,8 +726,8 @@ The OMOP ETL job, when one is configured. Optional.
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
 | `aql` | string | `""` | `FERROBRIDGE__ETL__AQL` | The AQL that selects each composition whole, aliased `ehr_id`, `versioned_object_uid`, `version_uid` and `composition`. |
-| `deletions` | string | `"remove"` | `FERROBRIDGE__ETL__DELETIONS` | What a run does with a composition the CDR reports deleted: `remove` or `report`. |
 | `code_systems` | table of array of string | `{}` | `FERROBRIDGE__ETL__CODE_SYSTEMS` | The OHDSI `vocabulary_id`s each FHIR code system URI is looked up in by `etl fhir`, an empty list for a system OHDSI has no vocabulary for; a system it does not name is settled by the guide's maps where they can. |
+| `deletions` | string | `"remove"` | `FERROBRIDGE__ETL__DELETIONS` | What a run does with a composition the CDR reports deleted: `remove` or `report`. |
 | `derived_tables` | string | `"owned_persons"` | `FERROBRIDGE__ETL__DERIVED_TABLES` | Which rows of the derived tables a run rebuilds: `owned_persons`, the rows of the persons the bridge writes, or `whole_table`. |
 | `observation_period_type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__OBSERVATION_PERIOD_TYPE_CONCEPT_ID` | The `period_type_concept_id` of every observation period. |
 | `page_size` | integer | `100` | `FERROBRIDGE__ETL__PAGE_SIZE` | How many rows one page of a query asks for. |
@@ -1301,7 +1301,7 @@ Where the mapping files are read from.
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `fhir_omop` | string, optional | none | `FERROBRIDGE__MAPPINGS__FHIR_OMOP` | The directory holding the patched copy of the HL7 FHIR to OMOP guide 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
-| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `imaging`, `laboratory`, `mpd` and `test-report`. |
+| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `hl7v2-visit`, `imaging`, `laboratory`, `mpd` and `test-report`. |
 | `store_templates` | boolean | `false` | `FERROBRIDGE__MAPPINGS__STORE_TEMPLATES` | Whether the server stores a template of a shipped set the `[cdr]` lacks. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 

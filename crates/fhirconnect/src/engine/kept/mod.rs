@@ -1,0 +1,675 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! What a resource says that the composition a run built does not hold.
+//!
+//! FHIR R4 calls an element a modifier when "it cannot be safely ignored",
+//! and lets an application that processes it reject "instances that contain
+//! values outside those they support" (`conformance-rules.html` §2.1.0.4). A
+//! resource whose modifier element reached no value of the composition would
+//! be stored under another meaning, so [`missing`] tells it apart from an
+//! element that is only left out. What the resource is about weighs the same:
+//! what was observed or done, when, and the value. Which of them these are
+//! comes from the definitions: `isModifier`, and the `FiveWs` mapping `what` and
+//! `done` (`fivews.html`). The check asks what arrived and never why something
+//! did not. A mapping may still give such an element back,
+//! which [`settled::settled`] tells. No specification governs it: our own
+//! design.
+
+pub mod settled;
+
+use fhir_types::codec::Object;
+use fhir_types::codec::Value;
+use fhir_types::r4::schema::SCHEMAS;
+use fhir_types::schema::Kind;
+use fhir_types::schema::Member;
+
+use crate::engine::arrival::Arrival;
+use crate::resolve::program::Program;
+use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::mapping::Method;
+
+/// The elements each resource type maps to the `FiveWs` `what` or `done`, by
+/// the definitions of R4 4.0.1 (`mapping` of identity `w5`).
+///
+/// `Condition.abatement[x]` is left out: that an illness has ended is what
+/// `clinicalStatus` says, a modifier, and a time in words ("in childhood") must
+/// not keep the diagnosis itself out of the record. It weighs only where no
+/// `clinicalStatus` says so, which R4 invariant `con-4` asks for.
+const ABOUT: [(&str, &[&str]); 16] = [
+    ("AllergyIntolerance", &["code"]),
+    (
+        "BodyStructure",
+        &[
+            "morphology",
+            "location",
+            "locationQualifier",
+            "image",
+            "description",
+        ],
+    ),
+    ("CarePlan", &["description"]),
+    ("Condition", &["code"]),
+    ("Consent", &[]),
+    ("DeviceUseStatement", &["timing[x]"]),
+    ("DiagnosticReport", &["code", "effective[x]"]),
+    ("Encounter", &["period"]),
+    ("Flag", &["code"]),
+    ("Immunization", &["vaccineCode", "occurrence[x]"]),
+    (
+        "MedicationAdministration",
+        &["medication[x]", "effective[x]"],
+    ),
+    ("MedicationStatement", &["medication[x]", "effective[x]"]),
+    ("Observation", &["code", "effective[x]"]),
+    ("Procedure", &["code", "performed[x]"]),
+    ("ServiceRequest", &["code"]),
+    ("Specimen", &["type", "receivedTime"]),
+];
+
+/// The values of a modifier whose loss leaves the meaning a missing one has, by
+/// the type that holds it.
+///
+/// Three definitions state that meaning (`meaningWhenMissing`): a patient is
+/// active, a request is a positive one and a dose is potent. `use` is a
+/// modifier "because applications should not mistake a temporary or old name
+/// etc. for a current/permanent one", so a current one is told from no `use`
+/// by its label alone.
+const AS_MISSING: [(&str, &str, &[&str]); 7] = [
+    ("Patient", "active", &["true"]),
+    ("ServiceRequest", "doNotPerform", &["false"]),
+    ("Immunization", "isSubpotent", &["false"]),
+    ("HumanName", "use", &["usual", "official"]),
+    ("Identifier", "use", &["usual", "official", "secondary"]),
+    ("Address", "use", &["home", "work", "billing"]),
+    ("ContactPoint", "use", &["home", "work", "mobile"]),
+];
+
+/// The members of a resource that say nothing about the patient: what it is,
+/// where it came from, its rendering for a reader, and the patient, whom the
+/// caller resolves before a run.
+const APART: [&str; 8] = [
+    "resourceType",
+    "id",
+    "meta",
+    "language",
+    "text",
+    "contained",
+    "subject",
+    "patient",
+];
+
+/// What the loss of an element means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Weight {
+    /// The composition says something else than the resource does without it.
+    Meaning,
+    /// The composition says less than the resource does.
+    Detail,
+}
+
+/// One element of a resource that the composition does not hold.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Missing {
+    weight: Weight,
+    path: String,
+    code: Option<String>,
+}
+
+impl Missing {
+    /// Returns what its loss means.
+    #[must_use]
+    pub const fn weight(&self) -> Weight {
+        self.weight
+    }
+
+    /// Returns its FHIRPath in the simple subset an `OperationOutcome` takes.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Returns the code it holds when it is a modifier bound to a code, whose
+    /// value a sender needs to read the refusal: `refuted`, `stopped`.
+    #[must_use]
+    pub fn code(&self) -> Option<&str> {
+        self.code.as_deref()
+    }
+}
+
+/// Returns each element of `document` that no value of the composition
+/// `program` built of it came from, `arrived` naming those one did.
+///
+/// A mapping may still give such an element back, as `final` where the
+/// archetype has no status, which [`settled::settled`] tells from a run back out.
+#[must_use]
+pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<Missing> {
+    let mut entered = Vec::new();
+    enters(program.mappings(), &mut entered);
+    let mut found = Vec::new();
+    if let Value::Object(resource) = document {
+        let held = |reference: Option<&str>| {
+            arrived
+                .iter()
+                .filter(|arrival| arrival.reference() == reference)
+                .filter_map(|arrival| arrival.location().fhir())
+                .collect::<Vec<&str>>()
+        };
+        let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
+        Walk {
+            held: held(None),
+            reached: &reached,
+        }
+        .resource(resource, None, &mut found);
+        for (index, inner) in contained(document).iter().enumerate() {
+            let Value::Object(members) = inner else {
+                continue;
+            };
+            let held = held(local(inner).as_deref());
+            let shown = format!("{}.contained[{index}]", program.resource().as_str());
+            let known = members
+                .get("resourceType")
+                .and_then(Value::as_str)
+                .is_some_and(|name| entered.contains(&name));
+            // A resource no mapping enters is left out whole, so nothing of it is stored under
+            // another meaning.
+            if held.is_empty() && !known {
+                found.push(Missing {
+                    weight: Weight::Detail,
+                    path: shown,
+                    code: None,
+                });
+                continue;
+            }
+            Walk {
+                held,
+                reached: &reached,
+            }
+            .resource(members, Some(&shown), &mut found);
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// Returns the resources `document` contains.
+fn contained(document: &Value) -> &[Value] {
+    document
+        .get("contained")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+}
+
+/// Returns the literal reference to the contained resource `resource`.
+fn local(resource: &Value) -> Option<String> {
+    Some(format!("#{}", resource.get("id")?.as_str()?))
+}
+
+/// Collects the types of the resources a `reference` mapping of `mappings`
+/// enters.
+fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
+    for mapping in mappings {
+        enters(mapping.followed_by(), found);
+        match mapping.method() {
+            Method::Slot { mappings, .. } | Method::SlotContext { mappings, .. } => {
+                enters(mappings, found);
+            }
+            Method::Reference { resource, mappings } => {
+                found.push(resource.as_str());
+                enters(mappings, found);
+            }
+            Method::Value
+            | Method::Link { .. }
+            | Method::Programmed { .. }
+            | Method::Participation { .. } => {}
+        }
+    }
+}
+
+/// Whether `outer` is `path` or an element above it.
+fn covers(outer: &str, path: &str) -> bool {
+    path.strip_prefix(outer)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+}
+
+/// One resource held against what the composition holds of it.
+struct Walk<'a> {
+    /// The paths of the elements it holds.
+    held: Vec<&'a str>,
+    /// The literal references whose resources it holds something of.
+    reached: &'a [&'a str],
+}
+
+impl Walk<'_> {
+    /// Collects what is missing of `resource`, naming each element below
+    /// `shown` when the resource is contained in another.
+    fn resource(&self, resource: &Object, shown: Option<&str>, found: &mut Vec<Missing>) {
+        let Some(name) = resource.get("resourceType").and_then(Value::as_str) else {
+            return;
+        };
+        let start = found.len();
+        self.members(resource, name, name, found);
+        if let Some(shown) = shown {
+            for missing in found.iter_mut().skip(start) {
+                if let Some(rest) = missing.path.strip_prefix(name) {
+                    missing.path = format!("{shown}{rest}");
+                }
+            }
+        }
+    }
+
+    /// Collects what is missing of the object `members` of the type `name` at
+    /// `path`.
+    fn members(&self, members: &Object, name: &str, path: &str, found: &mut Vec<Missing>) {
+        let Some(schema) = SCHEMAS.type_named(name) else {
+            return;
+        };
+        let top = path == name;
+        let states = |name: &str| members.iter().any(|(key, _)| key.starts_with(name));
+        // One element stands for another: a request that names no time to act is dated by its
+        // making, and an illness with no status has ended when an abatement says so.
+        let alone = |key: &str| {
+            key == "authoredOn" && !states("occurrence")
+                || key.starts_with("abatement") && !states("clinicalStatus")
+        };
+        for (key, value) in members {
+            if top && APART.contains(&key.as_str()) {
+                continue;
+            }
+            let Some(member) = schema.member(key).filter(|member| !member.sibling) else {
+                continue;
+            };
+            let below = format!("{path}.{}", member.field.name);
+            let items: Vec<(&Value, String)> = match value {
+                Value::Array(items) => items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| (item, format!("{below}[{index}]")))
+                    .collect(),
+                other => vec![(other, below)],
+            };
+            for (item, at) in items {
+                let start = found.len();
+                self.element(item, (name, &member), &at, found);
+                if top && alone(key) {
+                    for missing in found.iter_mut().skip(start) {
+                        missing.weight = Weight::Meaning;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Collects what is missing of one element `member` of the type `owner`.
+    fn element(
+        &self,
+        value: &Value,
+        (owner, member): (&str, &Member),
+        path: &str,
+        found: &mut Vec<Missing>,
+    ) {
+        let arrived = |path: &str| self.held.iter().any(|held| covers(held, path));
+        let followed = value
+            .get("reference")
+            .and_then(Value::as_str)
+            .is_some_and(|literal| self.reached.contains(&literal));
+        if arrived(path) || followed {
+            return;
+        }
+        let mut leaves = Vec::new();
+        primitives(value, member.kind, path, &mut leaves);
+        if leaves.iter().all(|leaf| arrived(leaf)) {
+            return;
+        }
+        let reached = self.held.iter().any(|held| covers(path, held));
+        if weighs(member, path)
+            && !as_missing(owner, member, value)
+            && (!reached || half_a_quantity(value, member.kind, path, &arrived))
+        {
+            found.push(Missing {
+                weight: Weight::Meaning,
+                path: path.to_owned(),
+                code: member.field.is_modifier.then(|| code_of(value)).flatten(),
+            });
+            return;
+        }
+        if let Kind::Complex(name) = member.kind {
+            if let Value::Object(members) = value {
+                self.members(members, name, path, found);
+            }
+            return;
+        }
+        found.push(Missing {
+            weight: Weight::Detail,
+            path: path.to_owned(),
+            code: None,
+        });
+    }
+}
+
+/// Whether a quantity at `path` lost its number, or both its unit and the code
+/// of it: the number alone is another value.
+fn half_a_quantity(value: &Value, kind: Kind, path: &str, arrived: &dyn Fn(&str) -> bool) -> bool {
+    if !matches!(kind, Kind::Complex("Quantity")) {
+        return false;
+    }
+    let lost = |name: &str| value.get(name).is_some() && !arrived(&format!("{path}.{name}"));
+    let unit = ["unit", "code"].map(|name| value.get(name).is_some());
+    let units = ["unit", "code"].map(lost);
+    lost("value") || lost("comparator") || (unit.contains(&true) && units == unit)
+}
+
+/// Whether `value` of the element `member` of the type `owner` says what a
+/// missing one says.
+fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(truth) => truth.to_string(),
+        _ => return false,
+    };
+    AS_MISSING.iter().any(|(kind, element, values)| {
+        *kind == owner && *element == member.field.name && values.contains(&text.as_str())
+    })
+}
+
+/// Whether the loss of the element `member` at `path` changes what the
+/// resource says.
+fn weighs(member: &Member, path: &str) -> bool {
+    if member.field.is_modifier || member.field.name == "modifierExtension" {
+        return true;
+    }
+    let mut steps = path.split('.');
+    let (Some(resource), Some(_), nested) = (steps.next(), steps.next(), steps.next()) else {
+        return false;
+    };
+    let name = element_name(member);
+    if name == "value[x]" {
+        return resource == "Observation";
+    }
+    nested.is_none()
+        && ABOUT
+            .iter()
+            .any(|(about, elements)| *about == resource && elements.contains(&name.as_str()))
+}
+
+/// Returns the name the definition gives the element `member` names, a choice
+/// with its `[x]`.
+fn element_name(member: &Member) -> String {
+    match member.choice {
+        Some(_) => format!("{}[x]", member.field.name),
+        None => member.field.name.to_owned(),
+    }
+}
+
+/// Returns the code `value` holds: itself, or the first of its codings.
+fn code_of(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .or_else(|| {
+            value
+                .get("coding")?
+                .as_array()?
+                .iter()
+                .find_map(|coding| coding.get("code")?.as_str())
+        })
+        .map(str::to_owned)
+}
+
+/// Collects the path of each primitive of `value`, an element of the kind
+/// `kind`.
+fn primitives(value: &Value, kind: Kind, path: &str, found: &mut Vec<String>) {
+    match (value, kind) {
+        (Value::Object(members), Kind::Complex(name)) => {
+            let Some(schema) = SCHEMAS.type_named(name) else {
+                return;
+            };
+            for (key, member) in members {
+                let Some(named) = schema.member(key).filter(|named| !named.sibling) else {
+                    continue;
+                };
+                primitives(
+                    member,
+                    named.kind,
+                    &format!("{path}.{}", named.field.name),
+                    found,
+                );
+            }
+        }
+        (Value::Array(items), _) => {
+            for (index, item) in items.iter().enumerate() {
+                primitives(item, kind, &format!("{path}[{index}]"), found);
+            }
+        }
+        (Value::Null | Value::Object(_), _) => {}
+        _ => found.push(path.to_owned()),
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use fhir_types::codec::Value;
+
+    use super::{AS_MISSING, Missing, Walk, Weight, covers};
+
+    /// Reads one JSON document.
+    pub(super) fn read(text: &str) -> Value {
+        serde_json::from_str(text).expect("the document parses")
+    }
+
+    /// What `resource` misses when `held` arrived.
+    pub(super) fn found(resource: &str, held: &[&str]) -> Vec<Missing> {
+        let Value::Object(members) = read(resource) else {
+            panic!("the resource is an object");
+        };
+        let mut found = Vec::new();
+        Walk {
+            held: held.to_vec(),
+            reached: &["#medicine"],
+        }
+        .resource(&members, None, &mut found);
+        found.sort_unstable();
+        found
+    }
+
+    /// The weight and the path of each of `found`.
+    pub(super) fn paths(found: &[Missing]) -> Vec<(Weight, &str)> {
+        found
+            .iter()
+            .map(|missing| (missing.weight(), missing.path()))
+            .collect()
+    }
+
+    #[test]
+    fn a_refuted_diagnosis_that_reached_nothing_is_another_meaning() {
+        let found = found(
+            r#"{"resourceType":"Condition","subject":{"reference":"Patient/1"},
+                "code":{"text":"Asthma"},
+                "verificationStatus":{"coding":[{"code":"refuted"}]}}"#,
+            &["Condition.code"],
+        );
+        assert_eq!(
+            vec![(Weight::Meaning, "Condition.verificationStatus")],
+            paths(&found)
+        );
+        assert_eq!(Some("refuted"), found.first().and_then(Missing::code));
+    }
+
+    #[test]
+    fn a_time_in_words_leaves_the_diagnosis_and_the_one_time_of_a_request_does_not() {
+        assert_eq!(
+            vec![
+                (Weight::Detail, "Condition.abatement"),
+                (Weight::Detail, "Condition.onset"),
+            ],
+            paths(&found(
+                r#"{"resourceType":"Condition","code":{"text":"Asthma"},
+                    "clinicalStatus":{"coding":[{"code":"resolved"}]},
+                    "onsetString":"in childhood","abatementString":"around April"}"#,
+                &["Condition.code", "Condition.clinicalStatus"],
+            ))
+        );
+        assert_eq!(
+            vec![(Weight::Meaning, "Condition.abatement")],
+            paths(&found(
+                r#"{"resourceType":"Condition","code":{"text":"Asthma"},
+                    "abatementString":"around April"}"#,
+                &["Condition.code"],
+            )),
+            "nothing else says that the illness has ended"
+        );
+        let request = |due: &str| {
+            format!(
+                r#"{{"resourceType":"ServiceRequest","code":{{"text":"Blood count"}},
+                    "authoredOn":"2026-03-01"{due}}}"#
+            )
+        };
+        assert_eq!(
+            vec![(Weight::Meaning, "ServiceRequest.authoredOn")],
+            paths(&found(&request(""), &["ServiceRequest.code"]))
+        );
+        assert_eq!(
+            vec![(Weight::Detail, "ServiceRequest.authoredOn")],
+            paths(&found(
+                &request(r#","occurrenceDateTime":"2026-03-02""#),
+                &["ServiceRequest.code", "ServiceRequest.occurrence"]
+            ))
+        );
+    }
+
+    #[test]
+    fn a_value_without_its_unit_is_another_value() {
+        let sent = r#"{"resourceType":"Observation",
+            "valueQuantity":{"value":72.5,"unit":"kg","code":"kg"}}"#;
+        assert_eq!(
+            vec![(Weight::Meaning, "Observation.value")],
+            paths(&found(sent, &["Observation.value.value"]))
+        );
+        assert_eq!(
+            vec![(Weight::Detail, "Observation.value.unit")],
+            paths(&found(
+                sent,
+                &["Observation.value.value", "Observation.value.code"]
+            ))
+        );
+    }
+
+    #[test]
+    fn a_reference_whose_resource_was_reached_is_kept() {
+        assert_eq!(
+            Vec::<Missing>::new(),
+            found(
+                r##"{"resourceType":"MedicationStatement",
+                    "medicationReference":{"reference":"#medicine"}}"##,
+                &[],
+            )
+        );
+    }
+
+    #[test]
+    fn an_element_that_is_only_left_out_is_named_as_a_detail() {
+        let found = found(
+            r#"{"resourceType":"Condition","code":{"text":"Asthma"},
+                "note":[{"text":"seen at home"}],
+                "modifierExtension":[{"url":"http://example.org/m","valueBoolean":true}]}"#,
+            &["Condition.code"],
+        );
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Condition.modifierExtension[0]"),
+                (Weight::Detail, "Condition.note[0].text"),
+            ],
+            paths(&found)
+        );
+    }
+
+    #[test]
+    fn what_a_missing_modifier_means_is_what_the_pinned_definitions_say() {
+        for (kind, element, values) in AS_MISSING {
+            let definition = definition(kind);
+            let found = elements(&definition)
+                .into_iter()
+                .find(|found| {
+                    found.get("path").and_then(Value::as_str)
+                        == Some(format!("{kind}.{element}").as_str())
+                })
+                .expect("the element is defined");
+            assert_eq!(Some(&Value::Bool(true)), found.get("isModifier"), "{kind}");
+            if element == "use" {
+                let reason = found.get("isModifierReason").and_then(Value::as_str);
+                assert!(
+                    reason.is_some_and(|reason| reason.contains("should not mistake a temporary")),
+                    "{kind}: {reason:?}"
+                );
+                assert!(
+                    !values.contains(&"old") && !values.contains(&"temp"),
+                    "{kind}"
+                );
+            } else {
+                assert!(
+                    found.get("meaningWhenMissing").is_some(),
+                    "{kind}.{element}"
+                );
+            }
+        }
+    }
+
+    /// Reads the pinned definition of the type `name`.
+    fn definition(name: &str) -> Value {
+        let path = format!(
+            "{}/../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/StructureDefinition-{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        read(&std::fs::read_to_string(&path).expect("the pinned definition is there"))
+    }
+
+    /// Returns the elements of the snapshot of `definition`.
+    fn elements(definition: &Value) -> Vec<&Value> {
+        definition
+            .get("snapshot")
+            .and_then(|snapshot| snapshot.get("element")?.as_array())
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn what_a_resource_is_about_is_what_the_pinned_definitions_say() {
+        for (resource, about) in super::ABOUT {
+            let definition = definition(resource);
+            let told = |element: &Value| {
+                element
+                    .get("mapping")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter(|mapping| mapping.get("identity").and_then(Value::as_str) == Some("w5"))
+                    .filter_map(|mapping| mapping.get("map")?.as_str())
+                    .any(|map| {
+                        map.strip_prefix("FiveWs.").is_some_and(|which| {
+                            which.starts_with("what") || which.starts_with("done")
+                        })
+                    })
+            };
+            let mut stated: Vec<&str> = elements(&definition)
+                .into_iter()
+                .filter(|element| told(element))
+                .filter_map(|element| {
+                    let (root, name) = element.get("path")?.as_str()?.split_once('.')?;
+                    let ended = resource == "Condition" && name == "abatement[x]";
+                    (root == resource && !name.contains('.') && !ended).then_some(name)
+                })
+                .collect();
+            let mut ours = about.to_vec();
+            stated.sort_unstable();
+            ours.sort_unstable();
+            assert_eq!(stated, ours, "{resource}");
+        }
+    }
+
+    #[test]
+    fn a_path_covers_what_is_below_it_and_no_longer_name() {
+        assert!(covers("Condition.code", "Condition.code.coding[0].code"));
+        assert!(!covers("Condition.code", "Condition.codeable"));
+    }
+}

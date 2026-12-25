@@ -3,6 +3,7 @@ app/ferrobridge-server/src/etl/fhir_omop/screen.rs	2	the FHIR to OMOP guide 2.0.
 app/ferrobridge-server/src/etl/fhir_omop/stated.rs	2	the guide's rules on two clinical statuses
 app/ferrobridge-server/src/etl/fhir_omop/values.rs	7	the system each element the guide translates is bound to; the maps themselves go with #3099
 app/ferrobridge-server/src/facade/endpoint.rs	2	R4 Endpoint binds each element to one code system
+app/ferrobridge-server/src/hl7v2/visit/encounter.rs	4	the tables HL7 v2 binds PV1 fields to, and the systems R4 Encounter takes for them
 crates/eehrxf/src/document/manifest.rs	2	R4 Endpoint binds each element to one code system
 crates/eehrxf/src/document/mod.rs	3	the systems the European document profiles write
 crates/eehrxf/src/terminology/ehn.rs	12	the preferred code systems of the eHealth Network guideline 3.4, chapter 4

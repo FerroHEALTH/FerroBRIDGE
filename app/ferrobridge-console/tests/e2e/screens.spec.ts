@@ -119,6 +119,19 @@ test('a failure', async ({ page }) => {
     await capture(page, 'failure');
 });
 
+test('a composition in the record of another person', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3110');
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await capture(page, 'failure-misfiled');
+    await page.getByRole('button', { name: 'Move to the right record' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('Two persons after all');
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeEnabled();
+    await capture(page, 'failure-misfiled-move');
+});
+
 test('the connections', async ({ page }) => {
     await signIn(page);
     await page.goto('/connections');

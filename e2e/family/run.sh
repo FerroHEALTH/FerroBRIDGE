@@ -560,10 +560,42 @@ lane_merge_undone() {
   say "FerroPIX answers each number with its own person again"
 }
 
+# record_holds_results PSEUDONYM VALUES: whether the person's own record in
+# FerroEHR holds exactly these result values, a sorted JSON array.
+record_holds_results() {
+  local person="$1" want="$2" ehr
+  aql "SELECT e/ehr_id/value AS ehr, s/subject/external_ref/id/value AS id FROM EHR e CONTAINS EHR_STATUS s" || return 1
+  ehr="$(P="$person" jq -er '.rows[] | select(.[1] == env.P) | .[0]' "$WORK/answer")" || { say "FerroEHR holds no record for one of them"; return 1; }
+  aql "$RESULTS_QUERY WHERE e/ehr_id/value = '$ehr'" || return 1
+  say "  one record holds $(jq -c '[.rows[][3]] | sort' "$WORK/answer")"
+  WANT="$want" jq -e '[.rows[][3]] | sort == (env.WANT | fromjson)' "$WORK/answer" >/dev/null
+}
+
+# decide METHOD PATH [CURL_ARGS...]: a call to FerroBRIDGE's failures queue as its
+# operator, the person who decides about a record.
+decide() {
+  local method="$1" path="$2"
+  shift 2
+  call "$method" "$BRIDGE/operator/failures$path" -u "operator:$(cat "$WORK/demo/operator")" "$@"
+}
+
+# What came in under the second number during the merge stands with the first
+# person, until the operator moves it.
 lane_merge_undone_results() {
+  local id found
   [[ -s "$WORK/second.person" ]] || { say "run the lane merge first"; return 1; }
   two_persons || { say "FerroPIX still answers one person"; return 1; }
-  results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
+  [[ "$(decide POST /patient-records/check)" == 200 ]] || { say "FerroBRIDGE did not look at the records"; return 1; }
+  [[ "$(decide GET "?lane=patient-record")" == 200 ]] || { say "FerroBRIDGE does not list them"; return 1; }
+  found="$(jq -r '.failures[] | select(.reason_code == "another-persons-record") | .id' "$WORK/answer")"
+  [[ -n "$found" ]] || { say "FerroBRIDGE lists nothing that stands with the wrong person"; return 1; }
+  for id in $found; do
+    [[ "$(decide POST "/$id/move" -H 'Content-Type: application/json' --data '{"reason": "two persons after all"}')" == 200 ]] ||
+      { say "FerroBRIDGE did not move entry $id"; return 1; }
+    say "moved to $(jq -r .to "$WORK/answer")"
+  done
+  record_holds_results "$(cat "$WORK/first.person")" "[5.4]" &&
+    record_holds_results "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
 
 # ---- running them -----------------------------------------------------------

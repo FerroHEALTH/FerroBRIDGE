@@ -88,7 +88,8 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         | Loss::OneWayFallback { .. }
         | Loss::UnmappedOccurrences { .. }
         | Loss::Absent { .. }
-        | Loss::Unread { .. } => (WARNING, "incomplete"),
+        | Loss::Unread { .. }
+        | Loss::NotStored => (WARNING, "incomplete"),
         // NOTE: R4 IssueType `informational`, "not an error, but is provided for
         // information": the display is whole, in the language the server fell back to.
         Loss::DisplayWarned { .. } => (WARNING, "informational"),

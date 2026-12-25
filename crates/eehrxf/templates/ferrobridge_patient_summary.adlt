@@ -15,7 +15,7 @@
 -- governs this template: our own design. Node identifiers are at-coded, the
 -- ADL 1.4 codes of the CKM sources.
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0
+    openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0
 
 specialize
     openEHR-EHR-COMPOSITION.health_summary.v1
@@ -116,7 +116,7 @@ definition
             }
         }
         items matches {
-            use_archetype INSTRUCTION[at0000.2, openEHR-EHR-INSTRUCTION.medication_order.v3]
+            use_archetype INSTRUCTION[at0000.2, openEHR-EHR-INSTRUCTION.medication_order-ferrobridge_summary.v3]
             use_archetype ACTION[at0000.3, openEHR-EHR-ACTION.medication.v1]
         }
     }
@@ -212,7 +212,7 @@ definition
             }
         }
         items matches {
-            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis.v1] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis-ferrobridge_summary.v1] occurrences matches {0..*}
         }
     }
 
@@ -404,7 +404,7 @@ definition
             }
         }
         items matches {
-            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis.v1] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis-ferrobridge_summary.v1] occurrences matches {0..*}
         }
     }
 
@@ -418,6 +418,92 @@ terminology
             ["at0000.2"] = <
                 text = <"Problem/Diagnosis">
                 description = <"Problem/Diagnosis">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-EVALUATION.problem_diagnosis-ferrobridge_summary.v1.0.0
+
+specialize
+    openEHR-EHR-EVALUATION.problem_diagnosis.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    EVALUATION[at0000.1] matches {
+        /data[at0001]/items matches {
+            use_archetype CLUSTER[at0046.1, openEHR-EHR-CLUSTER.problem_qualifier.v2] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Problem/Diagnosis">
+                description = <"Problem/Diagnosis">
+            >
+            ["at0046.1"] = <
+                text = <"Status">
+                description = <"Status">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-INSTRUCTION.medication_order-ferrobridge_summary.v3.0.0
+
+specialize
+    openEHR-EHR-INSTRUCTION.medication_order.v3
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    INSTRUCTION[at0000.1] matches {
+        /activities[at0001]/description[at0002]/items[at0113]/items matches {
+            use_archetype CLUSTER[at0112.1, openEHR-EHR-CLUSTER.medication_order_summary.v0.0.1-alpha] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Medication order">
+                description = <"Medication order">
+            >
+            ["at0112.1"] = <
+                text = <"Order summary">
+                description = <"Order summary">
             >
         >
     >

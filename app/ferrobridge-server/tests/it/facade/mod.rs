@@ -28,6 +28,7 @@ mod held;
 mod launch_task;
 mod linked;
 mod losses;
+mod meaning;
 mod mhd;
 mod names;
 mod outbound;
@@ -481,7 +482,7 @@ async fn raw(app: Router, request: Request<Body>) -> Result<Response<Body>, Box<
 )]
 fn condition() -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .expect("the synthetic Condition reads");
     resource["meta"] = serde_json::json!({ "profile": [PROFILE] });
     resource

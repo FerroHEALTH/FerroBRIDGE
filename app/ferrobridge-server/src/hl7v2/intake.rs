@@ -4,7 +4,9 @@
 //! The ADT patient triggers the face stores in the inbound intake.
 //!
 //! A01, A04, A05 and A08 (IHE ITI-8) and A28 and A31 (IHE ITI-30) store the
-//! message's `Patient` as an upsert; A40 and A47 store the source's own
+//! message's `Patient` as an upsert, and so does an A03 that states whether
+//! the patient died (HL7 v2.4 §3.3.3: "To indicate that a patient has expired,
+//! use an A03 event with the PID-29 ... and PID-30 ... filled in"); A40 and A47 store the source's own
 //! merge statement, the prior identifier of MRG-1 `replaced-by` the
 //! identifier of PID-3, which the one handler forwards as Resolve Duplicate.
 //! The de-duplication key is MSH-10 and the stamp EVN-2, or MSH-7 without
@@ -17,7 +19,7 @@
 )]
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::{Object, Value};
 
 use crate::hl7v2::times;
@@ -31,6 +33,25 @@ use crate::sources::document::Tenant;
 /// The triggers whose `Patient` is stored as an upsert.
 const UPSERTS: [&str; 6] = ["A01", "A04", "A05", "A08", "A28", "A31"];
 
+/// The discharge, whose `Patient` is stored when it states a death or takes one
+/// back.
+const DISCHARGE: &str = "A03";
+
+/// PID-29, the patient death date and time.
+const PID_29: usize = 29;
+
+/// PID-30, the patient death indicator.
+pub const PID_30: usize = 30;
+
+/// `Patient.deceasedBoolean`, PID-30.
+const DECEASED: &str = "deceasedBoolean";
+
+/// `Patient.deceasedDateTime`, PID-29.
+const DECEASED_AT: &str = "deceasedDateTime";
+
+/// The explicit null: the sender deletes the value (HL7 v2.4 §2.7).
+const NULL: &str = "\"\"";
+
 /// The triggers that carry the source's own merge statement.
 const MERGES: [&str; 2] = ["A40", "A47"];
 
@@ -39,6 +60,8 @@ const MERGES: [&str; 2] = ["A40", "A47"];
 pub enum Trigger {
     /// Register or update the patient.
     Upsert,
+    /// The discharge says whether the patient died.
+    Death,
     /// The source merged the prior identifier into the patient.
     Merge,
 }
@@ -78,6 +101,8 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
         Some(Trigger::Upsert)
     } else if MERGES.contains(&event) {
         Some(Trigger::Merge)
+    } else if event == DISCHARGE && states_death(message) {
+        Some(Trigger::Death)
     } else {
         None
     }
@@ -121,11 +146,13 @@ pub fn events(
         body: body_of(body),
     };
     match trigger {
-        Trigger::Upsert => {
+        Trigger::Upsert | Trigger::Death => {
             let patient = patients.first().ok_or(PID_3)?;
             let (system, value) = chosen(patient, domains).ok_or(PID_3)?;
             let tenant = tenant_of(&system);
-            let kept = crate::inbound::apply::minimised(&own(patient, domains), &tenant, &value);
+            let mut kept =
+                crate::inbound::apply::minimised(&own(patient, domains), &tenant, &value);
+            corrected(message, &mut kept);
             Ok(vec![event(0, system, value, &kept)])
         }
         Trigger::Merge => {
@@ -165,6 +192,45 @@ pub fn events(
                 })
                 .collect()
         }
+    }
+}
+
+/// Returns whether `message` says anything of the patient's death, a value or
+/// the explicit null, in PID-29 or PID-30.
+fn states_death(message: &Message) -> bool {
+    [PID_29, PID_30]
+        .into_iter()
+        .any(|field| told(message, field).is_some() || deleted(message, field))
+}
+
+/// Returns field `field` of the message's PID.
+fn pid(message: &Message, field: usize) -> Option<&Field> {
+    segments(message, "PID").first()?.field(field)
+}
+
+/// Returns the first value of field `field` of the message's PID, `None` when
+/// it holds none.
+fn told(message: &Message, field: usize) -> Option<&str> {
+    let first = pid(message, field)?.repetitions().first()?;
+    first.component(1)?.subcomponent(1)
+}
+
+/// Whether the sender deletes field `field` of the message's PID.
+fn deleted(message: &Message, field: usize) -> bool {
+    pid(message, field).is_some_and(|field| field.written() == NULL)
+}
+
+/// Ends in `patient` a death whose time PID-29 still repeats when PID-30 says
+/// `N`.
+fn corrected(message: &Message, patient: &mut Value) {
+    let Value::Object(patient) = patient else {
+        return;
+    };
+    // NOTE: HL7 v2.4 §3.4.2.30: "N the patient is not deceased"; the guide's map reads PID-30
+    // only without a PID-29, and which of the two wins is our own design.
+    if told(message, PID_30) == Some("N") {
+        patient.remove(DECEASED_AT);
+        patient.insert(String::from(DECEASED), Value::Bool(false));
     }
 }
 

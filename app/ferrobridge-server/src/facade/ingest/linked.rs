@@ -155,11 +155,13 @@ impl Ingest<'_> {
             composition: probed,
             subject: offered,
             losses: probed_losses,
+            missing,
             ..
         } = self
             .run_linking(program, inbound, provenance, Some(&probe))
             .await
             .map_err(|error| engine_refusal(&error))?;
+        super::meaning::kept(&missing)?;
         let asked = probe.asked();
         if asked.is_empty() {
             return Ok(Built {

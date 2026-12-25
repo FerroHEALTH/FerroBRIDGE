@@ -174,7 +174,7 @@ fn allowing(base: &str, max_depth: u32) -> Policy {
 )]
 fn condition_with(members: serde_json::Value) -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .expect("the synthetic Condition reads");
     resource["id"] = serde_json::json!("ferrobridge-synthetic-condition-2");
     resource["meta"] = serde_json::json!({ "profile": [REFERENCE_PROFILE] });

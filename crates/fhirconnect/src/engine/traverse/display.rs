@@ -10,7 +10,7 @@
 //! (`docs/specs/fhirconnect/modules/ROOT/pages/types-of-mappings/data-type/DV_CODED_TEXT.adoc`).
 //! So a `DV_CODED_TEXT` whose value the cell filled from the code asks the
 //! server for the display, and so does a `DV_TEXT` whose rubric fell back to
-//! a `CodeableConcept`'s first code: a found display becomes the value; a code the
+//! the code of a `Coding` or a `CodeableConcept`'s first: a found display becomes the value; a code the
 //! server does not know refuses the unit unless the deployment chose the
 //! code; a failed call refuses the unit; and with no server configured the
 //! code stands, as the page's alternative.
@@ -99,7 +99,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     return Ok(None);
                 };
                 let from_code = undisplayed(coding)
-                    && filled_from_code(&produced.fallbacks, &[text::CODEABLE_CONCEPT_CELL]);
+                    && filled_from_code(
+                        &produced.fallbacks,
+                        &[text::CODING_CELL, text::CODEABLE_CONCEPT_CELL],
+                    );
                 if !from_code || rubric.value != code {
                     return Ok(None);
                 }
@@ -237,10 +240,11 @@ fn filled_from_code(fallbacks: &[Fallback], cells: &[&str]) -> bool {
         .any(|taken| taken.field() == VALUE && cells.contains(&taken.cell()))
 }
 
-/// Returns the first coding of a `CodeableConcept` view, the one a text's
-/// rubric falls back to.
+/// Returns a `Coding` view, or the first coding of a `CodeableConcept` one: the
+/// one a text's rubric falls back to.
 fn first_coding(view: &FhirValue) -> Option<&Coding> {
     match *view {
+        FhirValue::Coding(ref coding) => Some(coding.as_ref()),
         FhirValue::CodeableConcept(ref concept) => concept.coding.first(),
         _ => None,
     }

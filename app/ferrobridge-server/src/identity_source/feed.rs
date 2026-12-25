@@ -25,11 +25,12 @@ use http::{HeaderMap, HeaderValue, StatusCode};
 use ihe_atna::balp::AuditRecorder;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use ihe_iti::pmir::audit::received;
-use ihe_iti::pmir::feed::{Event, Feed, ResponseId, refusal};
+use ihe_iti::pmir::feed::{Event, Feed, PatientIdentity, ResponseId, refusal};
 use secrecy::ExposeSecret as _;
 
 use super::cache::PseudonymCache;
 use crate::identity::store::{NumbersOf, Store, StoreError};
+use crate::misfiled::{CheckError, Misfiled, Scope};
 use crate::smart::{Routed, Smart};
 
 /// The path the identity source sends each ITI-93 message to.
@@ -42,9 +43,15 @@ const FHIR_JSON: &str = "application/fhir+json";
 const INTERACTION: &str = "pmir-feed";
 
 /// Returns the receiver of `running`'s cache, guarded by the gate of
-/// `smart`, admitting the access tokens of its feed clients. A patient the
-/// identity source deleted is forgotten in `map`.
-pub fn routes(running: &super::Running, smart: &Smart, map: Option<Arc<dyn Store>>) -> Router {
+/// `smart`, admitting the access tokens of its feed clients.
+///
+/// A patient the identity source deleted is forgotten in `map`, and the records of an updated
+/// one are looked at by `misfiled`: an undone merge arrives as an update.
+pub fn routes(
+    running: &super::Running,
+    smart: &Smart,
+    (map, misfiled): (Option<Arc<dyn Store>>, Option<Arc<Misfiled>>),
+) -> Router {
     let settings = &running.settings;
     // NOTE: PMIR 1.6.0 §2:3.93.5 leaves the feed's authentication to the two parties;
     // the identity source sends its client-credentials token, so the route admits its client ids.
@@ -69,6 +76,7 @@ pub fn routes(running: &super::Running, smart: &Smart, map: Option<Arc<dyn Store
             source: settings.feed_url.clone(),
             audit,
             map,
+            misfiled,
         })
         .route_layer(layer)
 }
@@ -84,6 +92,8 @@ struct Receiver {
     audit: Option<Audit>,
     /// The identity map, which keeps the patient numbers.
     map: Option<Arc<dyn Store>>,
+    /// What looks at the records of an updated patient.
+    misfiled: Option<Arc<Misfiled>>,
 }
 
 /// The audit record of each received message (PMIR 1.6.0 §2:3.93.5.1).
@@ -134,17 +144,46 @@ impl Receiver {
         }
         Ok(())
     }
+
+    /// Looks at the records that hold something of a patient `feed` says was
+    /// updated: an update that brings a merged patient back is its unmerge
+    /// (PMIR 1.6.0 §2:3.93.4.1.3).
+    ///
+    /// # Errors
+    /// Returns the [`CheckError`] of a check that was not finished.
+    async fn look_at_updated(&self, feed: &Feed) -> Result<(), CheckError> {
+        if let Some(misfiled) = &self.misfiled {
+            misfiled.check(Scope::Under(&updated(feed))).await?;
+        }
+        Ok(())
+    }
 }
 
 /// Returns the identifiers of every patient `feed` says was deleted.
 fn deleted(feed: &Feed) -> Vec<SourceIdentifier> {
+    numbers(feed, |event| match event {
+        Event::Deleted(identity) => Some(identity),
+        _ => None,
+    })
+}
+
+/// Returns the identifiers of every patient `feed` says was updated.
+fn updated(feed: &Feed) -> Vec<SourceIdentifier> {
+    numbers(feed, |event| match event {
+        Event::Updated(identity) => Some(identity),
+        _ => None,
+    })
+}
+
+/// Returns the identifiers of every patient `of` picks from `feed`.
+fn numbers(
+    feed: &Feed,
+    of: impl for<'e> Fn(&'e Event) -> Option<&'e PatientIdentity>,
+) -> Vec<SourceIdentifier> {
     feed.events()
         .iter()
-        .filter_map(|event| match event {
-            Event::Deleted(identity) => Some(identity),
-            _ => None,
-        })
-        .flat_map(ihe_iti::pmir::feed::PatientIdentity::identifiers)
+        .filter_map(of)
+        .flat_map(PatientIdentity::identifiers)
         // NOTE: an identifier with no system, or none the bridge asks by, legitimately names no
         // number it keeps.
         .filter_map(|identifier| {
@@ -203,6 +242,10 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
     };
     if let Err(error) = forgotten {
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a PMIR feed message could not reach every replica; it is refused for the identity source to send again");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    if let Err(error) = receiver.look_at_updated(&feed).await {
+        tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the records of an updated patient could not be looked at; the message is refused for the identity source to send again");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let response_id = uuid::Uuid::new_v4().hyphenated().to_string();
