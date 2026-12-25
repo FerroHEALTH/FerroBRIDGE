@@ -105,6 +105,11 @@ emit() {
   else
     printf '%s\n' "$1"
   fi
+  # gh prints an answer that carries errors, says them on stderr and exits 1.
+  if printf '%s' "$1" | jq -e 'has("errors")' >/dev/null; then
+    echo "gh: $(printf '%s' "$1" | jq -r '.errors[0].message')" >&2
+    exit 1
+  fi
 }
 case "${1:-} ${2:-}" in
   "repo view")
@@ -213,6 +218,7 @@ STUB
   failures=99
   run "a failure that does not recover" 1 new bug high low --title t --body b
   said "a failure that does not recover" "$work/err" "failed 4 times"
+  said "a failure that does not recover" "$work/err" "HTTP 502: Bad Gateway"
   if [[ -s "$created" ]]; then
     echo "gh-fields: self-test failed: a failure that does not recover filed an issue." >&2
     exit 1
@@ -229,16 +235,25 @@ STUB
   said "$after_create" "$work/err" "scripts/gh/fields.sh effort 4242 low"
   mutation=ok
 
-  # The answer the default GITHUB_TOKEN of a workflow gets: `organization` is
-  # null rather than an error, so a lane that trusted it would stop before it
-  # reached `gh issue create` and lose its finding.
-  types='{"data":{"organization":null}}'
-  fields='{"data":{"organization":null}}'
-
-  run "a token that may not read the types" 0 new task medium low --title t --body b --label ci
-  said "a token that may not read the types" "$work/err" "type, priority and effort"
-  said "a token that may not read the types" "$work/out" "https://github.com/Example-Org/Example/issues/4242"
-  said "the labels it was given" "$created" "--label ci"
+  # The answers the default GITHUB_TOKEN of a workflow gets: `organization` is
+  # null, with the refusal beside it, on which gh exits 1, or without a word. A
+  # lane that stopped there would never reach `gh issue create` and lose its
+  # finding (#3312).
+  local unread refusal='{"message":"Resource not accessible by integration","type":"FORBIDDEN"}'
+  for unread in '{"data":{"organization":null}}' \
+    "{\"data\":{\"organization\":null},\"errors\":[$refusal]}"; do
+    types="$unread"
+    fields="$unread"
+    run "a token that may not read the types" 0 new task medium low --title t --body b --label ci
+    said "a token that may not read the types" "$work/err" "type, priority and effort"
+    said "a token that may not read the types" "$work/out" "https://github.com/Example-Org/Example/issues/4242"
+    said "the labels it was given" "$created" "--label ci"
+  done
+  said "a refusal" "$work/err" "Resource not accessible by integration"
+  if [[ "$(grep -c issueTypes "$calls")" -ne 1 ]]; then
+    echo "gh-fields: self-test failed: a refusal was asked again." >&2
+    exit 1
+  fi
 
   create=fail
   run "a refused gh issue create" 1 new bug high low --title t --body b
@@ -291,23 +306,38 @@ esac
 command -v gh >/dev/null 2>&1 || die "the GitHub CLI (gh) is not installed"
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 
+# What gh_json returns when GitHub answered with a refusal.
+readonly REFUSED=3
 ATTEMPTS="${FIELDS_ATTEMPTS:-4}"
 BACKOFF="${FIELDS_BACKOFF:-1}"
 [[ "$ATTEMPTS" =~ ^[1-9][0-9]*$ ]] || die "FIELDS_ATTEMPTS must be a positive integer, not '$ATTEMPTS'"
 [[ "$BACKOFF" =~ ^[0-9]+$ ]] || die "FIELDS_BACKOFF must be a whole number of seconds, not '$BACKOFF'"
 
 # gh_json ARGS…: the JSON answer of `gh ARGS…`, asked again while the call
-# fails or answers something that is no JSON, as GitHub does on a 502. A
-# GraphQL error is JSON and comes back as it is, for the caller to refuse.
+# fails or answers something that is no JSON, as GitHub does on a 502. An
+# answer that carries a refusal beside its data is final: gh_json returns
+# REFUSED and says it on stderr. What gh said last is in every failure.
 gh_json() {
-  local attempt=1 wait="$BACKOFF" out
+  local attempt=1 wait="$BACKOFF" out rc said
+  said="$(mktemp)"
   while :; do
-    if out="$(gh "$@" 2>/dev/null)" && printf '%s' "$out" | jq -e . >/dev/null 2>&1; then
+    rc=0
+    out="$(gh "$@" 2>> "$said")" || rc=$?
+    if [[ "$rc" -eq 0 ]] && printf '%s' "$out" | jq -e . >/dev/null 2>&1; then
+      rm -f "$said"
       printf '%s\n' "$out"
       return 0
     fi
+    # GitHub read the query and refused a part of it, so asking again brings
+    # the same answer.
+    if printf '%s' "$out" | jq -e '(.errors | type) == "array" and (.data | type) == "object"' >/dev/null 2>&1; then
+      echo "gh-fields: gh $1 $2 was refused: $(tail -n 1 "$said")" >&2
+      rm -f "$said"
+      return "$REFUSED"
+    fi
     if ((attempt >= ATTEMPTS)); then
-      echo "gh-fields: gh $1 $2 failed $attempt times" >&2
+      echo "gh-fields: gh $1 $2 failed $attempt times: $(tail -n 1 "$said")" >&2
+      rm -f "$said"
       return 1
     fi
     sleep "$wait"
@@ -390,17 +420,21 @@ show() {
 }
 
 # Whether this token may read the organisation's issue types at all. The
-# default GITHUB_TOKEN of a workflow may not, and GraphQL answers
-# `organization: null` rather than an error, so the read is a probe. A
+# default GITHUB_TOKEN of a workflow may not: GraphQL answers
+# `organization: null`, with the refusal in `errors`, and gh then prints that
+# answer and exits 1. So the read is a probe, and a refusal is its answer. A
 # probe GitHub never answers stops the run, so a lost answer never files
 # the issue without its fields.
 fields_readable() {
-  local answer
+  local answer rc=0
   answer="$(gh_json api graphql -f query='query($o:String!){ organization(login:$o){ issueTypes(first:20){ nodes{ id } } } }' \
-    -f o="$OWNER" |
-    jq -r 'if (.data.organization.issueTypes.nodes | type) == "array" then "yes" else "no" end')" ||
-    die "could not read the issue types of $OWNER"
-  [[ "$answer" == "yes" ]]
+    -f o="$OWNER")" || rc=$?
+  case "$rc" in
+    0) ;;
+    "$REFUSED") return 1 ;;
+    *) die "could not read the issue types of $OWNER" ;;
+  esac
+  printf '%s' "$answer" | jq -e '(.data.organization.issueTypes.nodes | type) == "array"' >/dev/null
 }
 
 # The issue `new` filed and the steps still owed to it, which the exit trap
