@@ -18,7 +18,7 @@ context:
     url: "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"
     version: "1.0.0"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "COMPOSITION.encounter.v1.Encounter"
   extensions:

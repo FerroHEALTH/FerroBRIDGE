@@ -18,7 +18,7 @@ context:
     url: "http://hl7.org/fhir/StructureDefinition/bodyweight"
     version: "4.0.1"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "OBSERVATION.body_weight.v2"
   start: "OBSERVATION.body_weight.v2"
