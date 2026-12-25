@@ -3,6 +3,12 @@
 
 //! `carePlanStatus`: the status of a plan from what became of it.
 
+#![expect(
+    clippy::disallowed_types,
+    clippy::expect_used,
+    reason = "the tests' steps and wire assertions are JSON, read by test plumbing"
+)]
+
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::library::request::CARE_PLAN_STATUS;
 use fhirconnect::engine::library::request::Following;
@@ -21,10 +27,6 @@ use super::element;
 
 /// Returns the latest steps of a plan of which `states` were recorded in one
 /// moment, each a state of `terminology`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn after(terminology: &str, states: &[&str]) -> Later {
     let acts = states
         .iter()
@@ -146,10 +148,6 @@ fn a_plan_stands_while_one_activity_does_and_an_end_wins_in_one_moment()
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn a_status_has_no_place_in_the_archetype() {
     let refused = Library.to_openehr(
         CARE_PLAN_STATUS,
