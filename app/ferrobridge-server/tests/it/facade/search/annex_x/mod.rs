@@ -326,6 +326,7 @@ struct Group {
 }
 
 mod consent;
+mod directive;
 mod endpoint;
 mod groups;
 mod party;

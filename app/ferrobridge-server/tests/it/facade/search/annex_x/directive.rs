@@ -1,0 +1,327 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What an advance directive says when it goes out as a `Consent`: each text
+//! under its own meaning, a status R4 has a code for or none, and never a
+//! directive the record calls absent.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use axum::body::Body;
+use http::Request;
+use http::StatusCode;
+use http::header;
+use serde_json::Value;
+use serde_json::json;
+
+use super::super::super::VERSION_ONE;
+use super::super::super::call;
+use super::super::super::stub::mount_read;
+use super::super::SUBJECT;
+use super::super::get;
+use super::super::matches;
+use super::super::mount_rows;
+use super::annex_x;
+use super::composition_of;
+use super::entry_row;
+use super::group_named;
+
+/// The extensions of FerroBRIDGE's own.
+const OWN: &str = "https://ferrobridge.eu/fhir/StructureDefinition/";
+
+/// A change to the recorded directive of the group's resource.
+enum Change {
+    /// The element is not recorded.
+    Without(&'static str),
+    /// The element holds this value.
+    Holds(&'static str, Value),
+}
+
+/// Collects each list of elements and clusters below `value`, the outermost
+/// of each branch.
+fn elements<'a>(value: &'a mut Value, found: &mut Vec<&'a mut Vec<Value>>) {
+    match value {
+        Value::Object(members) => {
+            for member in members.values_mut() {
+                elements(member, found);
+            }
+        }
+        Value::Array(items) => {
+            if items
+                .iter()
+                .any(|item| item["_type"] == "ELEMENT" || item["_type"] == "CLUSTER")
+            {
+                found.push(items);
+            } else {
+                for item in items {
+                    elements(item, found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Searches the directive the group's resource is stored as, after `changes`,
+/// and returns the matches.
+async fn searched(changes: Vec<Change>) -> Result<Vec<Value>, Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let group = group_named("EHDSAdvanceDirective")?;
+    let mut composition = composition_of(&harness, &group);
+    for change in changes {
+        let mut lists = Vec::new();
+        elements(&mut composition["content"], &mut lists);
+        let (Change::Without(code) | Change::Holds(code, _)) = &change;
+        let at = |item: &Value| {
+            item["archetype_node_id"]
+                .as_str()
+                .is_some_and(|id| id.contains(code))
+        };
+        let list = lists
+            .into_iter()
+            .find(|list| list.iter().any(at))
+            .ok_or_else(|| format!("no {code} is recorded"))?;
+        match &change {
+            Change::Without(_) => list.retain(|item| !at(item)),
+            Change::Holds(_, value) => {
+                for item in list.iter_mut().filter(|item| at(item)) {
+                    item["value"] = value.clone();
+                }
+            }
+        }
+    }
+    mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    let (status, body) = get(&harness, &format!("Consent?patient={SUBJECT}&scope=adr")).await?;
+    if status != StatusCode::OK {
+        return Err(format!("the search answered {status}: {body}").into());
+    }
+    Ok(matches(&body)
+        .iter()
+        .map(|found| found["resource"].clone())
+        .collect())
+}
+
+/// Returns the one directive the search answers after `changes`.
+async fn directive(changes: Vec<Change>) -> Result<Value, Box<dyn Error>> {
+    let mut found = searched(changes).await?;
+    if found.len() != 1 {
+        return Err(format!("the search answered {} directives", found.len()).into());
+    }
+    Ok(found.remove(0))
+}
+
+/// Returns the extension `url` of `consent`.
+fn extension<'a>(consent: &'a Value, url: &str) -> Option<&'a Value> {
+    consent["extension"]
+        .as_array()?
+        .iter()
+        .find(|extension| extension["url"] == url)
+}
+
+/// Returns the narrative of `consent`.
+fn narrative(consent: &Value) -> &str {
+    consent["text"]["div"].as_str().unwrap_or_default()
+}
+
+/// Returns a `DV_TEXT` of `words`.
+fn words(words: &str) -> Value {
+    json!({ "_type": "DV_TEXT", "value": words })
+}
+
+/// Returns the archetype's own status `code`, `value`.
+fn status(code: &str, value: &str) -> Value {
+    json!({
+        "_type": "DV_CODED_TEXT",
+        "value": value,
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+            "code_string": code
+        }
+    })
+}
+
+/// The slot the document of the directive stands in.
+const DOCUMENT: &str = "media_file";
+
+#[tokio::test]
+async fn do_not_resuscitate_goes_out_without_a_status_or_a_document() -> Result<(), Box<dyn Error>>
+{
+    let consent = directive(vec![Change::Without("at0004"), Change::Without(DOCUMENT)]).await?;
+    assert_eq!("active", consent["status"], "{consent}");
+    assert_eq!(None, consent.get("sourceAttachment"), "{consent}");
+    assert_eq!(
+        json!([
+            { "coding": [{ "system": "http://loinc.org", "code": "42348-3" }] },
+            { "text": "Resuscitation directive" }
+        ]),
+        consent["category"],
+        "{consent}"
+    );
+    let said = extension(&consent, &format!("{OWN}advance-directive-description"));
+    assert_eq!(
+        Some(&json!("Do not resuscitate")),
+        said.map(|said| &said["valueString"]),
+        "{consent}"
+    );
+    assert!(
+        narrative(&consent).contains("Description: Do not resuscitate"),
+        "{consent}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_condition_is_never_read_as_a_comment() -> Result<(), Box<dyn Error>> {
+    let consent = directive(Vec::new()).await?;
+    let condition = extension(
+        &consent,
+        "http://hl7.eu/fhir/StructureDefinition/consent-relatedCondition",
+    );
+    assert_eq!(
+        Some(&json!("Only when terminally ill")),
+        condition.map(|condition| &condition["valueReference"]["display"]),
+        "{consent}"
+    );
+    let comment = extension(&consent, "http://hl7.org/fhir/StructureDefinition/note");
+    assert_eq!(
+        Some(&json!("Discussed with the family")),
+        comment.map(|comment| &comment["valueAnnotation"]["text"]),
+        "{consent}"
+    );
+    let location = extension(&consent, &format!("{OWN}advance-directive-location"));
+    assert_eq!(
+        Some(&json!("With the general practitioner")),
+        location.map(|location| &location["valueString"]),
+        "{consent}"
+    );
+    for line in [
+        "Type: Resuscitation directive",
+        "Applies when: Only when terminally ill",
+        "Comment: Discussed with the family",
+        "Location: With the general practitioner",
+        "Valid from: 2026-02-01",
+        "The document is attached.",
+    ] {
+        assert!(narrative(&consent).contains(line), "{line}: {consent}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_status_in_words_is_given_in_its_words_and_as_no_code() -> Result<(), Box<dyn Error>> {
+    let consent = directive(vec![Change::Holds("at0004", words("Revoked"))]).await?;
+    assert_eq!(None, consent.get("status"), "{consent}");
+    assert_eq!(
+        json!([{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        }]),
+        consent["_status"]["extension"],
+        "{consent}"
+    );
+    let said = extension(&consent, &format!("{OWN}advance-directive-status"));
+    assert_eq!(
+        Some(&json!("Revoked")),
+        said.map(|said| &said["valueString"]),
+        "{consent}"
+    );
+    assert!(
+        narrative(&consent).contains("Status in the record: Revoked"),
+        "{consent}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_directive_recorded_absent_or_unknown_is_not_given() -> Result<(), Box<dyn Error>> {
+    for (code, value) in [("at0045", "Absent"), ("at0047", "Unknown")] {
+        let found = searched(vec![Change::Holds("at0004", status(code, value))]).await?;
+        assert_eq!(Vec::<Value>::new(), found, "{value}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_directive_with_nothing_but_a_document_is_given() -> Result<(), Box<dyn Error>> {
+    let consent = directive(
+        [
+            "at0004", "at0005", "at0006", "at0007", "at0038", "at0027", "at0058",
+        ]
+        .into_iter()
+        .map(Change::Without)
+        .collect(),
+    )
+    .await?;
+    assert_eq!("active", consent["status"], "{consent}");
+    assert_eq!(
+        "http://example.org/fhir/Binary/synthetic-directive", consent["sourceAttachment"]["url"],
+        "{consent}"
+    );
+    // NOTE: FHIR R4 consent.html ppc-1: "Either a Policy or PolicyRule".
+    assert_eq!(
+        json!([{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        }]),
+        consent["policyRule"]["extension"],
+        "{consent}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_mandate_is_the_rule_the_directive_rests_on() -> Result<(), Box<dyn Error>> {
+    let consent = directive(Vec::new()).await?;
+    assert_eq!(
+        json!({ "text": "The law on medical treatment" }),
+        consent["policyRule"],
+        "{consent}"
+    );
+    let address = json!({ "_type": "DV_URI", "value": "http://example.org/law" });
+    let consent = directive(vec![Change::Holds("at0027", address)]).await?;
+    assert_eq!(
+        json!([{ "uri": "http://example.org/law" }]),
+        consent["policy"],
+        "{consent}"
+    );
+    assert_eq!(None, consent.get("policyRule"), "{consent}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_that_would_lose_its_kind_or_a_rule_is_refused() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let sent = group_named("EHDSAdvanceDirective")?.resource;
+    let mut kinds = sent.clone();
+    kinds["category"]
+        .as_array_mut()
+        .ok_or("the categories")?
+        .push(json!({ "text": "Power of attorney" }));
+    let mut ruled = sent;
+    ruled["provision"]["actor"] = json!([{
+        "role": { "text": "Decides for the patient" },
+        "reference": { "display": "The synthetic daughter" }
+    }]);
+    for (resource, lost) in [
+        (kinds, "Consent.category"),
+        (ruled, "Consent.provision.actor[0]"),
+    ] {
+        let (status, body) = call(
+            harness.app(),
+            Request::post("/fhir/Consent")
+                .header(header::CONTENT_TYPE, "application/fhir+json")
+                .body(Body::from(resource.to_string()))?,
+        )
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{lost}: {body}");
+        assert!(body.to_string().contains(lost), "{lost}: {body}");
+    }
+    Ok(())
+}

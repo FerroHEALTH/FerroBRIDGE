@@ -387,6 +387,12 @@ fn weighs(member: &Member, path: &str) -> bool {
     if name == "value[x]" {
         return resource == "Observation";
     }
+    if resource == "Consent" {
+        // NOTE: no specification governs this: our own design; `FiveWs` maps no element of `Consent`
+        // to `what`, and a kind (`dnr`) or a rule that is lost makes it another consent.
+        return covers("Consent.provision", path) && name != "display"
+            || nested.is_none() && name == "category";
+    }
     nested.is_none()
         && ABOUT
             .iter()
@@ -534,6 +540,39 @@ pub(super) mod tests {
                 &request(r#","occurrenceDateTime":"2026-03-02""#),
                 &["ServiceRequest.code", "ServiceRequest.occurrence"]
             ))
+        );
+    }
+
+    #[test]
+    fn a_consent_that_loses_its_kind_or_a_rule_is_another_consent() {
+        let sent = r#"{"resourceType":"Consent",
+            "category":[{"coding":[{"code":"42348-3"}]},
+                {"coding":[{"code":"dnr","display":"Do Not Resuscitate"}]}],
+            "organization":[{"display":"The practice"}],
+            "provision":{"period":{"start":"2026-02-01"},
+                "actor":[{"reference":{"display":"The daughter"}}]}}"#;
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Consent.category[1]"),
+                (Weight::Meaning, "Consent.provision.actor[0]"),
+                (Weight::Detail, "Consent.organization[0].display"),
+            ],
+            paths(&found(
+                sent,
+                &["Consent.category[0]", "Consent.provision.period.start"]
+            ))
+        );
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Consent.provision"),
+                (Weight::Detail, "Consent.category[1].coding[0].display"),
+                (Weight::Detail, "Consent.organization[0].display"),
+            ],
+            paths(&found(
+                sent,
+                &["Consent.category[0]", "Consent.category[1].coding[0].code"]
+            )),
+            "the label of a stored code is a detail"
         );
     }
 

@@ -33,6 +33,7 @@ use url::Url;
 use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
+use crate::facade::handlers::narrative;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -474,6 +475,7 @@ fn decorate(
         );
     }
     body.insert(String::from("meta"), Value::Object(meta));
+    narrative::fill(&mut body);
     let absent = complete::absent_required(&body, resource_type);
     if !absent.is_empty() {
         tracing::error!(
