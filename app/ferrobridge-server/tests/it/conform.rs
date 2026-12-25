@@ -6,7 +6,7 @@
 //! A stub that takes every body lets a case pass for a write no CDR takes.
 //! [`checked`] puts the check of a commit in front of whatever a case mounts: the
 //! reference model, the openEHR terminology and the operational template, by the
-//! validator of `openehr-sdt`, which FerroEHR runs too. ITS-REST 1.1.0 answers a
+//! validator of `openehr-sdt`, which `FerroEHR` runs too. ITS-REST 1.1.0 answers
 //! content that fails it with `422` (`responses/422.yaml`).
 //!
 //! The templates are the ones the mapping set under test was compiled against, so
