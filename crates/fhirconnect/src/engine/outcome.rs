@@ -51,16 +51,7 @@ impl<T> Outcome<T> {
     /// Wraps a produced value that took no declared loss.
     #[must_use]
     pub const fn clean(value: T) -> Self {
-        Self {
-            value,
-            warnings: Vec::new(),
-            created: Vec::new(),
-            consumed: Vec::new(),
-            subject: Vec::new(),
-            reads: Vec::new(),
-            arrived: Vec::new(),
-            displaced: Vec::new(),
-        }
+        Self::new(value, Vec::new())
     }
 
     /// Wraps a produced value with the losses the run declared.

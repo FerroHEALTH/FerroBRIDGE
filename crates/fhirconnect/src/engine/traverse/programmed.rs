@@ -48,14 +48,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
     ) -> Result<Vec<Binding>, EngineError> {
         if self.seams.functions().takes_whole_list(code) {
-            return match self.direction {
-                Direction::FhirToOpenehr => {
-                    self.programmed_list(mapping, parent, inputs, (code, ports))
-                }
-                Direction::OpenehrToFhir => {
-                    self.programmed_list_out(mapping, parent, inputs, (code, ports))
-                }
-            };
+            return self.programmed_list(mapping, parent, inputs, (code, ports));
         }
         let bindings = self.bindings(mapping, parent, inputs)?;
         for (input, binding) in inputs.iter().zip(bindings.iter()) {
@@ -77,8 +70,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         Ok(bindings)
     }
 
-    /// Runs a function that takes a whole list over every entry of `inputs` at
-    /// once, so each of them arrives in what it writes.
+    /// Runs a function that takes a whole list: over every entry of `inputs` at
+    /// once going in, so each of them arrives in what it writes, and going out
+    /// with each entry it returns at an element of its own.
     fn programmed_list(
         &mut self,
         mapping: &Mapping,
@@ -89,6 +83,22 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let (Some(target), Some(last)) = (mapping.fhir(), inputs.last()) else {
             return Ok(Vec::new());
         };
+        if self.direction == Direction::OpenehrToFhir {
+            let mut all = Vec::new();
+            for input in inputs {
+                let produced = self.produced_out(mapping, code, ports, input)?;
+                let Some(Value::Array(entries)) = produced else {
+                    continue;
+                };
+                let several = vec![input.clone(); entries.len()];
+                let bindings = self.bindings(mapping, parent, &several)?;
+                for (entry, binding) in entries.into_iter().zip(&bindings) {
+                    self.merge_fhir(mapping, target, binding, entry)?;
+                }
+                all.extend(bindings);
+            }
+            return Ok(all);
+        }
         let bindings = self.bindings(mapping, parent, core::slice::from_ref(last))?;
         let mut entries = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -103,35 +113,6 @@ impl<T: Table + ?Sized> Run<'_, T> {
             self.arrivals.end();
         }
         Ok(bindings)
-    }
-
-    /// Runs a function that writes a whole list over the values at its ports,
-    /// and writes each entry it returns at an element of its own.
-    fn programmed_list_out(
-        &mut self,
-        mapping: &Mapping,
-        parent: &Binding,
-        inputs: &[Occurrence],
-        (code, ports): (&str, &[Port]),
-    ) -> Result<Vec<Binding>, EngineError> {
-        let mut all = Vec::new();
-        for input in inputs {
-            let values = self.port_values(mapping, ports, input)?;
-            let produced = self
-                .seams
-                .functions()
-                .to_fhir(code, &values)
-                .map_err(|source| refusal(mapping, code, source))?;
-            let (Some(Value::Array(entries)), Some(target)) = (produced, mapping.fhir()) else {
-                continue;
-            };
-            let bindings = self.bindings(mapping, parent, &vec![input.clone(); entries.len()])?;
-            for (entry, binding) in entries.into_iter().zip(&bindings) {
-                self.merge_fhir(mapping, target, binding, entry)?;
-            }
-            all.extend(bindings);
-        }
-        Ok(all)
     }
 
     /// Runs the function over one FHIR element and writes each port it
@@ -234,25 +215,22 @@ impl<T: Table + ?Sized> Run<'_, T> {
             ));
             return Ok(());
         }
-        let values = self.port_values(mapping, ports, input)?;
-        let produced = self
-            .seams
-            .functions()
-            .to_fhir(code, &values)
-            .map_err(|source| refusal(mapping, code, source))?;
+        let produced = self.produced_out(mapping, code, ports, input)?;
         let (Some(element), Some(target)) = (produced, mapping.fhir()) else {
             return Ok(());
         };
         self.merge_fhir(mapping, target, binding, element)
     }
 
-    /// Returns the values the node of each port holds for one input instance.
-    fn port_values(
+    /// Returns what the function makes of the values its ports hold for one
+    /// input instance.
+    fn produced_out(
         &self,
         mapping: &Mapping,
+        code: &str,
         ports: &[Port],
         input: &Occurrence,
-    ) -> Result<Ports, EngineError> {
+    ) -> Result<Option<Value>, EngineError> {
         let mut values = Ports::new();
         if let Some(anchor) = mapping.openehr() {
             let positions = Self::positions_of(mapping, input, anchor)?;
@@ -280,7 +258,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 values = values.with_each(port.name(), data);
             }
         }
-        Ok(values)
+        self.seams
+            .functions()
+            .to_fhir(code, &values)
+            .map_err(|source| refusal(mapping, code, source))
     }
 
     /// Returns the FHIR element one input occurrence names, `None` when the
