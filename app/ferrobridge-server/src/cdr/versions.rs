@@ -67,8 +67,12 @@ impl CdrClient {
         };
         let client = self.call(crate::cdr::representation())?;
         let params = DefinitionTemplateAdl2ListParams {
+            accept: None,
             template_id: Some(format!("{major}*")),
-            ..DefinitionTemplateAdl2ListParams::default()
+            concept: None,
+            version: None,
+            offset: None,
+            fetch: None,
         };
         let answered = DefinitionClient::new(&client)
             .definition_template_adl2_list(&params)
