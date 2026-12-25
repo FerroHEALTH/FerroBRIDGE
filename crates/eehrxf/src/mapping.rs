@@ -60,6 +60,7 @@ use openehr_mapping_core::template::TemplateSource;
 
 use crate::mappings::Note;
 use crate::mappings::Project;
+use crate::terminology::system::known;
 use crate::terminology::system::rewrite_systems;
 use crate::transformation::Pin;
 
@@ -624,7 +625,7 @@ fn systems(bundle: &mut Bundle) -> Result<(), MappingError> {
         let kind = text(&object, "resourceType")
             .unwrap_or("Resource")
             .to_owned();
-        if rewrite_systems(&mut object, &kind).map_err(system_error)? {
+        if rewrite_systems(&mut object, &kind, known).map_err(system_error)? {
             *resource = Resource::from_json(&object, &mut fhir_types::codec::Path::root(&kind))
                 .map_err(system_error)?;
         }

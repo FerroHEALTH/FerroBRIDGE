@@ -22,6 +22,12 @@
 //! it is left as recorded. The resource's `meta` and the resources it
 //! contains are not translated.
 //!
+//! A code system the record names by a short name, such as an openEHR
+//! terminology id, is first asked of the server's registry, and a name it
+//! registers for one system becomes that system's address. Any other name stays as
+//! recorded and is answered by [`Translator::unregistered`]. No specification
+//! governs the lookup: our own design.
+//!
 //! A translator given [`Binding`]s ([`Translator::with_bindings`]) also asks,
 //! for each concept at a bound element that carries no coding in the
 //! binding's systems, for a translation into its targets, whether or not the
@@ -55,6 +61,7 @@ use crate::terminology::Terminology;
 use crate::terminology::TerminologyError;
 use crate::terminology::Translated;
 use crate::terminology::ehn;
+use crate::terminology::system;
 use crate::terminology::walk;
 use crate::terminology::walk::Coded;
 use crate::terminology::walk::Step;
@@ -257,6 +264,8 @@ pub struct Translator<'t> {
     mapped: Vec<Mapping>,
     unmapped: Vec<Untranslated>,
     unbound: Vec<Unbound>,
+    registered: BTreeMap<String, Option<String>>,
+    unregistered: Vec<String>,
 }
 
 /// One coding a translation added, with its mapping provenance (draft
@@ -286,6 +295,8 @@ impl<'t> Translator<'t> {
             mapped: Vec::new(),
             unmapped: Vec::new(),
             unbound: Vec::new(),
+            registered: BTreeMap::new(),
+            unregistered: Vec::new(),
         }
     }
 
@@ -304,6 +315,13 @@ impl<'t> Translator<'t> {
     #[must_use]
     pub fn unbound(&self) -> &[Unbound] {
         &self.unbound
+    }
+
+    /// Returns each code system name that stayed as recorded, since no address
+    /// is registered for it, once for each resource that holds it.
+    #[must_use]
+    pub fn unregistered(&self) -> &[String] {
+        &self.unregistered
     }
 
     /// Returns the translator for content not written in English: a concept
@@ -343,12 +361,16 @@ impl<'t> Translator<'t> {
     /// admits, or that sits at a bound element with no coding in the
     /// binding's systems, added after the concept's own codings.
     ///
+    /// A code system the resource names without an address takes the one the
+    /// server registers for the name; a name it registers for none, or for
+    /// several, stays and is in [`Translator::unregistered`].
+    ///
     /// With no server configured, `resource` is answered as it is.
     ///
     /// # Errors
     ///
-    /// [`TranslationError::Terminology`] for a `$translate` that gives no
-    /// answer, [`TranslationError::Encode`] and [`TranslationError::Decode`]
+    /// [`TranslationError::Terminology`] for a `$translate` or a registry
+    /// search that gives no answer, [`TranslationError::Encode`] and [`TranslationError::Decode`]
     /// for a resource that does not encode or decode, and
     /// [`TranslationError::Unwalkable`] for one holding an element the R4
     /// table does not describe.
@@ -357,11 +379,6 @@ impl<'t> Translator<'t> {
         resource: &Resource,
         preferred: impl Fn(&str) -> bool + Sync,
     ) -> Result<Resource, TranslationError> {
-        // NOTE: eHN PS Art 10(7) is the rule when no transcoding exists, and the server is
-        // optional, so with none configured each code is transferred as recorded.
-        if !self.terminology.is_configured() {
-            return Ok(resource.clone());
-        }
         let mut object =
             Json::to_json(resource).map_err(|source| TranslationError::Encode { source })?;
         let kind = object
@@ -369,11 +386,17 @@ impl<'t> Translator<'t> {
             .and_then(Value::as_str)
             .unwrap_or("Resource")
             .to_owned();
-        let pending = untranscoded(&object, &kind, &preferred, self.targets, self.bindings)?;
-        if pending.is_empty() {
+        let named = self.address(&mut object, &kind).await?;
+        // NOTE: eHN PS Art 10(7) is the rule when no transcoding exists, and the server is
+        // optional, so with none configured each code is transferred as recorded.
+        if !self.terminology.is_configured() {
             return Ok(resource.clone());
         }
-        let mut changed = false;
+        let pending = untranscoded(&object, &kind, &preferred, self.targets, self.bindings)?;
+        if pending.is_empty() && !named {
+            return Ok(resource.clone());
+        }
+        let mut changed = named;
         for concept in pending {
             let binding = self
                 .unmet(concept.binding, concept.verify, &concept.originals)
@@ -439,6 +462,28 @@ impl<'t> Translator<'t> {
         }
         Resource::from_json(&object, &mut Path::root(&kind))
             .map_err(|source| TranslationError::Decode { source })
+    }
+
+    /// Gives each coding of `object`, a resource of type `kind`, whose system
+    /// is a name the address the server registers for it, and answers whether
+    /// any changed.
+    async fn address(&mut self, object: &mut Object, kind: &str) -> Result<bool, TranslationError> {
+        let unwalkable = |refused: walk::Unwalkable| TranslationError::Unwalkable {
+            location: refused.location,
+        };
+        for name in system::names(object, kind).map_err(unwalkable)? {
+            if !self.registered.contains_key(&name) {
+                let found = self.terminology.system_named(&name).await?;
+                self.registered.insert(name.clone(), found);
+            }
+            if self.registered.get(&name).is_none_or(Option::is_none) {
+                self.unregistered.push(name);
+            }
+        }
+        system::rewrite_systems(object, kind, |name| {
+            self.registered.get(name).cloned().flatten()
+        })
+        .map_err(unwalkable)
     }
 
     /// Gives each of `codings` the designation in `language` the server holds
