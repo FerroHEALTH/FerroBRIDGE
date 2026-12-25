@@ -116,8 +116,8 @@ definition
             }
         }
         items matches {
-            use_archetype INSTRUCTION[at0000.2, openEHR-EHR-INSTRUCTION.medication_order-ferrobridge_summary.v3]
-            use_archetype ACTION[at0000.3, openEHR-EHR-ACTION.medication.v1]
+            use_archetype INSTRUCTION[at0000.2, openEHR-EHR-INSTRUCTION.medication_order-ferrobridge_summary.v3] occurrences matches {0..*}
+            use_archetype ACTION[at0000.3, openEHR-EHR-ACTION.medication.v1] occurrences matches {0..*}
         }
     }
 
@@ -164,7 +164,7 @@ description
 definition
     SECTION[at0000.1] matches {
         items matches {
-            use_archetype ACTION[at0001.1, openEHR-EHR-ACTION.medication.v1]
+            use_archetype ACTION[at0001.1, openEHR-EHR-ACTION.medication.v1] occurrences matches {0..*}
         }
     }
 

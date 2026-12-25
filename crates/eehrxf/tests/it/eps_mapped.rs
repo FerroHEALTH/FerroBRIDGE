@@ -539,6 +539,44 @@ fn one_archetype_in_two_sections_is_placed_by_the_section_that_holds_it()
 }
 
 #[test]
+fn every_medicine_and_every_vaccine_is_an_entry_of_its_own() -> Result<(), Box<dyn Error>> {
+    let composition = composition(&[
+        section(
+            MEDICATION_SUMMARY,
+            &[
+                order(MEDICINE),
+                order("C09AA05"),
+                taken("B01AC06"),
+                taken("C10AA05"),
+            ],
+        ),
+        section(
+            IMMUNISATIONS,
+            &[administered(VACCINE), administered("836374004")],
+        ),
+    ]);
+    let resources = run(
+        &summary()?,
+        &composition,
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let listed = |section: &str| -> Result<Vec<String>, Box<dyn Error>> {
+        let mut found = Vec::new();
+        for entry in section_entries(&resources, section)? {
+            found.extend(codes(entry)?);
+        }
+        found.sort_unstable();
+        Ok(found)
+    };
+    assert_eq!(
+        vec!["B01AC06", "C09AA05", "C10AA05", MEDICINE],
+        listed(MEDICATIONS)?
+    );
+    assert_eq!(vec!["836374004", VACCINE], listed(IMMUNIZATIONS)?);
+    Ok(())
+}
+
+#[test]
 fn a_vaccine_alone_writes_no_medication_summary_entry() -> Result<(), Box<dyn Error>> {
     let composition = composition(&[section(IMMUNISATIONS, &[administered(VACCINE)])]);
     let resources = run(
