@@ -35,7 +35,7 @@ Knowledge Manager.
 | The name of a result (OBX-3) | Analyte name |
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result, once for each value of a repeated OBX-5 |
 | Its range (OBX-7) | The normal range of the value, for a range of numbers such as `3.5-5.6`, `<5` or `>60`. A range of one limit also stands in the comment as the sender wrote it, since `<5` leaves 5 out. Any other text, such as `see report`, stands in the comment alone |
-| Its flag (OBX-8) | Reference range guidance |
+| Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
 | Its status (OBX-11) | Result status |
 | Its method (OBX-17) | Test method |
 | The device that gave it (OBX-18) | Medical device, with that result |

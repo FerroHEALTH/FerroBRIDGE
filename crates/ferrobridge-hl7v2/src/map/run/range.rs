@@ -136,11 +136,6 @@ mod tests {
         ))
     }
 
-    /// Both limits, each as written.
-    fn both(low: &str, high: &str) -> Option<(Option<String>, Option<String>)> {
-        Some((Some(low.to_owned()), Some(high.to_owned())))
-    }
-
     #[test]
     fn a_range_of_two_numbers_keeps_each_as_it_was_written() {
         for (text, low, high) in [
@@ -152,7 +147,8 @@ mod tests {
             ("-2 - 2", "-2", "2"),
             ("5-5", "5", "5"),
         ] {
-            assert_eq!(both(low, high), written(text), "{text}");
+            let both = Some((Some(low.to_owned()), Some(high.to_owned())));
+            assert_eq!(both, written(text), "{text}");
         }
     }
 

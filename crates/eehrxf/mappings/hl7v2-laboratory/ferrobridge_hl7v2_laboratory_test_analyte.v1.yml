@@ -62,6 +62,44 @@ mappings:
                       with:
                         fhir: "high"
                         openehr: "value/normal_range/upper"
+              # NOTE: openEHR RM data_types §DV_ORDERED: `normal_status` is a code of the openEHR code set
+              # normal_statuses, whose codes are those HL7 has for the same flags. The flag as sent is in
+              # at0004.
+              - name: "status"
+                with:
+                  fhir: "$resource.interpretation.coding"
+                  openehr: "$openehrRoot"
+                  type: "NONE"
+                fhirCondition:
+                  targetRoot: "$resource.interpretation.coding"
+                  targetAttribute: "system"
+                  operator: "one of"
+                  criteria: "[http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation]"
+                followedBy:
+                  mappings:
+                    - name: "code"
+                      with:
+                        fhir: "code"
+                        openehr: "value/normal_status/code_string"
+                      fhirCondition:
+                        targetRoot: "$resource.interpretation.coding"
+                        targetAttribute: "code"
+                        operator: "one of"
+                        criteria: "[HHH, HH, H, N, L, LL, LLL]"
+                    - name: "codeSet"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$resource.interpretation.coding"
+                        targetAttribute: "code"
+                        operator: "one of"
+                        criteria: "[HHH, HH, H, N, L, LL, LLL]"
+                      manual:
+                        - name: "normalStatuses"
+                          openehr:
+                            - path: "value/normal_status/terminology_id/value"
+                              value: "openehr_normal_statuses"
 
   # NOTE: the v2-to-FHIR guide writes each value of a repeated OBX-5 as a component with the name of
   # the result itself, and the archetype takes the result element any number of times.

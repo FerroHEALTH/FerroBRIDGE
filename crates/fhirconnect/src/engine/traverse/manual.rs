@@ -171,7 +171,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<(), EngineError> {
         let mut elements: Vec<(&OpenehrTarget, serde_json::Map<String, serde_json::Value>)> =
             Vec::new();
-        // A fixed number is one attribute of a value other mappings fill, never a value of its own.
+        // A fixed number, or a code of `DV_ORDERED.normal_status`, is one attribute of a value other
+        // mappings fill, never a value of its own.
         let mut part = false;
         for path in entry.openehr() {
             let Target::Openehr(ref target) = *path.target() else {
@@ -199,7 +200,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
             };
             let text = self.manual_text(mapping, entry, path.value())?;
             let value = match rm::carried::carried(target.value_class(), written) {
-                Some((_, Carried::Text)) => serde_json::Value::String(String::from(text)),
+                Some((_, Carried::Text)) => {
+                    part |= written.first() == Some(&"normal_status");
+                    serde_json::Value::String(String::from(text))
+                }
                 Some((_, Carried::Integer)) => {
                     part = true;
                     let number = text.parse::<i64>().map_err(|_refused| unsupported())?;
