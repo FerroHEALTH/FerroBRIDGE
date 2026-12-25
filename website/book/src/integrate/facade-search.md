@@ -147,21 +147,6 @@ key that is unique per composition.
 | `_total` | `none`, `estimate` or `accurate` |
 | `_include` | `[type]:[parameter]` or `[type]:[parameter]:[target type]` for a declared include; `:iterate` and any other include are a `400`, or ignored under `Prefer: handling=lenient` |
 
-#### A code system searched by its address
-
-A read gives a code the
-[address of its code system](fhir-facade.md#a-code-system-the-record-names), and
-a search with that address finds the code under the name the record keeps.
-
-| The terminology server | The search |
-|---|---|
-| registers names for the address | looks for each of them too, kept as `[terminology.cache]` says. A name it registers for several addresses is left out, because a read leaves it as recorded |
-| keeps no registry (`404`) | looks for the address, openEHR's name and the one under `systems` |
-| does not answer | is a `502`, so it never leaves a record out without a word |
-| is not configured | looks for the address, openEHR's name and the one under `systems`. When that is the address alone, the answer says so in an `OperationOutcome` entry |
-
-No specification governs this: our own design.
-
 A comma inside a value is an OR and a repeated parameter an AND. An empty
 parameter is ignored. A subject resolves to its person through the party read
 and ITI-83 on every request, so after a merge in the patient index the
@@ -192,6 +177,21 @@ this server does not support. A modifier on the chain is a `400`, and a
 `subject:Group.identifier` names a target that is never an EHR subject, so it
 matches nothing. The `CapabilityStatement` states the chain in the
 `documentation` of each subject parameter, and only while it is on.
+
+### A code system searched by its address
+
+A read gives a code the
+[address of its code system](fhir-facade.md#a-code-system-the-record-names), and
+a search with that address finds the code under the name the record keeps.
+
+| The terminology server | The search |
+|---|---|
+| registers names for the address | looks for each of them too, kept as `[terminology.cache]` says. A name it registers for several addresses is left out, because a read leaves it as recorded |
+| keeps no registry (`404`) | looks for the address, openEHR's name and the one under `systems` |
+| does not answer | is a `502`, so it never leaves a record out without a word |
+| is not configured | looks for the address, openEHR's name and the one under `systems`. When that is the address alone, the answer says so in an `OperationOutcome` entry |
+
+No specification governs this: our own design.
 
 ### The searchset
 

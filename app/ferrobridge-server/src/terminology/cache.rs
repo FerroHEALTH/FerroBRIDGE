@@ -231,7 +231,7 @@ impl Cache {
     }
 
     /// Keeps `names`, the names the server registers for the code system of the
-    /// address `uri`, as long as [`Cache::put_system`] keeps an address.
+    /// address `uri`, for `max_ttl`, as an address is kept.
     pub(super) fn put_names(&self, uri: &str, names: &[String], now: Instant) {
         self.put(
             Question::Names(uri.to_owned()),

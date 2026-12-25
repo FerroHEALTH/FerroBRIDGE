@@ -210,7 +210,7 @@ pub(crate) async fn search(
     .await?;
     page_reply(
         (base, resource_type),
-        &criteria,
+        (&criteria, &names),
         (page_size, &fingerprint),
         answered,
     )
@@ -224,7 +224,7 @@ pub(crate) async fn search(
 )]
 fn page_reply(
     (base, resource_type): (&str, &str),
-    criteria: &Criteria,
+    (criteria, names): (&Criteria, &Names),
     (page_size, fingerprint): (u32, &str),
     (page, total): (Page, Option<u64>),
 ) -> Result<Response, Refusal> {

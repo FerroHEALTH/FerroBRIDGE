@@ -168,7 +168,8 @@ pub(crate) fn search_total(version: WireVersion, answer: &Answer) -> Result<u32,
 /// What of a `NamingSystem` search answer is read: [`crate::wire::systems`] or
 /// [`crate::wire::names`].
 #[cfg(feature = "client")]
-pub(crate) type Registered = fn(WireVersion, &str, &str, &str) -> Result<Vec<String>, BodyError>;
+pub(crate) type Registered =
+    fn(WireVersion, &str, &str, &str) -> Result<Vec<String>, crate::error::BodyError>;
 
 /// Returns what `read` takes from the `NamingSystem` search `answer` carries,
 /// asked as `operation` for `kind` and the unique id `value`.

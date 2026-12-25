@@ -44,8 +44,9 @@ pub struct Resolved {
 
 /// Returns the conditions `declared` runs for `criteria` over `templates`, the
 /// versions of its template ([`crate::cdr::CdrClient::versions`]), or `None` when the
-/// identity map already shows it can match nothing. A code system is looked for
-/// under each of its `names`.
+/// identity map already shows it can match nothing.
+///
+/// A code system is looked for under each of its `names`.
 ///
 /// # Errors
 ///
@@ -228,7 +229,7 @@ fn token_condition(
 ) -> Result<Vec<WhereExpr>, CriteriaError> {
     // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
     // a record other systems wrote names its own, which [`Names`] holds.
-    let named: Vec<String> = match token.system() {
+    let terminologies: Vec<String> = match token.system() {
         System::Is(uri) => names
             .of(uri, parameter)
             .into_iter()
@@ -253,7 +254,7 @@ fn token_condition(
         System::Absent => parts.push(aql::not(aql::exists(system()?))),
         System::Is(_) => {
             let path = system()?;
-            parts.extend(aql::any(named.iter().map(|terminology| {
+            parts.extend(aql::any(terminologies.iter().map(|terminology| {
                 aql::compare(path.clone(), CompOp::Eq, terminology)
             })));
         }
@@ -274,12 +275,14 @@ fn token_condition(
                 .mapped_code(alias, None)
                 .map(|path| aql::compare(path, CompOp::Eq, code)),
         ),
-        (System::Is(_), Some(code)) => held.extend(named.iter().filter_map(|terminology| {
-            parameter
-                .mapped_code(alias, Some(terminology))
-                .map(|path| aql::compare(path, CompOp::Eq, code))
-        })),
-        (System::Is(_), None) => held.extend(named.iter().filter_map(|terminology| {
+        (System::Is(_), Some(code)) => {
+            held.extend(terminologies.iter().filter_map(|terminology| {
+                parameter
+                    .mapped_code(alias, Some(terminology))
+                    .map(|path| aql::compare(path, CompOp::Eq, code))
+            }));
+        }
+        (System::Is(_), None) => held.extend(terminologies.iter().filter_map(|terminology| {
             parameter
                 .mapped_system(alias)
                 .map(|path| aql::compare(path, CompOp::Eq, terminology))
