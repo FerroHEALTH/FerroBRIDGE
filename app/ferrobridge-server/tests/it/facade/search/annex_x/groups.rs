@@ -443,7 +443,7 @@ pub(super) fn group_advance_directive() -> Group {
                 { "coding": [{ "system": "http://loinc.org", "code": "42348-3" }]},
                 { "text": "Resuscitation directive" }
             ],
-            "policyRule": { "text": "The law on medical treatment" },
+            "policyRule": { "coding": [{ "display": "The law on medical treatment" }] },
             "patient": subject(),
             "dateTime": "2026-02-01T10:00:00Z",
             "sourceAttachment": {

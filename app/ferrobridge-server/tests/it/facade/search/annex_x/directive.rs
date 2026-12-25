@@ -40,6 +40,10 @@ enum Change {
     Without(&'static str),
     /// The element holds this value.
     Holds(&'static str, Value),
+    /// The element is recorded a second time, with this value.
+    Again(&'static str, Value),
+    /// A cluster of this archetype stands beside the element.
+    Beside(&'static str, &'static str),
 }
 
 /// Collects each list of elements and clusters below `value`, the outermost
@@ -76,7 +80,10 @@ async fn searched(changes: Vec<Change>) -> Result<Vec<Value>, Box<dyn Error>> {
     for change in changes {
         let mut lists = Vec::new();
         elements(&mut composition["content"], &mut lists);
-        let (Change::Without(code) | Change::Holds(code, _)) = &change;
+        let (Change::Without(code)
+        | Change::Holds(code, _)
+        | Change::Again(code, _)
+        | Change::Beside(code, _)) = &change;
         let at = |item: &Value| {
             item["archetype_node_id"]
                 .as_str()
@@ -93,6 +100,37 @@ async fn searched(changes: Vec<Change>) -> Result<Vec<Value>, Box<dyn Error>> {
                     item["value"] = value.clone();
                 }
             }
+            Change::Again(_, value) => {
+                let mut again = list
+                    .iter()
+                    .find(|item| at(item))
+                    .cloned()
+                    .ok_or("an item")?;
+                // The place of a directive is a cluster of one element.
+                let element = if again["_type"] == "CLUSTER" {
+                    &mut again["items"][0]
+                } else {
+                    &mut again
+                };
+                element["value"] = value.clone();
+                list.push(again);
+            }
+            Change::Beside(_, archetype) => list.push(json!({
+                "_type": "CLUSTER",
+                "name": words("Details"),
+                "archetype_node_id": archetype,
+                "archetype_details": {
+                    "_type": "ARCHETYPED",
+                    "archetype_id": { "_type": "ARCHETYPE_ID", "value": archetype },
+                    "rm_version": "1.1.0"
+                },
+                "items": [{
+                    "_type": "ELEMENT",
+                    "name": words("Statement"),
+                    "archetype_node_id": "at0001",
+                    "value": words("Applies only during pregnancy")
+                }]
+            })),
         }
     }
     mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
@@ -146,6 +184,9 @@ fn status(code: &str, value: &str) -> Value {
         }
     })
 }
+
+/// What the narrative says when the record holds more than the resource.
+const FURTHER: &str = "The record holds further details of this directive that are not shown here.";
 
 /// The slot the document of the directive stands in.
 const DOCUMENT: &str = "media_file";
@@ -211,6 +252,7 @@ async fn a_condition_is_never_read_as_a_comment() -> Result<(), Box<dyn Error>> 
     ] {
         assert!(narrative(&consent).contains(line), "{line}: {consent}");
     }
+    assert!(!narrative(&consent).contains(FURTHER), "{consent}");
     Ok(())
 }
 
@@ -233,7 +275,82 @@ async fn a_status_in_words_is_given_in_its_words_and_as_no_code() -> Result<(), 
         "{consent}"
     );
     assert!(
-        narrative(&consent).contains("Status in the record: Revoked"),
+        narrative(&consent).starts_with(
+            r#"<div xmlns="http://www.w3.org/1999/xhtml"><h3>Advance directive</h3><p>Status in the record: Revoked. The record does not say in a code whether this directive holds.</p>"#
+        ),
+        "{consent}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_status_coded_elsewhere_is_given_as_it_is_and_as_no_code() -> Result<(), Box<dyn Error>> {
+    let mut revoked = status("SYNTHETIC-9", "Revoked");
+    revoked["defining_code"]["terminology_id"]["value"] =
+        json!("http://example.org/fhir/directive-status");
+    let consent = directive(vec![Change::Holds("at0004", revoked)]).await?;
+    assert_eq!(None, consent.get("status"), "{consent}");
+    assert_eq!(
+        "unknown", consent["_status"]["extension"][0]["valueCode"],
+        "{consent}"
+    );
+    let said = extension(&consent, &format!("{OWN}advance-directive-status"));
+    assert_eq!(
+        Some("SYNTHETIC-9"),
+        said.and_then(|said| said["valueCodeableConcept"]["coding"][0]["code"].as_str()),
+        "{consent}"
+    );
+    assert!(
+        narrative(&consent).contains("<h3>Advance directive</h3><p>Status in the record: Revoked."),
+        "{consent}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_detail_the_resource_has_no_place_for_is_told() -> Result<(), Box<dyn Error>> {
+    for change in [
+        // The directive detail, among the data.
+        Change::Beside("at0006", "openEHR-EHR-CLUSTER.synthetic_statement.v0"),
+        // The extension, among the protocol.
+        Change::Beside("at0027", "openEHR-EHR-CLUSTER.synthetic_statement.v0"),
+    ] {
+        let consent = directive(vec![change]).await?;
+        assert!(narrative(&consent).contains(FURTHER), "{consent}");
+        assert!(
+            !consent.to_string().contains("pregnancy"),
+            "what is not mapped is told and not given: {consent}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_of_two_conditions_locations_and_mandates_goes_out() -> Result<(), Box<dyn Error>> {
+    let consent = directive(vec![
+        Change::Again("at0007", words("Only without a hope of recovery")),
+        Change::Again("at0058", words("In the safe at home")),
+        Change::Again("at0027", words("The rules of the synthetic hospital")),
+    ])
+    .await?;
+    for line in [
+        "Applies when: Only when terminally ill",
+        "Applies when: Only without a hope of recovery",
+        "Location: With the general practitioner",
+        "Location: In the safe at home",
+        "Mandate: The law on medical treatment",
+        "Mandate: The rules of the synthetic hospital",
+    ] {
+        assert!(narrative(&consent).contains(line), "{line}: {consent}");
+    }
+    assert_eq!(
+        Some(6),
+        consent["extension"].as_array().map(Vec::len),
+        "{consent}"
+    );
+    assert_eq!(
+        Some(2),
+        consent["policyRule"]["coding"].as_array().map(Vec::len),
         "{consent}"
     );
     Ok(())
@@ -280,7 +397,7 @@ async fn a_directive_with_nothing_but_a_document_is_given() -> Result<(), Box<dy
 async fn the_mandate_is_the_rule_the_directive_rests_on() -> Result<(), Box<dyn Error>> {
     let consent = directive(Vec::new()).await?;
     assert_eq!(
-        json!({ "text": "The law on medical treatment" }),
+        json!({ "coding": [{ "display": "The law on medical treatment" }] }),
         consent["policyRule"],
         "{consent}"
     );

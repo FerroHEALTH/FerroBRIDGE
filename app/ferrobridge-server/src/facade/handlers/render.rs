@@ -422,7 +422,10 @@ async fn produce(
             .map_err(|error| created_refusal(&error))?;
     }
     let warnings = produced.warnings().to_vec();
-    let (value, created) = produced.into_parts();
+    let (mut value, created) = produced.into_parts();
+    if let Value::Object(body) = &mut value {
+        narrative::fill(body, composition, &warnings);
+    }
     Ok((value, created, warnings))
 }
 
@@ -475,7 +478,6 @@ fn decorate(
         );
     }
     body.insert(String::from("meta"), Value::Object(meta));
-    narrative::fill(&mut body);
     let absent = complete::absent_required(&body, resource_type);
     if !absent.is_empty() {
         tracing::error!(

@@ -5,18 +5,18 @@
 # EHDSAdvanceDirective. A directive recorded as present is an `active`
 # Consent of the scope `adr` consent-eu-eps fixes and the LOINC category
 # 42348-3 (Advance directives), and so is one with no status, since its type or
-# its text says that there is one. A status in words is not read: R4 has no code
-# for it, so `status` is absent with its reason and the words stand beside it. A
-# directive recorded absent or unknown is no Consent. The digital representation
-# slot carries the directive's document.
+# its text says that there is one. A status in words, or in a code of another
+# terminology, is not read: `status` is absent with its reason and what the
+# record says stands beside it. A directive recorded absent or unknown is no
+# Consent. The digital representation slot carries the directive's document.
 #
 # What the directive says goes where consent-eu-eps has a place for it: the type
 # in `category` ("Living will type"), the condition in its related condition and
 # the comment in its note. The description, the location and a status in words
 # have none, so each has an extension of FerroBRIDGE's own (our own design): a
 # condition read as a comment would change the directive. The review due date,
-# the witness and the directive detail, a slot for any archetype, are not
-# carried, and the engine declares each as unread.
+# the witness and the slots for further details are not carried, and the facade
+# says in the narrative that the record holds more.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -84,18 +84,21 @@ mappings:
           - path: "status"
             value: "active"
 
-  # NOTE: FHIR R4 extension-data-absent-reason.html: a status recorded in words may say "revoked",
-  # so the code is absent and the words are given.
-  - name: "statusInWords"
+  # NOTE: FHIR R4 extension-data-absent-reason.html: a status in words, or a code of another
+  # terminology, may say "revoked", so the code is absent and what the record says is given.
+  - name: "statusNotRead"
     unidirectional: "openehr->fhir"
     with:
       fhir: "$resource.status.extension"
-      openehr: "$archetype"
+      openehr: "$archetype/data[at0001]/items[at0004]/value"
     openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0004]"
-      operator: "type"
-      criteria: "DV_TEXT"
+      targetRoot: "$openehrRoot"
+      targetAttribute: "defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0044"
+        - "at0045"
+        - "at0047"
     manual:
       - name: "unknown"
         fhir:
@@ -113,6 +116,20 @@ mappings:
       targetAttribute: "data[at0001]/items[at0004]"
       operator: "type"
       criteria: "DV_TEXT"
+
+  - name: "statusCoded"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-status').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0004]"
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/items[at0004]"
+      targetAttribute: "value/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0044"
+        - "at0045"
+        - "at0047"
 
   - name: "scope"
     unidirectional: "openehr->fhir"
@@ -190,10 +207,11 @@ mappings:
       criteria: "DV_URI"
 
   # NOTE: FHIR R4 consent.html ppc-1: "Either a Policy or PolicyRule". The mandate is the
-  # "legislation or other authoritative guidance" the directive rests on.
+  # "legislation or other authoritative guidance" the directive rests on, and may be several, so
+  # each is a coding of the one rule, known by its words.
   - name: "mandate"
     with:
-      fhir: "$resource.policyRule.text"
+      fhir: "$resource.policyRule.coding.display"
       openehr: "$archetype/protocol[at0010]/items[at0027]"
     openehrCondition:
       targetRoot: "$archetype"

@@ -332,15 +332,16 @@ An advance directive says what it decides in these places:
 | Condition | HL7 Europe's `consent-relatedCondition`, as the `display` of its reference |
 | Comment | HL7's `note` extension |
 | Location | the extension `…/advance-directive-location`, a string or a URI |
-| Mandate | `policyRule.text`, or `policy.uri` for an address; without one `policyRule` has the data-absent-reason `unknown` |
+| Mandate | the `display` of a `policyRule.coding` for each, or `policy.uri` for an address; without one `policyRule` has the data-absent-reason `unknown` |
 | Status Present, or none | `status` `active` |
-| Status in words | no `status` code but a data-absent-reason, with the words in the extension `…/advance-directive-status` |
+| Status in words, or in a code of another terminology | no `status` code but a data-absent-reason, with what the record says in the extension `…/advance-directive-status` |
 
 R4 has no element for the description, the location and the words of a status,
 so those three extensions are FerroBRIDGE's own. A reader that does not know an
 extension still shows the narrative (`text`), which holds each of them under
-its label. A directive the record calls absent or unknown is never given out.
-Its review due date, its witness and its detail slot are not carried. A write whose `category` or `provision` the
+its label. A status that is no code stands first in it. A directive the record calls absent or unknown is never given out.
+Its review due date, its witness and its slots for further details are not
+carried, and when the record holds one the narrative says that it holds more. A write whose `category` or `provision` the
 record cannot hold answers `422`.
 
 The CKM publishes no alert archetype, so the precaution
