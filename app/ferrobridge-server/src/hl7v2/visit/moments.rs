@@ -19,7 +19,7 @@
 //! rules: our own design.
 
 use fhirconnect::engine::origin::ItemId;
-use jiff::civil::Date;
+use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
 
@@ -153,7 +153,11 @@ fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
         _ => return None,
     };
     let first: Date = first.parse().ok()?;
-    let midnight = |day: Date| day.to_zoned(TimeZone::UTC).ok().map(|day| day.timestamp());
+    let midnight = |day: Date| {
+        TimeZone::UTC
+            .to_timestamp(day.to_datetime(Time::midnight()))
+            .ok()
+    };
     Some((
         midnight(first)?.checked_sub(AHEAD.hours()).ok()?,
         midnight(first.checked_add(length).ok()?)?
