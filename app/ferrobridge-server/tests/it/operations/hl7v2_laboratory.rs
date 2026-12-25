@@ -226,6 +226,11 @@ fn a_bound_a_range_and_a_flag_stay_with_their_result() -> Result<(), Box<dyn Err
     let value = &element(analyte, "at0001")?["value"];
     assert_eq!(json!("<"), value["magnitude_status"], "{value}");
     assert_eq!(
+        json!(0.0),
+        value["normal_range"]["lower"]["magnitude"],
+        "{value}"
+    );
+    assert_eq!(
         json!(10.0),
         value["normal_range"]["upper"]["magnitude"],
         "{value}"

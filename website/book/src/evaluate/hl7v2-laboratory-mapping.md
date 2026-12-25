@@ -64,14 +64,17 @@ promise.
 ## Finding a result
 
 This AQL query lists the results of one record: the time, the code and its system, the
-value and the unit.
+value and the unit, the two ends of its normal range and its normal status.
 
 ```sql
 SELECT o/data[at0001]/events[at0002]/time/value AS time,
   a/items[at0024]/value/defining_code/code_string AS code,
   a/items[at0024]/value/defining_code/terminology_id/value AS system,
   a/items[at0001]/value/magnitude AS value,
-  a/items[at0001]/value/units AS unit
+  a/items[at0001]/value/units AS unit,
+  a/items[at0001]/value/normal_range/lower/magnitude AS low,
+  a/items[at0001]/value/normal_range/upper/magnitude AS high,
+  a/items[at0001]/value/normal_status/code_string AS normal_status
 FROM EHR e CONTAINS COMPOSITION c
   CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
   CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
