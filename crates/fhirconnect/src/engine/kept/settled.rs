@@ -419,49 +419,36 @@ mod tests {
             );
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::error::Error;
-
-    use fhir_types::codec::Value;
-    use serde_json::json;
-
-    use super::settled;
-    use crate::engine::kept::Missing;
-    use crate::engine::kept::Weight;
 
     // Both medicines state one status. The first was not stored, so the one that came back stands
     // at its place, and only the second may be held against it.
     #[test]
-    fn a_resource_that_came_back_answers_for_one_that_was_sent() -> Result<(), Box<dyn Error>> {
+    fn a_resource_that_came_back_answers_for_one_that_was_sent() {
         let medicine = |id: &str, text: &str| {
-            json!({
-                "resourceType": "MedicationRequest",
-                "id": id,
-                "status": "active",
-                "medicationCodeableConcept": { "text": text }
-            })
+            format!(
+                r#"{{"resourceType":"MedicationRequest","id":"{id}","status":"active",
+                    "medicationCodeableConcept":{{"text":"{text}"}}}}"#
+            )
         };
-        let document = Value::from_serde_json(json!({
-            "resourceType": "Composition",
-            "contained": [medicine("one", "Synthetic one"), medicine("two", "Synthetic two")],
-            "section": [{ "entry": [{ "reference": "#one" }, { "reference": "#two" }] }]
-        }));
-        let back = Value::from_serde_json(json!({
-            "resourceType": "Composition",
-            "section": [{ "entry": [{ "reference": "MedicationRequest/a" }] }]
-        }));
-        let created = [Value::from_serde_json(medicine("a", "Synthetic two"))];
+        let sent = read(&format!(
+            r##"{{"resourceType":"Composition",
+                "contained":[{},{}],
+                "section":[{{"entry":[{{"reference":"#one"}},{{"reference":"#two"}}]}}]}}"##,
+            medicine("one", "Synthetic one"),
+            medicine("two", "Synthetic two"),
+        ));
+        let back = read(
+            r#"{"resourceType":"Composition",
+                "section":[{"entry":[{"reference":"MedicationRequest/a"}]}]}"#,
+        );
+        let created = [read(&medicine("a", "Synthetic two"))];
         let status = |index: usize| Missing {
             weight: Weight::Meaning,
             path: format!("Composition.contained[{index}].status"),
             code: Some(String::from("active")),
         };
-        let lost = settled(vec![status(0), status(1)], &document, &back, &created);
-        let paths: Vec<&str> = lost.iter().map(Missing::path).collect();
-        assert_eq!(paths, ["Composition.contained[0].status"]);
-        Ok(())
+        let lost = settled(vec![status(0), status(1)], &sent, &back, &created);
+        let named: Vec<&str> = lost.iter().map(Missing::path).collect();
+        assert_eq!(named, ["Composition.contained[0].status"]);
     }
 }
