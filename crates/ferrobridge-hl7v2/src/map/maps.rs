@@ -139,6 +139,9 @@ pub struct Row {
     pub mapped_via: Option<MappedVia>,
     /// The condition gating the row.
     pub condition: Condition,
+    /// Whether the row writes one component per value of OBX-5, as
+    /// `component[each]` says.
+    pub spread: bool,
 }
 
 /// One group of a table map: the source and target code systems a
@@ -495,6 +498,9 @@ fn guide(id: &'static str, url: &str, title: Option<&str>) -> Map {
 /// Reads one generated row.
 fn row(declared: &DeclaredRow) -> Row {
     let target_code = declared.target.unwrap_or_default();
+    // NOTE: `segment-obx-component-to-observation` alone writes `component[each]`: an Observation
+    // component for each repetition of OBX-5.
+    let component = target_code.strip_prefix("component[each].");
     let assignment = declared.assignment.map(|text| {
         match text
             .strip_prefix('"')
@@ -522,12 +528,16 @@ fn row(declared: &DeclaredRow) -> Row {
     Row {
         source: declared.source,
         source_type: declared.source_type.map(String::from),
-        target: notation::parse(target_code),
+        target: match component {
+            Some(path) => notation::parse(&format!("component.{path}")),
+            None => notation::parse(target_code),
+        },
         target_code,
         target_type: declared.target_type.map(String::from),
         assignment,
         mapped_via,
         condition: condition(declared.source, declared.depends_on),
+        spread: component.is_some(),
     }
 }
 

@@ -1,0 +1,1 @@
+- Looking a patient up no longer makes the patient index mint a pseudonym. A search, a `$summary`, a consent, the document routes, a dry run and the check of a `patient/` token now ask over ITI-83 without naming the pseudonym domain, and a patient without a pseudonym reads as one without a record. A write asks as before.

@@ -292,6 +292,7 @@ impl<'a> Compiler<'a> {
             .map(|target| self.reference_alternative(node, target, scope, path, direction));
         let openehr =
             with.and_then(|with| self.openehr_side(file, with, scope, &path.field("with")));
+        let data_type = with.and_then(|with| with.data_type.as_ref().map(|kind| *kind.value()));
         let anchored = fhir
             .as_ref()
             .map_or_else(|| scope.clone(), |target| scope.anchored_at(target));
@@ -299,7 +300,11 @@ impl<'a> Compiler<'a> {
             openehr: openehr
                 .as_ref()
                 .map_or_else(|| scope.openehr.clone(), |target| target.path().clone()),
-            value: self.value_of(fhir.as_ref(), openehr.as_ref(), scope),
+            value: self.value_of(
+                (fhir.as_ref(), openehr.as_ref()),
+                data_type == Some(DataType::None),
+                scope,
+            ),
             direction,
             file: file.file().to_path_buf(),
             conceptmap: conceptmap.clone(),
@@ -321,7 +326,6 @@ impl<'a> Compiler<'a> {
         self.reference_into_choice(node, &method_kind, fhir.as_ref(), path);
         self.link_side(node, &method_kind, fhir.as_ref(), scope, path);
         let followed_by = self.mappings(&node.followed_by, &inner);
-        let data_type = with.and_then(|with| with.data_type.as_ref().map(|kind| *kind.value()));
         let plain =
             manual.is_empty() && matches!(method_kind, Method::Value) && !declares_method(method);
         let derived = self.derived_of(
@@ -376,25 +380,28 @@ impl<'a> Compiler<'a> {
 
     /// Returns the value node the children of a mapping stand on: the alternative
     /// its own FHIR element converts into, else the one of the enclosing method
-    /// while the mapping stays on the same `ELEMENT`.
+    /// while the mapping stays on the same `ELEMENT`. A mapping of type `NONE`
+    /// (`anchors`) converts nothing, so it keeps a value an enclosing one chose.
     fn value_of(
         &self,
-        fhir: Option<&FhirTarget>,
-        openehr: Option<&OpenehrTarget>,
+        (fhir, openehr): (Option<&FhirTarget>, Option<&OpenehrTarget>),
+        anchors: bool,
         scope: &Scope,
     ) -> Option<FlatId> {
         let Some(openehr) = openehr else {
             return scope.value.clone();
         };
+        let held = scope
+            .value
+            .as_ref()
+            .filter(|_value| *openehr.path() == scope.openehr);
+        if let Some(held) = held.filter(|_value| anchors) {
+            return Some(held.clone());
+        }
         fhir.and_then(|fhir| self.value_alternative(fhir, openehr))
             .map(|(node, _code)| node.flat_id().clone())
             .or_else(|| self.proportion_of(fhir?, openehr))
-            .or_else(|| {
-                scope
-                    .value
-                    .clone()
-                    .filter(|_value| *openehr.path() == scope.openehr)
-            })
+            .or_else(|| held.cloned())
     }
 
     /// Returns the `DV_PROPORTION` alternative the parts of a `Ratio` stand on.

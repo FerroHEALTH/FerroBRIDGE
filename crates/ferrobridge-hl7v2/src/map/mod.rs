@@ -539,10 +539,17 @@ pub enum Outcome {
         target: String,
     },
     /// A valued repetition of an OBX-5 whose value no resource of the Bundle
-    /// holds, whatever took it out.
+    /// holds, or a text of any field that is in the Bundle without all its
+    /// words, whatever took them out.
     ValueLost {
         /// Where.
         at: Location,
+    },
+    /// A range (OBX-7) of a numeric result that is written in none of the forms
+    /// of HL7 v2.5.1 §7.4.2.7, so it stands as a text and bounds nothing.
+    TextRange {
+        /// The full url of the result.
+        full_url: String,
     },
     /// A Bundle entry member the writer refused, which leaves the entry
     /// without it.
@@ -647,6 +654,7 @@ impl Outcome {
             Self::Undecodable { .. } => "undecodable",
             Self::DanglingReference { .. } => "dangling-reference",
             Self::ValueLost { .. } => "value-lost",
+            Self::TextRange { .. } => "text-range",
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",
