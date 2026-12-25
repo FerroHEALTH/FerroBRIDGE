@@ -773,9 +773,7 @@ pub fn select<'p>(
         let candidates = programs.candidates(inbound.profiles());
         let issue = if candidates.len() > 1 {
             Issue::error(IssueType::NotSupported).diagnosing(format!(
-                "{}; pin the choice with the templateId parameter, whose candidates are: {}",
-                error,
-                candidates.join(", ")
+                "{error}; name the template of one of them in the header X-FerroBRIDGE-Template-Id"
             ))
         } else {
             Issue::error(IssueType::NotSupported).diagnosing(error.to_string())

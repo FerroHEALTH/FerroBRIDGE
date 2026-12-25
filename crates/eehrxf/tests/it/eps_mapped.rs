@@ -57,17 +57,17 @@ use super::support::{annex_iii, emit, eps, profile_set, vendored};
 const ROOT: &str = "ferrobridge_eu_eps.context";
 
 /// The LOINC code of the medication summary section.
-const MEDICATIONS: &str = "10160-0";
+pub(crate) const MEDICATIONS: &str = "10160-0";
 
 /// The LOINC code of the immunisations section.
-const IMMUNIZATIONS: &str = "11369-6";
+pub(crate) const IMMUNIZATIONS: &str = "11369-6";
 
 /// The EPS profile of a medication summary entry.
 const MEDICATION_STATEMENT: &str =
     "http://hl7.eu/fhir/eps/StructureDefinition/MedicationStatement-eu-eps";
 
 /// The EU core profile of an immunisations entry.
-const IMMUNIZATION_EU_CORE: &str =
+pub(crate) const IMMUNIZATION_EU_CORE: &str =
     "http://hl7.eu/fhir/base/StructureDefinition/immunization-eu-core";
 
 /// The EPS `Composition` profile.
@@ -78,10 +78,10 @@ const EPS_COMPOSITION: &str = "http://hl7.eu/fhir/eps/StructureDefinition/compos
 pub(crate) const BASE: &str = "https://gateway.example.org/fhir";
 
 /// The medicine's ATC code, which MVC 10.1.0 `eHDSIActiveIngredient` lists.
-const MEDICINE: &str = "N02BE01";
+pub(crate) const MEDICINE: &str = "N02BE01";
 
 /// The vaccine's SNOMED CT code, which MVC 10.1.0 `eHDSIVaccine` lists.
-const VACCINE: &str = "836398006";
+pub(crate) const VACCINE: &str = "836398006";
 
 /// The ATC code system.
 const ATC: &str = "http://www.whocc.no/atc";
@@ -231,10 +231,12 @@ fn taken(code: &str) -> String {
 }
 
 /// The medication summary section of the template.
-const MEDICATION_SUMMARY: (&str, &str) = ("Medication summary", "openEHR-EHR-SECTION.adhoc.v1");
+pub(crate) const MEDICATION_SUMMARY: (&str, &str) =
+    ("Medication summary", "openEHR-EHR-SECTION.adhoc.v1");
 
 /// The immunisations section of the template.
-const IMMUNISATIONS: (&str, &str) = ("Immunisations", "openEHR-EHR-SECTION.immunisation_list.v0");
+pub(crate) const IMMUNISATIONS: (&str, &str) =
+    ("Immunisations", "openEHR-EHR-SECTION.immunisation_list.v0");
 
 /// The section `(name, archetype)` of the template, holding `items`.
 pub(crate) fn section((name, archetype): (&str, &str), items: &[String]) -> String {

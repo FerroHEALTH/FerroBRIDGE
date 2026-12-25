@@ -684,6 +684,27 @@ only with `[cdr] demographic` on. Leave it off when FerroPIX, or another
 identity source, holds your patients: the clinical resources then name a
 patient by the pseudonym of the record.
 
+**One mapping answers one profile.** A resource says which profile it claims and
+no more, so the start refuses two mappings nobody could choose between, and
+`config check` says the same:
+
+- **`annex-x` and `laboratory`** both map the HL7 Europe laboratory report
+  (`DiagnosticReport-eu-lab`), each into a template of its own. Name `annex-x` to
+  write, read and search single resources, laboratory reports among them. Name
+  `laboratory` to build the HL7 Europe Laboratory Report as one document.
+- **Two contexts of your own over one template** are refused too. Give each a
+  profile of its own.
+
+Two contexts of your own for one profile over two templates do start, since
+FHIRconnect gives the caller a pin for it (`templateId`). The log names both at the
+start. A write that claims the profile is refused with `422` until it names the
+template in the header `X-FerroBRIDGE-Template-Id`.
+
+The two contexts of `test-report` have profiles of FerroBRIDGE's own, since none is
+published. A client that writes such a report claims
+`https://ferrobridge.eu/fhir/StructureDefinition/spirometry-report` or
+`https://ferrobridge.eu/fhir/StructureDefinition/ecg-report` in `meta.profile`.
+
 Each set loads on its own, beside the files of `directory`, so a file of your
 own may carry the name of a shipped one. A context name is one program over
 all of them: two contexts of one name refuse the start.
