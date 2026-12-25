@@ -169,7 +169,7 @@ pub(super) fn levels(text: &str, zones: &Zones<'_>) -> Vec<String> {
         .into_iter()
         .filter(|end| digits >= *end)
         .filter_map(|end| text.get(..end).map(str::to_owned));
-    let at = instant(text, zones).map(|at| at.as_second());
+    let at = instant(text, zones).map(Timestamp::as_second);
     let clock = [(10, 3600), (12, 60), (14, 1)]
         .into_iter()
         .filter(|(end, _)| digits >= *end)
