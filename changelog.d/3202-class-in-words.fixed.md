@@ -1,0 +1,1 @@
+- A patient class or an admission type that an HL7 v2 message names in words, with no code, is stored in those words. Before, the class was stored as "Unknown" (#3202).

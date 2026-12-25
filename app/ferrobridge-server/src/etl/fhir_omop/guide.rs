@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use fhir_types::codec::Value;
 
+use crate::etl::fhir_omop::systems::Evidence;
 use crate::structuremap::engine::Engine;
 use crate::structuremap::engine::vocabulary::Systems;
 use crate::structuremap::model::{Known, LogicalError};
@@ -43,6 +44,9 @@ const GUIDE: &str = "ImplementationGuide-hl7.fhir.uv.omop.json";
 
 /// The file prefix of the guide's logical models.
 const MODELS: &str = "StructureDefinition-";
+
+/// The file prefix of the guide's maps of codes.
+const CODE_MAPS: &str = "ConceptMap-";
 
 /// The guide's logical model that collects the rows of several tables.
 const RECORD_SET: &str = "http://hl7.org/fhir/uv/omop/StructureDefinition/RecordSet";
@@ -122,11 +126,15 @@ pub struct Guide {
     engine: Engine,
     routes: BTreeMap<&'static str, Vec<Route>>,
     version: String,
+    evidence: Evidence,
+    systems: Systems,
 }
 
 impl Guide {
     /// Loads the guide's patched copy at `directory`: its version, every logical
-    /// model (`StructureDefinition-*.json`) and the R4 map of each route.
+    /// model (`StructureDefinition-*.json`), the R4 map of each route, and what
+    /// its `ConceptMap`s say of a code system. No code system is read as a
+    /// vocabulary until [`Guide::reading`] says which.
     ///
     /// # Errors
     ///
@@ -152,7 +160,7 @@ impl Guide {
             path: directory.to_path_buf(),
             source,
         })?;
-        let mut models = Vec::new();
+        let (mut models, mut evidence) = (Vec::new(), Evidence::default());
         for entry in entries {
             let path = entry
                 .map_err(|source| GuideError::Read {
@@ -160,14 +168,17 @@ impl Guide {
                     source,
                 })?
                 .path();
-            let model = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(MODELS))
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
-            if model {
+            let resource = path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
+            let named = |prefix: &str| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| resource && name.starts_with(prefix))
+            };
+            if named(CODE_MAPS) {
+                evidence.add(&json(&path)?);
+            } else if named(MODELS) {
                 models.push(path);
             }
         }
@@ -195,7 +206,30 @@ impl Guide {
             engine: Engine::new(maps, known).with_vocabulary(Systems::default()),
             routes,
             version,
+            evidence,
+            systems: Systems::default(),
         })
+    }
+
+    /// Returns the guide reading a code system as the vocabularies `systems`
+    /// names.
+    #[must_use]
+    pub fn reading(mut self, systems: Systems) -> Self {
+        self.engine = self.engine.with_vocabulary(systems.clone());
+        self.systems = systems;
+        self
+    }
+
+    /// Returns what the guide's `ConceptMap`s say of a code system.
+    #[must_use]
+    pub const fn evidence(&self) -> &Evidence {
+        &self.evidence
+    }
+
+    /// Returns the vocabularies each code system is read as.
+    #[must_use]
+    pub const fn systems(&self) -> &Systems {
+        &self.systems
     }
 
     /// Returns the engine the maps run on.
