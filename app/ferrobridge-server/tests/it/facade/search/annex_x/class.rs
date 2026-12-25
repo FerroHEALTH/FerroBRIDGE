@@ -103,6 +103,7 @@ async fn a_setting_says_a_class_only_where_the_two_mean_the_same() -> Result<(),
         ("235", None),
         ("236", None),
         ("237", None),
+        ("802", None),
         ("238", None),
     ] {
         let group = group_named("EHDSEncounter")?;
