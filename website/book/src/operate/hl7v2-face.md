@@ -421,7 +421,7 @@ sender wrote:
 
 | Where the code goes | What is kept |
 |---|---|
-| A coded element, such as a route, a body site or an abnormal flag | The code, its text and its system as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
+| A coded element, such as a route, a body site or an abnormal flag | The code and its text as sent, and its system by the URI the terminology server registers for the name the sender gives. A name it does not register stays as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
 | An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
 | The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
 
