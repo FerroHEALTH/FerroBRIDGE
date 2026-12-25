@@ -21,6 +21,7 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::visit::{Issuer, VisitKey};
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Routes;
 use ferrobridge_server::terminology::Translator;
@@ -47,6 +48,8 @@ struct Hospital {
     _state: Box<dyn std::any::Any + Send>,
     /// The identity source and the terminology server, held so they keep answering.
     _answering: (wiremock::MockServer, wiremock::MockServer),
+    /// The facade over the CDR, which reads a visit back as FHIR.
+    facade: Arc<Facade>,
     /// The face.
     serving: Serving,
 }
@@ -138,11 +141,12 @@ impl Hospital {
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let routes: Arc<dyn Routes> = sources;
         let wiring = (lane.listeners, routes, Some(inbox), None);
-        let serving = Serving::start_routed(facade, wiring, None).await?;
+        let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
             _state: Box::new((postgres, store, secrets)),
             _answering: (pix, names),
+            facade,
             serving,
         }))
     }
@@ -278,6 +282,27 @@ impl Hospital {
         Ok(())
     }
 
+    /// Returns the visit as an R4 `Encounter`, read through the facade.
+    async fn encounter(&self) -> Result<Value, Box<dyn Error>> {
+        let store = self.facade.store();
+        let sender = Issuer::Sender {
+            application: "ADT",
+            facility: "NORTHLAB",
+        };
+        let visit = store
+            .visit_of(&VisitKey::of(store, sender, "VISIT-1"))
+            .await?;
+        let id = visit
+            .and_then(|visit| visit.record.encounter)
+            .ok_or("a stored visit")?;
+        let request = axum::http::Request::get(format!("/fhir/Encounter/{id}"))
+            .body(axum::body::Body::empty())?;
+        let app = crate::facade_e2e::app(&self.facade);
+        let (status, encounter) = crate::facade_e2e::call(app, request).await?;
+        assert_eq!(axum::http::StatusCode::OK, status, "{encounter}");
+        Ok(encounter)
+    }
+
     /// Returns the one standing composition with the number of its version.
     async fn visit(&self) -> Result<(String, Value), Box<dyn Error>> {
         let mut found = self.compositions().await?;
@@ -291,8 +316,11 @@ impl Hospital {
 /// The archetype of the entry another application adds to a visit.
 const PRECAUTION: &str = "openEHR-EHR-EVALUATION.precaution.v1";
 
-/// Returns the shipped template with a slot for any evaluation beside the
-/// entries of the visit, as a site's own template can have one.
+/// Returns the shipped template with an open slot for any evaluation beside the
+/// entries of the visit.
+///
+/// It is no template FerroBRIDGE ships: the shipped one admits only its own two
+/// entries, so a CDR refuses there what a site's own template can admit.
 fn template_with_a_slot() -> Result<String, Box<dyn Error>> {
     let (_, content) = TEMPLATE
         .split_once("<rm_attribute_name>content</rm_attribute_name>")
@@ -671,6 +699,9 @@ async fn a_visit_keeps_what_another_application_stored_and_loses_what_a_message_
         "the discharge is taken back"
     );
     assert_eq!(json!("WARD-2"), reopened["context"]["location"]);
+    let read = hospital.encounter().await?;
+    assert_eq!(json!("in-progress"), read["status"], "{read}");
+    assert_eq!(Value::Null, read["period"]["end"], "{read}");
 
     accepted(&hospital.send(later("A08", "ADT-5", "1500", "\"\"")).await?);
     let (_, cleared) = hospital.visit().await?;

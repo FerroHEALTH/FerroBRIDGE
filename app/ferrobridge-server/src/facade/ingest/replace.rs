@@ -539,19 +539,8 @@ fn around_event(
     let names: BTreeSet<String> = event.keys().chain(stood.keys()).cloned().collect();
     for name in names {
         let read = mapped.reads(&format!("/context/{name}"));
-        if name == PARTICIPATIONS && !mapped.functions.is_empty() {
-            let others = stood
-                .get(PARTICIPATIONS)
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|one| !mapped.functions.contains(function_of(one)));
-            let sent = event
-                .get(PARTICIPATIONS)
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten();
-            let both: Vec<serde_json::Value> = others.chain(sent).cloned().collect();
+        if name == PARTICIPATIONS && (!read || !mapped.functions.is_empty()) {
+            let both = who_took_part(mapped, stood.get(&name), event.get(&name));
             if !both.is_empty() {
                 event.insert(name, serde_json::Value::Array(both));
             }
@@ -562,6 +551,29 @@ fn around_event(
             };
         }
     }
+}
+
+/// Returns the participations of `sent` after those of `stood` with a function no
+/// row writes.
+///
+/// A run also names who a source only mentions, such as the operator of a
+/// message, so a function no row writes can stand in both: each stays, once.
+fn who_took_part(
+    mapped: &Mapped,
+    stood: Option<&serde_json::Value>,
+    sent: Option<&serde_json::Value>,
+) -> Vec<serde_json::Value> {
+    let list = |member: Option<&serde_json::Value>| {
+        member
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let sent = list(sent);
+    let mut both = list(stood);
+    both.retain(|one| !mapped.functions.contains(function_of(one)) && !sent.contains(one));
+    both.extend(sent);
+    both
 }
 
 /// Returns the function `participation` names, empty when it names none.
