@@ -1,1 +1,1 @@
-- An amount of 999 in a vaccination message (RXA-6) says that the amount is not known, also with a unit beside it. No dose is stored, and the answer names a unit that is not kept.
+- An amount of 999 in a vaccination message (RXA-6) says that the amount is not known, also with a unit beside it. No dose is stored, and the answer says so.

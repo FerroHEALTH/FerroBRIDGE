@@ -59,21 +59,25 @@ impl Changed {
     }
 }
 
-/// Returns the place of each unit (RXA-7) that stands beside an amount that is
-/// not known (RXA-6), which the vaccination does not keep.
+/// Returns the place of each amount (RXA-6) that says that it is not known, and
+/// of a unit (RXA-7) beside it. The vaccination keeps neither.
 #[must_use]
-pub fn units_of_no_amount(message: &Message) -> Vec<Location> {
+pub fn unknown_amounts(message: &Message) -> Vec<Location> {
     let administrations = message
         .segments()
         .iter()
         .filter(|segment| segment.id() == RXA);
-    (1_usize..)
-        .zip(administrations)
-        .filter(|(_, segment)| {
-            segment.text(AMOUNT).is_some_and(is_not_known) && segment.text(UNIT).is_some()
-        })
-        .map(|(sequence, _)| Location::segment(RXA, sequence).with_field(UNIT))
-        .collect()
+    let mut places = Vec::new();
+    for (sequence, segment) in (1_usize..).zip(administrations) {
+        if !segment.text(AMOUNT).is_some_and(is_not_known) {
+            continue;
+        }
+        places.push(Location::segment(RXA, sequence).with_field(AMOUNT));
+        if segment.text(UNIT).is_some() {
+            places.push(Location::segment(RXA, sequence).with_field(UNIT));
+        }
+    }
+    places
 }
 
 /// Gives each vaccination of `bundle` the place it was given at, from RXA-11.

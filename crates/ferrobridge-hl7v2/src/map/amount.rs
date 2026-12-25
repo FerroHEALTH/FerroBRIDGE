@@ -5,7 +5,8 @@
 
 /// The number that stands in RXA-6 for an amount that is not known.
 // NOTE: CDC HL7 2.5.1 immunization guide, addendum of 2013-09-20: RXA-6 is 999 when the amount is
-// not known or meaningful, and RXA-7 is asked for only when it is not 999. HL7 itself is silent.
+// not known or meaningful, and RXA-7 is asked for only when it is not 999. HL7 is silent, so what
+// a receiver does with it is our own design.
 const NOT_KNOWN: &str = "999";
 
 /// Returns whether `amount`, a number as RXA-6 writes it, says that the amount

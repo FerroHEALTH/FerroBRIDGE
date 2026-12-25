@@ -217,8 +217,8 @@ pub struct Tally {
     pub skipped: usize,
     /// The places of what is kept as text beside a vaccination.
     pub beside: Vec<Location>,
-    /// The places of the units that stand beside an amount that is not known.
-    pub units: Vec<Location>,
+    /// The places of the amounts that are not known, and of the units beside them.
+    pub unknown_amounts: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
 }

@@ -39,7 +39,7 @@ patient, and never as one that was.
 |---|---|
 | When (RXA-3) | The time of the action |
 | The vaccine (RXA-5) | Medication item |
-| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 means that the amount is not known, so no dose is stored, and the sender is told that a unit beside it is not kept |
+| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 is read as "not known", with a unit or without one: no dose is stored, and the sender is told so. That is the meaning the CDC guide for this message gives it; HL7 itself is silent, so it is FerroBRIDGE's own design |
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
 | Who gave it (RXA-10) | A participation of the action, as `performer` |

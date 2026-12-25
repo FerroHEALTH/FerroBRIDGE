@@ -35,7 +35,6 @@
 //! refused, since a `message` Bundle opens with one (`bdl-12`).
 
 pub mod amount;
-pub mod amount;
 pub mod condition;
 mod constraint;
 pub mod convert;
