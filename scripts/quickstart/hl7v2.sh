@@ -57,11 +57,15 @@ self_test() {
     block "$step" | bash -n || fail "the step $step does not parse"
     [[ -n "$(block "$step")" ]] || fail "the step $step has no commands"
   done
-  # A site that follows an example gets every message family we store.
+  # A site that follows an example gets every message family we store: with no
+  # set named all of them run, and an example that names sets names them all.
+  if sed 's/#.*//' "$root/compose.quickstart.yaml" | grep -q 'shipped *='; then
+    fail "compose.quickstart.yaml names shipped sets, so a new set for messages would not run"
+  fi
   for set in "$root"/crates/eehrxf/mappings/hl7v2-*/; do
     set="$(basename "$set")"
-    for file in compose.yaml compose.quickstart.yaml; do
-      grep -E 'shipped = ' "$root/$file" | grep -qF "\"$set\"" ||
+    for file in compose.yaml website/book/src/operate/configuration.md; do
+      grep -E '^(#   )?shipped = ' "$root/$file" | grep -qF "\"$set\"" ||
         fail "the example of $file leaves out the shipped set $set"
     done
   done

@@ -313,11 +313,10 @@ configs:
       [terminology.endpoint]
       url = "http://localhost:8083/r4"
 
-      # Single FHIR resources, and results over HL7 v2; the bridge puts their
-      # templates into FerroEHR itself. Left out are the sets for whole
-      # documents: eps, euvac, hdr, imaging, laboratory, mpd and test-report.
+      # No `shipped` here: with HL7 v2 on, every set for its messages runs. Once
+      # you name a set, only those you name run, so to write single FHIR
+      # resources too, name annex-x and every set that begins with hl7v2-.
       [mappings]
-      shipped = ["annex-x", "hl7v2-laboratory"]
       store_templates = true
 
       [operations]

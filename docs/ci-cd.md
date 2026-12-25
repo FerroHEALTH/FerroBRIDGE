@@ -648,7 +648,7 @@ actionlint lanes read.
 | `release-build.yml` | called once per target, on a runner of that architecture | `cargo-auditable`, `cargo-cyclonedx`, `syft` |
 | `release-image.yml` | called once the musl binaries exist | `syft` |
 | `release-console.yml` | called once the draft exists: the console binaries and its image | `cargo-auditable`, `syft` |
-| `family-demo.yml` | called once the image is pushed, and on a pull request that touches a lane: the family's released images with this bridge, one step per lane (`e2e/family/run.sh`) | none |
+| `family-demo.yml` | called by `release.yml` once the image is pushed, and by the `family` job of `ci.yml`, which gates the merge, on a pull request that touches a lane: the family's released images with this bridge, one step per lane (`e2e/family/run.sh`), then the HL7 v2 quickstart as its page shows it (`scripts/quickstart/hl7v2.sh`) | none |
 
 Those versions are rows of `docs/VERSIONS.md`, and
 `scripts/checks/versions.sh` reads every `tool:` line of the three release
