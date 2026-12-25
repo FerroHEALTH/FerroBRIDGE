@@ -233,7 +233,7 @@ refused ([What a write must keep](fhir-facade.md#what-a-write-must-keep)):
 |---|---|---|
 | `Condition.verificationStatus` | `unconfirmed`, `provisional`, `confirmed`, `refuted` | `differential`, `entered-in-error` |
 | `Condition.clinicalStatus` | `active`, `inactive`, `recurrence`, `relapse`, `remission`, `resolved` | none |
-| `MedicationStatement.status` | `active`, `completed`, `stopped`, `on-hold` | `intended`, `not-taken`, `entered-in-error` |
+| `MedicationStatement.status` | `active`, `completed`, `stopped`, `on-hold`, `unknown` | `intended`, `not-taken`, `entered-in-error` |
 | `Observation.status` of a body weight | `final` | every other |
 
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |

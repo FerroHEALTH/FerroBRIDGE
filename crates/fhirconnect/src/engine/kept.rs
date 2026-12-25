@@ -21,6 +21,7 @@ use fhir_types::schema::Kind;
 use fhir_types::schema::Member;
 
 use crate::engine::arrival::Arrival;
+use crate::model::ast::keyword::ConditionOperator;
 use crate::resolve::program::Program;
 use crate::resolve::program::manual::ManualValue;
 use crate::resolve::program::mapping::Mapping;
@@ -219,7 +220,12 @@ fn references(value: &Value, path: &str, found: &mut Vec<(String, String)>) {
 /// above them has a condition.
 fn constants(mappings: &[Mapping], conditional: bool, found: &mut Vec<(String, String)>) {
     for mapping in mappings {
-        let conditional = conditional || mapping.openehr_condition().is_some();
+        // NOTE: no specification governs this: our own design; a literal written where the record holds
+        // nothing is what a resource reads back with when its own value did not arrive.
+        let conditional = conditional
+            || mapping
+                .openehr_condition()
+                .is_some_and(|condition| condition.operator() != ConditionOperator::Empty);
         if !conditional {
             for entry in mapping
                 .manual()
