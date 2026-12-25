@@ -17,6 +17,10 @@ use super::refused_by;
 const STEPS: &str = "dosageTexts";
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_steps_stand_in_the_order_of_their_sequence() -> Result<(), Box<dyn Error>> {
     for (sent, expected) in [
         (
@@ -44,6 +48,10 @@ fn the_steps_stand_in_the_order_of_their_sequence() -> Result<(), Box<dyn Error>
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn steps_whose_order_the_text_cannot_say_are_refused() {
     for (sent, why) in [
         (
@@ -70,6 +78,10 @@ fn steps_whose_order_the_text_cannot_say_are_refused() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_single_step_without_words_writes_nothing() -> Result<(), Box<dyn Error>> {
     let ports = Library.to_openehr(STEPS, &element(serde_json::json!([{"sequence": 1}])))?;
     assert!(ports.is_empty());
