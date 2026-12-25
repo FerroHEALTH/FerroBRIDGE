@@ -659,6 +659,15 @@ pub enum MapError {
         #[source]
         source: Box<ferrobridge_term::error::Error>,
     },
+    /// The terminology server has no translation for a code the message means
+    /// nothing without, such as the status of a result.
+    #[error("the code has no translation in {concept_map}, and its field cannot be left out")]
+    Untranslated {
+        /// Where.
+        at: Box<Location>,
+        /// The table map's canonical url.
+        concept_map: String,
+    },
     /// The run completed no `MessageHeader`, which a `message` Bundle holds
     /// as its first resource (<https://hl7.org/fhir/R4/bundle.html#invs>,
     /// `bdl-12`).

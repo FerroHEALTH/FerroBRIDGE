@@ -42,6 +42,7 @@ mod message_ppr_pc1_to_bundle;
 mod message_rde_o11_to_bundle;
 mod message_ref_i12_to_bundle;
 mod segment_msh_to_messageheader;
+mod segment_obr_to_diagnosticreport;
 mod segment_obx_component_to_observation;
 mod segment_obx_to_observation;
 mod segment_orc_to_diagnosticreport;
@@ -87,6 +88,7 @@ pub(crate) static MAPS: [&Declared; 42] = [
     &message_rde_o11_to_bundle::MAP,
     &message_ref_i12_to_bundle::MAP,
     &segment_msh_to_messageheader::MAP,
+    &segment_obr_to_diagnosticreport::MAP,
     &segment_obx_component_to_observation::MAP,
     &segment_obx_to_observation::MAP,
     &segment_orc_to_diagnosticreport::MAP,

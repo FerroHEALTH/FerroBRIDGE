@@ -35,7 +35,7 @@ async fn reviewed(bytes: &[u8]) -> Mapped {
 /// Maps `bytes` through `corpus` with the stubbed tables and the answers of
 /// the report status, order status and specimen type tables the fixtures
 /// here reach, read from those table maps of the guide.
-async fn translated(bytes: &[u8], corpus: &Maps) -> Mapped {
+pub(crate) async fn translated(bytes: &[u8], corpus: &Maps) -> Mapped {
     let tables = tables()
         .answer(
             "table-hl70123-queries-to-diagnostic-report-status",

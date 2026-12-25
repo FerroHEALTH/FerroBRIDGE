@@ -234,3 +234,26 @@ async fn a_vaccination_is_of_the_patient_the_message_names() {
         );
     }
 }
+
+/// RXA-6 is required, so it holds a number when nothing was given and when
+/// the sender does not know the amount.
+#[tokio::test]
+async fn a_dose_is_a_quantity_only_with_its_unit_and_never_of_what_was_not_given() {
+    let not_given = immunization(&[(6, "999"), (7, ""), (20, "RE")], support::shipped()).await;
+    assert_eq!(Some("not-done"), text(&not_given, &["status"]));
+    assert_eq!(None, not_given.get("doseQuantity"));
+
+    let unknown = immunization(&[(6, "999"), (7, ""), (20, "CP")], support::shipped()).await;
+    let dose = unknown.get("doseQuantity").expect("the number is kept");
+    assert_eq!(None, dose.get("value"), "{dose:?}");
+    assert_eq!(
+        Some("999"),
+        text(dose, &["extension", "0", "valueString"]),
+        "{dose:?}"
+    );
+
+    let given = immunization(&[(20, "CP")], support::shipped()).await;
+    let dose = given.get("doseQuantity").expect("a dose");
+    assert!(dose.get("value").is_some(), "{dose:?}");
+    assert_eq!(None, dose.get("extension"), "{dose:?}");
+}
