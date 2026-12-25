@@ -36,7 +36,7 @@ each one before you restart.
 | `audit.spool_dir`, `audit.max_records`, `audit.max_size`, `audit.write_timeout` | The audit outbox in `[state]` | Drain the spool before the upgrade |
 | `[audit.categories]` | The `audit-categories` settings register | `PUT /operator/registers/audit-categories` with the map you kept |
 | `[operator] mapping_dir` and its `..revisions` directory | Mapping revisions in `[state]` | Save each console file again through the operator API; revision 1 is the provisioned tree |
-| `[hl7v2] senders`, `profiles`, `default_charset`, `unmapped_entries`, `facility_identifier_issuer`, `ehr_policy`, `log_outcomes` | One `mllp` source per sender in `[state]` | `POST /operator/sources` for each sender with its route and settings |
+| `[hl7v2] senders`, `profiles`, `default_charset`, `unmapped_entries`, `facility_identifier_issuer`, `ehr_policy`, `log_outcomes` | One `mllp` source per sender in `[state]` | `POST /operator/sources` for each sender with its route, its `patient_domains` and settings |
 
 An MLLP route that names both a `certificate_subject` and `source_cidrs`
 needs a connection that proves both, so one that let a sender reach either
@@ -46,5 +46,7 @@ listener splits into two senders, or drops the proof it does not need.
 
 `[facade]`, `[shl]`, `[change_feed]`, `[audit]`, `[hl7v2]` and `[inbound]`
 each refuse to start without `[state]`. Check the `state` indicator on the
-readiness route, then write the HL7 v2 senders, the audit categories and any
-console mapping files through the operator API.
+readiness route, and add `patient_domains` to each MLLP source that
+`/health/info` lists under `sources_without_domains`
+([the senders](hl7v2-face.md#the-senders)). Then write the HL7 v2 senders, the
+audit categories and any console mapping files through the operator API.

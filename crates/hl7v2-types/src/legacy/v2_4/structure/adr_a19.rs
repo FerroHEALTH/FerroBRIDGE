@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`ADR_A19`], one `static` so a structure with the same tree links to it.
-pub static ADR_A19_NODES: [Node; 7] = [
+pub static ADR_A19_NODES: [Node; 8] = [
     Node::Segment(SegmentRef {
         id: "ADR_A19.1-MSH",
         position: 1,
@@ -238,111 +238,111 @@ pub static ADR_A19_NODES: [Node; 7] = [
                         },
                         status: None,
                     }),
+                ],
+            }),
+            Node::Segment(SegmentRef {
+                id: "ADR_A19.7-QUERY_RESPONSE.15-GT1",
+                position: 15,
+                segment: &crate::legacy::v2_4::segment::gt1::GT1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                status: None,
+            }),
+            Node::Group(Group {
+                id: "ADR_A19.7-QUERY_RESPONSE.16-INSURANCE",
+                position: 16,
+                name: "INSURANCE",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
                     Node::Segment(SegmentRef {
-                        id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.3-GT1",
+                        id: "ADR_A19.7-QUERY_RESPONSE.16-INSURANCE.1-IN1",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::in1::IN1,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ADR_A19.7-QUERY_RESPONSE.16-INSURANCE.2-IN2",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::in2::IN2,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ADR_A19.7-QUERY_RESPONSE.16-INSURANCE.3-IN3",
                         position: 3,
-                        segment: &crate::legacy::v2_4::segment::gt1::GT1,
+                        segment: &crate::legacy::v2_4::segment::in3::IN3,
                         cardinality: Cardinality {
                             min: 0,
                             max: Max::Unbounded,
                         },
                         status: None,
                     }),
-                    Node::Group(Group {
-                        id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE",
+                    Node::Segment(SegmentRef {
+                        id: "ADR_A19.7-QUERY_RESPONSE.16-INSURANCE.4-ROL",
                         position: 4,
-                        name: "INSURANCE",
+                        segment: &crate::legacy::v2_4::segment::rol::ROL,
                         cardinality: Cardinality {
                             min: 0,
                             max: Max::Unbounded,
                         },
-                        kind: GroupKind::Sequence,
-                        children: &[
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.1-IN1",
-                                position: 1,
-                                segment: &crate::legacy::v2_4::segment::in1::IN1,
-                                cardinality: Cardinality {
-                                    min: 1,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.2-IN2",
-                                position: 2,
-                                segment: &crate::legacy::v2_4::segment::in2::IN2,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.3-IN3",
-                                position: 3,
-                                segment: &crate::legacy::v2_4::segment::in3::IN3,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.4-ROL",
-                                position: 4,
-                                segment: &crate::legacy::v2_4::segment::rol::ROL,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Unbounded,
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.5-ACC",
-                                position: 5,
-                                segment: &crate::legacy::v2_4::segment::acc::ACC,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.6-UB1",
-                                position: 6,
-                                segment: &crate::legacy::v2_4::segment::ub1::UB1,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.7-UB2",
-                                position: 7,
-                                segment: &crate::legacy::v2_4::segment::ub2::UB2,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                            Node::Segment(SegmentRef {
-                                id: "ADR_A19.7-QUERY_RESPONSE.14-PROCEDURE.4-INSURANCE.8-DSC",
-                                position: 8,
-                                segment: &crate::segment::dsc::DSC,
-                                cardinality: Cardinality {
-                                    min: 0,
-                                    max: Max::Bounded(1),
-                                },
-                                status: None,
-                            }),
-                        ],
+                        status: None,
                     }),
                 ],
             }),
+            Node::Segment(SegmentRef {
+                id: "ADR_A19.7-QUERY_RESPONSE.17-ACC",
+                position: 17,
+                segment: &crate::legacy::v2_4::segment::acc::ACC,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "ADR_A19.7-QUERY_RESPONSE.18-UB1",
+                position: 18,
+                segment: &crate::legacy::v2_4::segment::ub1::UB1,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
+            Node::Segment(SegmentRef {
+                id: "ADR_A19.7-QUERY_RESPONSE.19-UB2",
+                position: 19,
+                segment: &crate::legacy::v2_4::segment::ub2::UB2,
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                status: None,
+            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "ADR_A19.8-DSC",
+        position: 8,
+        segment: &crate::segment::dsc::DSC,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Bounded(1),
+        },
+        status: None,
     }),
 ];
 

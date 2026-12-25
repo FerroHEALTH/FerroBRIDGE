@@ -19,15 +19,17 @@ use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Provenance, Refused};
+use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
     Face, Routed, answer, control, document, edit, failed, intake, message_type_of, number, origin,
-    repeat, route_of, sending_facility,
+    repeat, route_of, sending_facility, vaccination,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
@@ -220,7 +222,11 @@ impl Face {
         peer: Option<SocketAddr>,
         routed: &Routed,
     ) -> Option<Answered> {
-        let (settled, tally) = self.ingest(inbound, stamped, peer, routed).await;
+        let (settled, tally) = if routed.source.undomained() {
+            (Settled::Undomained, Tally::default())
+        } else {
+            self.ingest(inbound, stamped, peer, routed).await
+        };
         Self::acknowledge(
             inbound,
             &settled,
@@ -322,6 +328,7 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
+    /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
@@ -340,6 +347,9 @@ impl Face {
             .or_else(|| control::marked(message, &mllp.control_marks))
         {
             return Err(Settled::Specimen(specimen));
+        }
+        if let Some(changed) = vaccination::changed(message) {
+            return Err(Settled::Vaccination(changed));
         }
         if let Some(event) = document::other_event(message) {
             return Err(Settled::DocumentEvent(event.to_owned()));
@@ -429,9 +439,13 @@ impl Face {
         if let Some(policy) = mllp.policy() {
             settings.ehr_policy = policy;
         }
+        // Whatever a message refers to is in the message, so nothing lies beyond its entries.
+        let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
+        settings.subject = settings.subject.accepting(mllp.domains());
         let mut ingest = self
             .facade
             .ingest_under(client, &settings)
+            .with_references(&entries)
             .with_originating_system(device_id.or(sending))
             .with_item_ids(orders, vec![control_item])
             .with_parties(
@@ -498,8 +512,8 @@ impl Face {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(Registration::NoIntake);
         };
-        let events =
-            intake::events(message, bundle, trigger, key).map_err(Settled::Unidentified)?;
+        let events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
+            .map_err(Settled::Unidentified)?;
         for patient in &events {
             if let Err(error) = inbox
                 .accept_with_body(
@@ -653,7 +667,7 @@ pub(super) fn checked(
 }
 
 /// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, and returns who is responsible for the message's compositions.
+/// subject, names who takes part in a vaccination, and returns who is responsible for the message's compositions.
 ///
 /// # Errors
 ///
@@ -669,6 +683,7 @@ pub(super) fn edited(
     }
     edit::claim_profiles(bundle, &mllp.profiles);
     edit::link_subjects(bundle);
+    vaccination::name_parties(bundle);
     Face::responsible(message, mllp)
 }
 

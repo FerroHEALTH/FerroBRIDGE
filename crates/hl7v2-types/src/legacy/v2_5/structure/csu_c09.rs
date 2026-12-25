@@ -222,10 +222,32 @@ pub static CSU_C09_NODES: [Node; 3] = [
                                         },
                                         status: None,
                                     }),
+                                ],
+                            }),
+                            Node::Group(Group {
+                                id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.3-STUDY_PHARM",
+                                position: 3,
+                                name: "STUDY_PHARM",
+                                cardinality: Cardinality {
+                                    min: 1,
+                                    max: Max::Unbounded,
+                                },
+                                kind: GroupKind::Sequence,
+                                children: &[
+                                    Node::Segment(SegmentRef {
+                                        id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.3-STUDY_PHARM.1-ORC",
+                                        position: 1,
+                                        segment: &crate::legacy::v2_5::segment::orc::ORC,
+                                        cardinality: Cardinality {
+                                            min: 0,
+                                            max: Max::Bounded(1),
+                                        },
+                                        status: None,
+                                    }),
                                     Node::Group(Group {
-                                        id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.2-STUDY_OBSERVATION.5-STUDY_PHARM",
-                                        position: 5,
-                                        name: "STUDY_PHARM",
+                                        id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.3-STUDY_PHARM.2-RX_ADMIN",
+                                        position: 2,
+                                        name: "RX_ADMIN",
                                         cardinality: Cardinality {
                                             min: 1,
                                             max: Max::Unbounded,
@@ -233,48 +255,24 @@ pub static CSU_C09_NODES: [Node; 3] = [
                                         kind: GroupKind::Sequence,
                                         children: &[
                                             Node::Segment(SegmentRef {
-                                                id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.2-STUDY_OBSERVATION.5-STUDY_PHARM.1-ORC",
+                                                id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.3-STUDY_PHARM.2-RX_ADMIN.1-RXA",
                                                 position: 1,
-                                                segment: &crate::legacy::v2_5::segment::orc::ORC,
+                                                segment: &crate::legacy::v2_5::segment::rxa::RXA,
                                                 cardinality: Cardinality {
-                                                    min: 0,
+                                                    min: 1,
                                                     max: Max::Bounded(1),
                                                 },
                                                 status: None,
                                             }),
-                                            Node::Group(Group {
-                                                id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.2-STUDY_OBSERVATION.5-STUDY_PHARM.2-RX_ADMIN",
+                                            Node::Segment(SegmentRef {
+                                                id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.3-STUDY_PHARM.2-RX_ADMIN.2-RXR",
                                                 position: 2,
-                                                name: "RX_ADMIN",
+                                                segment: &crate::legacy::v2_5::segment::rxr::RXR,
                                                 cardinality: Cardinality {
                                                     min: 1,
-                                                    max: Max::Unbounded,
+                                                    max: Max::Bounded(1),
                                                 },
-                                                kind: GroupKind::Sequence,
-                                                children: &[
-                                                    Node::Segment(SegmentRef {
-                                                        id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.2-STUDY_OBSERVATION.5-STUDY_PHARM.2-RX_ADMIN.1-RXA",
-                                                        position: 1,
-                                                        segment:
-                                                            &crate::legacy::v2_5::segment::rxa::RXA,
-                                                        cardinality: Cardinality {
-                                                            min: 1,
-                                                            max: Max::Bounded(1),
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                    Node::Segment(SegmentRef {
-                                                        id: "CSU_C09.3-PATIENT.6-STUDY_PHASE.2-STUDY_SCHEDULE.2-STUDY_OBSERVATION.5-STUDY_PHARM.2-RX_ADMIN.2-RXR",
-                                                        position: 2,
-                                                        segment:
-                                                            &crate::legacy::v2_5::segment::rxr::RXR,
-                                                        cardinality: Cardinality {
-                                                            min: 1,
-                                                            max: Max::Bounded(1),
-                                                        },
-                                                        status: None,
-                                                    }),
-                                                ],
+                                                status: None,
                                             }),
                                         ],
                                     }),

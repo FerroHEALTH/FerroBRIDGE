@@ -51,7 +51,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         for (input, binding) in inputs.iter().zip(bindings.iter()) {
             match self.direction {
                 Direction::FhirToOpenehr => {
+                    self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
                     self.programmed_in(mapping, code, ports, input, binding)?;
+                    self.arrivals.end();
                 }
                 Direction::OpenehrToFhir => {
                     self.programmed_out(mapping, code, ports, input, binding)?;
@@ -136,6 +138,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     flat_id: node.node().flat_id().clone(),
                     positions,
                     value: Held::Canonical(datum.value().clone()),
+                    from: self.arrivals.now(),
                 });
             }
         }

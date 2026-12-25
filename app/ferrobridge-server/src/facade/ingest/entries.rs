@@ -233,6 +233,9 @@ impl Ingest<'_> {
                         partition.pending.push(Pending::Skipped(skipped));
                     }
                 },
+                Ok(Mapping::Held(refused)) => {
+                    partition.refused.get_or_insert(refused);
+                }
                 Err(issue) => partition.failures.push(issue),
             }
         }
@@ -317,6 +320,9 @@ impl Ingest<'_> {
                 };
             }
         };
+        if let Err(refused) = self.programs.ready(program) {
+            return Ok(Mapping::Held(refused));
+        }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {
             Some(local) => local.map_err(|error| chain(&error)),
@@ -333,6 +339,7 @@ impl Ingest<'_> {
             consumed,
             subject: offered,
             losses,
+            arrived,
         } = self
             .run_linking(program, &inbound, provenance, Some(&InBundle))
             .await
@@ -364,6 +371,7 @@ impl Ingest<'_> {
                 consumed,
                 offered,
                 losses,
+                arrived,
             }),
             subject,
         ))
@@ -395,6 +403,7 @@ impl Ingest<'_> {
             consumed,
             subject,
             losses,
+            arrived,
         } = self
             .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
             .await
@@ -414,6 +423,7 @@ impl Ingest<'_> {
         entry.consumed = consumed;
         entry.offered = subject;
         entry.losses = losses;
+        entry.arrived = arrived;
         Ok(())
     }
 }

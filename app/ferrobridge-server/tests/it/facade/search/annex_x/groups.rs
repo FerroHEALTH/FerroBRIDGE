@@ -69,6 +69,7 @@ pub(super) fn group_condition() -> Group {
         searches: &[
             "patient=Patient/p-1",
             "patient=Patient/p-1&onset-date=ge2026-01-01",
+            "patient=Patient/p-1&code=http://snomed.info/sct|38341003",
         ],
     }
 }

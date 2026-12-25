@@ -339,6 +339,7 @@ Usage: ferrobridge mapping [OPTIONS] <COMMAND>
 
 Commands:
   check          Validates the configured mapping files and reports every diagnostic
+  templates      Writes the templates of the mapping sets the server ships to files, for the administrator of the CDR to load
   logical-model  Writes the logical model of one schema of an `OpenAPI` document, a `StructureDefinition` of `kind = logical`, to stdout
   help           Print this message or the help of the given subcommand(s)
 
@@ -381,6 +382,31 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+## `ferrobridge mapping templates`
+
+```text
+Writes the templates of the mapping sets the server ships to files, for the administrator of the CDR to load
+
+Usage: ferrobridge mapping templates [OPTIONS] --directory <DIR> <SET>...
+
+Arguments:
+  <SET>...
+          The sets, by the names `[mappings] shipped` takes
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --directory <DIR>
+          The directory to write them into, made when it is missing
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help
 ```
 
 ## `ferrobridge mapping logical-model`

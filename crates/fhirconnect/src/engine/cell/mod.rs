@@ -27,6 +27,7 @@ use crate::engine::lens::coded_text::CodedTextLens;
 use crate::engine::lens::count::CountLens;
 use crate::engine::lens::date::DateLens;
 use crate::engine::lens::date_time::DateTimeLens;
+use crate::engine::lens::date_time::DayLens;
 use crate::engine::lens::date_time::InstantLens;
 use crate::engine::lens::date_time::PeriodStartLens;
 use crate::engine::lens::duration::DurationLens;
@@ -117,6 +118,9 @@ pub fn get(
         }
         (RmValue::DateTime(date), FhirKind::DateTime) => {
             DateTimeLens.get(date.as_ref()).map(FhirValue::DateTime)
+        }
+        (RmValue::DateTime(date), FhirKind::Date) => {
+            DayLens.get(date.as_ref()).map(FhirValue::Date)
         }
         (RmValue::DateTime(date), FhirKind::Instant) => {
             InstantLens.get(date.as_ref()).map(FhirValue::Instant)
@@ -287,6 +291,9 @@ pub fn put(
         ("DV_DATE_TIME", FhirValue::DateTime(date)) => DateTimeLens
             .put(date, held_date_time(existing))
             .map(|date| RmValue::DateTime(Box::new(date))),
+        ("DV_DATE_TIME", FhirValue::Date(date)) => DayLens
+            .put(date, held_date_time(existing))
+            .map(|date| RmValue::DateTime(Box::new(date))),
         ("DV_DATE_TIME", FhirValue::Instant(instant)) => InstantLens
             .put(instant, held_date_time(existing))
             .map(|date| RmValue::DateTime(Box::new(date))),
@@ -404,6 +411,7 @@ fn fallbacks(
         ("DV_DATE", FhirValue::Date(date)) => DateLens.fallbacks(date),
         ("DV_BOOLEAN", FhirValue::Boolean(boolean)) => BooleanLens.fallbacks(boolean),
         ("DV_DATE_TIME", FhirValue::DateTime(date)) => DateTimeLens.fallbacks(date),
+        ("DV_DATE_TIME", FhirValue::Date(date)) => DayLens.fallbacks(date),
         ("DV_DATE_TIME", FhirValue::Period(period)) => PeriodStartLens.fallbacks(period.as_ref()),
         ("DV_INTERVAL", FhirValue::Period(period)) if bounded_by(rm_type, DATE_TIME) => {
             DateTimeIntervalLens.fallbacks(period.as_ref())

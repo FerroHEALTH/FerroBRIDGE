@@ -12,7 +12,7 @@ mod demographic;
 mod ehr;
 mod ehr_access;
 mod ehr_status;
-mod end_to_end;
+pub(crate) mod end_to_end;
 mod keyset;
 mod oauth;
 mod pins;

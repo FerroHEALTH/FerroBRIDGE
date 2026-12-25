@@ -31,5 +31,6 @@ mod support;
 mod tables;
 mod text_values;
 mod tls;
+mod vaccination;
 mod wire;
 mod write;

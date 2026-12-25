@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
+use fhir_types::schema::ValueKind;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::absent_element;
@@ -66,7 +67,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         match self.direction {
             Direction::FhirToOpenehr => {
-                self.manual_reads(entry, binding);
+                self.manual_reads(mapping, entry, binding);
                 self.manual_openehr(mapping, entry, binding)
             }
             Direction::OpenehrToFhir => self.manual_fhir(mapping, entry, binding),
@@ -100,11 +101,17 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// (`types-of-mappings/concept-type/manual.adoc`), so an admitted entry
     /// carries that element. An entry with no FHIR path reads nothing. No
     /// specification defines a read: our own design.
-    fn manual_reads(&mut self, entry: &Manual, binding: &Binding) {
+    fn manual_reads(&mut self, mapping: &Mapping, entry: &Manual, binding: &Binding) {
         for path in entry.fhir() {
             let Target::Fhir(ref target) = *path.target() else {
                 continue;
             };
+            let writer = format!("{}.{}", mapping.name(), entry.name());
+            self.arrives(
+                &writer,
+                Some(target.as_ref()),
+                (&binding.fhir, &binding.elements),
+            );
             let location = self.locate_targets(Some(target.as_ref()), &binding.fhir, None);
             self.reads.push(location);
         }
@@ -241,6 +248,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     flat_id: target.node().flat_id().clone(),
                     positions: binding.openehr.clone(),
                     value: Held::Partial(merged),
+                    from: self.arrivals.now(),
                 });
                 continue;
             }
@@ -258,6 +266,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 flat_id: target.node().flat_id().clone(),
                 positions: binding.openehr.clone(),
                 value: Held::Value(value),
+                from: self.arrivals.now(),
             });
         }
         Ok(())
@@ -287,12 +296,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
             } else if leaf == "valueCode" || leaf == "value[x]" {
                 reason.clone_from(&written);
             }
-            let text = Value::String(written);
+            let value = literal(target, written);
             self.write_at(
                 &format!("{}.{}", mapping.name(), entry.name()),
                 target,
                 &occurrence,
-                text,
+                value,
             )?;
         }
         if let Some(url) = absent {
@@ -332,5 +341,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
             indices.push(index);
         }
         Occurrence::new(indices)
+    }
+}
+
+/// Returns the FHIR value `written` spells at `target`.
+///
+/// A mapping file writes every value as text, and FHIR JSON has `true` and
+/// `false` as literals of their own (<https://hl7.org/fhir/R4/json.html>), so
+/// a boolean element takes one of them. Any other text stays a string, which
+/// the writer refuses where the element is none.
+fn literal(target: &FhirTarget, written: String) -> Value {
+    let boolean = *target.resolved().location()
+        == crate::tree::element::Location::Primitive(ValueKind::Boolean);
+    match written.as_str() {
+        "true" if boolean => Value::Bool(true),
+        "false" if boolean => Value::Bool(false),
+        _ => Value::String(written),
     }
 }

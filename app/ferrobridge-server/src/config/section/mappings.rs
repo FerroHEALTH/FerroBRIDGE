@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 /// The mapping set this deployment runs.
 ///
-/// One tree of FHIRconnect mapping files and, optionally, one directory of the
+/// The sets the server ships, one tree of FHIRconnect mapping files of the site's own and, optionally, one directory of the
 /// operational templates the two operations compile against. With no
 /// `templates`, the operations take each template a context names from the
 /// `[cdr]`, and a `directory` with neither is refused at boot. Everything is
@@ -30,6 +30,20 @@ use std::path::PathBuf;
 pub struct Mappings {
     /// The directory the FHIRconnect files are read from, recursively.
     pub directory: Option<PathBuf>,
+    /// The mapping sets of the server itself this deployment runs, by name:
+    /// `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and
+    /// `test-report`.
+    ///
+    /// Each runs beside the files of `directory`. The start checks that the
+    /// `[cdr]` serves the templates of these sets as shipped.
+    pub shipped: Vec<String>,
+    /// Whether the server stores a template of a shipped set the `[cdr]`
+    /// lacks.
+    ///
+    /// Off, whoever administers the CDR loads them: `ferrobridge mapping
+    /// templates` writes them to files. A template the CDR holds is never
+    /// replaced.
+    pub store_templates: bool,
     /// The directory holding the templates: OPT 1.4 XML, and ADL 2 templates
     /// built against the ADL 1.4 and ADL 2 archetypes beside them.
     ///

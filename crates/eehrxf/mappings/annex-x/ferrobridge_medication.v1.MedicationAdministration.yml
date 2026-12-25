@@ -3,8 +3,8 @@
 # FerroBRIDGE's model mapping of the CKM ACTION.medication.v1 (revision
 # 1.6.0) to a FHIR R4 MedicationAdministration, the draft EEHRxF Annex X data group
 # EHDSMedicationAdministration. A dose administered (careflow step at0006)
-# is `completed` and a dose administration aborted (at0158) `not-done`, both
-# ways; every other step records no administration. The amount slot holds
+# is `completed`, one begun and aborted (at0158) `stopped` and one omitted
+# (at0018) `not-done`, both ways; every other step is about no single dose. The amount slot holds
 # the dosage, and the composition its setting.
 grammar: FHIRConnect/v1.0.0
 type: model
@@ -27,6 +27,7 @@ preprocessor:
     operator: "one of"
     criteria:
       - "at0006"
+      - "at0018"
       - "at0158"
 
 mappings:
@@ -71,6 +72,33 @@ mappings:
           targetAttribute: "status"
           operator: "one of"
           criteria: "not-done"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "245"
+          - path: "current_state/value"
+            value: "active"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0018"
+          - path: "careflow_step/value"
+            value: "Dose administration omitted"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0018"
+      - name: "stopped"
+        fhir:
+          - path: "status"
+            value: "stopped"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "stopped"
         openehr:
           - path: "current_state/defining_code/terminology_id/value"
             value: "openehr"

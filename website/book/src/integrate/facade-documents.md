@@ -132,8 +132,9 @@ Bundle generated on demand from the latest information the CDR holds.
   `ACTION.medication.v1` records a medicine taken and a vaccine given alike.
   It is listed in the medication summary under a "Medication summary" section
   (`SECTION.adhoc.v1`) and in the immunisations under
-  `SECTION.immunisation_list.v0`. Anywhere else both sections count it and
-  neither lists it.
+  `SECTION.immunisation_list.v0` or in a composition of the shipped
+  [vaccination template](../evaluate/hl7v2-vaccination-mapping.md). Anywhere else
+  both sections count it and neither lists it.
 - A section names the document and the date its entries come from as soon as
   one stands outside the patient summary template
   (`openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0`).
@@ -219,7 +220,7 @@ entry's resource does.
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|
 | EHDSAllergyIntolerance | `AllergyIntolerance` | `allergyIntolerance-eu-core` | `patient` (2:3.44.4.1.2.2) |
-| EHDSCondition | `Condition` | `condition-eu-core` | `patient`, `onset-date` (2:3.44.4.1.2.1.3) |
+| EHDSCondition | `Condition` | `condition-eu-core` | `patient`, `onset-date` (2:3.44.4.1.2.1.3), and `code` |
 | EHDSMedicationUse | `MedicationStatement` | `medicationStatement-eu-core` | `patient` with `_include=MedicationStatement:medication` (2:3.44.4.1.2.1.5) |
 | EHDSMedication | `Medication` | `medication-eu-core` | read, and included by the statement that references it |
 | EHDSImmunisation | `Immunization` | `immunization-eu-core` | `patient`, `date` (2:3.44.4.1.2.1.6) |
