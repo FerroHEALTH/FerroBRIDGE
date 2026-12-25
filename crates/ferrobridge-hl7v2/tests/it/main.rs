@@ -33,5 +33,6 @@ mod tables;
 mod text_values;
 mod tls;
 mod untranslated;
+mod vaccination;
 mod wire;
 mod write;

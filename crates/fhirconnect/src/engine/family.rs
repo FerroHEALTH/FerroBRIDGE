@@ -370,22 +370,36 @@ pub fn participation(
     index: usize,
     parts: &ParticipationParts<'_>,
 ) -> Vec<NodeValue> {
+    let performer = PartyIdentifiedData {
+        external_ref: Some(Box::new(PartyRef {
+            namespace: String::from(parts.id_namespace),
+            r#type: String::from("PERSON"),
+            id: ObjectId::GenericId(GenericId {
+                value: String::from(parts.id),
+                scheme: String::from(parts.id_scheme),
+            }),
+        })),
+        name: parts.name.map(String::from),
+        identifiers: None,
+    };
+    participation_of(node, list, (positions, index), parts.function, performer)
+}
+
+/// Returns the family of one `PARTICIPATION` of `list` on `node`, whose
+/// performer is `performer` as it stands and whose function is `function`.
+#[must_use]
+pub fn participation_of(
+    node: &ResolvedNode,
+    list: ParticipationList,
+    (positions, index): (&[RmPosition], usize),
+    function: &str,
+    performer: PartyIdentifiedData,
+) -> Vec<NodeValue> {
     let participation = openehr_rm::v1_2::common::generic::participation::Participation {
-        function: plain_text(parts.function),
+        function: plain_text(function),
         mode: None,
         performer: Box::new(PartyProxy::PartyIdentified(
-            PartyIdentified::PartyIdentified(PartyIdentifiedData {
-                external_ref: Some(Box::new(PartyRef {
-                    namespace: String::from(parts.id_namespace),
-                    r#type: String::from("PERSON"),
-                    id: ObjectId::GenericId(GenericId {
-                        value: String::from(parts.id),
-                        scheme: String::from(parts.id_scheme),
-                    }),
-                })),
-                name: parts.name.map(String::from),
-                identifiers: None,
-            }),
+            PartyIdentified::PartyIdentified(performer),
         )),
         time: None,
     };
@@ -631,6 +645,34 @@ pub fn participations(
                 id: reference.map(|reference| id_value(&reference.id)),
                 name,
             }
+        })
+        .collect())
+}
+
+/// Returns the performer of each participation [`participations`] answers for
+/// the same arguments, `None` for one that is no `PARTY_IDENTIFIED`.
+///
+/// # Errors
+///
+/// Returns [`FamilyError`] when the list does not decode as `PARTICIPATION`s.
+pub fn performers(
+    value: &serde_json::Value,
+    list: ParticipationList,
+    function: &str,
+) -> Result<Vec<Option<PartyIdentifiedData>>, FamilyError> {
+    let Some(found) = value.get(list.attribute) else {
+        return Ok(Vec::new());
+    };
+    let decoded = from_canonical_value::<
+        Vec<openehr_rm::v1_2::common::generic::participation::Participation>,
+    >(found)
+    .map_err(undecodable(list.attribute))?;
+    Ok(decoded
+        .into_iter()
+        .filter(|entry| text_of(&entry.function) == function)
+        .map(|entry| match *entry.performer {
+            PartyProxy::PartyIdentified(PartyIdentified::PartyIdentified(party)) => Some(party),
+            _ => None,
         })
         .collect())
 }

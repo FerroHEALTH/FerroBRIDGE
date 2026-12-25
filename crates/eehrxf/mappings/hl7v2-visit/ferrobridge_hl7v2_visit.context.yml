@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's context for a visit that ADT messages of an HL7 v2 sender tell of
+# (#3086), over ferrobridge_visit.v1.0.0, whose archetypes are the published ones
+# of the CKM. The profile is FerroBRIDGE's own name for the Encounter the HL7 v2
+# face builds. The project holds no list of codes, and it maps no code to an
+# openEHR setting, since none is published. No specification governs the project:
+# our own design.
+grammar: FHIRConnect/v1.0.0
+type: context
+metadata:
+  name: ferrobridge_hl7v2_visit.context
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+context:
+  profile:
+    url: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit"
+    version: "1.0.0"
+  template:
+    id: "ferrobridge_visit.v1.0.0"
+  archetypes:
+    - "COMPOSITION.encounter.v1"
+  start: "COMPOSITION.encounter.v1"

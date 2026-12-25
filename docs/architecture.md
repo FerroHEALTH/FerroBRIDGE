@@ -2644,9 +2644,10 @@ server does not know, and `Terminology::display_fallback` carries the
 deployment setting (`[terminology] display_fallback`, default `false`). Going
 into openEHR, a `DV_CODED_TEXT` whose value the cell filled from the code of
 a coding with no display asks for the display; archetype-local codes
-(`local`, `openehr`) are never asked. With no server configured the code
-stands, because the page offers it "if a term server is not an option". The
-server's `Translator` answers lookups from the same prepared rounds as
+(`local`, `openehr`) are never asked. A `DV_TEXT` whose rubric fell back to the
+code of a `Coding` or a `CodeableConcept` asks in the same way. With no server
+configured the code stands, because the page offers it "if a term server is not
+an option". The server's `Translator` answers lookups from the same prepared rounds as
 translations.
 
 **The `conceptmap` seam, as built.** The FHIRconnect engine makes no call of
@@ -3019,7 +3020,8 @@ cleared in the transaction that marks the item done, when an operator
 discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
-waits on is stored as superseded, with no body, and moves no item. The face
+waits on is stored as superseded, with no body, and moves no item.
+An A03 enters the intake when PID-29 or PID-30 says anything of a death. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
@@ -3037,6 +3039,13 @@ A document (MDM) is mapped by `hl7v2-document` onto `ferrobridge_document.v1.0.0
 `COMPOSITION.report.v1` with its number and statuses, and `CLUSTER.media_file.v1`
 in its open slot with the bytes as sent, since the CKM publishes no entry
 archetype for a whole document. Our own design (#3087).
+A visit (ADT) is mapped by `hl7v2-visit` onto `ferrobridge_visit.v1.0.0`:
+`COMPOSITION.encounter.v1` with its times, place and clinicians in the event
+context, and its class, admission type and reason in one
+`EVALUATION.reason_for_encounter.v1`, and a death in one
+`EVALUATION.death_summary.v1`. The hospital service and the discharge
+disposition have no published archetype and are declared as losses. Our own design
+(#3086).
 Recovery is the receiver's job for a webhook source that retries nothing on
 its own: a source declares a `redeliver` call, made when a replica first
 leads the source and after a run of `503` answers, and `reconcile` polls

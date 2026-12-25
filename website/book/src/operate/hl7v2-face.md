@@ -266,6 +266,17 @@ the patient with the identity source and ensure its one EHR
   message's `Patient` as an upsert, keeping only its names, birth date,
   gender and deceased status, and its identifiers in the source's
   `patient_domains`.
+- An A03 that says whether the patient died (PID-29 or PID-30) stores the
+  `Patient` too, so the death reaches the identity source. PID-30 `N` takes an
+  earlier death back. The death stands in the visit as well, when the
+  sender's [visits](#visits) are stored. Without them the message itself is
+  still answered `AE`. With `[inbound]` off it is answered `AE` at PID-30 and
+  listed as `death-not-registered`.
+- **Known gap:** a message that leaves a field out also takes its value away in
+  the patient index, although HL7 v2 calls it unchanged (v2.4 §2.7). An A08
+  without PID-29 and PID-30 removes a death stated before, and one without PID-7
+  or PID-8 the birth date or the sex. Let a sender always send all four
+  ([#3145](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3145)).
 - A40 and A47 store the source's merge statement: the prior identifier in
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
   source as a Resolve Duplicate. MRG-1 must name the same assigning
@@ -273,8 +284,9 @@ the patient with the identity source and ensure its one EHR
   first identifier of PID-3 must be in the source's `patient_domains`.
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
-  (EVN-2, or MSH-7 without it) before the one its patient already applied or waits on is
-  kept as superseded and changes nothing.
+  (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
+  kept as superseded and changes nothing, so a death only it states is not handed
+  on (the same gap).
 - The record is sealed under `[state.seal]` and cleared once applied, once
   an operator discards its parked item, or after
   `[inbound] parked_body_retention` in a park.
@@ -294,6 +306,68 @@ face then looks for a registration of the same identifier in the intake,
 whichever source sent it, and waits for it. The wait holds up the later messages
 of that one connection and no other connection, so they stay in order. Set
 `[hl7v2] registration_wait` under the time your senders wait for an answer.
+
+## Visits
+
+A visit is one composition in the record, however many messages tell of it. The
+bridge finds it again by the visit number (PV1-19), and each later message writes
+a new version of it. The shipped set
+[`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) does this, and it runs when
+`[mappings]` names nothing ([what a site needs](#what-a-site-needs-before-a-result-is-stored)).
+A sender that names `profiles` of its own names this one as well to keep its visits:
+
+```json
+"profiles": { "Encounter": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit" }
+```
+
+Without the set or that line the visit is left out. A message that also registers the
+patient, such as A01, is still answered `AA`, and an `ERR` segment with the severity
+`W` says that the visit is not stored. A message that then has nothing to store, such
+as A02, is answered `AE`, and its first `ERR` names the set to add. The same holds for
+a visit without a number and for a planned one, where the `ERR` says which it is.
+
+| Message | What it does to the visit |
+|---|---|
+| A01, A04 | Opens it |
+| A02, A12 | Changes the place |
+| A03 | Ends it |
+| A13 | Takes the end back |
+| A08 | Changes what the message names |
+| A11 | Withdraws it: a deletion, and the earlier versions stay readable |
+
+- **A message changes only what it names.** What it leaves out stays, and `""`
+  takes a value away (HL7 v2.4 §2.7).
+- **The order of arrival does not matter.** The bridge remembers when the message
+  that last set each part was recorded (EVN-2, or MSH-7 without it). An older
+  message changes nothing a newer one set, and is answered `AA`.
+- **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
+  EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
+  takes the time of entry for a stated admission. The end (PV1-45) works the same.
+- **A death** (PID-29, PID-30) stands in the visit with its time. When the message
+  gives no time, the record says that it is unknown.
+- **The patient class and the admission type** are stored as the terminology server
+  translates them. A code of the site's own is stored as sent, until the terminology
+  server has a new version of the table's `ConceptMap` with that code in it
+  ([how FerroTERM takes one](https://ferroterm.eu/docs/integrate/persisted-resources.html)).
+  A reason without a code system is stored as a text.
+- A visit is numbered by who issued the number. The same number from another
+  hospital is another visit.
+- A message with no PV1-19, or for a planned admission (PV1-2 `P`), stores no
+  visit.
+
+A message that does not fit its visit is refused, and is listed under **Failures**:
+
+| Reason | What it means |
+|---|---|
+| `visit-unknown` | A change to a visit the bridge does not know, without PV1-44 to say when it began |
+| `visit-time-missing` | The message has no readable time for the start, the end or the event |
+| `visit-cancelled` | A change to a visit that was cancelled before |
+| `visit-changed-since` | A cancel of a visit that a later message changed |
+| `visit-not-in-record` | The composition was removed from the record |
+| `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
+
+When two messages about one visit arrive at the same moment, one is answered `AR`
+and the sender sends it again.
 
 ## Devices without TLS
 
@@ -541,6 +615,7 @@ The structure corrections built into the bridge:
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
 | `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
 | `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050). Write OBX-19 into `effectiveDateTime` when neither OBX-14 nor OBR-7 is valued, so that a result of an analyser has a time (#3054) |
+| `segment-rxa-to-immunization` | override | Writes `not-done` whenever RXA-18 holds a refusal reason, where the guide writes `completed` when RXA-20 is empty; marks a dose administered in part with `isSubpotent`, where the guide makes it a whole dose; and maps RXA-9, for which the guide has no row ([vaccinations](#vaccinations), #3088) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
@@ -623,6 +698,7 @@ ERR-3 and the text in ERR-8.
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
 | The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
+| A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -673,6 +749,30 @@ A sender that marks its controls anywhere else is not recognised by itself. Name
 the place in the source's `control_marks`, such as
 `{ "segment": "OBR", "field": 15, "value": "Q" }`, or have it send patient results
 only.
+
+### Vaccinations
+
+A vaccination message (`VXU^V04`) says for each vaccination what became of it.
+The mapping keeps these apart:
+
+| In the message | `Immunization` |
+|---|---|
+| RXA-20 `CP`, or empty | `completed` |
+| RXA-20 `RE` (refused) or `NA` (not administered) | `not-done` |
+| Any reason in RXA-18, whatever RXA-20 says | `not-done`, with the reason. HL7 v2.5.1 §4.14.7.18: "Any entry in the field indicates that the patient did not take the substance" |
+| RXA-20 `PA` (partially administered) | `completed`, with `isSubpotent` and the reason `partial` |
+| RXA-9 `00` of the table `NIP001`, a new record | `primarySource` true |
+| RXA-9 with any other code of `NIP001`, a vaccination told from history | `primarySource` false, with the code in `reportOrigin` |
+| Any other note in RXA-9 | its text in `note` |
+
+HL7 v2 leaves the codes of RXA-9 to the sender. `NIP001` is the CDC's table and
+the one FerroBRIDGE reads. A code of another table is kept as a note, by its
+text, and says nothing about where the vaccination was given.
+
+A message that changes (`U`) or deletes (`D`) a vaccination sent before is
+answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
+lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
+hand.
 
 ### A repeated message
 
@@ -832,13 +932,13 @@ one machine. These messages are stored with no mapping of your own. Their shippe
 |---|---|
 | A laboratory result (ORU^R01) | [`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) |
 | A new document (MDM^T02) | [`hl7v2-document`](../evaluate/hl7v2-document-mapping.md) |
-
+| A visit (ADT) | [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) |
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
 2. Get the templates of the sets into the CDR: set `[mappings] store_templates = true`,
    or let the administrator of the CDR load the files that
-   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory`
+   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory hl7v2-visit`
    writes.
 3. Load the [value maps](#loading-the-value-maps).
 4. Add the [sender](#the-senders) and leave its `profiles` empty.

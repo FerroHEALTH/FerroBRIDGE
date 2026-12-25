@@ -77,3 +77,31 @@ pub const DOCUMENT: Project = Project {
     parents: &[],
     note: None,
 };
+
+/// The project of a visit that the ADT messages of an HL7 v2 sender tell of.
+///
+/// It maps over `ferrobridge_visit.v1.0.0`, which ships beside the crate as
+/// `templates/hl7v2-visit/ferrobridge_visit.opt` under the licence of the
+/// published CKM archetypes it is adapted from. The profile it reads is FerroBRIDGE's
+/// own name for the `Encounter` its HL7 v2 face builds. No specification governs the
+/// project: our own design.
+pub const VISIT: Project = Project {
+    directory: "hl7v2-visit",
+    contexts: &["ferrobridge_hl7v2_visit.context"],
+    searches: &[],
+    files: &[
+        shipped!("hl7v2-visit", "ferrobridge_hl7v2_visit.context.yml"),
+        shipped!("hl7v2-visit", "ferrobridge_hl7v2_encounter.v1.yml"),
+    ],
+    // NOTE: no specification governs this: our own design; no published archetype has a place for
+    // the service and the discharge disposition, so each loss of one is declared.
+    accounted: &[
+        "Encounter.serviceType",
+        "Encounter.hospitalization.dischargeDisposition",
+    ],
+    followed: &[],
+    left_out: &[],
+    slices: &[],
+    parents: &[],
+    note: None,
+};

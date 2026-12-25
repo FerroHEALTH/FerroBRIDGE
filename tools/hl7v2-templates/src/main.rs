@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Writes the operational templates of what comes in over HL7 v2 (#3079, #3087).
+//! Writes the operational templates of what comes in over HL7 v2 (#3079, #3086, #3087).
 //!
 //! Each template is a [`TemplateDefinition`] over the published archetypes of
 //! the CKM, which `openehr_its::opt14_writer` flattens into an OPT 1.4. The
@@ -18,6 +18,7 @@
 mod document;
 mod laboratory;
 mod parts;
+mod visit;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,11 @@ const TEMPLATES: &[Template] = &[
         path: "crates/eehrxf/templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt",
         archetypes: &laboratory::ARCHETYPES,
         definition: laboratory::definition,
+    },
+    Template {
+        path: "crates/eehrxf/templates/hl7v2-visit/ferrobridge_visit.opt",
+        archetypes: &visit::ARCHETYPES,
+        definition: visit::definition,
     },
 ];
 

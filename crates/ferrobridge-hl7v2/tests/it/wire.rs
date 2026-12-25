@@ -259,7 +259,10 @@ async fn an_undeclared_byte_sequence_is_answered_ar() {
         .expect("the frame is sent");
     let ack = read_ack(&mut stream).await;
     assert_eq!(msa(&ack), "MSA|AR|MSG00005");
-    assert!(ack.contains("|207^Application error^HL70357|E|"), "{ack}");
+    assert!(
+        ack.contains("|207^Application internal error^HL70357|E|"),
+        "{ack}"
+    );
     drop(stream);
     listener.stop().await;
 }

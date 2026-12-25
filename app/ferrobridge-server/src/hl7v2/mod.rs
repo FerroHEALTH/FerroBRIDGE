@@ -38,6 +38,7 @@ mod envelope;
 mod exchange;
 mod failed;
 pub mod intake;
+mod kept;
 pub mod messages;
 pub mod number;
 pub mod origin;
@@ -46,6 +47,7 @@ mod repeat;
 mod stamped;
 pub mod tables;
 pub mod times;
+pub mod vaccination;
 pub mod visit;
 pub mod wait;
 

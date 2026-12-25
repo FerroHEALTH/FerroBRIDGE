@@ -3,7 +3,7 @@
 
 # Provenance: the CKM archetypes of the HL7 v2 templates in XML
 
-12 published archetypes of the international openEHR Clinical Knowledge
+13 published archetypes of the international openEHR Clinical Knowledge
 Manager, each in the CKM's own XML form, vendored verbatim by
 `scripts/vendor/ckm-hl7v2-xml.sh` (.claude/rules/vendored-inputs.md).
 Never edit a file here: change the revisions in the script and the pin in
@@ -12,8 +12,8 @@ docs/VERSIONS.md, and re-run the script.
 - Source: <https://ckm.openehr.org/ckm/rest/v1/archetypes>, the CKM's REST interface
 - Pin: the revision of each archetype below; the CKM serves only the current one
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `2fc7b6c07fe59e791556ab92040e24bf9bf8a020db1b5cd71a7ff80936e10a3e`
-- Fetched: 2026-12-24
+  `PROVENANCE.md` excluded): `6fe96bc76921aeb98ce39ed61c2701972c66f3af3938c31dc7b33d8fa029dfa0`
+- Fetched: 2026-12-25
 - Upstream licence: Creative Commons Attribution-ShareAlike, 4.0 International or
   3.0 as each archetype states in its own description and the list below repeats;
   the texts are `LICENSE` (4.0, from <https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt>) and
@@ -21,7 +21,7 @@ docs/VERSIONS.md, and re-run the script.
   beside this file
 - Copyright: openEHR Foundation, as each archetype states
 - Use: `tools/hl7v2-templates` writes the operational templates of
-  laboratory reports (#3079), visits (#3086), documents (#3087) and vaccinations
+  laboratory reports (#3079), visits (#3086, #3138), documents (#3087) and vaccinations
   (#3088) from them. Each is adapted from them and is under the 4.0 licence,
   which section 4(b) of the 3.0 licence admits
 
@@ -39,3 +39,4 @@ Files:
 - `openEHR-EHR-CLUSTER.dosage.v2.xml` revision 2.0.3, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.5948/xml>, sha256 `ecb61a525eed6053a1ae6be11a258cf3b8f07e46c3f5500f3931141ef16d7920`
 - `openEHR-EHR-COMPOSITION.encounter.v1.xml` revision 1.0.12, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.120/xml>, sha256 `f6491971ae9c094b19b997744950bf88afefb0b591f964689867b08283bf0790`
 - `openEHR-EHR-EVALUATION.reason_for_encounter.v1.xml` revision 1.0.3, CC BY-SA 3.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.290/xml>, sha256 `f9f555e52d557834758eb4b700b995f3f7aa14b8538c8a2bd0bb6205ab0d8b43`
+- `openEHR-EHR-EVALUATION.death_summary.v1.xml` revision 1.0.0, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.5605/xml>, sha256 `2b0cd9f99bbc6f30afe806aa6beed40a2943b966826878de00c5f8ba4b788a56`
